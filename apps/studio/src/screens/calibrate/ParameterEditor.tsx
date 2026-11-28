@@ -8,6 +8,7 @@ import {
   Select,
   Skeleton,
   Tabs,
+  cn,
 } from "@vitavision/ui";
 import { RotateCcw } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -182,7 +183,11 @@ export function ParameterEditor({
             renderField={renderField}
             columns={wide && layout.twoColumns ? 2 : 1}
             labelPlacement="side"
-            className={layout.className}
+            className={cn(
+              layout.className,
+              // A lone group's heading would repeat the tab's name.
+              tab.groups.length === 1 && "[&>section>div:first-child]:sr-only",
+            )}
             disabled={readOnly}
             onValueChange={(next) =>
               editor.edit(seedLossScales(working, next, lossPaths))

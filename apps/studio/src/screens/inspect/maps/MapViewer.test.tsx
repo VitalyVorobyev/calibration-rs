@@ -64,7 +64,9 @@ describe("MapViewer", () => {
     renderViewer(<MapViewer {...distortion}>{<p>A caption.</p>}</MapViewer>);
     expect(screen.getByText("run-001 · camera 0 · lens")).toBeTruthy();
     expect(screen.getByText("The lens displaces a pixel by up to 3.61 px.")).toBeTruthy();
-    expect(screen.getByText("A caption.")).toBeTruthy();
+    // Caveats sit behind a hint, not under the map.
+    expect(screen.getByRole("button", { name: "About this map" })).toBeTruthy();
+    expect(screen.queryByText("A caption.")).toBeNull();
   });
 
   it("explains a disabled image and lists the layers it can draw", () => {

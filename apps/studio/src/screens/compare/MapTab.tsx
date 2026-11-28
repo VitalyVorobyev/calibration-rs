@@ -1,4 +1,4 @@
-import { Callout, SegmentedControl, Table, type Column } from "@vitavision/ui";
+import { Callout, InfoHint, SegmentedControl, Table, type Column } from "@vitavision/ui";
 import { useMemo, useState } from "react";
 import type {
   CompareRunsOptions,
@@ -105,7 +105,7 @@ function build(source: MapSource, c: Context): MapDescription {
     provenance: `${c.other} − ${c.reference} · ${c.camera} · ${gridText(source.grid)} · ${source.grid.image_size[0]} × ${source.grid.image_size[1]} px · frames ${!c.map ? "" : c.map.compensation === "rotation" ? `aligned by a rotation of ${fixed(c.map.rotation_deg, 3)}°` : "as calibrated"}`,
     statement: c.map ? mapStatement(c.map, c.reference, c.other) : null,
     children: (
-      <p>
+      <p className="max-w-sm">
         The displacement is where a ray lands under {c.other} minus where it lands under{" "}
         {c.reference}, in pixels; arrows point the way the pixel moves. It is a difference
         of projections, not of parameters, so it compares any two models. It has no σ of
@@ -208,9 +208,9 @@ export function MapTab({
         isRowActive={(p) => p === chosen}
         onRowClick={(p) => setPick({ other: p.other, camera: p.camera })}
       />
-      <p className="max-w-3xl text-xs text-fg-muted">
+      <InfoHint label="About aligning frames">
         {COMPENSATION_WORDS[compensation]}
-      </p>
+      </InfoHint>
       {map?.status === "unavailable" ? (
         <>
           <MapControlsOnly>{controls}</MapControlsOnly>

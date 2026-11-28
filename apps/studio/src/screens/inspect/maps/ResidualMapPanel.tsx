@@ -52,7 +52,7 @@ function build(source: MapSource, c: Context): MapDescription {
       : `${c.run} · camera ${c.camera} · residual map`,
     statement: residualStatement(source),
     children: (
-      <>
+      <div className="flex max-w-sm flex-col gap-1.5">
         {!tested && (
           <p>
             Too few views for a significance test: the map includes the pose error of the
@@ -76,7 +76,7 @@ function build(source: MapSource, c: Context): MapDescription {
           Unsupported areas are blank, not zero. A significant field is not a reason to
           add a field term, and a flat map does not prove the model.
         </p>
-      </>
+      </div>
     ),
   };
 }
