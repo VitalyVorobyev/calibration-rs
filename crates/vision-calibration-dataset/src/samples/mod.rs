@@ -53,6 +53,10 @@ pub struct Sample {
     /// The name `fetch` takes, also the sample's directory in
     /// the cache.
     pub id: String,
+    /// A short name for a person, for lists and cards; read it through
+    /// [`Sample::title`], which falls back to the id.
+    #[serde(default)]
+    title: Option<String>,
     /// What the sample holds: the workflow, the views and the target.
     pub description: String,
     /// SPDX licence identifier; `NOASSERTION` when the publisher states no
@@ -66,6 +70,11 @@ pub struct Sample {
 }
 
 impl Sample {
+    /// The sample's display name: its catalogue title, else its id.
+    pub fn title(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.id)
+    }
+
     /// The sample's manifest, as `fetch` writes it.
     pub fn manifest(&self) -> DatasetSpec {
         toml::from_str(self.embedded().manifest)
@@ -343,6 +352,13 @@ mod tests {
             sample("kuka_1").unwrap().manifest().topology,
             ProblemKind::SingleCamHandeye
         );
+    }
+
+    #[test]
+    fn every_sample_has_a_title_that_is_not_its_id() {
+        for sample in catalogue() {
+            assert_ne!(sample.title(), sample.id, "{} has no title", sample.id);
+        }
     }
 
     #[test]

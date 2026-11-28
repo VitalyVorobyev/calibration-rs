@@ -15,7 +15,11 @@ import {
 import { TooltipProvider } from "@vitavision/ui";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
-import type { LibraryScan, ProjectEntry, ProjectView } from "../../api/generated/types";
+import type {
+  LibraryListing,
+  ProjectEntry,
+  ProjectView,
+} from "../../api/generated/types";
 import { StudioError } from "../../api";
 import { useProjectDialog } from "../../project/dialogs";
 import { useProject } from "../../project/projectStore";
@@ -48,7 +52,7 @@ const entry = (name: string, id: string): ProjectEntry => ({
   runs: [],
   topology: "rig_extrinsics",
 });
-const SCAN: LibraryScan = {
+const SCAN: LibraryListing = {
   failures: [],
   projects: [entry("bench", "SN-0042"), entry("second", "SN-0057")],
 };

@@ -63,14 +63,21 @@ export async function newProjectFromManifest(): Promise<boolean> {
   return createOrOpen(dirnamePath(path), referencedSpec(folderName(path)));
 }
 
-/** The Quick Start sample `id`, fetched (on first use) as a project of
- * its own and opened. */
-export async function openSample(id: string): Promise<boolean> {
+/** The Quick Start sample `id` as a project, opened: fetched first (on
+ * first use, a download) unless `dir` says it is already a project. The
+ * failure is returned for the card to show, not left to the shell's strip. */
+export async function openSample(
+  id: string,
+  dir: string | null = null,
+): Promise<{ dir: string } | { error: string }> {
   try {
-    const sample = await (await api.jobs.fetchSample({ id })).result;
-    return await useProject.getState().open(sample.dir);
+    const folder = dir ?? (await (await api.jobs.fetchSample({ id })).result).dir;
+    if (await useProject.getState().open(folder)) return { dir: folder };
+    const error = useProject.getState().error;
+    useProject.getState().clearError();
+    return { error: error?.message ?? "The sample did not open." };
   } catch (e) {
-    return fail(e);
+    return { error: asProjectError(e).message };
   }
 }
 

@@ -155,13 +155,14 @@ pub(crate) fn sniff_folder_report(py: Python<'_>, root: PathBuf) -> PyResult<Py<
     to_py(py, &report)
 }
 
-/// The sample datasets: one dict per sample (`id`, `description`, `licence`,
-/// `citation`, `source_url`).
+/// The sample datasets: one dict per sample (`id`, `title`, `description`,
+/// `licence`, `citation`, `source_url`).
 #[pyfunction]
 pub(crate) fn sample_catalogue(py: Python<'_>) -> PyResult<Py<PyAny>> {
     #[derive(Serialize)]
     struct Entry<'a> {
         id: &'a str,
+        title: &'a str,
         description: &'a str,
         licence: &'a str,
         citation: &'a str,
@@ -171,6 +172,7 @@ pub(crate) fn sample_catalogue(py: Python<'_>) -> PyResult<Py<PyAny>> {
         .iter()
         .map(|s| Entry {
             id: &s.id,
+            title: s.title(),
             description: &s.description,
             licence: &s.licence,
             citation: &s.citation,

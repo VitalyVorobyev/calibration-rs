@@ -40,10 +40,21 @@ pub struct ServerInfo {
 pub struct SampleInfo {
     /// The id `fetch_sample` takes.
     pub id: String,
+    /// A short name for a person; the id when the catalogue gives none.
+    pub title: String,
     /// What it holds: the workflow, the views, the target.
     pub description: String,
     /// Its workflow.
     pub topology: vision_calibration::dataset::ProblemKind,
+    /// The target its views show: a card draws it before the images are
+    /// downloaded.
+    pub target: vision_calibration::dataset::TargetSpec,
+    /// How many cameras it has.
+    pub cameras: usize,
+    /// Whether it comes with robot poses.
+    pub robot: bool,
+    /// Whether it has laser images.
+    pub laser: bool,
     /// Its licence (SPDX; `NOASSERTION` when the publisher states none).
     pub licence: String,
 }
@@ -55,11 +66,19 @@ fn sample_list() -> Vec<SampleInfo> {
     }
     vision_calibration::dataset::samples::catalogue()
         .iter()
-        .map(|s| SampleInfo {
-            id: s.id.clone(),
-            description: s.description.clone(),
-            topology: s.manifest().topology,
-            licence: s.licence.clone(),
+        .map(|s| {
+            let manifest = s.manifest();
+            SampleInfo {
+                id: s.id.clone(),
+                title: s.title().to_owned(),
+                description: s.description.clone(),
+                topology: manifest.topology,
+                target: manifest.target,
+                cameras: manifest.cameras.len(),
+                robot: manifest.robot_poses.is_some(),
+                laser: manifest.laser.is_some(),
+                licence: s.licence.clone(),
+            }
         })
         .collect()
 }

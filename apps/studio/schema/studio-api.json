@@ -160,7 +160,7 @@
       "kind": "plain",
       "name": "scan_library",
       "reply": {
-        "$ref": "#/definitions/LibraryScan"
+        "$ref": "#/definitions/LibraryListing"
       }
     },
     {
@@ -6243,8 +6243,8 @@
       ],
       "type": "object"
     },
-    "LibraryScan": {
-      "description": "What a scan found: the projects, and what it could not read.",
+    "LibraryListing": {
+      "description": "The library scan, and for each project that has one a preview image.",
       "properties": {
         "failures": {
           "description": "The folders and projects that could not be read, sorted by path.",
@@ -6252,6 +6252,13 @@
             "$ref": "#/definitions/ScanFailure"
           },
           "type": "array"
+        },
+        "previews": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "By project folder, the first image of the project's first view (its\nfirst camera's), absolute: what a card shows as the project's\nthumbnail. A project whose images cannot be listed, or lie outside\nthe roots, has none.",
+          "type": "object"
         },
         "projects": {
           "description": "The projects, sorted by folder.",
@@ -11704,6 +11711,12 @@
     "SampleInfo": {
       "description": "One Quick Start sample.",
       "properties": {
+        "cameras": {
+          "description": "How many cameras it has.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "description": {
           "description": "What it holds: the workflow, the views, the target.",
           "type": "string"
@@ -11712,8 +11725,28 @@
           "description": "The id `fetch_sample` takes.",
           "type": "string"
         },
+        "laser": {
+          "description": "Whether it has laser images.",
+          "type": "boolean"
+        },
         "licence": {
           "description": "Its licence (SPDX; `NOASSERTION` when the publisher states none).",
+          "type": "string"
+        },
+        "robot": {
+          "description": "Whether it comes with robot poses.",
+          "type": "boolean"
+        },
+        "target": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TargetSpec"
+            }
+          ],
+          "description": "The target its views show: a card draws it before the images are\ndownloaded."
+        },
+        "title": {
+          "description": "A short name for a person; the id when the catalogue gives none.",
           "type": "string"
         },
         "topology": {
@@ -11727,8 +11760,13 @@
       },
       "required": [
         "id",
+        "title",
         "description",
         "topology",
+        "target",
+        "cameras",
+        "robot",
+        "laser",
         "licence"
       ],
       "type": "object"

@@ -38,8 +38,12 @@ import {
 import { fromParams, toParams } from "./libraryUrl";
 import { LibraryToolbar } from "./LibraryToolbar";
 import { LibraryTree } from "./LibraryTree";
-import { ProjectTable } from "./ProjectTable";
+import { LayoutToggle } from "./LayoutToggle";
+import { useLibraryLayout } from "./layoutStore";
+import { ProjectList } from "./ProjectList";
 import { QuickStart } from "./QuickStart";
+
+const NO_PREVIEWS: Readonly<Record<string, string>> = {};
 
 /** The Library: every project under the back end's folders, grouped by
  * device type and device, with how its latest calibration stands. Find one
@@ -54,6 +58,7 @@ export function LibraryScreen() {
   const [params, setParams] = useSearchParams();
   const scan = useLibraryScan(true);
   const openDir = useProject((s) => s.project?.dir ?? null);
+  const layout = useLibraryLayout((s) => s.layout);
 
   const view = useMemo(() => fromParams(params), [params]);
   const setView = useCallback(
@@ -293,6 +298,7 @@ export function LibraryScreen() {
                       <span className="font-mono text-xs text-fg-muted">
                         {countLine(tableRows)}
                       </span>
+                      <LayoutToggle />
                     </span>
                   </header>
                   {tableRows.length === 0 ? (
@@ -312,19 +318,19 @@ export function LibraryScreen() {
                       {filtering ? "No project matches the search." : "No project here."}
                     </Empty>
                   ) : (
-                    <div className="shrink-0 overflow-x-auto rounded-panel border border-line bg-surface">
-                      <ProjectTable
-                        rows={tableRows}
-                        roots={roots}
-                        query={view.filter.query}
-                        activeDir={activeDir}
-                        onSelect={(row) =>
-                          setView({ ...view, selected: projectNodeId(row.entry.dir) })
-                        }
-                        onOpen={(row) => void goOpen(row)}
-                        onCalibrate={(row) => void goOpen(row, "calibrate")}
-                      />
-                    </div>
+                    <ProjectList
+                      layout={layout}
+                      rows={tableRows}
+                      roots={roots}
+                      query={view.filter.query}
+                      activeDir={activeDir}
+                      previews={scan.data?.previews ?? NO_PREVIEWS}
+                      onSelect={(row) =>
+                        setView({ ...view, selected: projectNodeId(row.entry.dir) })
+                      }
+                      onOpen={(row) => void goOpen(row)}
+                      onCalibrate={(row) => void goOpen(row, "calibrate")}
+                    />
                   )}
                   {scan.data && scan.data.failures.length > 0 && (
                     <Failures failures={scan.data.failures} roots={roots} />

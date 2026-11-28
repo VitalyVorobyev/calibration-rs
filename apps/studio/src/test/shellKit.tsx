@@ -52,6 +52,7 @@ export function renderShell(initial = "/library") {
         children: [
           { path: "library", element: <LibraryBody /> },
           { path: "calibrate", element: <Body text="calibrate body" /> },
+          { path: "dataset", element: <Body text="dataset body" /> },
           { path: "inspect/:tab", element: <Body text="inspect body" /> },
         ],
       },

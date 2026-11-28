@@ -113,7 +113,7 @@ fn sample_project(id: &str, dir: &Path, manifest: &Path) -> Result<(), StudioErr
     }
     let name = manifest.file_name().map(Path::new).unwrap_or(manifest);
     let mut spec = ProjectSpec::for_manifest(name);
-    spec.name = Some(id.to_owned());
+    spec.name = Some(samples::sample(id).map_or(id, |s| s.title()).to_owned());
     spec.description = samples::sample(id).ok().map(|s| s.description.clone());
     match Project::create(dir, spec) {
         Ok(_) | Err(ProjectError::ProjectExists { .. }) => Ok(()),
@@ -159,7 +159,10 @@ mod tests {
         .unwrap();
         sample_project("kuka_1", &dir, &manifest).unwrap();
         let project = vision_calibration::project::Project::open(&dir).unwrap();
-        assert_eq!(project.spec().name.as_deref(), Some("kuka_1"));
+        assert_eq!(
+            project.spec().name.as_deref(),
+            Some("KUKA arm · eye-in-hand")
+        );
         assert!(project.dataset().is_ok());
         let revision = project.revision().to_owned();
         // Again: the project is kept as it is.

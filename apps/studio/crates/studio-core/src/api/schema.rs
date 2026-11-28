@@ -262,7 +262,7 @@ mod tests {
             "ProjectView",
             "ProjectSpec",
             "RunInfo",
-            "LibraryScan",
+            "LibraryListing",
             "DatasetSpec",
             "RigExtrinsicsExport",
             "UserPath",

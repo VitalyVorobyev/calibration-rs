@@ -587,6 +587,30 @@ fn the_library_scan_finds_the_fixture_projects() {
     );
 }
 
+#[test]
+fn the_library_scan_gives_each_project_a_preview_inside_the_roots() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (api, library) = fixture_library(&dunce::canonicalize(tmp.path()).unwrap());
+    let scan = api.invoke("scan_library", json!({})).unwrap();
+    let previews = scan["previews"].as_object().unwrap();
+    let planar = previews
+        .iter()
+        .find(|(dir, _)| dir.ends_with("/planar-demo"))
+        .map(|(_, image)| image.as_str().unwrap())
+        .unwrap_or_else(|| panic!("no preview of planar-demo: {scan}"));
+    assert!(
+        Path::new(planar).starts_with(&library) && planar.ends_with(".png"),
+        "{planar}"
+    );
+    // The preview opens through the image resource, as a card loads it.
+    let thumb = api.resource(
+        "image",
+        json!({ "path": planar, "max": 320 }),
+        &crate::api::Conditions::default(),
+    );
+    assert!(thumb.is_ok(), "{thumb:?}");
+}
+
 /// Every committed sample dataset with a project file opens as a project
 /// (its referenced manifest read through the scope).
 #[test]
