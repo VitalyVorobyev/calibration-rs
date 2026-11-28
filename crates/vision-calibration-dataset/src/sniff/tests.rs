@@ -571,6 +571,29 @@ fn cameras_that_stamp_their_own_times_are_never_paired_by_order_alone() {
 }
 
 #[test]
+fn another_tools_sidecar_is_not_an_image_or_a_pose_file() {
+    // A capture tool's own `dataset.json` beside the images: not an image,
+    // not a pose file (no `pose` in its name), no reading changes.
+    let dir = TempDir::new("sidecar");
+    for view in 0..4 {
+        dir.touch(&format!("cam0/{view}.png"));
+        dir.touch(&format!("cam1/{view}.png"));
+    }
+    let bare = report(&dir);
+    dir.write(
+        "dataset.json",
+        r#"{ "schema": "another tool", "frames": [{"image": "cam0/0.png"}] }"#,
+    );
+    let r = report(&dir);
+    assert_eq!(
+        serde_json::to_value(&r).unwrap(),
+        serde_json::to_value(&bare).unwrap()
+    );
+    assert_eq!(cam_glob(&r.spec, "cam0"), "cam0/*.png");
+    assert!(r.spec.robot_poses.is_none());
+}
+
+#[test]
 fn an_image_outside_every_stream_is_left_out_with_a_note() {
     let dir = TempDir::new("stray");
     for view in 0..4 {
