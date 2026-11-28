@@ -1,5 +1,5 @@
-import { Button, Field, SegmentedControl, Select } from "@vitavision/ui";
-import { Plus, Trash2 } from "lucide-react";
+import { Field, IconButton, InfoHint, Select, ToggleChip } from "@vitavision/ui";
+import { Trash2 } from "lucide-react";
 import {
   DISTORTION_KINDS,
   fixSlots,
@@ -21,13 +21,20 @@ function asOverrides(value: unknown): Override[] {
   return Array.isArray(value) ? (value as Override[]) : [];
 }
 
+const SLOT_LABEL = {
+  projection: "Projection",
+  distortion: "Distortion",
+  sensor: "Sensor",
+} as const;
+
 const options = (kinds: readonly string[]) =>
   kinds.map((k) => ({ value: k, label: KIND_LABELS[k] ?? k }));
 
-/** The rig's per-camera model overrides as one row per camera: which
- * camera, its projection, distortion and sensor, and its fix mask, with
- * "Override a camera" to add one (a camera of the rig with none yet) and a
- * remove button per row. At most one row per camera, as the library asks. */
+/** The rig's per-camera model overrides: a chip per camera of the rig
+ * (pressed = it has its own model; a press adds or removes the override),
+ * and under the chips a compact card per override: its distortion,
+ * projection and sensor as rows and its fix mask. At most one override per
+ * camera, as the library asks. */
 export function CameraOverrides({
   value,
   baseModel,
@@ -47,77 +54,93 @@ export function CameraOverrides({
 }) {
   const rows = asOverrides(value);
   const was = asOverrides(baseline);
-  const used = new Set(rows.map((r) => r.camera));
-  const free = cameras
-    .map((id, index) => ({ id, index }))
-    .filter((c) => !used.has(c.index));
   const name = (index: number) => cameras[index] ?? `camera ${index}`;
+  // The rig's cameras, and any override that names one the dataset lacks.
+  const indices = [
+    ...cameras.map((_, index) => index),
+    ...rows.map((r) => r.camera).filter((c) => c >= cameras.length),
+  ];
+  const has = (index: number) => rows.some((r) => r.camera === index);
 
   const update = (at: number, patch: Partial<Override>) =>
     onChange(rows.map((row, i) => (i === at ? { ...row, ...patch } : row)));
+  const toggle = (index: number, on: boolean) =>
+    onChange(
+      on
+        ? [...rows, { camera: index, model: { ...baseModel }, fix: {} }].sort(
+            (a, b) => a.camera - b.camera,
+          )
+        : rows.filter((r) => r.camera !== index),
+    );
 
   return (
-    <div role="group" aria-label="Per-camera overrides" className="flex flex-col gap-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-xs font-medium text-fg">Per-camera overrides</p>
+    <div role="group" aria-label="Per-camera overrides" className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-fg">
+          Per-camera overrides
+          <InfoHint label="About per-camera overrides">
+            Cameras whose model differs from the one above, such as a tilted laser camera
+            beside a frontal one or a fisheye beside a narrow lens. Press a camera to give
+            it its own model; every other camera has the rig's.
+          </InfoHint>
+        </span>
+        {indices.map((index) => (
+          <ToggleChip
+            key={index}
+            checked={has(index)}
+            disabled={disabled}
+            title={
+              has(index)
+                ? `${name(index)} has its own model`
+                : `Give ${name(index)} its own model`
+            }
+            onCheckedChange={(on) => toggle(index, on)}
+          >
+            {name(index)}
+          </ToggleChip>
+        ))}
         {JSON.stringify(rows) !== JSON.stringify(was) && (
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-signal">
             <span aria-hidden className="size-1.5 rounded-full bg-signal" />
             changed
           </span>
         )}
+        {cameras.length === 0 && rows.length === 0 && (
+          <span className="text-xs text-fg-subtle">
+            The dataset's cameras are not known yet.
+          </span>
+        )}
       </div>
-      <p className="text-xs text-fg-muted">
-        Cameras whose model differs from the one above, such as a tilted laser camera
-        beside a frontal one or a fisheye beside a narrow lens. Every other camera has the
-        rig's model.
-      </p>
       {rows.map((row, at) => {
         const slots = fixSlots(row.model);
+        const pick = (
+          slot: "projection" | "distortion" | "sensor",
+          kinds: readonly string[],
+        ) => (
+          <Field layout="side" label={SLOT_LABEL[slot]}>
+            <Select
+              aria-label={`${SLOT_LABEL[slot]} of ${name(row.camera)}`}
+              value={row.model[slot] ?? ""}
+              disabled={disabled}
+              options={options(kinds)}
+              onValueChange={(kind) =>
+                update(at, { model: { ...row.model, [slot]: kind } })
+              }
+            />
+          </Field>
+        );
         return (
           <fieldset
             key={row.camera}
-            className="flex flex-col gap-3 rounded-panel border border-line p-3"
+            className="flex flex-col gap-1.5 rounded-panel border border-line p-2"
           >
             <legend className="px-1 text-xs font-semibold text-fg">
               {name(row.camera)}{" "}
               <span className="font-mono font-normal text-fg-subtle">#{row.camera}</span>
             </legend>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field as="group" label="Projection">
-                <SegmentedControl
-                  aria-label={`Projection of ${name(row.camera)}`}
-                  value={row.model.projection ?? ""}
-                  disabled={disabled}
-                  options={options(PROJECTION_KINDS)}
-                  onValueChange={(projection) =>
-                    update(at, { model: { ...row.model, projection } })
-                  }
-                />
-              </Field>
-              <Field as="group" label="Sensor">
-                <SegmentedControl
-                  aria-label={`Sensor of ${name(row.camera)}`}
-                  value={row.model.sensor ?? ""}
-                  disabled={disabled}
-                  options={options(SENSOR_KINDS)}
-                  onValueChange={(sensor) =>
-                    update(at, { model: { ...row.model, sensor } })
-                  }
-                />
-              </Field>
-              <Field label="Distortion" className="sm:col-span-2">
-                <Select
-                  aria-label={`Distortion of ${name(row.camera)}`}
-                  value={row.model.distortion ?? ""}
-                  disabled={disabled}
-                  options={options(DISTORTION_KINDS)}
-                  onValueChange={(distortion) =>
-                    update(at, { model: { ...row.model, distortion } })
-                  }
-                />
-              </Field>
-            </div>
+            {pick("distortion", DISTORTION_KINDS)}
+            {pick("projection", PROJECTION_KINDS)}
+            {pick("sensor", SENSOR_KINDS)}
             {slots !== null && (
               <FixMask
                 model={row.model}
@@ -129,45 +152,17 @@ export function CameraOverrides({
               />
             )}
             <div className="flex justify-end">
-              <Button
+              <IconButton
+                label={`Remove the override of ${name(row.camera)}`}
+                icon={<Trash2 />}
                 size="sm"
-                variant="ghost"
                 disabled={disabled}
-                onClick={() => onChange(rows.filter((_, i) => i !== at))}
-              >
-                <Trash2 aria-hidden className="size-3.5" />
-                Remove the override of {name(row.camera)}
-              </Button>
+                onClick={() => toggle(row.camera, false)}
+              />
             </div>
           </fieldset>
         );
       })}
-      {free.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Plus aria-hidden className="size-3.5 text-fg-muted" />
-          <span className="text-xs text-fg-muted">Override a camera:</span>
-          {free.map(({ id, index }) => (
-            <Button
-              key={index}
-              size="sm"
-              variant="secondary"
-              disabled={disabled}
-              onClick={() =>
-                onChange(
-                  [...rows, { camera: index, model: { ...baseModel }, fix: {} }].sort(
-                    (a, b) => a.camera - b.camera,
-                  ),
-                )
-              }
-            >
-              {id}
-            </Button>
-          ))}
-        </div>
-      )}
-      {cameras.length === 0 && rows.length === 0 && (
-        <p className="text-xs text-fg-subtle">The dataset's cameras are not known yet.</p>
-      )}
     </div>
   );
 }

@@ -1,9 +1,15 @@
-import { ErrorBox, Select, ToggleChip } from "@vitavision/ui";
+import { ErrorBox } from "@vitavision/ui";
+import { Crosshair, Link2, Waypoints } from "lucide-react";
 import { api } from "../../api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FrameCanvasHandle } from "../../components/FrameCanvas";
 import { PoseStepper } from "../../components/PoseStepper";
-import { ToolbarGroup, ViewerToolbar } from "../../components/ViewerToolbar";
+import {
+  LayerToggles,
+  ToolbarGroup,
+  ToolbarSelect,
+  ViewerToolbar,
+} from "../../components/ViewerToolbar";
 import { ZoomControls } from "../../components/ZoomControls";
 import { useUndistortedImageData } from "../../hooks/useImageData";
 import { ZOOM_STEP } from "../../hooks/useZoomShortcuts";
@@ -220,19 +226,17 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
         )}
         <ToolbarGroup label="Cameras">
           {(["A", "B"] as const).map((which) => (
-            <div key={which} className="flex items-center gap-1.5">
-              <span className="font-mono text-[11px] text-fg-muted">{which}</span>
-              <Select
-                aria-label={`cam ${which}`}
-                className="h-7 w-16 font-mono text-xs"
-                value={String(which === "A" ? cameraA : cameraB)}
-                options={camerasInPose.map((i) => ({
-                  value: String(i),
-                  label: String(i),
-                }))}
-                onValueChange={(v) => setCamera(Number(v), which)}
-              />
-            </div>
+            <ToolbarSelect
+              key={which}
+              label={`Camera ${which}`}
+              className="h-7 w-32 font-mono text-xs"
+              value={String(which === "A" ? cameraA : cameraB)}
+              options={camerasInPose.map((i) => ({
+                value: String(i),
+                label: `${which} · cam ${i}`,
+              }))}
+              onValueChange={(v) => setCamera(Number(v), which)}
+            />
           ))}
         </ToolbarGroup>
         <ToolbarGroup label="Zoom">
@@ -243,29 +247,29 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
             onZoomOut={() => drivePane((h) => h.zoomBy(1 / ZOOM_STEP))}
           />
         </ToolbarGroup>
-        <ToolbarGroup label="Layers">
-          <ToggleChip
-            checked={linked}
-            onCheckedChange={setLinked}
-            title="Share zoom + pan between both panes (common AOI)"
-          >
-            Linked
-          </ToggleChip>
-          <ToggleChip
-            checked={showFeatures}
-            onCheckedChange={setShowFeatures}
-            title="Show every detected feature as a clickable dot"
-          >
-            Features
-          </ToggleChip>
-          <ToggleChip
-            checked={showTieLines}
-            onCheckedChange={setShowTieLines}
-            title="Render every observed feature as a faint dot (both panes)"
-          >
-            Tie-points
-          </ToggleChip>
-        </ToolbarGroup>
+        <LayerToggles
+          label="Layers"
+          layers={[
+            {
+              label: "Linked (share zoom and pan)",
+              icon: <Link2 />,
+              checked: linked,
+              onChange: setLinked,
+            },
+            {
+              label: "Features (clickable dots)",
+              icon: <Crosshair />,
+              checked: showFeatures,
+              onChange: setShowFeatures,
+            },
+            {
+              label: "Tie-points (faint dots in both panes)",
+              icon: <Waypoints />,
+              checked: showTieLines,
+              onChange: setShowTieLines,
+            },
+          ]}
+        />
         <span className="ml-auto font-mono text-xs text-fg-muted">
           {exportKindLabel(kind)}
         </span>

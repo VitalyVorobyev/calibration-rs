@@ -3,7 +3,14 @@
  * its changed-from-default markers, the library's complaint on a field,
  * a run taking only the one-off patch, a failure said usefully, and
  * "Save as project default" as the one write of the project. */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { TooltipProvider } from "@vitavision/ui";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -133,23 +140,50 @@ afterEach(() => {
   useJobs.setState({ rows: [] });
 });
 
+/** Open a tab of the settings sheet. */
+function openTab(name: string) {
+  fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
+}
+
 async function editMaxIters(value: string) {
-  const field = await screen.findByRole("spinbutton", { name: /max iters/i });
+  await screen.findByRole("tablist", { name: "Parameter groups" });
+  openTab("Solver");
+  const field = await screen.findByRole("spinbutton", { name: /^max iterations/i });
   fireEvent.change(field, { target: { value } });
   fireEvent.blur(field);
 }
 
 describe("the editor", () => {
-  it("shows the curated groups first and every other field folded behind them", async () => {
+  it("shows the curated groups as tabs, one at a time, the library's words on every field", async () => {
     setup();
     renderScreen();
-    expect(await screen.findByRole("heading", { name: "Camera" })).toBeTruthy();
-    expect(screen.getByText("Fix and free")).toBeTruthy();
+    const tabs = await screen.findByRole("tablist", { name: "Parameter groups" });
+    expect(
+      within(tabs)
+        .getAllByRole("tab")
+        .map((t) => t.textContent),
+    ).toEqual(["Camera", "Fix & free", "Solver"]);
+    // The camera model's three slots are rows of the first tab.
+    expect(screen.getByText("Camera model")).toBeTruthy();
+    expect(screen.queryByText("Robust loss")).toBeNull();
+    openTab("Fix");
+    expect(screen.getByRole("group", { name: "Fixed parameters" })).toBeTruthy();
+    openTab("Solver");
     expect(screen.getByText("Robust loss")).toBeTruthy();
-    expect(screen.getByText("Solver and iterations")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: /reprojection loss/i })).toBeTruthy();
     expect(screen.getByText("No changes")).toBeTruthy();
     // The patch of the defaults is empty: the run takes the project's settings.
     expect(screen.getByText("the project's")).toBeTruthy();
+  });
+
+  it("marks the tab that holds a changed field", async () => {
+    setup();
+    renderScreen();
+    await editMaxIters("20");
+    await waitFor(() => expect(screen.getAllByText("1 change")).toHaveLength(2));
+    const solver = screen.getByRole("tab", { name: /^Solver/ });
+    expect(solver.textContent).toContain("1");
+    expect(screen.getByRole("tab", { name: /^Camera/ }).textContent).toBe("Camera");
   });
 
   it("marks an edited field as changed, counts it, and resets it", async () => {
@@ -189,10 +223,9 @@ describe("the seed row", () => {
   it("says there is no seed, that a seed only starts a solve, and links to the Device screen", async () => {
     setup();
     renderScreen();
-    expect(
-      await screen.findByText(/each camera starts from its own images/),
-    ).toBeTruthy();
-    expect(screen.getByText(/the run still estimates everything/)).toBeTruthy();
+    // What a seed is, behind its hint; no seed shows no source line.
+    expect(await screen.findByRole("button", { name: "About the seed" })).toBeTruthy();
+    expect(screen.queryByText(/^From /)).toBeNull();
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
     const link = screen.getByRole("link", { name: "Seed from the device or its type" });
     const href = link.getAttribute("href") ?? "";
@@ -231,9 +264,7 @@ describe("the seed row", () => {
         seed: null,
       }),
     );
-    expect(
-      await screen.findByText(/each camera starts from its own images/),
-    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/^From /)).toBeNull());
   });
 
   it("names a seed that is a file or a device specification without reading it", async () => {

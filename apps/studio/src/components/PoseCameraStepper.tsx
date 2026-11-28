@@ -1,4 +1,5 @@
-import { Button } from "@vitavision/ui";
+import { IconButton, Tooltip } from "@vitavision/ui";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PoseStepper } from "./PoseStepper";
 
 interface PoseCameraStepperProps {
@@ -22,7 +23,7 @@ export function PoseCameraStepper({
   onSelectCamera,
 }: PoseCameraStepperProps) {
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex items-center gap-2">
       <PoseStepper
         poseValues={poseValues}
         selectedPose={selectedPose}
@@ -64,31 +65,24 @@ function CameraStepper({
     idx >= 0 ? `${idx + 1}/${cameraValues.length}` : `?/${cameraValues.length}`;
 
   return (
-    <div className="flex items-center gap-1">
-      <span className="font-mono text-[11px] text-fg-muted">cam</span>
-      <Button
-        variant="ghost"
+    <div className="flex items-center gap-0.5">
+      <IconButton
+        label="previous camera"
+        icon={<ChevronLeft />}
         size="sm"
         onClick={() => stepBy(-1)}
-        aria-label="previous camera"
-        className="w-7 px-0 font-mono"
-        title="previous camera"
-      >
-        ◀
-      </Button>
-      <span className="min-w-[1.5rem] text-center font-mono text-xs tabular-nums">
-        {selectedCamera}
-      </span>
-      <Button
-        variant="ghost"
+      />
+      <Tooltip content="Camera">
+        <span className="min-w-[1.5rem] text-center font-mono text-xs tabular-nums">
+          cam {selectedCamera}
+        </span>
+      </Tooltip>
+      <IconButton
+        label="next camera"
+        icon={<ChevronRight />}
         size="sm"
         onClick={() => stepBy(+1)}
-        aria-label="next camera"
-        className="w-7 px-0 font-mono"
-        title="next camera"
-      >
-        ▶
-      </Button>
+      />
       <span
         className="font-mono text-[10px] tabular-nums text-fg-muted"
         title={`${idx + 1} of ${cameraValues.length} cameras`}

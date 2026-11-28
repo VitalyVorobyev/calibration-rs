@@ -1,20 +1,20 @@
-import { Button } from "@vitavision/ui";
+import { IconButton } from "@vitavision/ui";
+import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
 
 export interface ZoomControlsProps {
   onFit: () => void;
   onOneToOne: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
-  /** Show keyboard-shortcut hints in the button titles — only where the
+  /** Show the keyboard shortcuts in the tooltips — only where the
    * workspace actually wires those global shortcuts (Diagnose does via
    * `useKeyboardNav` + its own window keydown handler; Epipolar doesn't). */
   hints?: boolean;
 }
 
-/** Fit / 1:1 / zoom in / zoom out cluster for a `FrameCanvas`-backed
- * viewer. DiagnoseWorkspace's `ZoomControls` and EpipolarWorkspace's
- * `ZoomBar` were the same four buttons twice over — this is the one
- * definition both now share. */
+/** Zoom out / zoom in / fit / 1:1 as icon buttons for a
+ * `FrameCanvas`-backed viewer, each named by its tooltip. DiagnoseWorkspace
+ * and EpipolarWorkspace share this one definition. */
 export function ZoomControls({
   onFit,
   onOneToOne,
@@ -23,33 +23,35 @@ export function ZoomControls({
   hints,
 }: ZoomControlsProps) {
   return (
-    <div className="flex items-center gap-1">
-      <Button
-        variant="ghost"
+    <div className="flex items-center gap-0.5">
+      <IconButton
+        label="Zoom out"
+        icon={<ZoomOut />}
         size="sm"
-        className="w-7 px-0 font-mono"
+        shortcut={hints ? "−" : undefined}
         onClick={onZoomOut}
-        title={hints ? "Zoom out (−)" : "Zoom out"}
-        aria-label="Zoom out"
-      >
-        −
-      </Button>
-      <Button
-        variant="ghost"
+      />
+      <IconButton
+        label="Zoom in"
+        icon={<ZoomIn />}
         size="sm"
-        className="w-7 px-0 font-mono"
+        shortcut={hints ? "+" : undefined}
         onClick={onZoomIn}
-        title={hints ? "Zoom in (+)" : "Zoom in"}
-        aria-label="Zoom in"
-      >
-        +
-      </Button>
-      <Button size="sm" onClick={onFit} title={hints ? "Fit (f)" : "Fit"}>
-        Fit
-      </Button>
-      <Button size="sm" onClick={onOneToOne} title={hints ? "1:1 (1)" : "1:1"}>
-        1:1
-      </Button>
+      />
+      <IconButton
+        label="Fit"
+        icon={<Maximize />}
+        size="sm"
+        shortcut={hints ? "f" : undefined}
+        onClick={onFit}
+      />
+      <IconButton
+        label="1:1"
+        icon={<span className="font-mono text-[11px] leading-none">1:1</span>}
+        size="sm"
+        shortcut={hints ? "1" : undefined}
+        onClick={onOneToOne}
+      />
     </div>
   );
 }

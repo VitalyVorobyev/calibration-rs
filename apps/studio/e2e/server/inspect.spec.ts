@@ -113,7 +113,7 @@ test("a rig run: choose the camera, then its parameters and maps", async ({
   await expect(
     page.getByRole("application", { name: "Residual map of camera 1" }),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("switch", { name: "Image" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Image/ })).toBeDisabled();
   await page.getByRole("tab", { name: "Distortion" }).click();
   await expect(
     page.getByRole("application", { name: "Distortion map of camera 1" }),

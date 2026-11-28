@@ -52,7 +52,7 @@ function build(source: MapSource, c: Context): MapDescription {
     provenance: `${c.run} · camera ${c.camera} · ${LAYER_WORDS[c.layer]} · ${gridText(source.grid)} · ${source.grid.image_size[0]} × ${source.grid.image_size[1]} px`,
     statement: distortionStatement(source, LAYER_WORDS[c.layer]),
     children: (
-      <p>
+      <p className="max-w-sm">
         Displacement is where a ray lands minus where it would land without the stage;
         arrows point the way the pixel moves. The lens layer depends only on the
         intrinsics and coefficients. It has no uncertainty of its own: it can be large
@@ -81,7 +81,7 @@ function Body({ run, camera }: { run: RunRef; camera: number }) {
 
   const controls = (
     <>
-      <ToolbarGroup label="Layer">
+      <ToolbarGroup label="Layer" tip>
         <SegmentedControl
           aria-label="Layer"
           value={layer}
@@ -93,7 +93,7 @@ function Body({ run, camera }: { run: RunRef; camera: number }) {
           ]}
         />
       </ToolbarGroup>
-      <ToolbarGroup label="Component">
+      <ToolbarGroup label="Component" tip>
         <SegmentedControl
           aria-label="Component"
           value={component}

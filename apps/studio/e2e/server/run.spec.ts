@@ -14,8 +14,14 @@ async function openCalibrate(page: Page, dir: string) {
   await expect(page.getByRole("heading", { name: "Parameters" })).toBeVisible();
 }
 
+/** Open a tab of the settings sheet. */
+async function openSheetTab(page: Page, name: RegExp) {
+  await page.getByRole("tab", { name }).click();
+}
+
 async function setMaxIters(page: Page, value: number) {
-  const field = page.getByRole("spinbutton", { name: /^Max iters/i });
+  await openSheetTab(page, /^Solver/);
+  const field = page.getByRole("spinbutton", { name: /^Max iterations/i });
   await field.fill(String(value));
   await field.blur();
 }
@@ -33,9 +39,12 @@ test("edits a parameter, runs, finds the run with its change, reruns from it, st
 
   // The editor at rest: no changes, and no seed.
   await expect(page.getByText("No changes")).toBeVisible();
-  await expect(page.getByText(/each camera starts from its own images/)).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "This run" })).not.toContainText(
+    "From ",
+  );
 
   // `fix_poses` is a text of view numbers, not JSON; typing writes the list.
+  await openSheetTab(page, /^Fix/);
   const poses = page.getByRole("textbox", { name: /fix poses/i });
   await expect(poses).toHaveValue("");
   await poses.fill("0, 2-3");
@@ -69,7 +78,10 @@ test("edits a parameter, runs, finds the run with its change, reruns from it, st
   await page.getByRole("button", { name: "Actions for run-001" }).click();
   await page.getByRole("menuitem", { name: "Rerun from this run" }).click();
   await expect(page.getByText("Started from the settings of run-001")).toBeVisible();
-  await expect(page.getByRole("spinbutton", { name: /^Max iters/i })).toHaveValue("30");
+  await openSheetTab(page, /^Solver/);
+  await expect(page.getByRole("spinbutton", { name: /^Max iterations/i })).toHaveValue(
+    "30",
+  );
 
   // Star and label, saved to the run's notes.
   await page.getByRole("button", { name: "Star run-001" }).click();

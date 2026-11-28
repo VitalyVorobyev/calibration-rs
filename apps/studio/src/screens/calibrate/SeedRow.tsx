@@ -1,4 +1,4 @@
-import { Button, Callout, Select } from "@vitavision/ui";
+import { Button, Callout, InfoHint, Select } from "@vitavision/ui";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, asStudioError } from "../../api";
@@ -62,15 +62,10 @@ export function SeedRow({ project }: { project: ProjectView }) {
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1">
       <p className="text-fg">
         {seed === null ? (
-          <>
-            None{" "}
-            <span className="text-fg-subtle">
-              · each camera starts from its own images
-            </span>
-          </>
+          "None"
         ) : (
           <>
             From {sourceKind(seed)}{" "}
@@ -147,15 +142,18 @@ export function SeedRow({ project }: { project: ProjectView }) {
           <span className="text-xs">{error}</span>
         </Callout>
       )}
-      <p className="text-[11px] text-fg-subtle">
-        A starting value: the run still estimates everything from its own images; only a
-        tilted (Scheimpflug) sensor is held near the seeded tilt.{" "}
+      <p className="flex items-center gap-1 text-[11px]">
         <Link
           className="text-signal underline-offset-2 hover:underline"
           to={deviceSeedPath(project)}
         >
           Seed from the device or its type
         </Link>
+        <InfoHint label="About the seed">
+          A starting value: with no seed each camera starts from its own images. The run
+          still estimates everything from its own images; only a tilted (Scheimpflug)
+          sensor is held near the seeded tilt.
+        </InfoHint>
       </p>
     </div>
   );

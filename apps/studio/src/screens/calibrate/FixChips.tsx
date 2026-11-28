@@ -1,4 +1,5 @@
-import { Field, ToggleChip, cn } from "@vitavision/ui";
+import { Field, IconButton, InfoHint, ToggleChip, cn } from "@vitavision/ui";
+import { RotateCcw } from "lucide-react";
 import {
   defaultFixed,
   fixedNames,
@@ -25,10 +26,11 @@ function sameNames(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((n) => b.includes(n));
 }
 
-/** A camera's whole fix mask as rows of chips, one row per slot that has
- * parameters: pressed is held fixed, released is estimated. A list left
- * out means "the model's default", which the chips show as it applies and
- * the first press makes explicit. */
+/** A camera's whole fix mask as one row per slot that has parameters, the
+ * slot's name on the left and its chips beside it: pressed is held fixed,
+ * released is estimated. A list left out means "the model's default",
+ * which the chips show as it applies and the first press makes explicit.
+ * What a row's state means is in the hint beside its name. */
 export function FixMask({
   model,
   slots,
@@ -51,8 +53,7 @@ export function FixMask({
     onChange(copy);
   };
   return (
-    <div role="group" aria-label="Fixed parameters" className="flex flex-col gap-3">
-      <p className="text-xs font-medium text-fg">Fixed in the solve</p>
+    <div role="group" aria-label="Fixed parameters" className="flex flex-col gap-1.5">
       {slots.map(({ slot, choices }) => {
         const fixed = effective(value[slot], slot, model);
         const was = effective(baseline[slot], slot, model);
@@ -68,23 +69,26 @@ export function FixMask({
           >
             <Field
               as="group"
+              layout="side"
               label={SLOT_LABEL[slot]}
-              annotation={isDefault ? "model default" : "explicit"}
-              description={
-                changed ? (
-                  <span className="flex items-center gap-2 text-[11px]">
-                    <span className="inline-flex items-center gap-1 font-medium text-signal">
-                      <span aria-hidden className="size-1.5 rounded-full bg-signal" />
-                      changed
-                    </span>
-                    <span className="truncate text-fg-muted">
-                      was{" "}
-                      <span className="font-mono">
-                        {was.length > 0 ? was.join(" ") : "none"}
-                      </span>
-                    </span>
-                  </span>
-                ) : undefined
+              annotation={
+                <span className="inline-flex items-center gap-1">
+                  {changed && (
+                    <span
+                      role="img"
+                      aria-label="changed"
+                      className="size-1.5 rounded-full bg-signal"
+                    />
+                  )}
+                  <InfoHint label={`About ${SLOT_LABEL[slot]}`}>
+                    Pressed parameters are held fixed in the solve, released ones are
+                    estimated.{" "}
+                    {isDefault
+                      ? "Left to the model's default; the first press makes the list explicit."
+                      : "Set explicitly."}
+                    {changed && ` Was: ${was.length > 0 ? was.join(" ") : "none"}.`}
+                  </InfoHint>
+                </span>
               }
             >
               <div className="flex flex-wrap items-center gap-1.5">
@@ -106,14 +110,13 @@ export function FixMask({
                   </ToggleChip>
                 ))}
                 {!isDefault && (
-                  <button
-                    type="button"
+                  <IconButton
+                    label="Use model default"
+                    icon={<RotateCcw />}
+                    size="sm"
                     disabled={disabled}
                     onClick={() => set(slot, undefined)}
-                    className="ml-1 rounded-control px-1 py-0.5 text-[11px] font-medium text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-signal disabled:opacity-50"
-                  >
-                    Use model default
-                  </button>
+                  />
                 )}
               </div>
             </Field>

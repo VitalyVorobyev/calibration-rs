@@ -58,13 +58,11 @@ describe.each(Object.entries(FORMS))("curateConfig for %s", (_name, form) => {
     }
   });
 
-  it("puts the other fields last and folded", () => {
+  it("puts the other fields last", () => {
     const groups = ui.groups ?? [];
     const other = groups.find((g) => g.id === "other");
     if (other) {
       expect(groups[groups.length - 1]).toBe(other);
-      expect(other.collapsible).toBe(true);
-      expect(other.defaultOpen).toBe(false);
     }
     expect(groups.every((g) => g.fields.length > 0)).toBe(true);
   });

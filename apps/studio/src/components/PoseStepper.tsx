@@ -1,4 +1,5 @@
-import { Button, Input } from "@vitavision/ui";
+import { IconButton, Input, Tooltip } from "@vitavision/ui";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef, useState } from "react";
 
 interface PoseStepperProps {
@@ -80,50 +81,45 @@ export function PoseStepper({
     idx >= 0 ? `${idx + 1}/${poseValues.length}` : `?/${poseValues.length}`;
 
   return (
-    <div className="flex items-center gap-1">
-      <span className="font-mono text-[11px] text-fg-muted">{label}</span>
-      <Button
-        variant="ghost"
+    <div className="flex items-center gap-0.5">
+      <IconButton
+        label={`previous ${label}`}
+        icon={<ChevronLeft />}
         size="sm"
         onClick={() => stepBy(-1)}
-        aria-label={`previous ${label}`}
-        className="w-7 px-0 font-mono"
-        title={`previous ${label}`}
-      >
-        ◀
-      </Button>
-      <Input
-        ref={inputRef}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => {
-          setFocused(false);
-          commit();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            commit();
-            inputRef.current?.blur();
-          } else if (e.key === "Escape") {
-            setDraft(String(selectedPose));
-            inputRef.current?.blur();
-          }
-        }}
-        inputMode="numeric"
-        className="h-7 w-14 px-1 text-center font-mono text-xs tabular-nums"
-        aria-label={`${label} value`}
       />
-      <Button
-        variant="ghost"
+      <Tooltip content={`Target ${label}`}>
+        <span className="inline-flex">
+          <Input
+            ref={inputRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false);
+              commit();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                commit();
+                inputRef.current?.blur();
+              } else if (e.key === "Escape") {
+                setDraft(String(selectedPose));
+                inputRef.current?.blur();
+              }
+            }}
+            inputMode="numeric"
+            className="h-7 w-14 px-1 text-center font-mono text-xs tabular-nums"
+            aria-label={`${label} value`}
+          />
+        </span>
+      </Tooltip>
+      <IconButton
+        label={`next ${label}`}
+        icon={<ChevronRight />}
         size="sm"
         onClick={() => stepBy(+1)}
-        aria-label={`next ${label}`}
-        className="w-7 px-0 font-mono"
-        title={`next ${label}`}
-      >
-        ▶
-      </Button>
+      />
       <span
         className="font-mono text-[10px] tabular-nums text-fg-muted"
         title={`${idx + 1} of ${poseValues.length} poses`}

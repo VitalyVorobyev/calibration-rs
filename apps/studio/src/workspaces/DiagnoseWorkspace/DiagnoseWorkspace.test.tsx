@@ -18,6 +18,7 @@
  * the frame's residual statistics.
  */
 import { cleanup, render, screen } from "@testing-library/react";
+import { TooltipProvider } from "@vitavision/ui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setTransport } from "../../api";
 import { createMockTransport } from "../../api/transport/mock";
@@ -81,7 +82,11 @@ const RUN = { dir: "/fake", id: "run-001" };
 
 describe("DiagnoseWorkspace", () => {
   it("renders the empty state when no export is loaded", () => {
-    render(<DiagnoseWorkspace />);
+    render(
+      <TooltipProvider>
+        <DiagnoseWorkspace />
+      </TooltipProvider>,
+    );
     expect(screen.getByText(/Open a project/)).toBeTruthy();
   });
 
@@ -95,7 +100,11 @@ describe("DiagnoseWorkspace", () => {
       .showRun(RUN, { export: TARGET_MANIFEST_EXPORT, image_root: "/fake/export/dir" });
     expect(useStore.getState().loadError).toBeNull();
 
-    const { container } = render(<DiagnoseWorkspace />);
+    const { container } = render(
+      <TooltipProvider>
+        <DiagnoseWorkspace />
+      </TooltipProvider>,
+    );
     expect(
       container.querySelector('[role="group"][aria-label="Frame viewer"]'),
     ).toBeTruthy();
@@ -115,7 +124,11 @@ describe("DiagnoseWorkspace", () => {
       { pose: 0, camera: 0, label: "pose 0 · cam 0", abs_path: null },
     ]);
 
-    const { container } = render(<DiagnoseWorkspace />);
+    const { container } = render(
+      <TooltipProvider>
+        <DiagnoseWorkspace />
+      </TooltipProvider>,
+    );
     expect(screen.getByText(/This export has no image list/)).toBeTruthy();
     expect(container.querySelector('[aria-label="Frame viewer"]')).toBeNull();
     // The frame's residual legend is still there, with the back end's
@@ -132,7 +145,11 @@ describe("DiagnoseWorkspace", () => {
       .showRun(RUN, { export: LASER_MANIFEST_EXPORT, image_root: "/fake/export/dir" });
     expect(useStore.getState().loadError).toBeNull();
 
-    const { container } = render(<DiagnoseWorkspace />);
+    const { container } = render(
+      <TooltipProvider>
+        <DiagnoseWorkspace />
+      </TooltipProvider>,
+    );
     expect(
       container.querySelector('[role="group"][aria-label="Frame viewer"]'),
     ).toBeTruthy();

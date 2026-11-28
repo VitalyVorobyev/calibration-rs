@@ -6,6 +6,7 @@
  * layers. What each map says of itself comes in as props; nothing here
  * knows which map it draws. */
 import { ColormapLegend, colormapRgb } from "@vitavision/charts";
+import { InfoHint } from "@vitavision/ui";
 import {
   ContourLayer,
   HeatmapLayer,
@@ -390,8 +391,11 @@ export function MapViewer({
 
       <div className="flex flex-col gap-0.5 text-xs text-fg-muted">
         <p className="font-mono">{provenance}</p>
-        {statement && <p className="text-fg">{statement}</p>}
-        {children}
+        {/* The caveats are a hint at the end of the finding, not paragraphs. */}
+        <p className="flex items-center gap-1.5 text-fg">
+          {statement}
+          {children && <InfoHint label="About this map">{children}</InfoHint>}
+        </p>
       </div>
     </div>
   );

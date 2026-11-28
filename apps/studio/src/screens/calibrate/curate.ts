@@ -7,7 +7,8 @@
  * `camera_overrides`), a robust loss is a field named `…_loss`, the solver
  * is `solver`, a stage's settings sit under `…_init`, and the switches that
  * free or fix an estimate are `refine_…` and `fix…`. Seven topologies, one
- * rule; a field no rule names lands in "All other fields". */
+ * rule; a field no rule names lands in "All other fields". The groups are
+ * the settings sheet's tabs' content (`sheet.ts` sorts them). */
 import {
   fieldsAt,
   getAtPath,
@@ -31,6 +32,12 @@ interface Claims {
 }
 
 const join = (path: string, key: string) => (path === "" ? key : `${path}.${key}`);
+
+const SOLVER_LABELS: Record<string, string> = { max_iters: "Max iterations" };
+
+function humanKey(key: string): string {
+  return capitalised(key.replace(/_/g, " "));
+}
 
 function capitalised(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -61,22 +68,36 @@ export function curateConfig(schema: JsonSchema, value: unknown): UiSchema {
         claims.camera.push(`${p}.model`);
         fields[`${p}.model`] = {
           label: path === "" ? "Camera model" : `${pathLabel(path, 1)} camera model`,
+          span: 2,
         };
         cameraModelUi(p, fields);
         if (shape.fields.some((f) => f.key === "fix")) {
           claims.fix.push(`${p}.fix`);
-          fields[`${p}.fix`] = { label: "Fixed parameters" };
+          fields[`${p}.fix`] = { label: "Fixed parameters", span: 2 };
         }
       } else if (key === "camera_overrides") {
         claims.camera.push(p);
-        fields[p] = { label: "Per-camera overrides" };
+        fields[p] = { label: "Per-camera overrides", span: 2 };
         cameraModelUi(`${p}.*`, fields);
       } else if (key.endsWith("_loss")) {
         claims.loss.push(p);
-        fields[p] = { label: capitalised(pathLabel(p)), enumLabels: LOSS_LABELS };
+        // The kind's words say what it is; its line of prose is dropped.
+        fields[p] = {
+          label: capitalised(pathLabel(p)),
+          enumLabels: LOSS_LABELS,
+          descriptionAs: "none",
+        };
       } else if (key === "solver") {
+        // Its few numbers read as one setting: a single row.
         claims.solver.push(p);
-        fields[p] = { label: capitalised(pathLabel(p)) };
+        fields[p] = { label: capitalised(pathLabel(p)), inline: true };
+        if (isObject) {
+          for (const child of shape.fields) {
+            fields[`${p}.${child.key}`] = {
+              label: SOLVER_LABELS[child.key] ?? humanKey(child.key),
+            };
+          }
+        }
       } else if (key === "manual_init") {
         claims.init.push(p);
         fields[p] = { label: capitalised(pathLabel(p)) };
@@ -102,15 +123,9 @@ export function curateConfig(schema: JsonSchema, value: unknown): UiSchema {
     { id: "camera", title: "Camera", fields: claims.camera },
     { id: "fix", title: "Fix and free", fields: claims.fix },
     { id: "loss", title: "Robust loss", fields: claims.loss },
-    { id: "solver", title: "Solver and iterations", fields: claims.solver },
+    { id: "solver", title: "Solver", fields: claims.solver },
     { id: "init", title: "Initialization", fields: claims.init },
-    {
-      id: "other",
-      title: "All other fields",
-      fields: claims.other,
-      collapsible: true,
-      defaultOpen: false,
-    },
+    { id: "other", title: "All other fields", fields: claims.other },
   ].filter((g) => g.fields.length > 0);
   return { groups, fields };
 }
@@ -122,6 +137,7 @@ function cameraModelUi(base: string, fields: Record<string, FieldUi>): void {
     fields[`${base}.model.${slot}`] = {
       label: capitalised(slot),
       enumLabels: KIND_LABELS,
+      descriptionAs: "none",
     };
   }
 }

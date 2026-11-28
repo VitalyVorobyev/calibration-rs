@@ -24,7 +24,7 @@ function build(source: MapSource, c: Context): MapDescription {
     provenance: `${c.run} · camera ${c.camera} · projection σ · ${gridText(source.grid)}`,
     statement: sigmaStatement(source),
     children: (
-      <p>
+      <p className="max-w-sm">
         The major-axis standard deviation of where a ray lands, from the camera parameters
         alone; the lens layer of the distortion map has none of its own.
       </p>

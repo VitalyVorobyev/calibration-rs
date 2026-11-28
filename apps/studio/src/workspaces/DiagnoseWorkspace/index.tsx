@@ -1,4 +1,5 @@
-import { ErrorBox, ToggleChip } from "@vitavision/ui";
+import { ErrorBox } from "@vitavision/ui";
+import { Columns2, Link2, Zap } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { CompareViewer, type CompareViewerHandle } from "../../components/CompareViewer";
 import {
@@ -8,7 +9,11 @@ import {
 } from "../../components/FrameCanvas";
 import { NoImageList } from "../../components/NoImageList";
 import { PoseCameraStepper } from "../../components/PoseCameraStepper";
-import { ToolbarGroup, ViewerToolbar } from "../../components/ViewerToolbar";
+import {
+  LayerToggles,
+  ToolbarGroup,
+  ViewerToolbar,
+} from "../../components/ViewerToolbar";
 import { ZoomControls } from "../../components/ZoomControls";
 import { useImageData } from "../../hooks/useImageData";
 import { useKeyboardNav } from "../../hooks/useKeyboardNav";
@@ -207,39 +212,36 @@ export function DiagnoseWorkspace() {
           </ToolbarGroup>
         )}
         {data && (
-          <ToolbarGroup label="Layers">
-            <ToggleChip
-              checked={compare}
-              onCheckedChange={(next) => {
-                if (next) setLaserView(false);
-                setCompare(next);
-              }}
-              title="Toggle compare mode"
-            >
-              Compare
-            </ToggleChip>
-            {hasLaser && (
-              <ToggleChip
-                checked={laserView}
-                onCheckedChange={(next) => {
+          <LayerToggles
+            label="Layers"
+            layers={[
+              {
+                label: "Compare (two frames side by side)",
+                icon: <Columns2 />,
+                checked: compare,
+                onChange: (next) => {
+                  if (next) setLaserView(false);
+                  setCompare(next);
+                },
+              },
+              hasLaser && {
+                label: "Laser frame (point-to-plane residuals)",
+                icon: <Zap />,
+                checked: laserView,
+                onChange: (next) => {
                   if (next) setCompare(false);
                   setLaserView(next);
-                }}
-                title="Show the laser frame with point-to-plane residuals"
-              >
-                Laser
-              </ToggleChip>
-            )}
-            {compare && (
-              <ToggleChip
-                checked={linked}
-                onCheckedChange={setLinked}
-                title="Toggle linked viewport (L)"
-              >
-                Linked
-              </ToggleChip>
-            )}
-          </ToolbarGroup>
+                },
+              },
+              compare && {
+                label: "Linked viewport",
+                icon: <Link2 />,
+                checked: linked,
+                onChange: setLinked,
+                shortcut: "L",
+              },
+            ]}
+          />
         )}
         {data && typeof data.mean_reproj_error === "number" && (
           <span className="ml-auto font-mono text-xs text-fg-muted">

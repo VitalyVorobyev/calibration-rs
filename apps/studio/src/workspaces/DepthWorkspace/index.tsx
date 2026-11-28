@@ -1,17 +1,16 @@
 import { api, StudioError } from "../../api";
-import {
-  Button,
-  Empty,
-  ErrorBox,
-  SegmentedControl,
-  Select,
-  ToggleChip,
-} from "@vitavision/ui";
+import { Button, Empty, ErrorBox, SegmentedControl } from "@vitavision/ui";
+import { Network } from "lucide-react";
 import type { StageView } from "@vitavision/stage2d";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { NoImageList } from "../../components/NoImageList";
 import { PoseStepper } from "../../components/PoseStepper";
-import { ToolbarGroup, ViewerToolbar } from "../../components/ViewerToolbar";
+import {
+  LayerToggles,
+  ToolbarGroup,
+  ToolbarSelect,
+  ViewerToolbar,
+} from "../../components/ViewerToolbar";
 import { useStore } from "../../store";
 import { DepthStage } from "./DepthStage";
 import { loadDisparityView, type DisparityView } from "./depthView";
@@ -204,52 +203,51 @@ export function DepthWorkspace() {
               ["right", cameraB, "B"],
             ] as const
           ).map(([name, value, which]) => (
-            <div key={name} className="flex items-center gap-1.5">
-              <span className="font-mono text-[11px] text-fg-muted">{name}</span>
-              <Select
-                aria-label={name}
-                className="h-7 w-16 font-mono text-xs"
-                value={String(value)}
-                options={cameraValues.map((i) => ({
-                  value: String(i),
-                  label: String(i),
-                }))}
-                onValueChange={(v) => setCamera(Number(v), which)}
-              />
-            </div>
+            <ToolbarSelect
+              key={name}
+              label={`${name[0]!.toUpperCase()}${name.slice(1)} camera`}
+              className="h-7 w-36 font-mono text-xs"
+              value={String(value)}
+              options={cameraValues.map((i) => ({
+                value: String(i),
+                label: `${name} · cam ${i}`,
+              }))}
+              onValueChange={(v) => setCamera(Number(v), which)}
+            />
           ))}
         </ToolbarGroup>
         <ToolbarGroup label="Matching">
-          <ToggleChip
-            checked={semiGlobal}
-            onCheckedChange={setSemiGlobal}
-            title="Semi-global aggregation: fills low-texture regions"
-          >
-            SGM
-          </ToggleChip>
-          <div className="flex items-center gap-1.5">
-            <span className="font-mono text-[11px] text-fg-muted">downscale</span>
-            <Select
-              aria-label="Downscale"
-              className="h-7 w-24 font-mono text-xs"
-              value={String(downscale)}
-              options={DOWNSCALES.map((d) => ({
-                value: String(d),
-                label: downscaleLabel(d),
-              }))}
-              onValueChange={(v) => setDownscale(Number(v))}
-            />
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="font-mono text-[11px] text-fg-muted">block</span>
-            <Select
-              aria-label="Block size"
-              className="h-7 w-16 font-mono text-xs"
-              value={String(blockSize)}
-              options={BLOCK_SIZES.map((b) => ({ value: String(b), label: String(b) }))}
-              onValueChange={(v) => setBlockSize(Number(v))}
-            />
-          </div>
+          <LayerToggles
+            label="Matching options"
+            layers={[
+              {
+                label: "Semi-global matching (fills low-texture regions)",
+                icon: <Network />,
+                checked: semiGlobal,
+                onChange: setSemiGlobal,
+              },
+            ]}
+          />
+          <ToolbarSelect
+            label="Downscale before matching"
+            className="h-7 w-36 font-mono text-xs"
+            value={String(downscale)}
+            options={DOWNSCALES.map((d) => ({
+              value: String(d),
+              label: downscaleLabel(d),
+            }))}
+            onValueChange={(v) => setDownscale(Number(v))}
+          />
+          <ToolbarSelect
+            label="Block size"
+            className="h-7 w-28 font-mono text-xs"
+            value={String(blockSize)}
+            options={BLOCK_SIZES.map((b) => ({
+              value: String(b),
+              label: `block ${b}`,
+            }))}
+            onValueChange={(v) => setBlockSize(Number(v))}
+          />
           <Button
             variant="primary"
             size="sm"
@@ -261,7 +259,7 @@ export function DepthWorkspace() {
           </Button>
         </ToolbarGroup>
         {result && (
-          <ToolbarGroup label="View">
+          <ToolbarGroup label="View" tip>
             <SegmentedControl
               aria-label="View"
               value={viewMode}

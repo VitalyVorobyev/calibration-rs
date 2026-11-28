@@ -1,5 +1,5 @@
-import { Button, DropdownMenu, MenuCheckboxItem, Select } from "@vitavision/ui";
-import { ToolbarGroup } from "../../../components/ViewerToolbar";
+import { Button, DropdownMenu, MenuCheckboxItem } from "@vitavision/ui";
+import { ToolbarGroup, ToolbarSelect } from "../../../components/ViewerToolbar";
 import type { ViewScope } from "../residualModel";
 
 /** Which views a residual map is over: all, the selected one, or a chosen
@@ -25,8 +25,8 @@ export function ViewsControl({
     });
   return (
     <ToolbarGroup label="Views">
-      <Select
-        aria-label="Views"
+      <ToolbarSelect
+        label="Views"
         value={scope.kind}
         onValueChange={(v) => {
           if (v === "all") onScope({ kind: "all" });
@@ -43,7 +43,7 @@ export function ViewsControl({
           },
           { value: "subset", label: "Chosen views" },
         ]}
-        className="w-36"
+        className="h-7 w-32 text-xs"
       />
       {scope.kind === "subset" && (
         <DropdownMenu

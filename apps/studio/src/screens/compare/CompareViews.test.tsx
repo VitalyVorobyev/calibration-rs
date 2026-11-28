@@ -59,7 +59,7 @@ describe("projection difference", () => {
     ).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Rotation" })).toBeTruthy();
     // The fitted channel's switch uses the map's own words.
-    expect(screen.getByRole("switch", { name: "Fade extrapolated" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Fade extrapolated/ })).toBeTruthy();
   });
 
   it("says there is nothing to draw when the projections agree to rounding error", async () => {

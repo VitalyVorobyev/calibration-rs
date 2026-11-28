@@ -297,6 +297,13 @@ The package rule is AGENTS.md §12. What is the app's own:
 - Theme: system / light / dark under `localStorage` `calib-theme`; the inline
   script in `index.html` paints `.dark` before the first frame, and
   `main.tsx` wraps the app in `TooltipProvider`.
+- Density: toolbars and settings are compact. Toolbars (`components/ViewerToolbar.tsx`)
+  use icon buttons and icon toggle groups (`IconButton`, `LayerToggles`) named by
+  their tooltips, a `ToolbarSelect` for a choice with many values, and no caption
+  text beside a control; a label that needs words is a tooltip. Prose hints go into
+  `InfoHint`s and tooltips, never into a permanent line under a field. A settings
+  form puts its labels at the side (`labelPlacement="side"`), two columns when it
+  has the room; the Calibrate sheet (`screens/calibrate/sheet.ts`) is the model.
 - `components/FrameCanvas.tsx` draws overlays as batched SVG layers (one
   `<path>` per colour, never one element per feature), in the detectors'
   coordinates (the centre of pixel *i* is at *i*).

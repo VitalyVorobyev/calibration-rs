@@ -19,11 +19,17 @@
 
 /* A number field of a schema form holds a short number: it takes the width of
    its content class (the label and its hint stay together over it), not of the
-   column. The form has no width option, so the rule is here. */
-[data-columns] label:has(> input[type="number"]) {
+   column. The form has no width option, so the rule is here. With the labels
+   at the side the row keeps its label column and the input stops at a few
+   digits' width instead. */
+[data-columns]:not([data-label-placement="side"]) label:has(> input[type="number"]) {
   width: 14rem;
   max-width: 100%;
   align-self: flex-start;
+}
+
+[data-label-placement="side"] label > input[type="number"] {
+  max-width: 9rem;
 }
 
 @layer base {
