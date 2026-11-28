@@ -1,23 +1,11 @@
-import {
-  Badge,
-  Button,
-  DropdownMenu,
-  HighlightedText,
-  MenuItem,
-  MenuSeparator,
-  Table,
-  toast,
-  type Column,
-} from "@vitavision/ui";
-import { MoreHorizontal, Star } from "lucide-react";
+import { Badge, HighlightedText, Table, type Column } from "@vitavision/ui";
+import { Star } from "lucide-react";
 import { useMemo } from "react";
-import { api } from "../../api";
 import { useElementWidth } from "../../hooks/useElementWidth";
 import { fixed, formatCount } from "../../lib/format";
 import { exportKindLabel } from "../../store/exportKind";
-import { useProject } from "../../project/projectStore";
-import { useReadOnly } from "../../session/jobs";
 import { dateOf, querySpans, relativeToRoots, type ProjectRow } from "./libraryModel";
+import { RowActions } from "./RowActions";
 import { rowDetails, visibleColumns } from "./tableColumns";
 import { VerdictBadge } from "./VerdictMark";
 
@@ -45,14 +33,13 @@ export function ProjectTable({
   onOpen: (row: ProjectRow) => void;
   onCalibrate: (row: ProjectRow) => void;
 }) {
-  const readOnly = useReadOnly();
   const [ref, width] = useElementWidth<HTMLDivElement>();
   const columns = useMemo(() => {
     const keep = visibleColumns(width);
-    return projectColumns({ query, roots, readOnly, onOpen, onCalibrate }).filter((c) =>
+    return projectColumns({ query, roots, onOpen, onCalibrate }).filter((c) =>
       keep.has(c.key),
     );
-  }, [query, roots, readOnly, onOpen, onCalibrate, width]);
+  }, [query, roots, onOpen, onCalibrate, width]);
 
   return (
     <div ref={ref}>
@@ -80,7 +67,6 @@ export function ProjectTable({
 interface ColumnContext {
   query: string;
   roots: readonly string[];
-  readOnly: boolean;
   onOpen: (row: ProjectRow) => void;
   onCalibrate: (row: ProjectRow) => void;
 }
@@ -88,7 +74,6 @@ interface ColumnContext {
 function projectColumns({
   query,
   roots,
-  readOnly,
   onOpen,
   onCalibrate,
 }: ColumnContext): Column<ProjectRow>[] {
@@ -188,51 +173,7 @@ function projectColumns({
       key: "actions",
       header: <span className="sr-only">Actions</span>,
       width: "7.5rem",
-      cell: (r) => (
-        <span
-          className="flex items-center justify-end gap-1"
-          // The row's own click selects; these are not it.
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <Button size="sm" variant="secondary" onClick={() => onOpen(r)}>
-            Open
-          </Button>
-          <DropdownMenu
-            align="end"
-            trigger={
-              <Button size="sm" variant="ghost" aria-label={`More for ${r.entry.name}`}>
-                <MoreHorizontal aria-hidden className="size-4" />
-              </Button>
-            }
-          >
-            <MenuItem onSelect={() => onOpen(r)}>Open</MenuItem>
-            <MenuItem onSelect={() => onCalibrate(r)}>Open in Calibrate</MenuItem>
-            <MenuSeparator />
-            <MenuItem
-              onSelect={() => {
-                void navigator.clipboard
-                  ?.writeText(r.entry.dir)
-                  .then(() =>
-                    toast({ title: "Folder copied", description: r.entry.dir }),
-                  );
-              }}
-            >
-              Copy folder path
-            </MenuItem>
-            <MenuItem
-              disabled={readOnly}
-              onSelect={() => {
-                void api
-                  .forgetRecent({ dir: r.entry.dir })
-                  .then(() => useProject.getState().refreshRecent());
-              }}
-            >
-              Remove from recent
-            </MenuItem>
-          </DropdownMenu>
-        </span>
-      ),
+      cell: (r) => <RowActions row={r} onOpen={onOpen} onCalibrate={onCalibrate} />,
     },
   ];
 }

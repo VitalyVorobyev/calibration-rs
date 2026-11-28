@@ -6,7 +6,14 @@
 // with a configured token still requires it). Builds the debug server and the
 // frontend first when they are missing.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +41,18 @@ rmSync(base, { recursive: true, force: true });
 mkdirSync(base, { recursive: true });
 const library = join(base, "library");
 cpSync(join(app, "e2e", "fixtures", "library"), library, { recursive: true });
+// A Quick start sample already downloaded (no network in the specs): the
+// samples' folder holds a project named as `fetch_sample` names one.
+const sample = join(base, "state", "samples", "opencv_left");
+cpSync(join(library, "planar-demo"), sample, { recursive: true });
+const sampleFile = join(sample, "calibration-project.toml");
+writeFileSync(
+  sampleFile,
+  readFileSync(sampleFile, "utf8").replace(
+    'name = "planar-demo"',
+    'name = "OpenCV chessboard · one camera"',
+  ),
+);
 const tokenFile = join(base, "token");
 writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 });
 

@@ -23,7 +23,7 @@ export interface Commands {
   dataset_form: { args: T.DatasetFormArgs; reply: T.FormSchema };
   resolve_config: { args: T.ResolveConfigArgs; reply: T.ResolveConfigReply };
   config_patch: { args: T.ConfigPatchArgs; reply: T.ConfigPatch };
-  scan_library: { args: T.ScanLibraryArgs; reply: T.LibraryScan };
+  scan_library: { args: T.ScanLibraryArgs; reply: T.LibraryListing };
   open_project: { args: T.OpenProjectArgs; reply: T.ProjectView };
   create_project: { args: T.CreateProjectArgs; reply: T.ProjectView };
   save_project: { args: T.SaveProjectArgs; reply: T.ProjectView };
@@ -193,8 +193,8 @@ export function createClient(t: Transport, hub: JobHub) {
      * Every project under the root folders, with its runs; a folder or
      * project that cannot be read is listed as a failure, never an error.
      */
-    scanLibrary: (args: T.ScanLibraryArgs = {}): Promise<T.LibraryScan> =>
-      t.invoke("scan_library", args) as Promise<T.LibraryScan>,
+    scanLibrary: (args: T.ScanLibraryArgs = {}): Promise<T.LibraryListing> =>
+      t.invoke("scan_library", args) as Promise<T.LibraryListing>,
     /**
      * Open the project in `dir`: its definition, the resolved dataset and
      * configuration, the digests of its inputs and its runs. A version 1

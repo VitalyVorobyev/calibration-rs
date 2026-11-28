@@ -1856,7 +1856,7 @@ export interface StudioApiTypes {
   LaserlineStats?: LaserlineStats;
   LeftOutImage?: LeftOutImage;
   LeftOutRun?: LeftOutRun;
-  LibraryScan?: LibraryScan;
+  LibraryListing?: LibraryListing;
   ListDirArgs?: ListDirArgs;
   ListJobsArgs?: ListJobsArgs;
   ListJobsReply?: ListJobsReply;
@@ -6451,13 +6451,22 @@ export interface LaserlineStats {
   per_view_reproj_errors: number[];
 }
 /**
- * What a scan found: the projects, and what it could not read.
+ * The library scan, and for each project that has one a preview image.
  */
-export interface LibraryScan {
+export interface LibraryListing {
   /**
    * The folders and projects that could not be read, sorted by path.
    */
   failures: ScanFailure[];
+  /**
+   * By project folder, the first image of the project's first view (its
+   * first camera's), absolute: what a card shows as the project's
+   * thumbnail. A project whose images cannot be listed, or lie outside
+   * the roots, has none.
+   */
+  previews?: {
+    [k: string]: string;
+  };
   /**
    * The projects, sorted by folder.
    */
@@ -7746,6 +7755,10 @@ export interface RunQualityArgs {
  */
 export interface SampleInfo {
   /**
+   * How many cameras it has.
+   */
+  cameras: number;
+  /**
    * What it holds: the workflow, the views, the target.
    */
   description: string;
@@ -7754,9 +7767,26 @@ export interface SampleInfo {
    */
   id: string;
   /**
+   * Whether it has laser images.
+   */
+  laser: boolean;
+  /**
    * Its licence (SPDX; `NOASSERTION` when the publisher states none).
    */
   licence: string;
+  /**
+   * Whether it comes with robot poses.
+   */
+  robot: boolean;
+  /**
+   * The target its views show: a card draws it before the images are
+   * downloaded.
+   */
+  target: TargetSpec;
+  /**
+   * A short name for a person; the id when the catalogue gives none.
+   */
+  title: string;
   /**
    * Its workflow.
    */

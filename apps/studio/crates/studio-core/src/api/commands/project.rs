@@ -4,6 +4,7 @@
 //! pairs into are `views`'s). A project is named by its folder in every command; the back
 //! end keeps nothing open between calls.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use schemars::JsonSchema;
@@ -26,8 +27,38 @@ use crate::scope::UserPath;
 #[serde(deny_unknown_fields)]
 pub struct ScanLibraryArgs {}
 
-pub fn scan_library(ctx: &Ctx, _: ScanLibraryArgs) -> Result<LibraryScan, StudioError> {
-    Ok(scan(&ctx.scope.roots(), &LibraryScanOptions::default()))
+/// The library scan, and for each project that has one a preview image.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LibraryListing {
+    /// What the library found.
+    #[serde(flatten)]
+    pub scan: LibraryScan,
+    /// By project folder, the first image of the project's first view (its
+    /// first camera's), absolute: what a card shows as the project's
+    /// thumbnail. A project whose images cannot be listed, or lie outside
+    /// the roots, has none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub previews: BTreeMap<String, String>,
+}
+
+pub fn scan_library(ctx: &Ctx, _: ScanLibraryArgs) -> Result<LibraryListing, StudioError> {
+    let scan = scan(&ctx.scope.roots(), &LibraryScanOptions::default());
+    let previews = scan
+        .projects
+        .iter()
+        .filter_map(|p| Some((slash(&p.dir), preview_of(ctx, &p.dir)?)))
+        .collect();
+    Ok(LibraryListing { scan, previews })
+}
+
+/// The first image of the first view of the project in `dir`, when its
+/// dataset pairs into views and the image is inside the roots.
+fn preview_of(ctx: &Ctx, dir: &Path) -> Option<String> {
+    let project = Project::open(dir).ok()?;
+    let paired = project.views().ok()?;
+    let first = paired.paths.first()?.iter().flatten().next()?;
+    ctx.scope.check(first).ok()?;
+    Some(slash(first))
 }
 
 /// An open project: its definition as on disk, what it resolves to, and its

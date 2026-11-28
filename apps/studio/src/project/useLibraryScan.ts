@@ -4,15 +4,15 @@
  * `project_changed` (`session/sync.ts`) so the next read is fresh. */
 import { useEffect } from "react";
 import { api } from "../api";
-import type { LibraryScan } from "../api/generated/types";
+import type { LibraryListing } from "../api/generated/types";
 import { useQuery, type Query } from "../session/query";
 import { useSession } from "../session/session";
 
-const scan = (): Promise<LibraryScan> => api.scanLibrary();
+const scan = (): Promise<LibraryListing> => api.scanLibrary();
 
 /** The scan; `rescanOnFocus` asks again when the window regains focus (a
  * project changed by another program shows without a click). */
-export function useLibraryScan(rescanOnFocus = false): Query<LibraryScan> {
+export function useLibraryScan(rescanOnFocus = false): Query<LibraryListing> {
   const ready = useSession((s) => s.status.kind === "ready");
   const query = useQuery("scan_library", {}, scan, ready);
   const { refetch } = query;

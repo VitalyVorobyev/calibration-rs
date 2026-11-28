@@ -21,6 +21,7 @@ test("lists the projects by device type and device, and searches them", async ({
   const errors = trackErrors(page);
   await openLoggedIn(page);
   await page.goto("/#/library");
+  await page.getByRole("button", { name: "Table view" }).click();
   const tree = page.getByRole("tree", { name: "Projects by device" });
   await expect(tree).toBeVisible();
   await expect(tree.getByRole("treeitem", { name: /Stereo-X1/ })).toBeVisible();
@@ -49,6 +50,7 @@ test("opens a project from the Library on Inspect, and one with no run on Calibr
 }) => {
   await openLoggedIn(page);
   await page.goto("/#/library");
+  await page.getByRole("button", { name: "Table view" }).click();
   const table = page.getByRole("table", { name: "Projects" });
   await table
     .getByRole("row", { name: /Bench calibration/ })
