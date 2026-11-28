@@ -4,6 +4,8 @@ import {
   distanceToPolyline,
   featureDots,
   ghostDistanceTone,
+  hoverMarker,
+  selectedMarkers,
   snapToFeature,
 } from "./epipolarGeometry";
 
@@ -48,10 +50,27 @@ describe("distanceToPolyline", () => {
 });
 
 describe("markers", () => {
-  it("draws every feature as a muted dot of the given size", () => {
-    expect(featureDots([feature(1, 1, 2)], 6)).toEqual([
-      { px: [1, 2], color: "var(--fg-muted)", dot: true, size: 6 },
+  it("draws every feature as a dot of the given radius in the feature colour", () => {
+    expect(featureDots([feature(1, 1, 2)], 4)).toEqual([
+      { px: [1, 2], color: "var(--stage-feature)", dot: true, size: 4 },
     ]);
+  });
+
+  it("marks a picked feature with a dot and a ring, a free pick with a cross", () => {
+    const picked = selectedMarkers([3, 4], 7);
+    expect(picked.map((m) => [m.dot ?? false, m.ring ?? false])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    expect(picked.every((m) => m.color === "var(--stage-selection)")).toBe(true);
+    const free = selectedMarkers([3, 4], null);
+    expect(free).toHaveLength(1);
+    expect(free[0]!.dot).toBeUndefined();
+    expect(free[0]!.ring).toBeUndefined();
+  });
+
+  it("rings the hovered feature", () => {
+    expect(hoverMarker([1, 2])).toMatchObject({ px: [1, 2], ring: true });
   });
 
   it("tones the epipolar residual", () => {

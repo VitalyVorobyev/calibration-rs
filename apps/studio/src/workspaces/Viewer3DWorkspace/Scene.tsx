@@ -3,8 +3,6 @@ import { Canvas } from "@react-three/fiber";
 import { GIZMO_LAYER } from "@vitavision/three";
 import { FrameAxes, useSceneColors } from "@vitavision/three-react";
 import { useMemo, type RefObject } from "react";
-import { Vector3 } from "three";
-import { cameraPositionInRig, iso3FromWire } from "../../lib/se3";
 import { useStore } from "../../store";
 import type { AnyExport, Iso3Wire, LaserPlaneWire, CameraWire } from "../../store/types";
 import type { TargetFeatureResidual } from "../../types";
@@ -12,6 +10,7 @@ import { CameraFrustum } from "./CameraFrustum";
 import { laserFanPose } from "./laserFanPose";
 import { LaserPlane } from "./LaserPlane";
 import { LaserTargetCuts } from "./LaserTargetCuts";
+import { sceneExtent, sceneScale, type SceneScale } from "./sceneScale";
 import { TargetBoard } from "./TargetBoard";
 
 interface SceneProps {
@@ -30,10 +29,6 @@ interface SceneProps {
   /** Where the active camera's DOM label goes (see `CameraFrustum`). */
   labelPortal: RefObject<HTMLElement | null>;
 }
-
-const FAR_DEPTH_M = 0.05; // 5 cm — long enough to read on the puzzle
-// 130×130 rig, short enough not to occlude
-// the target board on small workspaces.
 
 // Stable fallbacks for the optional export arrays. `data.cam_se3_rig ?? []`
 // would otherwise mint a fresh `[]` every render, changing the identity of
@@ -74,6 +69,8 @@ export function Scene({
     () => computeFit(camSe3Rig, rigSe3Target),
     [camSe3Rig, rigSe3Target],
   );
+  // Marker sizes follow the scene's extent, not a fixed length.
+  const scale = fit.scale;
 
   // Pre-bucket residuals by pose for the target board. Avoids a linear
   // scan per board, especially when "show all poses" is on.
@@ -114,8 +111,8 @@ export function Scene({
       camera={{
         position: fit.cameraPos,
         fov: 35,
-        near: 0.001,
-        far: 50,
+        near: scale.near,
+        far: scale.far,
       }}
       gl={{ antialias: true }}
       style={{ background: colors.background }}
@@ -131,7 +128,7 @@ export function Scene({
       <directionalLight position={[1, 2, 1]} intensity={0.4} />
 
       {/* Rig origin: X defect, Y normal, Z signal. */}
-      <FrameAxes size={0.05} />
+      <FrameAxes size={scale.axesSize} />
 
       {cameras
         .map((camera, id) => ({ camera, id }))
@@ -147,7 +144,7 @@ export function Scene({
               camSe3Rig={pose}
               imageWidth={dims.width}
               imageHeight={dims.height}
-              farDepth={FAR_DEPTH_M}
+              farDepth={scale.frustumDepth}
               color={id === cameraA ? colors.signal : colors.muted}
               active={id === cameraA}
               onSelect={() => setCamera(id, "A")}
@@ -198,8 +195,8 @@ export function Scene({
         makeDefault
         enableDamping
         dampingFactor={0.08}
-        minDistance={0.05}
-        maxDistance={20}
+        minDistance={scale.minDistance}
+        maxDistance={scale.maxDistance}
       />
     </Canvas>
   );
@@ -208,45 +205,23 @@ export function Scene({
 interface FitResult {
   cameraPos: [number, number, number];
   target: [number, number, number];
+  scale: SceneScale;
 }
 
 /** Compute an OrbitControls target + camera position that frames the
- * rig + visible target boards. Falls back to a sensible default when
- * no rig data is available. */
-function computeFit(
-  camSe3Rig: {
-    rotation: [number, number, number, number];
-    translation: [number, number, number];
-  }[],
-  rigSe3Target: {
-    rotation: [number, number, number, number];
-    translation: [number, number, number];
-  }[],
-): FitResult {
-  const points: Vector3[] = [new Vector3(0, 0, 0)]; // rig origin
-  for (const c of camSe3Rig) {
-    const [x, y, z] = cameraPositionInRig(c);
-    points.push(new Vector3(x, y, z));
+ * rig + target boards, and the marker scale of that extent. Falls back to
+ * a sensible default when no rig data is available. */
+function computeFit(camSe3Rig: Iso3Wire[], rigSe3Target: Iso3Wire[]): FitResult {
+  const { center, radius } = sceneExtent(camSe3Rig, rigSe3Target);
+  const scale = sceneScale(radius);
+  if (camSe3Rig.length + rigSe3Target.length === 0) {
+    return { cameraPos: [0.5, 0.4, 0.5], target: [0, 0, 0], scale };
   }
-  for (const t of rigSe3Target) {
-    const m = iso3FromWire(t);
-    points.push(new Vector3().setFromMatrixPosition(m));
-  }
-  if (points.length <= 1) {
-    return { cameraPos: [0.5, 0.4, 0.5], target: [0, 0, 0] };
-  }
-  const center = new Vector3();
-  for (const p of points) center.add(p);
-  center.divideScalar(points.length);
-  let radius = 0;
-  for (const p of points) {
-    radius = Math.max(radius, p.distanceTo(center));
-  }
-  // Place the camera one radius back along an isometric-ish vector.
-  const offset = new Vector3(1, 0.7, 1).normalize().multiplyScalar(radius * 3);
-  const camPos = center.clone().add(offset);
+  // Place the camera three radii back along an isometric-ish vector.
+  const k = (Math.max(radius, scale.frustumDepth) * 3) / Math.hypot(1, 0.7, 1);
   return {
-    cameraPos: [camPos.x, camPos.y, camPos.z],
-    target: [center.x, center.y, center.z],
+    cameraPos: [center[0] + k, center[1] + k * 0.7, center[2] + k],
+    target: center,
+    scale,
   };
 }

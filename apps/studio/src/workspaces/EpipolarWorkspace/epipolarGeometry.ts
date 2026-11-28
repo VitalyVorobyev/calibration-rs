@@ -45,17 +45,47 @@ function distanceToSegment(p: Px, a: Px, b: Px): number {
   return Math.hypot(p[0] - (a[0] + t * abx), p[1] - (a[1] + t * aby));
 }
 
-/** Every feature as a quiet dot of `size` px. */
+/** The overlay role colours of `@vitavision/stage2d`: one set for both
+ * themes, because images sit on a dark ground in both. */
+export const FEATURE_COLOR = "var(--stage-feature)";
+export const SELECTED_COLOR = "var(--stage-selection)";
+export const HOVER_COLOR = "var(--stage-label)";
+
+/** Screen radius (px) of a detected feature's dot, of the lighter tie-point
+ * dots, and of the selected feature's dot and ring. */
+export const FEATURE_RADIUS_PX = 4;
+export const TIE_RADIUS_PX = 2.5;
+export const SELECTED_DOT_PX = 4;
+export const SELECTED_RING_PX = 9;
+export const HOVER_RING_PX = 8;
+
+/** Every feature as a dot of `size` screen px radius. */
 export function featureDots(
   residuals: readonly TargetFeatureResidual[],
   size: number,
 ): OverlayPoint[] {
   return residuals.map((r) => ({
     px: r.observed_px,
-    color: "var(--fg-muted)",
+    color: FEATURE_COLOR,
     dot: true,
     size,
   }));
+}
+
+/** The picked feature, in either pane: a dot in the selection colour with
+ * a ring around it. A free pixel pick (no feature) is a crosshair. */
+export function selectedMarkers(px: Px, feature: number | null): OverlayPoint[] {
+  return feature === null
+    ? [{ px, color: SELECTED_COLOR, size: 8 }]
+    : [
+        { px, color: SELECTED_COLOR, dot: true, size: SELECTED_DOT_PX },
+        { px, color: SELECTED_COLOR, ring: true, size: SELECTED_RING_PX },
+      ];
+}
+
+/** The feature under the pointer: a light ring, in both panes. */
+export function hoverMarker(px: Px): OverlayPoint {
+  return { px, color: HOVER_COLOR, ring: true, size: HOVER_RING_PX };
 }
 
 /** The design token an epipolar residual is drawn in: on the line under

@@ -21,6 +21,21 @@ const TONE_CLASS: Record<GhostTone, string> = {
   defect: "text-defect",
 };
 
+/** The picked feature's marker as the panes draw it (a dot in a ring in the
+ * selection colour, on its halo), so the strip and the panes read as one. */
+function PickedSwatch() {
+  return (
+    <svg width="18" height="18" viewBox="-9 -9 18 18" aria-hidden="true">
+      <g fill="none" stroke="var(--stage-halo)" strokeWidth="4.6">
+        <circle r="4" />
+        <circle r="7" />
+      </g>
+      <circle r="4" fill="var(--stage-selection)" />
+      <circle r="7" fill="none" stroke="var(--stage-selection)" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
 /** Camera B's pose relative to camera A, and the picked feature's
  * epipolar residual. */
 export function RelativePoseStrip({
@@ -57,18 +72,24 @@ export function RelativePoseStrip({
         </span>
       </span>
       {pickedFeature != null && (
-        <span>
-          feature <span className="text-fg tabular-nums">#{pickedFeature}</span>
-        </span>
-      )}
-      {ghostDistancePx != null && (
-        <span>
-          ghost Δ
-          <span
-            className={`ml-1 tabular-nums ${TONE_CLASS[ghostDistanceTone(ghostDistancePx)]}`}
-          >
-            {ghostDistancePx.toFixed(2)} px
+        <span
+          className="inline-flex items-center gap-1.5 rounded-control border border-line bg-raised px-2 py-0.5"
+          data-testid="picked-feature"
+        >
+          <PickedSwatch />
+          <span>
+            feature <span className="text-fg tabular-nums">#{pickedFeature}</span>
           </span>
+          {ghostDistancePx != null && (
+            <span>
+              · Δ to the epipolar line
+              <span
+                className={`ml-1 tabular-nums ${TONE_CLASS[ghostDistanceTone(ghostDistancePx)]}`}
+              >
+                {ghostDistancePx.toFixed(2)} px
+              </span>
+            </span>
+          )}
         </span>
       )}
       {samplesClipped != null && samplesClipped > 0 && (

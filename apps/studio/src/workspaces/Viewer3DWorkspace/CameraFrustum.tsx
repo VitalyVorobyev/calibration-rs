@@ -126,7 +126,7 @@ export function CameraFrustum({
           portal={labelPortal as RefObject<HTMLElement>}
           style={{ pointerEvents: "none" }}
         >
-          <span className="whitespace-nowrap rounded border border-signal/70 bg-raised/90 px-1.5 py-0.5 font-mono text-[10px] text-signal shadow-sm">
+          <span className="whitespace-nowrap rounded border border-signal/70 bg-raised/90 px-1.5 py-0.5 font-mono text-xs text-signal shadow-sm">
             {label}
           </span>
         </Html>

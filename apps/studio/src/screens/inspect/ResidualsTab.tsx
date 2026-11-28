@@ -28,7 +28,12 @@ function Body({ run, camera }: { run: RunRef; camera: number }) {
   const { map, state } = useResidualMap(run, camera, views);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-1">
-      <div className="flex min-h-[32rem] shrink-0 flex-col">
+      {/* A definite height (a share of the viewport, bounded), so the map
+          does not follow its content: nothing beside or under it moves it. */}
+      <div
+        data-testid="residual-map-frame"
+        className="flex h-[clamp(30rem,75vh,56rem)] shrink-0 flex-col"
+      >
         <ResidualMapPanel
           run={run}
           camera={camera}
