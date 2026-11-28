@@ -10,8 +10,8 @@ reasons live in the [ADRs](docs/adrs/README.md), open work in the
 A Rust workspace for **end-to-end camera calibration**: math primitives and
 camera models, closed-form initialization, non-linear refinement with
 parameter uncertainty, calibration workflows, multiple-view geometry, a facade
-crate, Python bindings and a desktop app. The published crates, the PyPI
-package and the unpublished tools (`vision-calibration-bench`, `xtask`) are the
+crate, Python bindings and an app, Calibration Studio (desktop and browser).
+The published crates, the PyPI package and the unpublished tools (`vision-calibration-bench`, `xtask`) are the
 workspace members in the root `Cargo.toml`; `vision-calibration-examples-private`
 lives outside the workspace and path-pins the published crates.
 
@@ -65,20 +65,23 @@ python3 scripts/check_binding_parity.py --check    # when a public capability ch
 ```
 
 CI (`.github/workflows/ci.yml`) also runs heavier jobs; run the ones your
-change touches locally: the MSRV check (`--locked` on the `rust-version`
-toolchain), the `semver-rc` check (§8), the `wasm32` build of core and
-dataset, the KUKA detector tests (fetch `data/kuka_1/01.png` with Git LFS or
-use the pinned publisher download in CI, then run
-`cargo test -p vision-calibration-detect --lib -- --ignored`), the regression
-suite (`calib-bench suite check` on both backends, `suite compare`) and the
-suite images' checksums, the uncertainty gates (the release-mode
-`--ignored` Monte-Carlo and other release-only tests:
-`python3 scripts/uncertainty_gates.py` lists them, builds them once and
-runs them in parallel; a new Monte-Carlo test is `#[ignore]`d and added
-there), the install smoke test (the
-wheel's examples and `vcal` run outside the checkout), the Python runtime
-tests, and the app jobs (§12). No new warnings; `#[allow(...)]` only with a
-stated reason.
+change touches locally:
+
+* MSRV (`--locked` on the `rust-version` toolchain) and `semver-rc` (§8);
+* the `wasm32` build of core and dataset;
+* the KUKA detector tests: `data/kuka_1/01.png` (Git LFS, or the pinned
+  download in CI), then `cargo test -p vision-calibration-detect --lib --
+  --ignored`;
+* the regression suite (`calib-bench suite check` on both backends,
+  `suite compare`) and the suite images' checksums;
+* the uncertainty gates: `python3 scripts/uncertainty_gates.py` lists the
+  release-only `--ignored` tests, builds them once and runs them in
+  parallel; a new Monte-Carlo test is `#[ignore]`d and added there;
+* the install smoke test (the wheel's examples and `vcal` outside the
+  checkout) and the Python runtime tests;
+* the app jobs (§12).
+
+No new warnings; `#[allow(...)]` only with a stated reason.
 
 ## 4) Coding conventions
 
@@ -199,9 +202,9 @@ All published crates and the PyPI package share one version.
   moves numbers) says so first, with what the break buys and the additive
   alternative, and waits for a major release.
 * **The rc series** — no breaking change between `1.0.0-rc.*` releases or
-  from the last rc to 1.0.0. The `semver-rc` CI job checks every PR against
-  the latest `v1.0.0-rc.*` tag; it binds from the first such tag and passes
-  without checking until then.
+  from the last rc to 1.0.0; the `semver-rc` CI job checks every PR against
+  the latest `v1.0.0-rc.*` tag. Through the rc series a default may still
+  move numbers (the CHANGELOG says so); from 1.0.0 that waits for a major.
 * `cargo semver-checks` runs before every tag (the release workflow enforces
   it). Items under `#[doc(hidden)]` are exempt.
 * The procedure is [`docs/RELEASE-RUNBOOK.md`](docs/RELEASE-RUNBOOK.md); read
@@ -311,9 +314,9 @@ Calibration Studio, Tauri 2 + React 19 + TypeScript; the developer guide is
   end's root folders, and the server's security rules (token, Host/Origin,
   no CORS, limits) are in `apps/studio/DEVELOPING.md` ("The server"): a
   route or command added outside them is a bug.
-* UI comes from `@vitavision/ui`, `@vitavision/workbench` and
-  `@vitavision/three(-react)`; no app-local component kit, colour only from
-  design tokens. No `apps/studio/src` module over ~400 lines (generated files
+* UI comes from the `@vitavision/*` packages (`ui`, `workbench`, `forms`,
+  `charts`, `overlays`, `three(-react)`); no app-local component kit, colour
+  only from design tokens. No `apps/studio/src` module over ~400 lines (generated files
   excepted). Images and dense results are resources loaded by URL (the
   `studio:` scheme on the desktop, `/api/r/…` in the browser), never IPC
   replies.

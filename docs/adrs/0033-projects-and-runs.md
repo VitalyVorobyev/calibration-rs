@@ -112,9 +112,6 @@ cover the rest.
 
 ## Consequences
 
-- The app's run path moves onto `Project::calibrate` and its presets become
-  sample projects (separate change); until then the app writes version 1
-  and cannot open a project a library `save` has written as version 2.
 - `save` rewrites the whole file: comments in a hand-written TOML are lost.
   A `toml_edit` save that rewrites only changed tables can come later,
   additively.

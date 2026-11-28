@@ -15,8 +15,8 @@ itself in four ways:
 - multiple-view geometry is built on the same uncertainty, so a
   measurement from a calibrated system comes with error bars;
 - the same capabilities are available in Rust, Python and a command-line
-  tool, explained in an interactive book, and usable without code in the
-  desktop app.
+  tool, explained in an interactive book, and usable without code in
+  Calibration Studio, on the desktop or in a browser.
 
 ## State
 
@@ -54,16 +54,16 @@ names below are the backlog headings.
 | Camera models | EUCM, double sphere and telecentric projection in every problem type, plus model selection; a camera-fixed residual field once one is shown to exist | Per model: math note, synthetic matrix test, Python, book chapter; OpenCV comparison for fisheye |
 | Calibration problems | Scheimpflug tilt determined only when the data determine it (with priors, a systematics safeguard and a named quality message), a focus-tied tilt, non-ideal target geometry, a sturdier tilt seed and basin, multi-target scenes, report sections for hand-eye and laser | Synthetic-GT matrix per feature; real-data gates where an entry names one |
 | Multiple-view geometry | Two-view robustness and uncertainty (optimal triangulation, F/H covariance, GRIC, LO-RANSAC, P3P/EPnP in RANSAC) | Monte-Carlo agreement |
-| Solver backends and performance | A σ-based stopping rule, upstreamed solver work, analytic reprojection Jacobians, external comparisons (PoseLib, pycolmap, Ceres), published timings | `calib-bench solver` against committed numbers; published comparison |
+| Solver backends and performance | Upstreamed solver work, analytic reprojection Jacobians, external comparisons (PoseLib, pycolmap, Ceres), published timings | `calib-bench solver` against committed numbers; published comparison |
 
 ### Alongside both phases
 
 | Track | Goal | Gate |
 |---|---|---|
-| Datasets and the regression suite | View identity in every export, more licensed public entries | `calib-bench suite check` on both backends |
+| Datasets and the regression suite | More licensed public entries | `calib-bench suite check` on both backends |
 | Bindings and internals | One source per type and per helper: Python types generated from the Rust schemas, MVG results with a schema, the fixed problems built through the public builder | No hand-written copy of a Rust type in Python; results bit-identical or measured |
 | Book | The one user guide; next, a results page generated from the regression suite and interactive demos running the library in the browser through a wasm build (MVG σ, planar σ, the camera models) | `check-docs`; every demo runs in the published book |
-| App | The desktop app and its browser report viewer (`calib-viewer`), organized as Project → Dataset → Detect → Calibrate → Diagnose → Use; next, the report viewer grows an error map, a quality panel, run comparison and feedback notes, and the app's run dispatch and wire types come from the library | App gates (AGENTS.md §12) plus a frontend review with no high-severity findings |
+| App and projects | Calibration Studio on the desktop and in a browser (`calibration-studio-server`): Library → Dataset → Detect → Calibrate → Inspect → Compare → Device, over calibration projects and their runs; next, the app's wire types from the generated client, notes on runs for an agent to read, project intake from the CLI, and the run-comparison tests that are not offered yet | App gates (AGENTS.md §12) plus a frontend review with no high-severity findings |
 
 ## Ordering
 
