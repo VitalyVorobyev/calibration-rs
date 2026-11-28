@@ -97,6 +97,12 @@ describe("the Dataset screen", () => {
     await waitFor(() =>
       expect(document.body.textContent).toContain("2 files · first img/a.png"),
     );
+    // Opened on the first image, with nothing clicked.
+    expect(
+      await within(
+        screen.getByRole("complementary", { name: "Selected image" }),
+      ).findByText("img/a.png"),
+    ).toBeTruthy();
     fireEvent.click(within(images).getByRole("option", { name: /view 1/ }));
     expect(
       await within(

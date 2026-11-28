@@ -166,7 +166,21 @@ export function targetGroups(kind: string): UiGroup[] {
 
 const TARGET_FIELDS: Record<string, FieldUi> = {
   // The kind's own description is long prose: the form's hint carries it.
-  target: { label: "Kind", descriptionAs: "none" },
+  target: {
+    label: "Kind",
+    descriptionAs: "none",
+    enumLabels: {
+      chessboard: "Chessboard",
+      charuco: "ChArUco",
+      puzzleboard: "PuzzleBoard",
+      ringgrid: "Ring grid",
+    },
+  },
+  "target.center_method": {
+    enumLabels: { ellipse: "Ellipse", photometric: "Photometric" },
+  },
+  "target.coding": { enumLabels: { coded: "Coded", plain: "Plain" } },
+  "target.lattice": { enumLabels: { hex: "Hexagonal", rect: "Rectangular" } },
   "target.rows": { label: "Rows" },
   "target.cols": { label: "Cols" },
   "target.long_row_cols": { label: "Long-row cols" },
@@ -201,7 +215,14 @@ export function datasetUi(
         ...base,
         fields: {
           ...fields,
-          pose_pairing: { ...fields["pose_pairing"], descriptionAs: "none" },
+          pose_pairing: {
+            ...fields["pose_pairing"],
+            descriptionAs: "none",
+            enumLabels: {
+              by_index: "By index",
+              shared_filename_token: "Shared file-name token",
+            },
+          },
         },
         groups: [
           { id: "cameras", title: "Cameras", fields: ["cameras"] },
@@ -210,8 +231,6 @@ export function datasetUi(
             id: "notes",
             title: "Description",
             fields: ["description"],
-            collapsible: true,
-            defaultOpen: false,
           },
         ],
       };
@@ -232,10 +251,42 @@ export function datasetUi(
             order: ["rotation_format", "translation_units", "transform"],
           },
           // What each enum value means is a paragraph a row has no room for.
-          "robot_poses.format": { descriptionAs: "none" },
-          "pose_convention.rotation_format": { descriptionAs: "none" },
-          "pose_convention.translation_units": { descriptionAs: "none" },
-          "pose_convention.transform": { descriptionAs: "none" },
+          "robot_poses.format": {
+            descriptionAs: "none",
+            enumLabels: {
+              csv: "CSV",
+              json: "JSON",
+              jsonl: "JSON lines",
+              rowmajor4x4: "Row-major 4×4",
+              counted4x4: "Counted 4×4",
+            },
+          },
+          "pose_convention.rotation_format": {
+            descriptionAs: "none",
+            enumLabels: {
+              quat_xyzw: "Quaternion xyzw",
+              quat_wxyz: "Quaternion wxyz",
+              euler_xyz_deg: "Euler XYZ (deg)",
+              euler_xyz_rad: "Euler XYZ (rad)",
+              euler_zyx_deg: "Euler ZYX (deg)",
+              euler_zyx_rad: "Euler ZYX (rad)",
+              axis_angle_rad: "Axis-angle (rad)",
+              matrix4x4_row_major: "Matrix 4×4, row-major",
+            },
+          },
+          "pose_convention.translation_units": {
+            descriptionAs: "none",
+            enumLabels: { m: "m", mm: "mm" },
+          },
+          "pose_convention.transform": {
+            descriptionAs: "none",
+            enumLabels: {
+              t_base_tcp: "Base ← TCP",
+              t_tcp_base: "TCP ← base",
+              t_world_tcp: "World ← TCP",
+              t_tcp_world: "TCP ← world",
+            },
+          },
         },
       };
     case "laser":
@@ -247,9 +298,21 @@ export function datasetUi(
           laser: {
             order: ["scan_axis", "sigma", "min_points", "pos_thresh", "neg_thresh"],
           },
+          "laser.scan_axis": { enumLabels: { cols: "Columns", rows: "Rows" } },
         },
       };
     case "detector":
-      return base;
+      return {
+        ...base,
+        fields: {
+          ...fields,
+          "detector.chess_corners.strategy": {
+            enumLabels: { chess: "ChESS", radon: "Radon" },
+          },
+          "detector.chess_corners.covariance.image_noise": {
+            enumLabels: { estimate: "Estimate" },
+          },
+        },
+      };
   }
 }

@@ -87,6 +87,15 @@ function DatasetBody({ project }: { project: ProjectView }) {
     }
   }, [projectError]);
 
+  // Open on an image: the first view of the first camera, when nothing is
+  // selected yet (the detail has nothing to say before).
+  const viewCount = reply?.views.length ?? 0;
+  useEffect(() => {
+    const { selection: now, setSelection: select } = useSelection.getState();
+    if (viewCount > 0 && now.view === null)
+      select({ camera: now.camera ?? 0, view: 0, feature: null });
+  }, [viewCount]);
+
   useViewKeys(noRun, reply?.views.length ?? 0, reply?.cameras.length ?? 0);
 
   const panel = useDatasetLayout((s) => s.panel);

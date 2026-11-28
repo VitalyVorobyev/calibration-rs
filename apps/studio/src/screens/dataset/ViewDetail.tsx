@@ -59,11 +59,7 @@ export function ViewDetail({
   const size = useImageSize(url);
 
   if (view === null || cameraIndex === null) {
-    return (
-      <Empty className="py-10">
-        Select a view and a camera in the matrix to see its image here.
-      </Empty>
-    );
+    return <Empty className="py-10">No images to show.</Empty>;
   }
   const camera = cameras[cameraIndex] ?? `camera ${cameraIndex + 1}`;
   return (
