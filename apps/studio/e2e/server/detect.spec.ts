@@ -333,18 +333,13 @@ test("dragging the strength floor on the histogram previews it on this image", a
   }
 });
 
-test("a referenced manifest previews but does not apply", async ({
-  page,
-  request,
-}) => {
+test("a referenced manifest previews but does not apply", async ({ page, request }) => {
   const root = await libraryRoot(request);
   await openDetect(page, root, "referenced-demo");
   const matrix = page.getByRole("grid", { name: "Detections by camera and view" });
   await matrix.getByRole("gridcell").first().click();
   await page.getByRole("tab", { name: "Detector" }).click();
-  await expect(
-    page.getByText("Uses a dataset.toml outside this project"),
-  ).toBeVisible();
+  await expect(page.getByText("Uses a dataset.toml outside this project")).toBeVisible();
   await expect(page.getByRole("button", { name: "Apply to project" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Preview on this image" })).toBeEnabled();
 });
