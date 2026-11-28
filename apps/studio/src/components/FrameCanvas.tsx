@@ -287,15 +287,16 @@ export function FrameCanvas({
       onBackgroundClick={handleClick}
     >
       <StageBridge ctxRef={ctxRef} />
-      {/* The ROI crop: the full image offset by the ROI origin, clipped to the stage. */}
+      {/* The ROI crop: the full image offset by the ROI origin, clipped to the stage.
+          The stage box is the zoomed ROI, so image pixels are percentages of it. */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div
           className="absolute"
           style={{
-            left: -(roi?.x ?? 0),
-            top: -(roi?.y ?? 0),
-            width: image.naturalWidth,
-            height: image.naturalHeight,
+            left: `${(-(roi?.x ?? 0) / width) * 100}%`,
+            top: `${(-(roi?.y ?? 0) / height) * 100}%`,
+            width: `${(image.naturalWidth / width) * 100}%`,
+            height: `${(image.naturalHeight / height) * 100}%`,
           }}
         >
           {/* Pixelated from 1:1 up, as the old canvas drew it: residuals are read
