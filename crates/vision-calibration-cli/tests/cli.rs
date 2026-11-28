@@ -1336,3 +1336,66 @@ fn the_committed_projects_open() {
         assert!(project.data_root().unwrap().is_dir(), "{dir}");
     }
 }
+
+/// A folder whose file names read two ways (a target and a laser stream in
+/// one camera folder, or two cameras): the draft is the first reading and
+/// leaves `cameras` open; `--reading N` drafts another and settles it.
+#[test]
+fn init_drafts_the_reading_it_is_told() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    std::fs::create_dir_all(data.join("cam0")).unwrap();
+    for view in 0..4 {
+        std::fs::write(data.join(format!("cam0/target_{view}.png")), b"").unwrap();
+        std::fs::write(data.join(format!("cam0/laser_{view}.png")), b"").unwrap();
+    }
+    let cameras = |manifest: &toml::Table| manifest["cameras"].as_array().unwrap().len();
+    let open = |manifest: &toml::Table| {
+        manifest
+            .get("_unresolved")
+            .and_then(|u| u.as_array())
+            .is_some_and(|u| u.contains(&"cameras".into()))
+    };
+
+    // `vcal init`: the draft, `cameras` open.
+    let draft = tmp.path().join("draft.toml");
+    assert_eq!(vcal(&["init", path(&data), "-o", path(&draft)]), 0);
+    let manifest = read_toml(&draft);
+    assert_eq!(cameras(&manifest), 1);
+    assert!(open(&manifest));
+    // The second reading: two cameras, chosen.
+    let second = tmp.path().join("second.toml");
+    assert_eq!(
+        vcal(&["init", path(&data), "-o", path(&second), "--reading", "2"]),
+        0
+    );
+    let manifest = read_toml(&second);
+    assert_eq!(cameras(&manifest), 2);
+    assert!(!open(&manifest));
+    // A reading that is not listed is refused.
+    let none = tmp.path().join("none.toml");
+    assert_eq!(
+        vcal(&["init", path(&data), "-o", path(&none), "--reading", "9"]),
+        1
+    );
+    assert!(!none.exists());
+
+    // `vcal project init` takes the same choice.
+    let project = tmp.path().join("project");
+    assert_eq!(
+        vcal(&[
+            "project",
+            "init",
+            path(&project),
+            "--data",
+            path(&data),
+            "--reading",
+            "2"
+        ]),
+        0
+    );
+    let file = read_toml(&project.join("calibration-project.toml"));
+    let manifest = file["dataset"]["manifest"].as_table().unwrap();
+    assert_eq!(cameras(manifest), 2);
+    assert!(!open(manifest));
+}

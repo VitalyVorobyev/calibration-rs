@@ -10,6 +10,7 @@ use pyo3::prelude::*;
 use serde::Serialize;
 use vision_calibration::dataset::{
     DatasetSpec, LaserExtractionSpec, samples, sniff_folder as rust_sniff,
+    sniff_folder_report as rust_sniff_report,
 };
 use vision_calibration::dataset_runner::{self as runner, Detection, LaserPixelExtractor};
 use vision_calibration::detect::GrayImageView;
@@ -144,6 +145,14 @@ fn convert<T: Send, E: Send>(
 pub(crate) fn sniff_folder(py: Python<'_>, root: PathBuf) -> PyResult<Py<PyAny>> {
     let spec = rust_sniff(&root).map_err(|err| sniff_err(py, err))?;
     to_py(py, &spec)
+}
+
+/// Inspect a dataset folder and return a `SniffReport` payload: the draft,
+/// the other readings of its layout and notes.
+#[pyfunction]
+pub(crate) fn sniff_folder_report(py: Python<'_>, root: PathBuf) -> PyResult<Py<PyAny>> {
+    let report = rust_sniff_report(&root).map_err(|err| sniff_err(py, err))?;
+    to_py(py, &report)
 }
 
 /// The sample datasets: one dict per sample (`id`, `description`, `licence`,
@@ -556,6 +565,7 @@ laser_converter!(build_rig_handeye_laserline_input);
 /// Register the dataset functions on the extension module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sniff_folder, m)?)?;
+    m.add_function(wrap_pyfunction!(sniff_folder_report, m)?)?;
     m.add_function(wrap_pyfunction!(load_manifest, m)?)?;
     m.add_function(wrap_pyfunction!(camera_image_sizes, m)?)?;
     m.add_function(wrap_pyfunction!(input_files, m)?)?;

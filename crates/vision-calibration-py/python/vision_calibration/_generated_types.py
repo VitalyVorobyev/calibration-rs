@@ -6610,6 +6610,47 @@ class SingleCamHandeyeView(TypedDict):
     """2D-3D correspondences observed in this view."""
 
 
+class SniffAlternative(TypedDict):
+    """Another reading of a sniffed folder."""
+
+    spec: DatasetSpec
+    """The draft manifest of this reading."""
+
+    summary: str
+    """What the reading is, in words: its cameras and views
+    (`"3 cameras (cam1, cam2, cam3), 8 views"`).
+    """
+
+
+class _SniffReportRequired(TypedDict):
+    """The keys of `SniffReport` that every payload has."""
+
+    spec: DatasetSpec
+    """The draft manifest: the first reading. When
+    `alternatives` is not empty, its `_unresolved`
+    holds `cameras`.
+    """
+
+
+class SniffReport(_SniffReportRequired, total=False):
+    """What `sniff_folder_report` read from a folder: the draft manifest, the
+    other readings the file names allow, and notes on what it left out or
+    could not decide.
+    """
+
+    alternatives: list[SniffAlternative]
+    """The other readings of the folder, most plausible first; empty when
+    the file names allow one reading only. Each is a complete draft,
+    with `cameras` in its `_unresolved` too: choosing one is the answer
+    that clears it.
+    """
+
+    notes: list[str]
+    """Sentences for the person reviewing the draft: images left out, why a
+    pairing is open, which readings the pose file ruled out.
+    """
+
+
 SolveTermination: TypeAlias = Literal[
     "relative_step",
     "min_error",
@@ -7599,6 +7640,8 @@ __all__ = [
     "SingleCamHandeyeSolution_EyeInHand",
     "SingleCamHandeyeSolution_EyeToHand",
     "SingleCamHandeyeView",
+    "SniffAlternative",
+    "SniffReport",
     "SolveTermination",
     "SolverBackend",
     "SolverConfig",

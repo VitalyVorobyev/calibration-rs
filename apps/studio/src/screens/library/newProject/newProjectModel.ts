@@ -76,6 +76,7 @@ export interface Question {
 }
 
 const QUESTIONS: Record<string, string> = {
+  cameras: "Which reading of the file names is right?",
   target: "What calibration target is in the images?",
   topology: "What are you calibrating?",
   pose_pairing: "How do the cameras' images pair into views?",
@@ -133,6 +134,46 @@ export function questionFor(
     return { path, text, control: { kind: "text" } };
   }
   return { path, text, control: { kind: "form", where: "the full dataset form" } };
+}
+
+/** One way the sniffer read a folder: the draft or one of its
+ * alternatives, each a complete manifest. */
+export interface SniffReading {
+  summary: string;
+  spec: DatasetSpec;
+}
+
+/** Every reading of a sniffed folder, the draft first; empty when its
+ * names read one way. */
+export function sniffReadings(sniffed: {
+  spec: DatasetSpec;
+  alternatives: SniffReading[];
+}): SniffReading[] {
+  if (sniffed.alternatives.length === 0) return [];
+  const ids = sniffed.spec.cameras.map((c) => c.id);
+  const draft = `${ids.length} ${ids.length === 1 ? "camera" : "cameras"} (${ids.join(", ")})`;
+  return [
+    { summary: `${draft}, as drafted`, spec: sniffed.spec },
+    ...sniffed.alternatives,
+  ];
+}
+
+/** The open `cameras` field asked as a choice of the readings: the value
+ * is the reading's index. */
+export function readingQuestion(readings: SniffReading[]): Question {
+  return {
+    path: "cameras",
+    text: QUESTIONS["cameras"]!,
+    control: {
+      kind: "choice",
+      options: readings.map((r, i) => ({ value: String(i), label: r.summary })),
+    },
+  };
+}
+
+/** The manifest of the chosen reading, `cameras` settled by the choice. */
+export function chooseReading(readings: SniffReading[], index: number): DatasetSpec {
+  return close(readings[index]!.spec, "cameras");
 }
 
 /** The values of a closed set of strings (an enum, a `oneOf` of consts),

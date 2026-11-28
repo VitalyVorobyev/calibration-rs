@@ -113,12 +113,37 @@ The same function is `vcal init` on the command line ([The Command Line](cli.md)
 vcal init data/my_dataset        # writes data/my_dataset/dataset.toml
 ```
 
-It looks only at file names and folder structure, never at image content, and infers **only what is structurally unambiguous**:
+It looks only at file names and folder structure, never at image content (`png`, `jpg`, `jpeg`, `tif`, `tiff`, `bmp`; dot-files are skipped), and reads the layout by its structure rather than from a list of known layouts:
 
-- cameras: images are grouped by parent directory; a single group is `cam0`, several groups take their directory names; each gets a `*.ext` glob for its dominant extension (`png`, `jpg`, `jpeg`, `tif`, `tiff`, `bmp`; dot-files are skipped);
-- a robot-pose file: a non-image file whose name contains `pose`, classified by extension and content (`csv`, `json`, `jsonl`, a 16-float line for `rowmajor4x4`, a count-then-matrices file for `counted4x4`);
-- `by_index` pairing, when every camera and the pose file have the same count;
-- the topology from the camera count and the presence of poses (one camera, no poses: `planar_intrinsics`; one camera with poses: `single_cam_handeye`; several cameras with poses: `rig_handeye`; several without: `rig_extrinsics`).
+- **Streams.** Each image path is split into literal text and runs of digits. Images whose paths differ only in their digits form a stream (`target_0003.png` and `target_0004.png`), so different literal text makes different streams (`target_*.png` beside `laser_*.png`). An image that fits no stream of two or more is left out, with a note, when its folder holds a stream.
+- **Cameras.** A run of digits whose values form a grid with the other runs is a camera axis: one folder per camera (`cam1/0003.png`), one folder per capture holding one file per camera (`captures/0003/cam1.png`), flat files with a camera prefix or suffix (`Cam1_<time>.png`, `0003_cam1.png`). A camera's id is that run with the text before it (`cam1`, `Cam1`); streams in folders of their own take the folder's name (`leftcamera`), and a single camera is `cam0`. Streams in different folders that share view tokens are cameras of one rig.
+- **Frames of another kind.** Two streams in one folder that share view tokens are either one camera's target images and laser frames, or two cameras. The sniffer never picks one silently: it drafts one reading, offers the others, and leaves `cameras` open (below). A stream name containing `laser` only puts the laser reading first.
+- **Images.** Each camera gets the simplest glob that matches exactly its images in the folder (`imgs/left/*.png`, `captures/*/cam1.png`, `cam0/[0-9]*.png`), else an explicit list.
+- **A robot-pose file**: a non-image file whose name contains `pose`, classified by extension and content (`csv`, `json`, `jsonl`, a 16-float line for `rowmajor4x4`, a count-then-matrices file for `counted4x4`). Its pose count rules out every reading with another number of views.
+- **Pairing.** `by_index` only when every camera has every view and the images sort into the same view order everywhere, and the view token is a single index (or a pose file without ids requires it, or the token is in a folder name). When the view token is in the file names, a generated `shared_filename_token` regex pairs by it, so two cameras that each miss a different view still pair right. Otherwise `pose_pairing` is left open, with a note saying why.
+- **The topology** from the camera count, the laser frames and the presence of poses (one camera, no poses: `planar_intrinsics`; one camera with poses: `single_cam_handeye`; several cameras with poses: `rig_handeye`; several without: `rig_extrinsics`; one camera with laser frames: `laserline_device`; laser frames and poses: `rig_handeye_laserline`).
+
+### Several readings
+
+Some folders read more than one way from their names alone: a grid of 6 by 8 images is 6 cameras with 8 views or 8 cameras with 6, and a target and a laser stream look like two cameras. `sniff_folder_report` returns every reading: the draft (`spec`, the same as `sniff_folder`), the others (`alternatives`, each a `summary` and a complete `spec`), and `notes` (images left out, why a pairing is open, readings a pose file ruled out):
+
+```rust,no_run
+use std::path::Path;
+use vision_calibration::dataset::sniff_folder_report;
+# fn main() -> anyhow::Result<()> {
+
+let report = sniff_folder_report(Path::new("data/my_dataset"))?;
+for alternative in &report.alternatives {
+    println!("also fits: {}", alternative.summary);
+}
+for note in &report.notes {
+    println!("note: {note}");
+}
+# Ok(())
+# }
+```
+
+When there are alternatives, every reading has `cameras` in its `_unresolved`: choosing one is the answer that clears it. `vcal init` and `vcal project init` list the readings and draft the one `--reading N` names; the app shows them in the new-project dialog. Python: `vc.sniff_folder_report(folder)`.
 
 ## The Unresolved-Fields Rule
 
@@ -134,9 +159,10 @@ The sniffer flags, as applicable:
 
 | Path | Why it cannot be inferred |
 |---|---|
+| `cameras` | the file names fit more than one reading of the cameras (the report lists them) |
 | `target` | board geometry is never inferred from images |
 | `topology` | several cameras without poses can be a rig or independent single-camera calibrations |
-| `pose_pairing` | camera and pose counts differ |
+| `pose_pairing` | the views and pose counts differ, or the cameras do not all have every view and the file names carry no view token the pairing can use |
 | `pose_convention.transform`, `pose_convention.translation_units` | a matrix file does not say which frame it expresses or its units (the sniffer pre-fills `t_base_tcp` and `m`, the common defaults, but still asks you to confirm them) |
 | `robot_poses.columns`, `pose_convention` | tabular pose files need a column mapping and a full convention |
 
@@ -218,7 +244,7 @@ result = vc.calibrate_dataset("data/kuka_1/dataset.toml", vc.SingleCamHandeyeCon
 print(result.handeye.mode, f"{result.mean_reproj_error:.3f} px")
 ```
 
-The converters are `vision_calibration.dataset_runner.build_*_input`, with the Rust names, for a run you drive step by step; each returns the run result (`input` as a payload, `view_paths`, `usable_views`, `total_views`). A manifest can also be a `DatasetSpec` payload, with `base_dir=` naming the directory its paths resolve against. `vc.sniff_folder(path)` returns the drafted manifest as a payload.
+The converters are `vision_calibration.dataset_runner.build_*_input`, with the Rust names, for a run you drive step by step; each returns the run result (`input` as a payload, `view_paths`, `usable_views`, `total_views`). A manifest can also be a `DatasetSpec` payload, with `base_dir=` naming the directory its paths resolve against. `vc.sniff_folder(path)` returns the drafted manifest as a payload, and `vc.sniff_folder_report(path)` the report with every reading.
 
 The runner's errors keep their types. `RunError` carries the Rust variant as `kind` (`"validation"`, `"empty_image_match"`, `"pose_count_mismatch"`, ...); the ask-user ambiguity is its subclass `AskUserError`, with the `field`, `prompt` and `suggestions`:
 

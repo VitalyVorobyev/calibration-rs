@@ -173,7 +173,7 @@ from .common import (
     RigOptimizeOptions,
     RigPoses,
 )
-from .dataset import SniffError, sniff_folder
+from .dataset import SniffError, sniff_folder, sniff_folder_report
 from .dataset_runner import AskUserError, RunError, calibrate_dataset, detect_target
 from .detect import CacheKey, DetectionDetail, Features, FsDetectionCache, reject_ambiguous_detection
 from .device_seed import DeviceSeed, SeedAggregate
@@ -358,6 +358,7 @@ __all__ = [
     # Manifest-driven runs and detection
     "calibrate_dataset",
     "sniff_folder",
+    "sniff_folder_report",
     "detect_target",
     "RunError",
     "AskUserError",

@@ -549,9 +549,11 @@ pub mod core {
 /// is the on-disk manifest describing where images, robot poses, and target
 /// metadata live for a calibration run; see [`dataset_runner`] for the
 /// converters that turn a manifest into the per-problem `*Input` types.
-/// [`sniff_folder`](dataset::sniff_folder) heuristically infers a
-/// `DatasetSpec` from a dataset folder (used by `vcal init` and the desktop
-/// app's "Sniff folder" command). [`samples`](dataset::samples)
+/// [`sniff_folder`](dataset::sniff_folder) infers a draft `DatasetSpec`
+/// from a dataset folder's file names (used by `vcal init` and the desktop
+/// app's "Sniff folder" command), and
+/// [`sniff_folder_report`](dataset::sniff_folder_report) adds the other
+/// readings an ambiguous layout allows and notes. [`samples`](dataset::samples)
 /// lists real sample datasets with ready manifests and, with the `fetch`
 /// feature, downloads them.
 pub mod dataset {
@@ -560,8 +562,9 @@ pub mod dataset {
         DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern,
         LaserExtractionSpec, LaserScanAxis, ManifestError, PoseColumnMap, PoseConvention,
         PosePairing, ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridLatticeSpec,
-        RobotPoseFormat, RobotPoseSource, RotationFormat, SniffError, TargetSpec,
-        TransformConvention, TranslationUnits, ValidationError, sniff_folder, validate,
+        RobotPoseFormat, RobotPoseSource, RotationFormat, SniffAlternative, SniffError,
+        SniffReport, TargetSpec, TransformConvention, TranslationUnits, ValidationError,
+        sniff_folder, sniff_folder_report, validate,
     };
 
     /// Sample datasets: real calibration images with a ready manifest.

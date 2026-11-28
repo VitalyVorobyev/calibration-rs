@@ -271,6 +271,23 @@ class SniffFolderTest(unittest.TestCase):
             vc.sniff_folder(KUKA / "no_such_folder")
         self.assertEqual(ctx.exception.kind, "not_a_directory")
 
+    def test_the_report_lists_every_reading(self) -> None:
+        # A camera folder holding a target and a laser stream: one camera
+        # with laser frames, or two cameras.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "cam0").mkdir()
+            for view in range(4):
+                (root / f"cam0/target_{view}.png").touch()
+                (root / f"cam0/laser_{view}.png").touch()
+            report = vc.sniff_folder_report(root)
+            self.assertEqual(report["spec"], vc.sniff_folder(root))
+            self.assertIn("cameras", report["spec"]["_unresolved"])
+            self.assertIn("laser_images", report["spec"]["cameras"][0])
+            readings = [len(a["spec"]["cameras"]) for a in report["alternatives"]]
+            self.assertIn(2, readings)
+            self.assertTrue(report["notes"])
+
 
 class ManifestRunTest(unittest.TestCase):
     def test_planar_images_calibrate(self) -> None:

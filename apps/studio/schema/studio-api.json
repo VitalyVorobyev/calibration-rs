@@ -88,7 +88,7 @@
       "args": {
         "$ref": "#/definitions/SniffFolderArgs"
       },
-      "doc": "Infer a draft dataset manifest from the folder `folder` (the same\ninference as `vcal project init`): images grouped into cameras, a\nrobot-pose file, a guessed topology. What cannot be determined is left\nat a placeholder and listed in `unresolved`; a run refuses the manifest\nuntil each is set and cleared from its `_unresolved`.",
+      "doc": "Infer a draft dataset manifest from the folder `folder` (the same\ninference as `vcal project init`): images grouped into cameras and laser\nframes, a robot-pose file, a pairing, a guessed topology. What cannot be\ndetermined is left at a placeholder and listed in `unresolved`; a run\nrefuses the manifest until each is set and cleared from its\n`_unresolved`. A folder whose names read more than one way also answers\nthe other readings in `alternatives`, with `cameras` unresolved.",
       "kind": "plain",
       "name": "sniff_folder",
       "reply": {
@@ -12946,9 +12946,31 @@
         }
       ]
     },
+    "SniffAlternative": {
+      "description": "Another reading of a sniffed folder.",
+      "properties": {
+        "spec": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DatasetSpec"
+            }
+          ],
+          "description": "The draft manifest of this reading."
+        },
+        "summary": {
+          "description": "What the reading is, in words: its cameras and views\n(`\"3 cameras (cam1, cam2, cam3), 8 views\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "spec"
+      ],
+      "type": "object"
+    },
     "SniffFolderArgs": {
       "additionalProperties": false,
-      "description": "Infer a draft dataset manifest from the folder `folder` (the same\ninference as `vcal project init`): images grouped into cameras, a\nrobot-pose file, a guessed topology. What cannot be determined is left\nat a placeholder and listed in `unresolved`; a run refuses the manifest\nuntil each is set and cleared from its `_unresolved`.",
+      "description": "Infer a draft dataset manifest from the folder `folder` (the same\ninference as `vcal project init`): images grouped into cameras and laser\nframes, a robot-pose file, a pairing, a guessed topology. What cannot be\ndetermined is left at a placeholder and listed in `unresolved`; a run\nrefuses the manifest until each is set and cleared from its\n`_unresolved`. A folder whose names read more than one way also answers\nthe other readings in `alternatives`, with `cameras` unresolved.",
       "properties": {
         "folder": {
           "$ref": "#/definitions/UserPath"
@@ -12962,6 +12984,20 @@
     "SniffedFolder": {
       "description": "A sniffed folder.",
       "properties": {
+        "alternatives": {
+          "description": "The other readings of the folder, most plausible first; empty when\nits names read one way. Each is a summary and a complete draft;\nchoosing one replaces `spec` and settles `cameras`.",
+          "items": {
+            "$ref": "#/definitions/SniffAlternative"
+          },
+          "type": "array"
+        },
+        "notes": {
+          "description": "The sniffer's notes: images left out, why a pairing is open, the\nreadings a pose file ruled out.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "spec": {
           "allOf": [
             {
@@ -12980,7 +13016,9 @@
       },
       "required": [
         "spec",
-        "unresolved"
+        "unresolved",
+        "alternatives",
+        "notes"
       ],
       "type": "object"
     },

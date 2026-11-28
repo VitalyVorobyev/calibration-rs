@@ -44,8 +44,11 @@ fill in, then delete `_unresolved`:
 ```
 
 The draft lists what the file names cannot tell, the board above all, under
-`_unresolved`. Describe the board ([The Dataset Manifest](manifest.md)) and
-delete the list:
+`_unresolved`. When the names read more than one way (a target and a laser
+stream in one folder, or two cameras), `vcal init` lists every reading and
+leaves `cameras` open; `--reading N` drafts reading `N` instead and settles
+it ([The Folder Sniffer](manifest.md#the-folder-sniffer)). Describe the board
+([The Dataset Manifest](manifest.md)) and delete the list:
 
 ```toml
 [target]
@@ -223,6 +226,8 @@ command-line error (status 2). Detections are cached in the project's
   project file; fill in what it lists under `_unresolved`. A folder that
   already holds `dataset.toml` or `dataset.json` is refused, so the project
   never forks a manifest you keep by hand.
+- `--reading N` chooses among the readings of a folder whose file names read
+  more than one way, as for `vcal init`.
 - `--name`, and `--device-id` with `--device-product` and `--device-label`,
   fill in the project's name and the device it calibrates.
 - `--seed-run <run>`, `--seed-file <file>` or `--seed-spec <spec.json>`

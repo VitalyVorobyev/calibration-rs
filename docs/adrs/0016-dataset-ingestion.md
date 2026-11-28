@@ -47,7 +47,20 @@ Nothing that changes a result's meaning is defaulted (AGENTS.md §5):
   parameters) is not ambiguity and may be omitted.
 
 The manifest generator is heuristic (file names, extensions, vendor
-signatures); it fills what it can determine and lists the rest.
+signatures); it fills what it can determine and lists the rest. It reads a
+layout by structure, never from a list of known layouts: path skeletons with
+digit fields make streams, a field that forms a grid with the others is a
+camera axis, streams in different folders sharing view tokens are cameras of
+one rig, and a pose file's row count rules out readings with another view
+count. Every image pattern and pairing it emits is checked against the full
+file listing; `by_index` only where every camera has every view in the same
+order, a generated token regex where the file names carry the view. A layout
+with several plausible readings (a grid either way round, two streams in one
+folder as one camera's target and laser frames or as two cameras) is a draft
+with `cameras` in `_unresolved` and the other readings beside it
+(`sniff_folder_report`); a name such as `laser` only orders them. The proof
+is a synthetic sweep of layout families asserting the generator is never
+confidently wrong.
 
 ### Detection is cached by content
 
