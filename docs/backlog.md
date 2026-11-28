@@ -513,25 +513,6 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
 
 Design: ADR 0014; developer guide: `apps/studio/DEVELOPING.md`.
 
-- [ ] APP-IA - Organize the app as Project → Dataset → Detect → Calibrate →
-  Diagnose → Use.
-  - **Dataset:** a per-camera × pose image grid.
-  - **Detect:** detection overlays, a board coverage map and per-view
-    statistics.
-  - **Diagnose:** residuals, the quality report, uncertainty and run
-    comparison.
-  - **Use:** undistort and rectify, epipolar, depth, and measurement
-    with σ (from `mvg::metrology`, on the stereo of `StereoRectification`).
-  - Also covers empty states and the fail-fast error surfaces. Gate: a
-    frontend review with no high-severity findings.
-- [ ] APP-RUN-DISPATCH - The app's `run.rs` keeps its own topology dispatch
-  (`run_*_topology`) beside `dataset_runner::calibrate_dataset`, which
-  Python and `vcal` share. It keeps it for per-stage progress events and
-  the image manifest it splices into each export. Move it onto
-  `calibrate_dataset` with a `RunControl` built from its cancel token and
-  observer, and surface the returned `rejected`, `usable_views` and
-  `image_sizes`; the export already carries the runner's image manifest.
-  Gate: the app's run tests, and no `run_*_topology` left.
 - [ ] APP-WIRE-TYPES - `apps/studio/src/types.ts` hand-writes `FrameRef`,
   `ImageManifest`, `PerFeatureResiduals` and `ExportDiagnostics` stricter
   than the generated wire types (`src/api/generated/types.ts`): the wire
@@ -541,23 +522,6 @@ Design: ADR 0014; developer guide: `apps/studio/DEVELOPING.md`.
   carries. Use the generated types and handle the absent cases where the
   components read them. Gate: no hand-written mirror of a Rust type in
   `apps/studio/src`.
-- [ ] VIEW-ERRMAP - A continuous reprojection-error colour map in the
-  report viewer (desktop and `calib-viewer`): over each image, interpolated
-  from its features' residuals, and per camera, accumulated over all views
-  in sensor coordinates, so a distortion or tilt misfit shows as a field.
-  Gate: on a synthetic run with a known unmodelled radial term the
-  per-camera map shows the radial pattern; a Vitest for the binning.
-- [ ] VIEW-QUALITY - A verdict and checks panel from the run's
-  `quality.json` (`vcal run -o`; the app computes the same report for its
-  own runs). Gate: a fixture with a warn and a fail check renders both,
-  each linking to its camera.
-- [ ] VIEW-COMPARE - Two runs side by side in the report viewer, from
-  `analysis::compare_runs` / `Project::compare_runs` (the library part,
-  ADR 0035): per-camera parameters with σ, `Δ/σ_ref` labelled as
-  materiality and the test where one is valid, the in-sample residual
-  statistics only where `fit_comparable`, the projection-difference plane
-  (`projection_difference` on the viewer's grid). `calib-viewer` takes two
-  runs. Gate: two fixture runs whose difference is known.
 - [ ] COMPARE-VIEWS - Per-view RMS of the views two runs both used, matched
   by image content (`CalibratedRun::images`), as a `RunDifference` field;
   per-view poses stay uncompared (they describe a capture).
@@ -620,6 +584,44 @@ Design: ADR 0014; developer guide: `apps/studio/DEVELOPING.md`.
   difference, `(I − P_R) J Σ Jᵀ (I − P_R)ᵀ` per node, with its own
   Monte-Carlo gate (independent captures). A run's projection σ is not its
   scale (ADR 0034).
+- [ ] INTAKE-PROJECT-SET - `vcal project set`: change a project's
+  `[config]` (camera model, hand-eye mode, fixed terms), device and seed
+  from the command line (`--set`, `--unset`, `--config`, device and seed
+  flags, `--dry-run`), on the library's `ConfigPatch` and the seed
+  pre-flight the app uses (moved from studio-core into the library so both
+  share it). Today every non-default project is hand-edited or made in the
+  app. Gate: a project made by `project init` + `project set` equals the
+  hand-written one, and the app's `set_project_seed` goes through the same
+  function.
+- [ ] INTAKE-SEED-SUBSET - A seed or device spec covering more cameras than
+  the project seeds the matching cameras by id; the others are recorded as
+  ignored. A dataset camera missing from the seed, a size or model mismatch
+  and no overlap stay errors; an exact-match seed keeps its digest. Today a
+  six-camera spec cannot seed a one-camera project of one of its cameras.
+- [ ] INTAKE-REPRESENTATIVE - A device's representative run: latest
+  starred, else latest pass, else latest warn (never a failed or imported
+  run), returned with the rule that chose it. Today a device whose runs all
+  warn cannot seed without a star.
+- [ ] INTAKE-SHARED-CACHE - The detection cache in the data folder
+  (`<data root>/.detections`), read by every project over those images,
+  with the project folder as fallback for a read-only data root. The key is
+  already independent of the location. Today each project re-detects
+  (minutes for ring grids).
+- [ ] INTAKE-DEVICE-STATS - Device statistics per camera id (lens) and per
+  camera set and workflow (mount, hand-eye), so per-camera projects and the
+  rig project of one device do not make the statistics unavailable.
+- [ ] INTAKE-PATH-TOKEN - A pairing token in a folder name
+  (`PosePairing::PathToken`), for per-capture folders whose cameras miss
+  different views; today the sniffer leaves that pairing unresolved.
+- [ ] INTAKE-DATA-STATE - A project whose images are absent (a sample not
+  fetched) shown as such in the Library (`ProjectEntry.data`), and a
+  `[device]` on the sample projects.
+- [ ] APP-CAMERA-ID - The detection, map and residual commands take a
+  camera index, the comparison map a camera id. Accept both (an untagged
+  number or string) and move the front end to ids.
+- [ ] APP-VERIFY-DESKTOP - Run the desktop (Tauri) shell and the laser
+  workflows through the app by hand after the back-end rework; the
+  automated tests cover the server and the browser.
 - [ ] VIEW-FEEDBACK - Notes attached to a camera, a view or a feature in
   the report viewer, saved as `feedback.json` in the run folder (a typed,
   versioned shape with a JSON Schema) for an agent to read. `calib-viewer`
