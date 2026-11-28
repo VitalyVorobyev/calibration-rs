@@ -35,7 +35,7 @@ export function useApplyDetector({
 
   /** Why Apply is not possible now, else `null`. */
   const blocked = !writable
-    ? "The manifest is a file of its own: copy it into the project file on the Dataset screen to save settings"
+    ? "This project uses a dataset.toml outside it: make an editable copy on the Dataset screen to save detector settings"
     : draftDirty
       ? "Save or revert the unsaved edits on the Dataset screen first"
       : !changed

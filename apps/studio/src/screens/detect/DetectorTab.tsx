@@ -84,10 +84,9 @@ export function DetectorTab({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
       {!writable && (
-        <Callout tone="info" title="Read-only: the manifest is a file of its own">
-          The detector settings live in the manifest, which this project keeps in a file
-          the app does not write. Preview works; to save the settings, copy the manifest
-          into the project file on the Dataset screen.
+        <Callout tone="info" title="Uses a dataset.toml outside this project">
+          Preview works. To save detector settings, make an editable copy on the Dataset
+          screen.
         </Callout>
       )}
       {draftDirty && writable && (

@@ -243,7 +243,7 @@ describe("trying detector settings", () => {
     );
   });
 
-  it("will not apply while the manifest is a file of its own, but still previews", async () => {
+  it("will not apply while the manifest is a referenced file, but still previews", async () => {
     mount({
       view: {
         ...projectView(DIR),
@@ -254,7 +254,7 @@ describe("trying detector settings", () => {
     await select(/view 0001, camera cam0/);
     fireEvent.click(await screen.findByRole("tab", { name: "Detector" }));
     expect(
-      await screen.findByText("Read-only: the manifest is a file of its own"),
+      await screen.findByText("Uses a dataset.toml outside this project"),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Apply to project" }).hasAttribute("disabled"),
