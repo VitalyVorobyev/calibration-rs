@@ -3,7 +3,7 @@
  * library's messages under the fields they are about (and the app's own
  * warning for a pattern that matched nothing), Save refused while there are
  * errors and sent over the project's revision otherwise, and a manifest that
- * is a file of its own shown read-only. */
+ * is a file of its own shown with the way to copy it in. */
 import {
   act,
   cleanup,
@@ -33,10 +33,18 @@ const SCHEMA = {
       type: "string",
       enum: ["planar_intrinsics", "rig_extrinsics"],
     },
+    // Tagged on `kind`, as the library's target is.
     target: {
-      type: "object",
-      properties: { rows: { type: "integer", minimum: 0 } },
-      required: ["rows"],
+      oneOf: [
+        {
+          type: "object",
+          properties: {
+            kind: { const: "chessboard", type: "string" },
+            rows: { type: "integer", minimum: 0 },
+          },
+          required: ["kind", "rows"],
+        },
+      ],
     },
     cameras: { type: "array", items: { type: "object" } },
   },
@@ -80,16 +88,16 @@ describe("the Dataset screen", () => {
   it("shows the cameras and views the library found, and what the selected cell holds", async () => {
     mount();
     open();
-    const matrix = await screen.findByRole("grid", { name: "Camera by view" });
-    expect(within(matrix).getByRole("columnheader", { name: "cam0" })).toBeTruthy();
+    // One camera is a grid of its images, not a one-column matrix.
+    const images = await screen.findByRole("listbox", { name: "Images" });
+    expect(screen.queryByRole("grid", { name: "Camera by view" })).toBeNull();
+    expect(within(images).getAllByRole("option")).toHaveLength(2);
     expect(screen.getByText("2 views")).toBeTruthy();
     // The camera's pattern, with what it matches.
     await waitFor(() =>
       expect(document.body.textContent).toContain("2 files · first img/a.png"),
     );
-    fireEvent.click(
-      within(matrix).getByRole("gridcell", { name: /view 1, camera cam0/ }),
-    );
+    fireEvent.click(within(images).getByRole("option", { name: /view 1/ }));
     expect(
       await within(
         screen.getByRole("complementary", { name: "Selected image" }),
@@ -119,18 +127,14 @@ describe("the Dataset screen", () => {
       spec: { ...view.spec, dataset: { root: ".", manifest } },
       dataset: { kind: "ok", spec: manifest },
     });
-    const matrix = await screen.findByRole("grid", { name: "Camera by view" });
+    const images = await screen.findByRole("listbox", { name: "Images" });
     const detail = screen.getByRole("complementary", { name: "Selected image" });
-    fireEvent.click(
-      within(matrix).getByRole("gridcell", { name: /view 0, camera cam0/ }),
-    );
+    fireEvent.click(within(images).getByRole("option", { name: /view 0/ }));
     expect((await within(detail).findByTestId("view-pose")).textContent).toBe(
       "row 0 of poses.txt",
     );
     expect(within(detail).getByTestId("view-laser").textContent).toBe("none for cam0");
-    fireEvent.click(
-      within(matrix).getByRole("gridcell", { name: /view 1, camera cam0/ }),
-    );
+    fireEvent.click(within(images).getByRole("option", { name: /view 1/ }));
     expect((await within(detail).findByTestId("view-laser")).textContent).toBe(
       "laser/b.png",
     );
@@ -156,6 +160,7 @@ describe("the Dataset screen", () => {
           : REPLY,
     });
     open();
+    fireEvent.click(await screen.findByRole("tab", { name: "Target" }));
     const rows = await screen.findByRole("spinbutton", { name: /^Rows/ });
     fireEvent.change(rows, { target: { value: "0" } });
     expect(
@@ -171,6 +176,7 @@ describe("the Dataset screen", () => {
     const saved: unknown[] = [];
     mount({ saved });
     open();
+    fireEvent.click(await screen.findByRole("tab", { name: "Target" }));
     const rows = await screen.findByRole("spinbutton", { name: /^Rows/ });
     fireEvent.change(rows, { target: { value: "9" } });
     const save = screen.getByRole("button", { name: "Save" });
@@ -196,7 +202,7 @@ describe("the Dataset screen", () => {
     expect(await screen.findByText(/Nothing matches “img\/\*\.png”/)).toBeTruthy();
   });
 
-  it("shows a manifest that is a file of its own read-only, with the way to copy it in", async () => {
+  it("offers an editable copy of a manifest that is a file of its own, without saying read-only", async () => {
     mount();
     const view = projectView("/work/cell");
     open({
@@ -204,15 +210,11 @@ describe("the Dataset screen", () => {
       dataset_editable: false,
       spec: { ...view.spec, dataset: { manifest: "dataset.toml" } },
     });
-    expect(
-      await screen.findByText("Read-only: the manifest is a file of its own", {
-        selector: "p",
-      }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Copy into the project to edit" }),
-    ).toBeTruthy();
+    expect(await screen.findByText("dataset.toml")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Make editable copy" })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/read-only/i);
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    fireEvent.click(await screen.findByRole("tab", { name: "Target" }));
     expect(
       screen.getByRole("spinbutton", { name: /^Rows/ }).hasAttribute("disabled"),
     ).toBe(true);

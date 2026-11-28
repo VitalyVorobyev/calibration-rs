@@ -1,4 +1,4 @@
-import { Button, Callout, toast } from "@vitavision/ui";
+import { Button, Callout, IconButton, toast } from "@vitavision/ui";
 import { RotateCcw, Save } from "lucide-react";
 import { useDraft } from "../../project/draftStore";
 import { useReadOnly } from "../../session/jobs";
@@ -24,6 +24,9 @@ export function SaveBar({
     if (await useDraft.getState().save())
       toast({ title: "Dataset saved", tone: "success" });
   };
+  // A manifest that is a file of its own has nothing to save here: the
+  // panel's header offers the editable copy.
+  if (!editable && !disk) return null;
   return (
     <div className="flex flex-col gap-2 border-t border-line bg-surface p-3">
       {disk && (
@@ -56,9 +59,7 @@ export function SaveBar({
           className="flex min-w-0 items-center gap-2 text-xs text-fg-muted"
           aria-live="polite"
         >
-          {!editable ? (
-            "Read-only: the manifest is a file of its own"
-          ) : dirty ? (
+          {dirty ? (
             <>
               <span aria-hidden className="size-2 shrink-0 rounded-full bg-signal" />
               Unsaved changes
@@ -79,15 +80,13 @@ export function SaveBar({
         </span>
         {editable && (
           <span className="ml-auto flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
+            <IconButton
+              label="Revert"
+              hint="Back to the saved dataset"
+              icon={<RotateCcw />}
               disabled={!dirty}
               onClick={() => useDraft.getState().revert()}
-            >
-              <RotateCcw aria-hidden className="size-3.5" />
-              Revert
-            </Button>
+            />
             <Button
               size="sm"
               variant="primary"

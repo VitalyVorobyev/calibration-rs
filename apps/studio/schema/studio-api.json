@@ -99,7 +99,7 @@
       "args": {
         "$ref": "#/definitions/FetchSampleArgs"
       },
-      "doc": "Make the sample dataset `id` (one of `server_info.samples`) available\nas a project and answer its folder: the files are downloaded into the\nback end's samples folder (always one of its roots), checked against\ntheir SHA-256 and reused later, and the folder becomes a project\nreferencing the sample's manifest (once; an existing project is kept\nwith its runs). A back end built without samples answers `invalid`.",
+      "doc": "Make the sample dataset `id` (one of `server_info.samples`) available\nas a project and answer its folder: the files are downloaded into the\nback end's samples folder (always one of its roots), checked against\ntheir SHA-256 and reused later, and the folder becomes a project\nholding an editable copy of the sample's manifest (once; an existing project is kept\nwith its runs). A back end built without samples answers `invalid`.",
       "event": {
         "type": "null"
       },
@@ -4813,7 +4813,7 @@
     },
     "FetchSampleArgs": {
       "additionalProperties": false,
-      "description": "Make the sample dataset `id` (one of `server_info.samples`) available\nas a project and answer its folder: the files are downloaded into the\nback end's samples folder (always one of its roots), checked against\ntheir SHA-256 and reused later, and the folder becomes a project\nreferencing the sample's manifest (once; an existing project is kept\nwith its runs). A back end built without samples answers `invalid`.",
+      "description": "Make the sample dataset `id` (one of `server_info.samples`) available\nas a project and answer its folder: the files are downloaded into the\nback end's samples folder (always one of its roots), checked against\ntheir SHA-256 and reused later, and the folder becomes a project\nholding an editable copy of the sample's manifest (once; an existing project is kept\nwith its runs). A back end built without samples answers `invalid`.",
       "properties": {
         "id": {
           "type": "string"

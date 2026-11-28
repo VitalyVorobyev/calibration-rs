@@ -38,7 +38,7 @@ test("lays the dataset out as a camera by view matrix and shows the selected ima
   await expect(detail).toContainText("View 0002 · cam3");
 
   // Only the views with a problem.
-  await page.getByRole("switch", { name: /Problems only/ }).click();
+  await page.getByRole("button", { name: /Problems only/ }).click();
   await expect(matrix.getByRole("rowheader")).toHaveCount(1);
   await expect(matrix.getByRole("rowheader", { name: "0004" })).toBeVisible();
   expect(errors).toEqual([]);
@@ -52,12 +52,13 @@ test("edits the description, sees the library judge it, and saves", async ({
   const dir = `${root}/planar-demo`;
   await openLoggedIn(page);
   await page.goto(`/#/dataset?project=${enc(dir)}`);
-  await expect(page.getByRole("grid", { name: "Camera by view" })).toBeVisible();
+  await expect(page.getByRole("listbox", { name: "Images" })).toBeVisible();
   const save = page.getByRole("button", { name: "Save", exact: true });
   await expect(save).toBeDisabled();
 
   // A target the library refuses: the error is under the field, the rail
   // counts it, and Save is refused.
+  await page.getByRole("tab", { name: "Target" }).click();
   const rows = page.getByRole("spinbutton", { name: /^Rows/ }).first();
   await rows.fill("0");
   await expect(page.getByText(/invalid target/)).toBeVisible();
@@ -117,6 +118,7 @@ test("a project file changed on disk under unsaved edits is said, and my edits g
   await expect(page.getByRole("grid", { name: "Camera by view" })).toBeVisible();
 
   // An edit of mine: the target's rows.
+  await page.getByRole("tab", { name: "Target" }).click();
   const rows = page.getByRole("spinbutton", { name: /^Rows/ }).first();
   await rows.fill("6");
 
@@ -154,7 +156,7 @@ test("a project file changed on disk under unsaved edits is said, and my edits g
   expect(target.square_size_m).toBeCloseTo(0.03);
 });
 
-test("a manifest that is a file of its own is shown read-only", async ({
+test("a manifest that is a file of its own is shown with an editable copy on offer", async ({
   page,
   request,
 }) => {
@@ -162,10 +164,56 @@ test("a manifest that is a file of its own is shown read-only", async ({
   await openLoggedIn(page);
   // The project of the app's earlier format keeps its manifest in a file.
   await page.goto(`/#/dataset?project=${enc(`${root}/referenced-demo`)}`);
-  await expect(
-    page.getByText("Read-only: the manifest is a file of its own").first(),
-  ).toBeVisible();
-  await expect(page.getByRole("grid", { name: "Camera by view" })).toBeVisible();
+  await expect(page.getByText(/^Uses\s+dataset\.\w+\s+from/)).toBeVisible();
+  await expect(page.getByText(/read-only/i)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Make editable copy" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Camera id" }).first()).toBeDisabled();
+});
+
+test("one camera is a grid of images; several are a matrix whose column width is remembered", async ({
+  page,
+  request,
+}) => {
+  const root = await libraryRoot(request);
+  await openLoggedIn(page);
+
+  // One camera: a wrapping grid, the view token under each, no matrix.
+  await page.goto(`/#/dataset?project=${enc(`${root}/planar-demo`)}`);
+  const images = page.getByRole("listbox", { name: "Images" });
+  await expect(images).toBeVisible();
+  await expect(page.getByRole("grid", { name: "Camera by view" })).toHaveCount(0);
+  const tiles = images.getByRole("option");
+  expect(await tiles.count()).toBeGreaterThan(1);
+  await tiles.nth(1).click();
+  await expect(page.getByRole("complementary", { name: "Selected image" })).toContainText(
+    "View",
+  );
+  // The keys move the selection from tile to tile.
+  await tiles.nth(1).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tiles.nth(2)).toHaveAttribute("aria-selected", "true");
+
+  // Several cameras: the matrix, one width for every camera column.
+  await page.goto(`/#/dataset?project=${enc(`${root}/rig-four-cam`)}`);
+  const matrix = page.getByRole("grid", { name: "Camera by view" });
+  await expect(matrix).toBeVisible();
+  const header = matrix.getByRole("columnheader", { name: "cam0" });
+  const before = (await header.boundingBox())!.width;
+  const handle = header.getByRole("separator", { name: "Column width" });
+  await handle.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(async () => (await header.boundingBox())!.width)
+    .toBeGreaterThan(before + 20);
+  const wide = (await header.boundingBox())!.width;
+  // All the columns follow, and a reload keeps the width.
+  const other = matrix.getByRole("columnheader", { name: "cam3" });
+  expect(Math.abs((await other.boundingBox())!.width - wide)).toBeLessThan(2);
+  await page.reload();
+  const again = page
+    .getByRole("grid", { name: "Camera by view" })
+    .getByRole("columnheader", { name: "cam0" });
+  await expect(again).toBeVisible();
+  expect(Math.abs((await again.boundingBox())!.width - wide)).toBeLessThan(2);
 });
