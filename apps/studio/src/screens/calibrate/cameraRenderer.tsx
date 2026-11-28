@@ -4,21 +4,25 @@ import { fixSlots, type ModelKinds } from "./cameraParams";
 import { CameraOverrides } from "./CameraOverrides";
 import { FixMask } from "./FixChips";
 import { isPoseListPath } from "./poseList";
+import { LossRow } from "./LossRow";
 import { PoseListField } from "./PoseListField";
 
+const LOSS_PATH = /(^|\.)[^.]*_loss$/;
 const FIX_PATH = /^(.*)\.fix$/;
 const OVERRIDES_PATH = /^(.*?)camera_overrides$/;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function asTable(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return isRecord(value) ? value : {};
 }
 
 /** The form's `renderField` for the controls the schema's own cannot do
  * well: a camera's fix mask (a `fix` object beside a `model`) as chips, a
  * rig's `camera_overrides` as a row per camera and `fix_poses` as a short
- * list of view numbers. Anywhere this table does not know the model, the
+ * list of view numbers, a robust loss as one row. Anywhere this table does not know the model, the
  * form's own controls stay. `config` is the value the form edits, to read a
  * camera's model from; `baseline` the value compared with; `cameras` the
  * rig's camera ids; `viewCount` the dataset's views, when known. */
@@ -37,6 +41,17 @@ export const cameraRenderer =
           value={value}
           baseline={getAtPath(baseline, path)}
           viewCount={viewCount}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      );
+    }
+    if (LOSS_PATH.test(path) && isRecord(value) && typeof value.kind === "string") {
+      return (
+        <LossRow
+          label={pathLabel(path).replace(/^./, (c) => c.toUpperCase())}
+          value={value}
+          baseline={getAtPath(baseline, path)}
           disabled={disabled}
           onChange={onChange}
         />

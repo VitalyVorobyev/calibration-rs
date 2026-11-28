@@ -1,5 +1,5 @@
 import { getAtPath } from "@vitavision/forms";
-import { Badge, Button, Callout, Input, Switch } from "@vitavision/ui";
+import { Badge, Button, Callout, InfoHint, Input, Switch } from "@vitavision/ui";
 import { Play, Save } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -80,10 +80,10 @@ export function RunPanel({
 
   const tone = project.dataset.kind === "ok" ? undefined : "defect";
   return (
-    <aside aria-label="This run" className="flex flex-col gap-4">
+    <aside aria-label="This run" className="flex flex-col gap-3">
       <h2 className="text-sm font-semibold tracking-tight text-fg">This run</h2>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-fg-muted">Dataset</dt>
         <dd className="text-fg">
           {views.data
@@ -164,7 +164,7 @@ export function RunPanel({
         )}
       </section>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         <Input
           aria-label="Label for this run"
           placeholder="Label for this run (optional)"
@@ -172,12 +172,16 @@ export function RunPanel({
           disabled={readOnly}
           onChange={(e) => setLabel(e.target.value)}
         />
-        <Switch
-          label="Re-detect images"
-          description="Detect every image again instead of reading the detection cache."
-          checked={redetect}
-          onCheckedChange={setRedetect}
-        />
+        <div className="flex items-center gap-1.5">
+          <Switch
+            label="Re-detect images"
+            checked={redetect}
+            onCheckedChange={setRedetect}
+          />
+          <InfoHint label="About re-detecting">
+            Detect every image again instead of reading the detection cache.
+          </InfoHint>
+        </div>
       </div>
 
       <div className="flex flex-col gap-2">

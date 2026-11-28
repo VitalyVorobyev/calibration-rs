@@ -81,7 +81,7 @@ function Body({ run, camera }: { run: RunRef; camera: number }) {
 
   const controls = (
     <>
-      <ToolbarGroup label="Layer">
+      <ToolbarGroup label="Layer" tip>
         <SegmentedControl
           aria-label="Layer"
           value={layer}
@@ -93,7 +93,7 @@ function Body({ run, camera }: { run: RunRef; camera: number }) {
           ]}
         />
       </ToolbarGroup>
-      <ToolbarGroup label="Component">
+      <ToolbarGroup label="Component" tip>
         <SegmentedControl
           aria-label="Component"
           value={component}

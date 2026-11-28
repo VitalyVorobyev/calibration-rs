@@ -1,7 +1,16 @@
 import { SchemaValueForm } from "@vitavision/forms";
-import { Badge, Button, Callout, Disclosure, Select, Skeleton } from "@vitavision/ui";
+import {
+  Badge,
+  Callout,
+  Disclosure,
+  IconButton,
+  InfoHint,
+  Select,
+  Skeleton,
+  Tabs,
+} from "@vitavision/ui";
 import { RotateCcw } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { api } from "../../api";
 import type { ProjectView } from "../../api/generated/types";
 import { changedPaths } from "../../project/configEdit";
@@ -17,8 +26,10 @@ import { useQuery } from "../../session/query";
 import { exportKindLabel } from "../../store/exportKind";
 import { curateConfig, seedLossScales } from "./curate";
 import { cameraRenderer } from "./cameraRenderer";
+import { useElementWidth } from "../../hooks/useElementWidth";
 import { PatchView } from "./PatchView";
 import { RerunNotice } from "./RerunNotice";
+import { TAB_LAYOUT, changedCounts, sheetTabs, tabUi, type SheetTabId } from "./sheet";
 import type { EditorCheck } from "./useEditorCheck";
 
 /** The parameter editor: the configuration the next run takes, curated
@@ -33,6 +44,8 @@ export function ParameterEditor({
   check: EditorCheck;
 }) {
   const editor = useRunEditor();
+  const [active, setActive] = useState<SheetTabId>("camera");
+  const [widthRef, width] = useElementWidth<HTMLElement>();
   const readOnly = useReadOnly();
   const { form } = editor;
   const working = workingConfig(editor, project);
@@ -45,6 +58,7 @@ export function ParameterEditor({
     () => (form ? curateConfig(form.schema, form.default) : null),
     [form],
   );
+  const tabs = useMemo(() => (ui ? sheetTabs(ui) : []), [ui]);
   const lossPaths = useMemo(
     () => ui?.groups?.find((g) => g.id === "loss")?.fields ?? [],
     [ui],
@@ -58,6 +72,8 @@ export function ParameterEditor({
     () => cameraRenderer(working, base, cameras ?? [], viewCount),
     [working, base, cameras, viewCount],
   );
+  // Two columns once the sheet has room for a side label and a control twice.
+  const wide = width !== null && width >= 560;
   const changes = useMemo(() => changedPaths(working, base), [working, base]);
   const runs = project.runs.filter(
     (r) => r.state.kind === "recorded" && r.state.source.kind === "calibrated",
@@ -80,56 +96,64 @@ export function ParameterEditor({
     );
   }
 
+  const tab = tabs.find((t) => t.id === active) ?? tabs[0];
+  const layout = TAB_LAYOUT[tab?.id ?? "camera"];
+  const counts = changedCounts(tabs, changes);
+
   return (
-    <section aria-label="Parameters" className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="text-sm font-semibold tracking-tight text-fg">Parameters</h2>
-          <p className="text-xs text-fg-muted">
-            {exportKindLabel(topology)} · edits apply to the next run only
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-xs text-fg-muted">
-            Compare with
-            <Select
-              aria-label="Baseline"
-              className="h-7 w-44 text-xs"
-              value={baselineKey(editor.baseline)}
-              disabled={readOnly}
-              onValueChange={(value) => {
-                if (value === "default" || value === "project") {
-                  void editor.setBaseline(value);
-                } else if (value.startsWith("run:")) {
-                  void editor.setBaseline("run", value.slice(4));
-                }
-              }}
-              options={[
-                { value: "default", label: "Library default" },
-                { value: "project", label: "Project configuration" },
-                ...runs.map((r) => ({
-                  value: `run:${r.id}`,
-                  label: r.id,
-                  note: r.notes.label ?? "",
-                })),
-              ]}
-            />
-          </label>
+    <section ref={widthRef} aria-label="Parameters" className="flex flex-col gap-3">
+      <h2 className="sr-only">Parameters</h2>
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <Tabs
+          label="Parameter groups"
+          idPrefix="params"
+          items={tabs.map((t) => ({
+            id: t.id,
+            label: t.label,
+            ...(counts.has(t.id) ? { count: counts.get(t.id)! } : {}),
+          }))}
+          active={tab?.id ?? "camera"}
+          onSelect={setActive}
+        />
+        <div className="flex items-center gap-2">
+          <Select
+            aria-label="Compare with"
+            className="h-7 w-44 text-xs"
+            value={baselineKey(editor.baseline)}
+            disabled={readOnly}
+            onValueChange={(value) => {
+              if (value === "default" || value === "project") {
+                void editor.setBaseline(value);
+              } else if (value.startsWith("run:")) {
+                void editor.setBaseline("run", value.slice(4));
+              }
+            }}
+            options={[
+              { value: "default", label: "Library default" },
+              { value: "project", label: "Project configuration" },
+              ...runs.map((r) => ({
+                value: `run:${r.id}`,
+                label: r.id,
+                note: r.notes.label ?? "",
+              })),
+            ]}
+          />
+          <InfoHint label="About the parameters">
+            {exportKindLabel(topology)}. Edits apply to the next run only. Fields that
+            differ from the compared configuration are marked.
+          </InfoHint>
           <Badge tone={changes.length > 0 ? "info" : "neutral"}>
             {changes.length === 0
               ? "No changes"
               : `${changes.length} change${changes.length === 1 ? "" : "s"}`}
           </Badge>
-          <Button
-            size="sm"
-            variant="ghost"
+          <IconButton
+            label="Reset all"
+            hint="Put the editor back to the project's configuration"
+            icon={<RotateCcw />}
             disabled={readOnly || (editor.edits === null && editor.fromRun === null)}
-            title="Put the editor back to the project's configuration"
             onClick={() => editor.reset()}
-          >
-            <RotateCcw aria-hidden className="size-3.5" />
-            Reset all
-          </Button>
+          />
         </div>
       </header>
 
@@ -142,18 +166,30 @@ export function ParameterEditor({
         </Callout>
       )}
 
-      <SchemaValueForm
-        key={form.topology}
-        schema={form.schema}
-        value={working}
-        baseline={base}
-        ui={ui}
-        messages={check.messages}
-        renderField={renderField}
-        columns={1}
-        disabled={readOnly}
-        onValueChange={(next) => editor.edit(seedLossScales(working, next, lossPaths))}
-      />
+      {tab && (
+        <div
+          role="tabpanel"
+          id={`params-panel-${tab.id}`}
+          aria-labelledby={`params-tab-${tab.id}`}
+        >
+          <SchemaValueForm
+            key={`${form.topology}:${tab.id}`}
+            schema={form.schema}
+            value={working}
+            baseline={base}
+            ui={tabUi(ui, tabs, tab.id)}
+            messages={check.messages}
+            renderField={renderField}
+            columns={wide && layout.twoColumns ? 2 : 1}
+            labelPlacement="side"
+            className={layout.className}
+            disabled={readOnly}
+            onValueChange={(next) =>
+              editor.edit(seedLossScales(working, next, lossPaths))
+            }
+          />
+        </div>
+      )}
 
       <Disclosure summary="Resulting patch">
         <PatchView patch={editor.editorPatch} />

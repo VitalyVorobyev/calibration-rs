@@ -166,7 +166,7 @@ export function MapTab({
 
   const controls = (
     <>
-      <ToolbarGroup label="Component">
+      <ToolbarGroup label="Component" tip>
         <SegmentedControl
           aria-label="Component"
           value={component}
@@ -177,7 +177,7 @@ export function MapTab({
           }))}
         />
       </ToolbarGroup>
-      <ToolbarGroup label="Align frames">
+      <ToolbarGroup label="Align frames" tip>
         <SegmentedControl
           aria-label="Align frames"
           value={compensation}

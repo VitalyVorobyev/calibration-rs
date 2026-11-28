@@ -235,11 +235,11 @@ test("the breadcrumb's device lists open the Device screen, and Calibrate's seed
   // project's camera model is not).
   await page.goto(`/#/calibrate?project=${enc(project)}`);
   const panel = page.getByRole("complementary", { name: "This run" });
-  await expect(panel).toContainText("each camera starts from its own images");
+  await expect(panel).not.toContainText("From ");
   await panel.getByRole("combobox", { name: "Seed from a run of this project" }).click();
   await page.getByRole("option", { name: /run-002/ }).click();
   await expect(panel.getByText("The project cannot take this seed")).toBeVisible();
-  await expect(panel).toContainText("each camera starts from its own images");
+  await expect(panel).not.toContainText("From ");
   const refused = await command(request, "open_project", { dir: project });
   expect((refused.body as { spec: { seed?: unknown } }).spec.seed).toBeUndefined();
 
@@ -265,7 +265,7 @@ test("the breadcrumb's device lists open the Device screen, and Calibrate's seed
     fieldPanel.getByRole("list", { name: "What the seed starts from" }),
   ).toContainText("cam0");
   await fieldPanel.getByRole("button", { name: "Clear" }).click();
-  await expect(fieldPanel).toContainText("each camera starts from its own images");
+  await expect(fieldPanel).not.toContainText("From ");
   await fieldPanel
     .getByRole("link", { name: "Seed from the device or its type" })
     .click();

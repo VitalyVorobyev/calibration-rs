@@ -1,7 +1,13 @@
-import { DensityProvider, Empty, Select, ToggleChip, Tooltip } from "@vitavision/ui";
+import { DensityProvider, Empty } from "@vitavision/ui";
+import { Layers, ScanLine } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { PoseStepper } from "../../components/PoseStepper";
-import { ToolbarGroup, ViewerToolbar } from "../../components/ViewerToolbar";
+import {
+  LayerToggles,
+  ToolbarGroup,
+  ToolbarSelect,
+  ViewerToolbar,
+} from "../../components/ViewerToolbar";
 import { adaptSceneExport } from "../../lib/sceneExport";
 import { useStore } from "../../store";
 import { exportKindLabel } from "../../store/exportKind";
@@ -104,39 +110,34 @@ export function Viewer3DWorkspace() {
           </ToolbarGroup>
         )}
         <ToolbarGroup label="Reference camera">
-          <Tooltip content="Reference camera for the relative-pose readout">
-            <span>
-              <Select
-                aria-label="Reference camera"
-                className="h-7 w-16 font-mono text-xs"
-                value={String(safeRefCamera)}
-                options={cameraIndices.map((i) => ({
-                  value: String(i),
-                  label: String(i),
-                }))}
-                onValueChange={(v) => setReferenceCamera(Number(v))}
-              />
-            </span>
-          </Tooltip>
+          <ToolbarSelect
+            label="Reference camera for the relative-pose readout"
+            className="h-7 w-20 font-mono text-xs"
+            value={String(safeRefCamera)}
+            options={cameraIndices.map((i) => ({
+              value: String(i),
+              label: `ref ${i}`,
+            }))}
+            onValueChange={(v) => setReferenceCamera(Number(v))}
+          />
         </ToolbarGroup>
-        <ToolbarGroup label="Layers">
-          <ToggleChip
-            checked={showAllPoses}
-            onCheckedChange={setShowAllPoses}
-            title="Toggle ghost rendering of every target pose"
-          >
-            All poses
-          </ToggleChip>
-          {hasLaserPlanes && (
-            <ToggleChip
-              checked={showLaserPlanes}
-              onCheckedChange={setShowLaserPlanes}
-              title="Toggle the calibrated laser planes (rig frame)"
-            >
-              Laser planes
-            </ToggleChip>
-          )}
-        </ToolbarGroup>
+        <LayerToggles
+          label="Layers"
+          layers={[
+            {
+              label: "All poses",
+              icon: <Layers />,
+              checked: showAllPoses,
+              onChange: setShowAllPoses,
+            },
+            hasLaserPlanes && {
+              label: "Laser planes",
+              icon: <ScanLine />,
+              checked: showLaserPlanes,
+              onChange: setShowLaserPlanes,
+            },
+          ]}
+        />
         <span className="ml-auto font-mono text-xs text-fg-muted">
           {exportKindLabel(kind)}
         </span>

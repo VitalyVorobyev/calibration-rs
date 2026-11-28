@@ -69,12 +69,15 @@ describe("MapViewer", () => {
 
   it("explains a disabled image and lists the layers it can draw", () => {
     renderViewer(<MapViewer {...distortion} />);
-    const image = screen.getByRole("switch", { name: "Image" }) as HTMLButtonElement;
+    const image = screen.getByRole("button", { name: /^Image/ }) as HTMLButtonElement;
     expect(image.disabled).toBe(true);
-    expect(image.title).toBe("The run lists no image for this camera.");
-    expect(screen.getByRole("switch", { name: "Iso-lines" })).toBeTruthy();
-    expect(screen.getByRole("switch", { name: "Arrows" })).toBeTruthy();
-    expect(screen.queryByRole("switch", { name: "Fade not significant" })).toBeNull();
+    // The reason a layer cannot be pressed is part of its name.
+    expect(image.getAttribute("aria-label")).toBe(
+      "Image (The run lists no image for this camera.)",
+    );
+    expect(screen.getByRole("button", { name: /^Iso-lines/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Arrows/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Fade not significant/ })).toBeNull();
   });
 
   it("takes the diverging map for a signed quantity and does not let it be changed", () => {
@@ -100,9 +103,9 @@ describe("MapViewer", () => {
       arrows: { dx: "mean_dx", dy: "mean_dy", on: true },
     };
     const { unmount } = renderViewer(<MapViewer {...residual} />);
-    const fade = screen.getByRole("switch", { name: "Fade not significant" });
+    const fade = screen.getByRole("button", { name: /^Fade not significant/ });
     expect((fade as HTMLButtonElement).disabled).toBe(false);
-    expect(fade.getAttribute("aria-checked")).toBe("true");
+    expect(fade.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("not distinguishable from zero (p ≥ 0.01)")).toBeTruthy();
     unmount();
 
@@ -113,7 +116,7 @@ describe("MapViewer", () => {
         source={{ plane: untested, grid: GRID, channels: RESIDUAL_CHANNELS }}
       />,
     );
-    const none = screen.getByRole("switch", { name: "Fade not significant" });
+    const none = screen.getByRole("button", { name: /^Fade not significant/ });
     expect((none as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText("not distinguishable from zero (p ≥ 0.01)")).toBeNull();
   });
@@ -142,11 +145,11 @@ describe("MapViewer", () => {
         }}
       />,
     );
-    const fade = screen.getByRole("switch", { name: "Fade extrapolated" });
-    expect(fade.getAttribute("aria-checked")).toBe("true");
+    const fade = screen.getByRole("button", { name: /^Fade extrapolated/ });
+    expect(fade.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("outside the fit")).toBeTruthy();
     expect(screen.queryByText("not distinguishable from zero (p ≥ 0.01)")).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Fade not significant" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Fade not significant/ })).toBeNull();
   });
 
   it("keeps the tab's own controls in its toolbar", () => {

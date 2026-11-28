@@ -129,7 +129,8 @@ test("two runs of one dataset, ticked in the run list: no test, and where the pr
     await expect(saved.getByRole("button", { name: /^Run run-001/ })).toBeVisible({
       timeout: 120_000,
     });
-    const iters = page.getByRole("spinbutton", { name: /^Max iters/i });
+    await page.getByRole("tab", { name: /^Solver/ }).click();
+    const iters = page.getByRole("spinbutton", { name: /^Max iterations/i });
     await iters.fill("20");
     await iters.blur();
     await run.click();

@@ -1,7 +1,6 @@
-import { Select } from "@vitavision/ui";
 import { useState } from "react";
 import type { ResidualMap, RunRef } from "../../../api/generated/types";
-import { ToolbarGroup } from "../../../components/ViewerToolbar";
+import { ToolbarGroup, ToolbarSelect } from "../../../components/ViewerToolbar";
 import { useSelection } from "../../../session/selection";
 import { useStore } from "../../../store";
 import type { ViewScope } from "../residualModel";
@@ -114,12 +113,12 @@ export function ResidualMapPanel({
   const controls = (
     <>
       <ToolbarGroup label="Show">
-        <Select
-          aria-label="Quantity"
+        <ToolbarSelect
+          label="Quantity shown"
           value={channel}
           onValueChange={(v) => v && setChannel(v)}
           options={RESIDUAL_QUANTITIES.map((q) => ({ value: q.channel, label: q.label }))}
-          className="w-44"
+          className="h-7 w-44 text-xs"
         />
       </ToolbarGroup>
       <ViewsControl
