@@ -59,6 +59,13 @@ describe("FrameCanvas", () => {
     const stage = container.querySelector<HTMLElement>("[data-stage]")!;
     expect(stage.style.width).toBe("100px");
     expect(stage.style.height).toBe("80px");
+    // The crop is the full image in percentages of the (zoomed) ROI box, so it
+    // stays registered with the SVG layers at every zoom.
+    const crop = stage.querySelector("img")!.parentElement!;
+    expect(crop.style.left).toBe("-20%");
+    expect(crop.style.top).toBe("-12.5%");
+    expect(crop.style.width).toBe("160%");
+    expect(crop.style.height).toBe("150%");
     const svgs = stage.querySelectorAll("svg");
     expect(svgs).toHaveLength(2);
     expect(svgs[0]!.getAttribute("viewBox")).toBe("-0.5 -0.5 100 80");
