@@ -391,7 +391,11 @@ last step: the layout preview asks `project_views` for the draft spec in the
 data folder itself (a folder that is not a project yet; the back end judges
 it as a project in a scratch folder), and what the sniffer left open
 (`_unresolved`) is asked as one question per field, its control taken from the
-dataset form's schema. The camera × view matrix is `components/ViewMatrix/`
+dataset form's schema. A folder whose names read more than one way leaves
+`cameras` open: `sniff_folder` answers the other readings (`alternatives`)
+and the sniffer's `notes`, and the Layout step asks `cameras` as a choice of
+the readings (`sniffReadings`, `chooseReading`) and lists the notes. The
+camera × view matrix is `components/ViewMatrix/`
 (`SequenceMatrix` with thumbnails from the `image` resource; at most six
 loads at a time, `lib/thumbQueue.ts`), shared with the Dataset screen.
 

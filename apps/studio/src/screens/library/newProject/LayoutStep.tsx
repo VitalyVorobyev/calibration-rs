@@ -10,11 +10,13 @@ import { useQuery } from "../../../session/query";
 import { exportKindLabel } from "../../../store/exportKind";
 import {
   answer,
+  chooseReading,
   dataFolder,
   isEditable,
   openFields,
   previewSpec,
   questionFor,
+  readingQuestion,
   valueAt,
 } from "./newProjectModel";
 import { QuestionRow } from "./QuestionRow";
@@ -28,7 +30,7 @@ const PREVIEW_VIEWS = 12;
  * manifest and the preview asks the library again. */
 export function LayoutStep({ project }: { project: NewProjectApi }) {
   const { state, patch } = project;
-  const { source, manifest } = state;
+  const { source, manifest, readings, notes } = state;
   const form = useQuery("dataset_form", {}, () => api.datasetForm());
   const schema = form.data?.schema as JsonSchema | undefined;
   const folder = source ? dataFolder(source) : null;
@@ -44,19 +46,32 @@ export function LayoutStep({ project }: { project: NewProjectApi }) {
       manifest
         ? openFields(manifest)
             .filter((p) => p !== "target")
-            .map((p) => questionFor(p, manifest, schema))
+            .map((p) =>
+              // A folder that reads several ways: choose among the readings.
+              p === "cameras" && readings.length > 0
+                ? readingQuestion(readings)
+                : questionFor(p, manifest, schema),
+            )
         : [],
-    [manifest, schema],
+    [manifest, readings, schema],
   );
   if (!manifest || folder === null) return null;
 
   const edit = (next: DatasetSpec) => patch({ manifest: next });
+  const onAnswer = (path: string, v: unknown) =>
+    edit(
+      path === "cameras" && readings.length > 0
+        ? chooseReading(readings, Number(v))
+        : answer(manifest, path, v),
+    );
   const reply = views.data;
   const shown = reply?.views.slice(0, PREVIEW_VIEWS) ?? [];
   // The target is the next step's to settle; everything else is said here.
   const problems = (reply?.messages ?? []).filter(
     (m) => !isTargetMessage(m) || !openFields(manifest).includes("target"),
   );
+  // The questions, the refusals and the sniffer's notes beside the preview.
+  const side = questions.length > 0 || problems.length > 0 || notes.length > 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -77,12 +92,12 @@ export function LayoutStep({ project }: { project: NewProjectApi }) {
 
       <div
         className={
-          questions.length > 0 || problems.length > 0
+          side
             ? "grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]"
             : "flex flex-col"
         }
       >
-        {(questions.length > 0 || problems.length > 0) && (
+        {side && (
           <div className="flex min-w-0 flex-col gap-4">
             {questions.length > 0 && (
               <Callout
@@ -99,13 +114,24 @@ export function LayoutStep({ project }: { project: NewProjectApi }) {
                 <QuestionRow
                   key={q.path}
                   question={q}
-                  value={valueAt(manifest, q.path)}
+                  value={q.path === "cameras" ? "" : valueAt(manifest, q.path)}
                   dataRoot={folder}
                   disabled={!editable}
-                  onAnswer={(v) => edit(answer(manifest, q.path, v))}
+                  onAnswer={(v) => onAnswer(q.path, v)}
                 />
               ))}
             </div>
+
+            {notes.length > 0 && (
+              <ul
+                className="flex flex-col gap-1 text-xs text-fg-muted"
+                aria-label="What the file names say"
+              >
+                {notes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            )}
 
             {problems.length > 0 && (
               <ul

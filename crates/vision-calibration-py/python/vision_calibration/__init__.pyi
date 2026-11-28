@@ -141,7 +141,11 @@ from .common import (
     RigOptimizeOptions as RigOptimizeOptions,
     RigPoses as RigPoses,
 )
-from .dataset import SniffError as SniffError, sniff_folder as sniff_folder
+from .dataset import (
+    SniffError as SniffError,
+    sniff_folder as sniff_folder,
+    sniff_folder_report as sniff_folder_report,
+)
 from .dataset_runner import (
     AskUserError as AskUserError,
     RunError as RunError,

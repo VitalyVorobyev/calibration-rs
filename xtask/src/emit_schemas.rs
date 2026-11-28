@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use vision_calibration_bench::suite::compare::ExternalResult;
 use vision_calibration_bench::suite::{ObservationSet, Truth};
 use vision_calibration_core::Progress;
-use vision_calibration_dataset::{DatasetSpec, DeviceSpec};
+use vision_calibration_dataset::{DatasetSpec, DeviceSpec, SniffReport};
 use vision_calibration_detect::DetectionDetail;
 use vision_calibration_optim::{ProjectionUncertainty, SolveTermination};
 use vision_calibration_pipeline::analysis::{
@@ -224,6 +224,9 @@ pub fn run(workspace_root: &Path, check: bool) -> Result<()> {
         reads::<RunInfo>("run_info", "RunInfo", &[]),
         reads::<LibraryScan>("library_scan", "LibraryScan", &[]),
         writes::<DetectionDetail>("detection_detail", "DetectionDetail"),
+        // Read form, as a library scan: its drafts are manifests, which the
+        // Python types describe as they are read.
+        reads::<SniffReport>("sniff_report", "SniffReport", &[]),
         plain("device_spec", schema_value::<DeviceSpec>()),
         reads::<DeviceSeed>("device_seed", "DeviceSeed", &[]),
         writes::<SeedAggregate>("seed_aggregate", "SeedAggregate"),

@@ -4,6 +4,7 @@ import type { DatasetSpec } from "../../../api/generated/types";
 import {
   answer,
   blockedAt,
+  chooseReading,
   close,
   createSpec,
   dataFolder,
@@ -13,7 +14,9 @@ import {
   openFields,
   previewSpec,
   questionFor,
+  readingQuestion,
   slug,
+  sniffReadings,
   type CreateDraft,
 } from "./newProjectModel";
 
@@ -210,6 +213,63 @@ describe("the project to create", () => {
     ).toBe("/a/b");
     expect(isEditable({ kind: "manifest", path: "/a/b.toml", embed: false })).toBe(false);
     expect(isEditable({ kind: "folder", folder: "/a" })).toBe(true);
+  });
+});
+
+describe("readings of a folder", () => {
+  const two = {
+    ...sniffed,
+    cameras: [
+      { id: "cam0", images: { kind: "glob", pattern: "a_*.png" } },
+      { id: "cam1", images: { kind: "glob", pattern: "b_*.png" } },
+    ],
+    _unresolved: ["cameras", "target"],
+  } as unknown as DatasetSpec;
+  const one = {
+    ...sniffed,
+    cameras: [
+      {
+        id: "cam0",
+        images: { kind: "glob", pattern: "a_*.png" },
+        laser_images: { kind: "glob", pattern: "b_*.png" },
+      },
+    ],
+    _unresolved: ["cameras", "target"],
+  } as unknown as DatasetSpec;
+
+  it("lists the draft first, and nothing for a folder that reads one way", () => {
+    expect(sniffReadings({ spec: sniffed, alternatives: [] })).toEqual([]);
+    const readings = sniffReadings({
+      spec: two,
+      alternatives: [{ summary: "1 camera (cam0) with laser frames", spec: one }],
+    });
+    expect(readings.map((r) => r.summary)).toEqual([
+      "2 cameras (cam0, cam1), as drafted",
+      "1 camera (cam0) with laser frames",
+    ]);
+    const q = readingQuestion(readings);
+    expect(q.path).toBe("cameras");
+    expect(q.control).toEqual({
+      kind: "choice",
+      options: [
+        { value: "0", label: "2 cameras (cam0, cam1), as drafted" },
+        { value: "1", label: "1 camera (cam0) with laser frames" },
+      ],
+    });
+  });
+
+  it("takes the chosen reading's manifest and settles cameras", () => {
+    const readings = sniffReadings({
+      spec: two,
+      alternatives: [{ summary: "laser", spec: one }],
+    });
+    const chosen = chooseReading(readings, 1);
+    expect(chosen.cameras).toHaveLength(1);
+    expect(openFields(chosen)).toEqual(["target"]);
+    const source = { kind: "folder" as const, folder: "/lib/set1" };
+    const device = { product: "", id: "", label: "" };
+    expect(blockedAt("layout", { source, manifest: two, device })).not.toBeNull();
+    expect(blockedAt("layout", { source, manifest: chosen, device })).toBeNull();
   });
 });
 

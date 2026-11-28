@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `dataset::sniff_folder_report` drafts a manifest from a folder's file
+  names and returns a `SniffReport`: the draft (`spec`, the same as
+  `sniff_folder`), the other readings the names allow (`alternatives`, each
+  a `SniffAlternative` with a `summary` and a complete `spec`) and `notes`
+  (images left out, why a pairing is open, readings the pose file ruled
+  out). When there are alternatives, every reading has `cameras` in its
+  `_unresolved`. `vcal init` and `vcal project init` list the readings and
+  draft the one `--reading N` names; Calibration Studio's new-project
+  dialog asks `cameras` as a choice of the readings and shows the notes.
+  Python: `vc.sniff_folder_report(folder)` (the `SniffReport` payload);
+  schema `schemas/sniff_report.json`.
+
 - An export's `diagnostics.last_iterate_covariance` holds, when the final
   solve stopped on its iteration budget or stalled, the first-order
   covariance at its last iterate: not an uncertainty (the result's
@@ -555,6 +567,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The folder sniffer (`sniff_folder`, `vcal init`, `vcal project init`, the
+  app's new-project dialog) reads a layout by its structure instead of one
+  camera per folder: a folder per capture holding one file per camera
+  (`captures/0003/cam1.png`), flat files with a camera prefix or suffix
+  (`Cam1_<time>.png`, `0003_cam1.png`), and a folder holding a second
+  stream of frames (`target_*.png` beside `laser_*.png`, drafted as one
+  camera with `laser_images` or as two cameras, `cameras` left open). Each
+  camera's images are the narrowest glob that matches exactly them, else an
+  explicit list; an image that fits no stream of its folder is left out
+  with a note, and a glob is narrowed (`[0-9]*.png`) where `*.png` would
+  also list another stream or a dot-file. A pose file's pose count rules
+  out readings with another view count. Drafts that change: a flat folder
+  of two named streams (`left01.jpg`, `right01.jpg`), drafted before as one
+  camera with every image, is two cameras with `cameras` open; a grid that
+  also reads the other way round (6 camera folders of 8 images, or 8
+  cameras of 6) leaves `cameras` open with the other reading, unless a
+  pose file's count settles it.
+
 - Calibration Studio's Calibrate screen shows the project's seed (its source
   and what it starts from), sets one of the project's runs as the seed or
   clears it, and links to the Device screen; a run's details say which seed
@@ -824,6 +854,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The folder sniffer no longer drafts `by_index` pairing for cameras that
+  each miss a different view: equal image counts paired the wrong images
+  with no error. It now pairs by a generated `shared_filename_token` regex
+  when the view token is in the file names, and leaves `pose_pairing` open,
+  with a note saying why, when it is not or a pose file without ids would
+  need the order.
 - `vcal project init --manifest <file>` refuses a file that is not a valid
   manifest (another tool's `dataset.json`, a manifest that does not
   validate) with the manifest's error, before it writes anything; a draft

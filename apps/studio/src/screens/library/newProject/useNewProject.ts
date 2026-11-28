@@ -4,13 +4,18 @@
 import { useCallback, useState } from "react";
 import type { DatasetSpec } from "../../../api/generated/types";
 import { NO_DEVICE_DRAFT, type DeviceDraft } from "../../../project/deviceDraft";
-import type { DataSource, NewStep } from "./newProjectModel";
+import type { DataSource, NewStep, SniffReading } from "./newProjectModel";
 
 export interface NewProjectState {
   step: NewStep;
   source: DataSource | null;
   /** The draft manifest (the sniffer's or the file's), edited by the steps. */
   manifest: DatasetSpec | null;
+  /** Every reading of a sniffed folder whose names read more than one way,
+   * the draft first; empty otherwise. */
+  readings: SniffReading[];
+  /** The sniffer's notes on the folder. */
+  notes: string[];
   device: DeviceDraft;
   /** The project's name; `null` until the Create step offers the default. */
   name: string | null;
@@ -26,6 +31,8 @@ const INITIAL: NewProjectState = {
   step: "data",
   source: null,
   manifest: null,
+  readings: [],
+  notes: [],
   device: NO_DEVICE_DRAFT,
   name: null,
   projectDir: null,

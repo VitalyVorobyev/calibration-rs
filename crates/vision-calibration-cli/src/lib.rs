@@ -20,7 +20,7 @@
 //! ```
 //!
 //! Every command is a thin layer over the library: `init` is
-//! [`sniff_folder`], `check` is [`camera_image_sizes`], `run` is
+//! [`sniff_folder_report`], `check` is [`camera_image_sizes`], `run` is
 //! [`calibrate_dataset`] followed by [`assess`], `project` is
 //! [`Project`] and [`scan_library`], `seed` is [`DeviceSeed::from_run`],
 //! [`DeviceSeed::aggregate`] and [`DeviceSeed::from_spec`], and `sample` is
@@ -66,7 +66,9 @@ use vision_calibration::analysis::{
 use vision_calibration::common::{CalibratedCameras, calibrated_cameras};
 use vision_calibration::control::{Progress, RunControl};
 use vision_calibration::core::Uncertainty;
-use vision_calibration::dataset::{DatasetSpec, ManifestError, ProblemKind, samples, sniff_folder};
+use vision_calibration::dataset::{
+    DatasetSpec, ManifestError, ProblemKind, SniffReport, samples, sniff_folder_report,
+};
 use vision_calibration::dataset_runner::{
     CalibrateDatasetError, CalibrationConfig, ConfigPatch, Detection, calibrate_dataset,
     calibrate_dataset_with_seed, camera_image_sizes,
@@ -133,6 +135,11 @@ enum Command {
         /// Replace an existing manifest.
         #[arg(long)]
         force: bool,
+        /// When the file names read more than one way, draft reading `N`
+        /// of those listed (1 is the default draft); choosing one clears
+        /// `cameras` from `_unresolved`.
+        #[arg(long, value_name = "N")]
+        reading: Option<usize>,
     },
     /// Check a manifest and its images without detecting anything: the
     /// manifest is complete and valid, every camera's images are found and
@@ -264,6 +271,11 @@ enum ProjectCommand {
         /// Start every run from a device spec (`[seed] device_spec`).
         #[arg(long, value_name = "FILE")]
         seed_spec: Option<PathBuf>,
+        /// When the file names read more than one way, draft reading `N`
+        /// of those listed (1 is the default draft); choosing one clears
+        /// `cameras` from `_unresolved`.
+        #[arg(long, value_name = "N", conflicts_with = "manifest")]
+        reading: Option<usize>,
     },
     /// List a project's runs: id, time (UTC), verdict, views, each camera's
     /// RMS reprojection error, the seed it started from, star and label.
@@ -414,7 +426,8 @@ where
             folder,
             output,
             force,
-        } => init(&folder, output.as_deref(), force).map(|()| 0),
+            reading,
+        } => init(&folder, output.as_deref(), force, reading).map(|()| 0),
         Command::Check { manifest } if is_project(&manifest) => {
             check_project(&manifest).map(|()| 0)
         }
@@ -603,9 +616,10 @@ fn describe(err: &anyhow::Error) -> String {
     text
 }
 
-fn init(folder: &Path, output: Option<&str>, force: bool) -> Result<()> {
-    let spec = sniff_folder(folder)
+fn init(folder: &Path, output: Option<&str>, force: bool, reading: Option<usize>) -> Result<()> {
+    let report = sniff_folder_report(folder)
         .with_context(|| format!("drafting a manifest for {}", folder.display()))?;
+    let spec = chosen_reading(&report, reading)?;
     let text = format!(
         "# Drafted by `vcal init` from the file names. Review every field, fill\n\
          # in what `_unresolved` lists and delete it: `vcal run` refuses a\n\
@@ -614,6 +628,7 @@ fn init(folder: &Path, output: Option<&str>, force: bool) -> Result<()> {
     );
     if output == Some("-") {
         let _ = write!(std::io::stdout(), "{text}");
+        print_sniff_report(&report, reading, &mut std::io::stderr());
         print_unresolved(&spec.unresolved, &mut std::io::stderr());
         return Ok(());
     }
@@ -623,8 +638,55 @@ fn init(folder: &Path, output: Option<&str>, force: bool) -> Result<()> {
     }
     write_all(&[(path.clone(), text)])?;
     say!("wrote {}", path.display());
+    print_sniff_report(&report, reading, &mut std::io::stdout());
     print_unresolved(&spec.unresolved, &mut std::io::stdout());
     Ok(())
+}
+
+/// The reading `--reading N` names (1 is the draft), with `cameras` cleared
+/// from its `_unresolved`: naming it is the answer. The draft without it.
+fn chosen_reading(report: &SniffReport, reading: Option<usize>) -> Result<DatasetSpec> {
+    let Some(n) = reading else {
+        return Ok(report.spec.clone());
+    };
+    let count = report.alternatives.len() + 1;
+    let mut spec = match n {
+        1 => report.spec.clone(),
+        n if (2..=count).contains(&n) => report.alternatives[n - 2].spec.clone(),
+        _ => bail!(
+            "--reading {n}: the file names read {count} way{}",
+            if count == 1 { "" } else { "s" }
+        ),
+    };
+    spec.unresolved.retain(|field| field != "cameras");
+    Ok(spec)
+}
+
+/// The sniffer's notes and, when the file names read more than one way,
+/// every reading and how to choose one.
+fn print_sniff_report(report: &SniffReport, reading: Option<usize>, out: &mut dyn Write) {
+    // A write error on a terminal or pipe has nowhere better to go.
+    if !report.alternatives.is_empty() {
+        let chosen = reading.unwrap_or(1);
+        let _ = writeln!(out, "the file names read more than one way:");
+        // The draft's own summary is in the sniffer's `cameras:` note.
+        let summaries = std::iter::once("the default draft")
+            .chain(report.alternatives.iter().map(|a| a.summary.as_str()));
+        for (i, summary) in summaries.enumerate() {
+            let mark = if i + 1 == chosen { "*" } else { " " };
+            let _ = writeln!(out, " {mark}{}. {summary}", i + 1);
+        }
+        if reading.is_none() {
+            let _ = writeln!(
+                out,
+                "drafted reading 1; run again with --reading N to draft another \
+                 (it clears `cameras`), or fix the cameras by hand"
+            );
+        }
+    }
+    for note in &report.notes {
+        let _ = writeln!(out, "note: {note}");
+    }
 }
 
 fn print_unresolved(unresolved: &[String], out: &mut dyn Write) {
@@ -1024,6 +1086,7 @@ fn project(command: ProjectCommand) -> Result<()> {
             seed_run,
             seed_file,
             seed_spec,
+            reading,
         } => {
             let device = device_id.map(|id| {
                 let mut device = DeviceIdentity::new(id);
@@ -1043,6 +1106,7 @@ fn project(command: ProjectCommand) -> Result<()> {
                 name,
                 device,
                 seed,
+                reading,
             )
         }
         ProjectCommand::Runs { project, json } => project_runs(&project, json),
@@ -1103,6 +1167,9 @@ fn project(command: ProjectCommand) -> Result<()> {
 }
 
 /// `vcal project init`.
+// One argument per command-line option of `project init`; a struct of them
+// would only restate the clap variant.
+#[allow(clippy::too_many_arguments)]
 fn project_init(
     folder: &Path,
     data: Option<&Path>,
@@ -1111,6 +1178,7 @@ fn project_init(
     name: Option<String>,
     device: Option<DeviceIdentity>,
     seed: Option<SeedSource>,
+    reading: Option<usize>,
 ) -> Result<()> {
     let folder_abs = absolute(folder)?;
     // A seed's path is written relative to the project (absolute only on
@@ -1134,6 +1202,7 @@ fn project_init(
         })
         .transpose()?;
     let mut unresolved = Vec::new();
+    let mut sniffed = None;
     let dataset = match manifest {
         Some(manifest) => {
             let manifest_abs = absolute(manifest)?;
@@ -1175,9 +1244,11 @@ fn project_init(
                     Err(err) => return Err(err.into()),
                 }
             }
-            let spec = sniff_folder(data)
+            let report = sniff_folder_report(data)
                 .with_context(|| format!("drafting a manifest for {}", data.display()))?;
+            let spec = chosen_reading(&report, reading)?;
             unresolved.clone_from(&spec.unresolved);
+            sniffed = Some(report);
             DatasetSource::inline(within(&folder_abs, &absolute(data)?), spec)
         }
     };
@@ -1187,6 +1258,9 @@ fn project_init(
     spec.seed = seed;
     let project = Project::create(folder, spec)?;
     say!("wrote {}", project.file().display());
+    if let Some(report) = &sniffed {
+        print_sniff_report(report, reading, &mut std::io::stdout());
+    }
     print_unresolved(&unresolved, &mut std::io::stdout());
     Ok(())
 }

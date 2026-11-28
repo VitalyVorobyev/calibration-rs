@@ -3,7 +3,12 @@ import { FileText, FolderOpen, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, asStudioError } from "../../../api";
 import { pickFolder, pickManifestFile } from "../../../shell/dialogs";
-import { dataFolder, openFields, type DataSource } from "./newProjectModel";
+import {
+  dataFolder,
+  openFields,
+  sniffReadings,
+  type DataSource,
+} from "./newProjectModel";
 import type { NewProjectApi } from "./useNewProject";
 
 /** Step 1: where the data is. A folder of images (the library infers its
@@ -26,11 +31,29 @@ export function DataStep({
     setBusy(true);
     setError(null);
     try {
-      const manifest =
-        source.kind === "folder"
-          ? (await api.sniffFolder({ folder: source.folder })).spec
-          : await api.readManifest({ path: source.path });
-      patch({ source, manifest, name: null, projectDir: null, reached: 1 });
+      if (source.kind === "folder") {
+        const sniffed = await api.sniffFolder({ folder: source.folder });
+        patch({
+          source,
+          manifest: sniffed.spec,
+          readings: sniffReadings(sniffed),
+          notes: sniffed.notes,
+          name: null,
+          projectDir: null,
+          reached: 1,
+        });
+      } else {
+        const manifest = await api.readManifest({ path: source.path });
+        patch({
+          source,
+          manifest,
+          readings: [],
+          notes: [],
+          name: null,
+          projectDir: null,
+          reached: 1,
+        });
+      }
     } catch (e) {
       setError(asStudioError(e).message);
     } finally {

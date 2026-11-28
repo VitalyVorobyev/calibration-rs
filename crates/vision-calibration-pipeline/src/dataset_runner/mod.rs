@@ -70,6 +70,9 @@ use vision_calibration_dataset::{
     ImageNoiseSpec, ImagePattern, ProblemKind, RinggridCenterSpec, RinggridCodingSpec,
     RinggridLatticeSpec, TargetSpec, ValidationError,
 };
+// One natural order for listing a glob's images, shared with the folder
+// sniffer, which checks a `by_index` pairing in it.
+use vision_calibration_dataset::natural_cmp;
 use vision_calibration_detect::{
     CacheError, CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig,
     CornerCovariance, CornerStrategy, DetectionCache, DetectionDetail, DetectionOutcome,
@@ -88,6 +91,8 @@ mod planar;
 mod poses;
 mod rig;
 mod seed;
+#[cfg(test)]
+mod sniff_sweep;
 mod view_filter;
 
 pub(crate) use calibrate::calibrate_dataset_with;
@@ -1214,57 +1219,6 @@ fn expand_image_pattern(
             value: format!("{other:?}"),
         }),
     }
-}
-
-/// Natural (numeric-aware) string comparison: splits each string into
-/// runs of digits and non-digits, comparing digit runs by numeric
-/// value. Keeps `Im_2` < `Im_10`.
-fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    let mut ai = a.chars().peekable();
-    let mut bi = b.chars().peekable();
-    loop {
-        match (ai.peek().copied(), bi.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(ca), Some(cb)) => {
-                if ca.is_ascii_digit() && cb.is_ascii_digit() {
-                    let na: String = take_digits(&mut ai);
-                    let nb: String = take_digits(&mut bi);
-                    // Compare by numeric value; fall back to string
-                    // length then lexically for runs too long for u128.
-                    let cmp = match (na.parse::<u128>(), nb.parse::<u128>()) {
-                        (Ok(x), Ok(y)) => x.cmp(&y),
-                        _ => na.len().cmp(&nb.len()).then_with(|| na.cmp(&nb)),
-                    };
-                    if cmp != Ordering::Equal {
-                        return cmp;
-                    }
-                } else {
-                    let cmp = ca.cmp(&cb);
-                    if cmp != Ordering::Equal {
-                        return cmp;
-                    }
-                    ai.next();
-                    bi.next();
-                }
-            }
-        }
-    }
-}
-
-fn take_digits(it: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
-    let mut s = String::new();
-    while let Some(&c) = it.peek() {
-        if c.is_ascii_digit() {
-            s.push(c);
-            it.next();
-        } else {
-            break;
-        }
-    }
-    s
 }
 
 fn pattern_repr(p: &ImagePattern) -> String {

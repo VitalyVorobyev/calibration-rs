@@ -48,7 +48,9 @@ pub use device_spec::{
     ScheimpflugMountSpec,
 };
 pub use load::ManifestError;
-pub use sniff::{SniffError, sniff_folder};
+#[doc(hidden)]
+pub use sniff::natural_cmp;
+pub use sniff::{SniffAlternative, SniffError, SniffReport, sniff_folder, sniff_folder_report};
 pub use spec::{
     CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, CornerStrategySpec,
     DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern,

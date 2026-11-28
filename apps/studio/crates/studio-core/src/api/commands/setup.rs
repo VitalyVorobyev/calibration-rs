@@ -6,7 +6,7 @@ use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use vision_calibration::dataset::{DatasetSpec, samples};
+use vision_calibration::dataset::{DatasetSpec, SniffAlternative, samples};
 
 use crate::api::{Ctx, ErrorKind, JobCx, StudioError};
 use crate::scope::UserPath;
@@ -25,10 +25,12 @@ pub fn read_manifest(ctx: &Ctx, args: ReadManifestArgs) -> Result<DatasetSpec, S
 }
 
 /// Infer a draft dataset manifest from the folder `folder` (the same
-/// inference as `vcal project init`): images grouped into cameras, a
-/// robot-pose file, a guessed topology. What cannot be determined is left
-/// at a placeholder and listed in `unresolved`; a run refuses the manifest
-/// until each is set and cleared from its `_unresolved`.
+/// inference as `vcal project init`): images grouped into cameras and laser
+/// frames, a robot-pose file, a pairing, a guessed topology. What cannot be
+/// determined is left at a placeholder and listed in `unresolved`; a run
+/// refuses the manifest until each is set and cleared from its
+/// `_unresolved`. A folder whose names read more than one way also answers
+/// the other readings in `alternatives`, with `cameras` unresolved.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SniffFolderArgs {
@@ -44,15 +46,24 @@ pub struct SniffedFolder {
     /// manifest (`target`, `topology`, `pose_pairing`, …): the draft's
     /// `_unresolved`.
     pub unresolved: Vec<String>,
+    /// The other readings of the folder, most plausible first; empty when
+    /// its names read one way. Each is a summary and a complete draft;
+    /// choosing one replaces `spec` and settles `cameras`.
+    pub alternatives: Vec<SniffAlternative>,
+    /// The sniffer's notes: images left out, why a pairing is open, the
+    /// readings a pose file ruled out.
+    pub notes: Vec<String>,
 }
 
 pub fn sniff_folder(ctx: &Ctx, args: SniffFolderArgs) -> Result<SniffedFolder, StudioError> {
     let folder = ctx.scope.existing_dir(&args.folder)?;
-    let spec = vision_calibration::dataset::sniff_folder(&folder)
+    let report = vision_calibration::dataset::sniff_folder_report(&folder)
         .map_err(|e| StudioError::new(ErrorKind::Io, e.to_string()).at(args.folder.as_str()))?;
     Ok(SniffedFolder {
-        unresolved: spec.unresolved.clone(),
-        spec,
+        unresolved: report.spec.unresolved.clone(),
+        spec: report.spec,
+        alternatives: report.alternatives,
+        notes: report.notes,
     })
 }
 
@@ -214,5 +225,28 @@ pattern = "*.png"
                 .unwrap()
                 .contains(&json!("target"))
         );
+        assert_eq!(sniffed["alternatives"], json!([]));
+
+        // A folder that reads two ways: the other readings and notes.
+        let two = base.join("two");
+        std::fs::create_dir_all(two.join("cam0")).unwrap();
+        for view in 0..4 {
+            std::fs::write(two.join(format!("cam0/target_{view}.png")), b"").unwrap();
+            std::fs::write(two.join(format!("cam0/laser_{view}.png")), b"").unwrap();
+        }
+        let sniffed = api
+            .invoke("sniff_folder", json!({"folder": two.to_string_lossy()}))
+            .unwrap();
+        assert!(
+            sniffed["unresolved"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("cameras"))
+        );
+        let alternatives = sniffed["alternatives"].as_array().unwrap();
+        assert!(!alternatives.is_empty());
+        assert!(alternatives[0]["summary"].is_string());
+        assert!(alternatives[0]["spec"]["cameras"].is_array());
+        assert!(!sniffed["notes"].as_array().unwrap().is_empty());
     }
 }

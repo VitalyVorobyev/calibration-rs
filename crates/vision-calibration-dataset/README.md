@@ -12,11 +12,14 @@ You can write a manifest by hand, or generate a skeleton with `sniff_folder`
 [`vision-calibration-cli`](https://crates.io/crates/vision-calibration-cli)
 crate).
 
-The sniffer infers only what is structurally unambiguous (camera folders,
-image globs, robot-pose file format, pairing). Everything that needs domain
-knowledge (board geometry, target kind, frame convention) is left as a
-placeholder and listed under `_unresolved`; the runner refuses the manifest
-until that list is cleared.
+The sniffer reads the layout from the file and folder names by structure
+(cameras, frames of another kind, image globs, robot-pose file format,
+pairing), checking every pattern and pairing against the folder's listing.
+Everything that needs domain knowledge (board geometry, target kind, frame
+convention) is left as a placeholder and listed under `_unresolved`; the
+runner refuses the manifest until that list is cleared. A folder that reads
+more than one way leaves `cameras` there too, and `sniff_folder_report` lists
+every reading.
 
 Per-problem-type converters (`DatasetSpec` to the pipeline `*Input` types) live
 in `vision-calibration-pipeline`.

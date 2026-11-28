@@ -2015,6 +2015,7 @@ export interface StudioApiTypes {
   SingleCamHandeyeExport?: SingleCamHandeyeExport;
   SingleCamHandeyeOptimizeConfig?: SingleCamHandeyeOptimizeConfig;
   SingleCamHandeyeSolution?: SingleCamHandeyeSolution;
+  SniffAlternative?: SniffAlternative;
   SniffFolderArgs?: SniffFolderArgs;
   SniffedFolder?: SniffedFolder;
   SolverBackend?: SolverBackend;
@@ -7922,11 +7923,27 @@ export interface SingleCamHandeyeExport {
   uncertainty?: Uncertainty;
 }
 /**
+ * Another reading of a sniffed folder.
+ */
+export interface SniffAlternative {
+  /**
+   * The draft manifest of this reading.
+   */
+  spec: DatasetSpec;
+  /**
+   * What the reading is, in words: its cameras and views
+   * (`"3 cameras (cam1, cam2, cam3), 8 views"`).
+   */
+  summary: string;
+}
+/**
  * Infer a draft dataset manifest from the folder `folder` (the same
- * inference as `vcal project init`): images grouped into cameras, a
- * robot-pose file, a guessed topology. What cannot be determined is left
- * at a placeholder and listed in `unresolved`; a run refuses the manifest
- * until each is set and cleared from its `_unresolved`.
+ * inference as `vcal project init`): images grouped into cameras and laser
+ * frames, a robot-pose file, a pairing, a guessed topology. What cannot be
+ * determined is left at a placeholder and listed in `unresolved`; a run
+ * refuses the manifest until each is set and cleared from its
+ * `_unresolved`. A folder whose names read more than one way also answers
+ * the other readings in `alternatives`, with `cameras` unresolved.
  */
 export interface SniffFolderArgs {
   folder: UserPath;
@@ -7935,6 +7952,17 @@ export interface SniffFolderArgs {
  * A sniffed folder.
  */
 export interface SniffedFolder {
+  /**
+   * The other readings of the folder, most plausible first; empty when
+   * its names read one way. Each is a summary and a complete draft;
+   * choosing one replaces `spec` and settles `cameras`.
+   */
+  alternatives: SniffAlternative[];
+  /**
+   * The sniffer's notes: images left out, why a pairing is open, the
+   * readings a pose file ruled out.
+   */
+  notes: string[];
   /**
    * The draft manifest, its relative paths against the folder.
    */

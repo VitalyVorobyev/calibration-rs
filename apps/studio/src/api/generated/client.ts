@@ -151,10 +151,12 @@ export function createClient(t: Transport, hub: JobHub) {
       t.invoke("read_manifest", args) as Promise<T.DatasetSpec>,
     /**
      * Infer a draft dataset manifest from the folder `folder` (the same
-     * inference as `vcal project init`): images grouped into cameras, a
-     * robot-pose file, a guessed topology. What cannot be determined is left
-     * at a placeholder and listed in `unresolved`; a run refuses the manifest
-     * until each is set and cleared from its `_unresolved`.
+     * inference as `vcal project init`): images grouped into cameras and laser
+     * frames, a robot-pose file, a pairing, a guessed topology. What cannot be
+     * determined is left at a placeholder and listed in `unresolved`; a run
+     * refuses the manifest until each is set and cleared from its
+     * `_unresolved`. A folder whose names read more than one way also answers
+     * the other readings in `alternatives`, with `cameras` unresolved.
      */
     sniffFolder: (args: T.SniffFolderArgs): Promise<T.SniffedFolder> =>
       t.invoke("sniff_folder", args) as Promise<T.SniffedFolder>,
