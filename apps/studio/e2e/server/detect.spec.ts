@@ -333,7 +333,7 @@ test("dragging the strength floor on the histogram previews it on this image", a
   }
 });
 
-test("a manifest that is a file of its own previews but does not apply", async ({
+test("a referenced manifest previews but does not apply", async ({
   page,
   request,
 }) => {
@@ -343,7 +343,7 @@ test("a manifest that is a file of its own previews but does not apply", async (
   await matrix.getByRole("gridcell").first().click();
   await page.getByRole("tab", { name: "Detector" }).click();
   await expect(
-    page.getByText("Read-only: the manifest is a file of its own"),
+    page.getByText("Uses a dataset.toml outside this project"),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Apply to project" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Preview on this image" })).toBeEnabled();

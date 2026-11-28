@@ -215,7 +215,7 @@ export function FeaturesTab({
               data={scores}
               domain={domain}
               rule={floor.rule}
-              disabled={readOnly ? "Read-only" : false}
+              disabled={readOnly ? "Connection lost" : false}
               cursor={cursor}
               onRule={floor.onRule}
               onHighlight={onHighlight}
