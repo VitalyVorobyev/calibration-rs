@@ -1,4 +1,4 @@
-import { Callout, Empty, IconButton, ReadoutStrip, Table } from "@vitavision/ui";
+import { Callout, Empty, IconButton, ReadoutStrip, Table, Tooltip } from "@vitavision/ui";
 import { Ban, Check, RotateCcw, Table2 } from "lucide-react";
 import { useMemo } from "react";
 import type { DetectionDetail } from "../../api/generated/types";
@@ -232,16 +232,22 @@ export function FeaturesTab({
               </span>
               {floor.savedValue !== null && (
                 <span className="ml-auto flex items-center gap-1">
-                  <IconButton
-                    label="Apply floor to project"
-                    hint={
+                  <Tooltip
+                    content={
                       floor.applyBlocked ?? "Save the detector settings into the project."
                     }
-                    icon={<Check />}
-                    variant="secondary"
-                    disabled={readOnly || floor.applyBlocked !== null}
-                    onClick={floor.onApply}
-                  />
+                  >
+                    {/* A disabled button gets no pointer events, so no tooltip: the span does. */}
+                    <span tabIndex={0} className="inline-flex">
+                      <IconButton
+                        label="Apply floor to project"
+                        icon={<Check />}
+                        variant="secondary"
+                        disabled={readOnly || floor.applyBlocked !== null}
+                        onClick={floor.onApply}
+                      />
+                    </span>
+                  </Tooltip>
                   <IconButton
                     label="Discard floor"
                     icon={<RotateCcw />}

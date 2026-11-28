@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { medianSpacing, RING_MIN_SPACING, ringsFit } from "./markModel";
+import {
+  labelsFit,
+  LABEL_MIN_SPACING,
+  medianSpacing,
+  RING_MIN_SPACING,
+  ringsFit,
+} from "./markModel";
 
 const lattice = (n: number, pitch: number) =>
   Array.from({ length: n * n }, (_, k) => ({
@@ -25,5 +31,13 @@ describe("ringsFit", () => {
   it("draws none before the zoom or the spacing is known", () => {
     expect(ringsFit(null, 4)).toBe(false);
     expect(ringsFit(20, null)).toBe(false);
+  });
+});
+
+describe("labelsFit", () => {
+  it("labels every feature only when the text fits between neighbours", () => {
+    expect(labelsFit(20, 1)).toBe(false);
+    expect(labelsFit(20, LABEL_MIN_SPACING / 20)).toBe(true);
+    expect(labelsFit(null, 5)).toBe(false);
   });
 });

@@ -2,7 +2,12 @@
  * logged-in page, the API with the bearer token, and console tracking. */
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
-export const E2E_PORT = 1431;
+/** Playwright runs this file under Node, which this project does not type. */
+declare const process: { env: Record<string, string | undefined> };
+
+/** The server's port; `STUDIO_E2E_PORT` moves it, so parallel runs (other
+ * worktrees, agents) do not collide on the default. */
+export const E2E_PORT = Number(process.env.STUDIO_E2E_PORT ?? 1431);
 export const E2E_TOKEN = "e2e-token-0123456789abcdefghij";
 
 /** Errors the page logs or throws. */

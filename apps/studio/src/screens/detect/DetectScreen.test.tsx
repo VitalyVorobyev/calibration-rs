@@ -144,6 +144,18 @@ describe("the selected image", () => {
     expect(mock.calls.some((c) => c.command === "detection_detail")).toBe(false);
   });
 
+  it("names every button, and tells the image's exclusion icon from the view's", async () => {
+    mount();
+    await select(/view 0001, camera cam0/);
+    const unnamed = screen
+      .getAllByRole("button")
+      .filter((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === "");
+    expect(unnamed).toHaveLength(0);
+    const icon = (name: string) =>
+      screen.getByRole("button", { name }).querySelector("svg")?.getAttribute("class");
+    expect(icon("Exclude image")).not.toBe(icon("Exclude view"));
+  });
+
   it("lists what was rejected in the Rejected tab", async () => {
     mount();
     await select(/view 0001, camera cam0/);

@@ -8,9 +8,15 @@ import {
 import { useMemo } from "react";
 import type { DetectionDetail } from "../../api/generated/types";
 import type { BinHighlight } from "./FeatureScores";
-import { acceptedDetection, rejectedDetection, type RejectedItem } from "./overlayModel";
+import {
+  acceptedDetection,
+  featureLabel,
+  featureRows,
+  rejectedDetection,
+  type RejectedItem,
+} from "./overlayModel";
 import type { LayerState } from "./layers";
-import { medianSpacing, RING_MARKER, ringsFit } from "./markModel";
+import { labelsFit, medianSpacing, RING_MARKER, ringsFit } from "./markModel";
 
 /** The gain of the position-uncertainty ellipses: a detector's σ is a
  * fraction of a pixel, so they are drawn this many times larger and the
@@ -87,7 +93,26 @@ export function DetectionLayers({
           ),
     [detail, excluded],
   );
-  const spacing = useMemo(() => medianSpacing(corners), [corners]);
+  const spacing = useMemo(
+    () =>
+      medianSpacing(detail.features.map((f) => ({ x: f.image_xy[0], y: f.image_xy[1] }))),
+    [detail],
+  );
+  // Labels pile up at fit: every label only where the text fits between
+  // neighbours, else just the hovered and picked features'.
+  const allLabels = layers.labels && labelsFit(spacing, scale);
+  const focus = useMemo(() => {
+    if (!layers.labels || allLabels) return [];
+    const rows = featureRows(detail);
+    const ids = new Set<number>(picked);
+    if (typeof hovered === "number") ids.add(hovered);
+    return [...ids].flatMap((i) => {
+      const row = rows[i];
+      return row
+        ? [{ id: i, x: row.x, y: row.y, label: featureLabel(detail.target.kind, row) }]
+        : [];
+    });
+  }, [layers.labels, allLabels, detail, picked, hovered]);
   const lit = useMemo(
     () => (highlight ? new Set([...picked, ...highlight.kept]) : picked),
     [picked, highlight],
@@ -118,7 +143,7 @@ export function DetectionLayers({
         <TargetOverlay
           detection={accepted}
           showEdges={layers.edges}
-          showLabels={layers.labels}
+          showLabels={allLabels}
           hoveredId={hovered}
           selectedIds={lit}
           onHoverChange={onHover}
@@ -135,6 +160,16 @@ export function DetectionLayers({
           labels={false}
           halo={false}
           label="Feature rings"
+        />
+      )}
+      {layers.accepted && focus.length > 0 && (
+        <PointSet
+          items={focus}
+          kind="ring"
+          markers={{ ring: RING_MARKER }}
+          pickable={false}
+          halo={false}
+          label="Feature labels"
         />
       )}
       {ringCov.length > 0 && <EllipseSet items={ringCov} pickable={false} role="model" />}

@@ -46,3 +46,12 @@ export function medianSpacing(
 export function ringsFit(spacing: number | null, scale: number | null): boolean {
   return spacing !== null && scale !== null && spacing * scale >= RING_MIN_SPACING;
 }
+
+/** Neighbouring features must be at least this far apart on screen (CSS px)
+ * for every label to be drawn: a board label ("12,9") is about 36 px wide. */
+export const LABEL_MIN_SPACING = 46;
+
+/** Whether every label fits at this zoom. */
+export function labelsFit(spacing: number | null, scale: number | null): boolean {
+  return spacing !== null && scale !== null && spacing * scale >= LABEL_MIN_SPACING;
+}
