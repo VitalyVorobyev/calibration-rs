@@ -1,4 +1,4 @@
-import { Callout, Empty, ErrorBox, SkeletonRows, Tabs } from "@vitavision/ui";
+import { ErrorBox, SkeletonRows, Tabs } from "@vitavision/ui";
 import { useState, type ComponentProps } from "react";
 import type { Query } from "../../session/query";
 import type { DetectionDetail, ImageDetection } from "../../api/generated/types";
@@ -43,8 +43,7 @@ export function Inspector({
   ];
 
   const nothing = (() => {
-    if (detection === null)
-      return <Empty className="py-10">Select an image to read its detection.</Empty>;
+    if (detection === null) return null;
     if (shown) return null;
     if (detection.state.kind === "failed")
       return (
@@ -59,12 +58,8 @@ export function Inspector({
           <SkeletonRows rows={5} />
         </div>
       );
-    return (
-      <Callout tone="info" title="No detection to show">
-        This image has not been detected with the project's detector settings. Detect it
-        from the stage, or detect all images from the matrix.
-      </Callout>
-    );
+    // Not detected yet: the stage says so and offers to detect it.
+    return null;
   })();
 
   return (

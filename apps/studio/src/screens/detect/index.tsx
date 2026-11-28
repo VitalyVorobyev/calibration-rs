@@ -22,12 +22,14 @@ import {
   unmatchedPoints,
   type Point3,
 } from "./exclusions";
-import { FeatureReadout } from "./FeatureReadout";
+import type { BinHighlight } from "./FeatureScores";
 import { Inspector } from "./Inspector";
 import { MatrixPane } from "./MatrixPane";
 import { featureRows, rejectedItems, type RejectedItem } from "./overlayModel";
+import { ruleOf, withMinStrength } from "./scoreModel";
 import { StageHeader } from "./StageHeader";
 import { StagePane } from "./StagePane";
+import { useApplyDetector } from "./useApplyDetector";
 import { useDetectKeys } from "./useDetectKeys";
 import { useDetail, useDetectAll, useOverview, usePreview } from "./useDetectData";
 import { changeExclusions } from "./useExclusions";
@@ -44,6 +46,9 @@ export function DetectScreen() {
 }
 
 const NO_EXCLUSIONS = {};
+
+/** How long the rule rests before the image is detected with its floor. */
+const PREVIEW_DELAY_MS = 250;
 
 function DetectBody({ project }: { project: ProjectView }) {
   const dir = project.dir;
@@ -103,6 +108,62 @@ function DetectBody({ project }: { project: ProjectView }) {
   );
   const shown =
     shownMode === "preview" && preview?.detail ? preview.detail : (detail.data ?? null);
+
+  // The histogram's rule is the detector's strength floor: dragging it edits
+  // the draft and previews it on this image, after a pause.
+  const applier = useApplyDetector({
+    project,
+    working,
+    onWorking,
+    onApplied: setApplied,
+  });
+  const savedRule = ruleOf(shown?.target.kind ?? "ringgrid", applier.base);
+  const rule = ruleOf(shown?.target.kind ?? "ringgrid", applier.value);
+  const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPreview = useCallback(() => {
+    if (previewTimer.current !== null) clearTimeout(previewTimer.current);
+    previewTimer.current = null;
+  }, []);
+  useEffect(() => cancelPreview, [imageKey, cancelPreview]);
+  const camera = cell?.camera ?? null;
+  const image = cell?.image ?? null;
+  const onRule = useCallback(
+    (x: number) => {
+      cancelPreview();
+      const next = withMinStrength(applier.value, x);
+      if (
+        savedRule.kind === "editable" &&
+        next.chess_corners?.min_corner_strength === savedRule.value
+      ) {
+        // Back on the saved floor: the draft ends with it.
+        onWorking(null);
+        setMode({ key: imageKey, shown: "saved" });
+        return;
+      }
+      onWorking(next);
+      if (camera === null || image === null) return;
+      previewTimer.current = setTimeout(() => {
+        void runPreview(camera, image, next);
+        setMode({ key: imageKey, shown: "preview" });
+      }, PREVIEW_DELAY_MS);
+    },
+    [
+      applier.value,
+      savedRule,
+      cancelPreview,
+      onWorking,
+      camera,
+      image,
+      imageKey,
+      runPreview,
+    ],
+  );
+  const discardFloor = useCallback(() => {
+    cancelPreview();
+    onWorking(null);
+    setMode({ key: imageKey, shown: "saved" });
+  }, [cancelPreview, onWorking, imageKey]);
+  const [binLight, setBinLight] = useState<BinHighlight | null>(null);
 
   // Picking and hovering features of what is shown.
   const picking = usePicking(`${imageKey}|${shownMode}`);
@@ -172,7 +233,7 @@ function DetectBody({ project }: { project: ProjectView }) {
     stageRef.current?.frame({ x: item.x - 24, y: item.y - 24, width: 48, height: 48 });
   }, []);
 
-  const hoveredRow = rows[hovered ?? -1] ?? rows[selection.feature ?? -1] ?? null;
+  const factIndex = hovered ?? selection.feature;
   const onSelect = useCallback(
     (camera: number, view: number) => setSelection({ camera, view, feature: null }),
     [setSelection],
@@ -227,6 +288,7 @@ function DetectBody({ project }: { project: ProjectView }) {
               imageExcluded={anyOut}
               picked={picked}
               hovered={hovered}
+              highlight={binLight}
               onHover={picking.hoverHit}
               onPick={picking.pick}
               onBox={picking.box}
@@ -235,11 +297,6 @@ function DetectBody({ project }: { project: ProjectView }) {
               readOnly={readOnly}
             />
           </div>
-          <FeatureReadout
-            kind={shown?.target.kind ?? null}
-            row={hoveredRow}
-            excluded={hoveredRow !== null && excluded.has(hoveredRow.index)}
-          />
           <ExclusionsTray exclude={exclude} />
         </section>
 
@@ -258,11 +315,25 @@ function DetectBody({ project }: { project: ProjectView }) {
               excluded,
               picked,
               hovered,
+              factIndex,
+              saved: detail.data,
               onPick: picking.pick,
               onHover: picking.hoverIndex,
+              onPickBin: (indices) => picking.box(indices, false),
+              onHighlight: setBinLight,
               onExclude: excludePicked,
               readOnly,
               unmatched,
+              floor: {
+                rule,
+                baseValue: savedRule.kind === "none" ? null : savedRule.value,
+                savedValue:
+                  applier.changed && savedRule.kind !== "none" ? savedRule.value : null,
+                applyBlocked: applier.blocked,
+                onRule,
+                onApply: () => void applier.apply(),
+                onDiscard: discardFloor,
+              },
             }}
             detector={{
               project,

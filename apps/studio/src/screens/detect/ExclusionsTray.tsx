@@ -133,8 +133,7 @@ function ExclusionsPanel({
         empty={
           <span className="flex items-center gap-2 py-6 text-xs text-fg-muted">
             <Ban aria-hidden className="size-4" />
-            Nothing is excluded. Press X on an image, ⇧X on a view, or pick features on
-            the image.
+            Nothing is excluded.
           </span>
         }
       />

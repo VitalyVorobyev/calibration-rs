@@ -9,7 +9,7 @@ import {
   type StageView,
 } from "@vitavision/stage2d";
 import type { TargetHit, TargetId } from "@vitavision/overlays";
-import { Button, Callout, Empty, ErrorBox } from "@vitavision/ui";
+import { Callout, Empty, ErrorBox, IconButton, Tooltip } from "@vitavision/ui";
 import { Ban, ScanSearch } from "lucide-react";
 import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { api } from "../../api";
@@ -18,6 +18,7 @@ import { useImageSize } from "../../hooks/useImageSize";
 import type { Query } from "../../session/query";
 import { DetectionLayers, ELLIPSE_GAIN } from "./DetectionLayers";
 import { DEFAULT_LAYERS, LAYER_MENU, type LayerState } from "./layers";
+import type { BinHighlight } from "./FeatureScores";
 import { PickSurface } from "./PickSurface";
 import type { Cell } from "./cell";
 import type { RejectedItem } from "./overlayModel";
@@ -26,6 +27,21 @@ import type { RejectedItem } from "./overlayModel";
  * callout's translucent tone sits on a surface of its own. */
 function StageNote({ children }: { children: ReactNode }) {
   return <div className="rounded-panel bg-surface shadow-sm">{children}</div>;
+}
+
+/** A short state over the stage ("Excluded", "Not detected"), the sentence
+ * that explains it a tooltip away. */
+function StageChip({ tip, children }: { tip: string; children: ReactNode }) {
+  return (
+    <Tooltip content={tip}>
+      <div
+        tabIndex={0}
+        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface py-0.5 pr-0.5 pl-2.5 text-xs text-fg-muted shadow-sm"
+      >
+        {children}
+      </div>
+    </Tooltip>
+  );
 }
 
 /** The selected image in a zoomable stage with the detection over it, and
@@ -40,6 +56,7 @@ export function StagePane({
   needsDetect,
   onDetect,
   excluded,
+  highlight,
   imageExcluded,
   picked,
   hovered,
@@ -61,6 +78,8 @@ export function StagePane({
   needsDetect: boolean;
   onDetect: () => void;
   excluded: ReadonlySet<number>;
+  /** The features of the histogram bin under the pointer. */
+  highlight: BinHighlight | null;
   /** The image (or its view) is left out of the calibration. */
   imageExcluded: boolean;
   picked: ReadonlySet<number>;
@@ -128,41 +147,29 @@ export function StagePane({
 
   const sizeKey = `${size.width}x${size.height}`;
   const banner = (
-    <div className="flex max-w-[22rem] flex-col gap-2">
+    <div className="flex max-w-[22rem] flex-col items-start gap-2">
       {imageExcluded && (
-        <StageNote>
-          <Callout tone="warning" title="Excluded from calibration">
-            <span className="inline-flex items-center gap-1.5">
-              <Ban aria-hidden className="size-3.5" />
-              This image is left out of every run. Its features stay drawn so they can be
-              found.
-            </span>
-          </Callout>
-        </StageNote>
+        <StageChip tip="This image is left out of every run. Its features stay drawn so they can be found.">
+          <Ban aria-hidden className="size-3" />
+          Excluded
+        </StageChip>
       )}
       {needsDetect && (
-        <StageNote>
-          <Callout
-            tone="info"
-            title="Not detected yet"
-            actions={
-              <Button size="sm" disabled={readOnly} onClick={onDetect}>
-                <ScanSearch aria-hidden className="size-3.5" />
-                Detect this image
-              </Button>
-            }
-          >
-            This image has no detection with the project's detector settings. Detecting it
-            stores the result with the others.
-          </Callout>
-        </StageNote>
+        <StageChip tip="This image has no detection with the project's detector settings. Detecting it stores the result with the others.">
+          Not detected
+          <IconButton
+            label="Detect this image"
+            icon={<ScanSearch />}
+            variant="secondary"
+            disabled={readOnly}
+            onClick={onDetect}
+          />
+        </StageChip>
       )}
       {detecting && detail.loading && shown === null && (
-        <StageNote>
-          <Callout tone="info" title="Detecting…">
-            Reading the detection of this image.
-          </Callout>
-        </StageNote>
+        <StageChip tip="Reading the detection of this image.">
+          <span role="status">Detecting…</span>
+        </StageChip>
       )}
       {detail.error && shown === null && (
         <StageNote>
@@ -219,6 +226,8 @@ export function StagePane({
               hovered={hoveredId}
               picked={picked}
               excluded={excluded}
+              highlight={highlight}
+              scale={viewOf.size === sizeKey ? (viewOf.view?.scale ?? null) : null}
               onHover={onHover}
             />
             <PickSurface points={points} onPick={onPick} onBox={onBox} />

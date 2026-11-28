@@ -21,6 +21,18 @@ export const GLOBAL_SHORTCUTS: readonly ShortcutGroup[] = [
     ],
   },
   {
+    title: "Detect",
+    shortcuts: [
+      { keys: ["X"], description: "Exclude the picked features, else this image" },
+      { keys: ["⇧X"], description: "Exclude the whole view" },
+      { keys: ["⌘Z"], description: "Undo the last exclusion" },
+      {
+        keys: ["Click", "⇧ Click", "⇧ Drag"],
+        description: "Pick a feature, add to the picked ones, box",
+      },
+    ],
+  },
+  {
     title: "Project",
     shortcuts: [
       { keys: ["⌘S"], description: "Save the project's unsaved edits" },
