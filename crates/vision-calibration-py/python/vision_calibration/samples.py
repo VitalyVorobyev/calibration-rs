@@ -37,6 +37,8 @@ class Sample:
 
     id: str
     """The name :func:`fetch` takes, also the sample's directory in the cache."""
+    title: str
+    """A short display name for lists and cards (the id when the catalogue has none)."""
     description: str
     """What the sample holds: the workflow, the views and the target."""
     licence: str

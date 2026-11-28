@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The sample catalogue gives each sample an optional `title`, read through
-  `dataset::samples::Sample::title` (the id when absent), and the five samples
-  have one. Calibration Studio shows the Quick start samples as cards, names a
+  `dataset::samples::Sample::title` (the id when absent) and in Python as
+  `samples.Sample.title`, and the five samples have one. Calibration Studio shows the Quick start samples as cards, names a
   sample's project after its title, and opens a sample on the Dataset screen
   once it is fetched.
 - `dataset::sniff_folder_report` drafts a manifest from a folder's file
