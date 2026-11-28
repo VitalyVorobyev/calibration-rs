@@ -53,4 +53,3 @@ is re-derived by a second agent that gets the code and the data but not the
 conclusion (or is re-run inline when that is a few commands). Relay a
 subagent's numbers as its numbers until then.
 
-Studies end with their harness deleted (AGENTS.md §6).

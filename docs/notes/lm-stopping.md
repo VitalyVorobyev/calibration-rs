@@ -8,15 +8,13 @@ claim is marked *measured* (with the test or command that measured it) or
 The loop stops on the first of: the Gauss–Newton step left to the minimum
 within 0.01 of the solution's standard deviation (`SigmaStep`, the
 section "Stopping on the distance to the minimum" below); a step that
-moved the solution by under 0.001σ short of that (`StalledStep`, not converged); the cost
-below
-`min_error` (1e-10); a first-attempt step `‖dx‖ ≤ ε(‖x‖ + ε)`,
-`ε = 1e-8` (Ceres' `parameter_tolerance`, `RelativeStep`); no step
-accepted after 32 damping retries; the iteration budget. The decrease
-rules `min_abs_decrease` and `min_rel_decrease` (an accepted step lowering
-`Σρ` by less than a threshold, or a fraction of it) are off by default and
-kept for tests that set them; until the change below they were the
-default, both at 1e-5.
+moved the solution by under 0.001σ short of that (`StalledStep`, not
+converged); the cost below `min_error` (1e-10); a first-attempt step
+`‖dx‖ ≤ ε(‖x‖ + ε)`, `ε = 1e-8` (Ceres' `parameter_tolerance`,
+`RelativeStep`); no step accepted after 32 damping retries; the iteration
+budget. The decrease rules `min_abs_decrease` and `min_rel_decrease` (an
+accepted step lowering `Σρ` by less than a threshold, or a fraction of it)
+are off by default and kept for tests that set them.
 
 ## The relative-step scale (fixed)
 

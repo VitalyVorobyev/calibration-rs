@@ -48,7 +48,8 @@ cargo build --manifest-path apps/studio/Cargo.toml --workspace   # committed app
 
 The app has its own product version (`apps/studio/src-tauri/Cargo.toml`); leave it
 alone in a library release. Its `vision-calibration` path deps (in
-`src-tauri` and `crates/studio-core`) carry no `version` constraint; if one is ever added, bump it in step 2 too.
+`crates/studio-core`) carry no `version` constraint; if one is ever added,
+bump it in step 2 too.
 
 ### 1.2 Update the CHANGELOG
 
@@ -112,9 +113,8 @@ A crate not yet on crates.io has no baseline; exclude it here and in
 From the first release candidate on, `ci.yml` runs the same check on every
 pull request against the most recent `v1.0.0-rc.*` tag
 (`--baseline-rev`), so a breaking change through the rc series fails the PR.
-The `semver-rc` job passes without checking while no such tag exists. Keep
-its excludes in step with the command above, and delete the job once 1.0.0
-is released (the release check then takes over).
+Keep its excludes in step with the command above, and delete the job once
+1.0.0 is released (the release check then takes over).
 
 Also confirm on crates.io, once per crate in §2, that the crate exists and has
 a Trusted Publisher entry (§4). There is no CLI for this.
@@ -137,7 +137,7 @@ Workflows fired by the tag push:
 |---|---|
 | `release.yml` | fmt / clippy / test gates, then publishes the §2 crates to crates.io in order, then a GitHub release with generated notes (a pre-release for a tag with a pre-release part, such as `-rc.N`) |
 | `release-pypi.yml` | tag/version check, Python runtime tests, wheels (Linux, macOS, Windows; abi3-py310) and sdist, then PyPI upload |
-| `app-bundle.yml` | unsigned macOS (`.app`/`.dmg`) and Linux (AppImage/`.deb`) desktop bundles as workflow-run artifacts only (not attached to the release) |
+| `app-bundle.yml` | unsigned macOS (`.app`/`.dmg`) and Linux (AppImage/`.deb`) desktop bundles, and `calibration-studio-server` for x86_64 and aarch64 Linux, as workflow-run artifacts only (not attached to the release) |
 | `publish-docs.yml` | rebuilds and deploys the docs site |
 
 None of them push back to `main`.

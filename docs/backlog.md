@@ -78,8 +78,9 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   the licence check.
 
 - [ ] DETECT-PB-UPSCALE - The PuzzleBoard detector runs the corner pass
-  with chess-corners' 2× upscale stage (`UpscaleConfig::fixed(2)`, fixed in
-  `vision-calibration-detect/src/puzzleboard.rs`). Measure whether
+  with chess-corners' 2× upscale stage (`DETECT_UPSCALE` in
+  `vision-calibration-detect/src/puzzleboard.rs`, its reason stated but not
+  measured). Measure whether
   calib-targets 0.17 still needs it: on one render, native detection found
   49 saddles where the upscale path returned 36. Compare the two on the
   render test (`saddles_land_at_the_rendered_corners`, cell sizes down to
@@ -117,13 +118,13 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   layer. Gate: no hand-written class for a type the schemas describe; the
   Python suite and the binding parity check pass unchanged.
 - [ ] PY-MVG-SCHEMA - The MVG results have no schema:
-  `vision-calibration-py/src/mvg.rs` builds JSON by hand (`json!`) and
-  `mvg.py` parses it back into hand-written dataclasses. Derive `Serialize`
-  and `JsonSchema` on the `vision-mvg` result types (or binding-side wire
-  structs), publish their schemas and generate the Python types. Needs:
-  PY-MODELS-GEN. Done when: `mvg.rs` builds no JSON by hand, the MVG result
-  schemas are under `cargo xtask emit-schemas --check`, and the Python MVG
-  types are generated from them.
+  `vision-calibration-py/src/mvg.rs` serializes binding-side payload structs
+  without `JsonSchema`, and `mvg.py` parses them back into hand-written
+  dataclasses. Derive `JsonSchema` on those payloads (or on the `vision-mvg`
+  result types), publish their schemas and generate the Python types.
+  Needs: PY-MODELS-GEN. Done when: the MVG result schemas are under
+  `cargo xtask emit-schemas --check` and the Python MVG types are generated
+  from them.
 - [ ] OPTIM-FIXED-ON-BUILDER - The fixed problems of `optim::problems`
   build their IR by hand, beside the public `optim::problem` builder that
   produces the same IR for reprojection (`add_reprojection`, `lower`); only
@@ -509,9 +510,10 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   page and it is regenerated from the suite's results by a command, not
   edited by hand.
 
-## App (alongside)
+## App and projects (alongside)
 
-Design: ADR 0014; developer guide: `apps/studio/DEVELOPING.md`.
+Design: ADR 0014 (the app), ADR 0033 (projects), ADR 0035 (comparison);
+developer guide: `apps/studio/DEVELOPING.md`.
 
 - [ ] APP-WIRE-TYPES - `apps/studio/src/types.ts` hand-writes `FrameRef`,
   `ImageManifest`, `PerFeatureResiduals` and `ExportDiagnostics` stricter
@@ -527,18 +529,12 @@ Design: ADR 0014; developer guide: `apps/studio/DEVELOPING.md`.
   per-view poses stay uncompared (they describe a capture).
 - [ ] COMPARE-SMALL-EXCLUSIONS - The nested test when the left-out data
   are a small share of the information (1 of 25 views, 6 of ~2000
-  features). On one noise level the per-parameter rejection rate stays
-  within 5–8 %, but some `z` have heavy tails (std 1.15–1.34 measured, pinned
-  by `nested_small_exclusions_have_heavier_tails`). **Cause measured**
-  (independent check): each run's information is evaluated at its own
-  estimate, and the difference of two nearly equal informations is
-  dominated by that mismatch. Evaluating both at one common point removes
-  the excess: 1 of 25 views, `k2` z std 1.090 → 1.012, ten `|z| > 4` →
-  none, 7 missing → 0; 6 features, `k2` 1.245 → 0.992, 74 missing → 0.
-  It also explains `NestedVarianceNotPositive` for truly nested data (at one
-  point `A_s⁻¹ ⪰ A_l⁻¹` by construction). Polishing the solves changes
-  nothing; a relative-growth cut was measured and rejected (it removes the
-  1 %-outlier exclusions the test exists for, and biases what remains).
+  features): some `z` have heavy tails (std 1.15–1.34, pinned by
+  `nested_small_exclusions_have_heavier_tails`) because each run's
+  information is evaluated at its own estimate. At one common point the
+  excess goes (measured: 1 of 25 views, `k2` z std 1.090 → 1.012; 6
+  features 1.245 → 0.992) and so does `NestedVarianceNotPositive` for truly
+  nested data. A relative-growth cut was measured and rejected.
   **The fix:** `V_Δ = c_s · k_s · [(M_l − M_d)⁻¹ − M_l⁻¹]`, with
   `M_l = (Σ_l / (k_l c_l))⁻¹` from the larger run's export and `M_d` the
   information of the left-out observations at `θ̂_l`, each view's pose
@@ -616,17 +612,19 @@ Design: ADR 0014; developer guide: `apps/studio/DEVELOPING.md`.
 - [ ] INTAKE-DATA-STATE - A project whose images are absent (a sample not
   fetched) shown as such in the Library (`ProjectEntry.data`), and a
   `[device]` on the sample projects.
-- [ ] APP-CAMERA-ID - The detection, map and residual commands take a
-  camera index, the comparison map a camera id. Accept both (an untagged
-  number or string) and move the front end to ids.
-- [ ] APP-VERIFY-DESKTOP - Run the desktop (Tauri) shell and the laser
-  workflows through the app by hand after the back-end rework; the
-  automated tests cover the server and the browser.
+- [ ] APP-CAMERA-ID - The detection, map, residual, `undistorted_image` and
+  viewer commands take a camera index, the comparison commands a camera id.
+  Accept both (an untagged number or string) and move the front end to ids.
+- [ ] APP-VERIFY-DESKTOP - The automated tests cover the server and the
+  browser, not the Tauri shell. By hand in `bun run tauri dev`: open a
+  library, detect, calibrate a laser project (single-camera and rig),
+  Inspect its maps and laser frames, Compare two runs, seed from Device;
+  images load through the `studio:` scheme and a cancel stops a run.
 - [ ] VIEW-FEEDBACK - Notes attached to a camera, a view or a feature in
-  the report viewer, saved as `feedback.json` in the run folder (a typed,
-  versioned shape with a JSON Schema) for an agent to read. `calib-viewer`
-  writes only that file, inside the run folder. Gate: a round-trip test of
-  the file and a Playwright test that adds and reloads a note.
+  Inspect, saved as `feedback.json` in the run folder (a typed, versioned
+  shape with a JSON Schema) for an agent to read, written by a studio-core
+  command that may write only that file. Gate: a round-trip test of the
+  file and a Playwright test that adds and reloads a note.
 
 ## Solver backends and performance (Phase 2)
 
