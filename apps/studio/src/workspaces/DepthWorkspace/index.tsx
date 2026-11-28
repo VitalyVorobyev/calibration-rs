@@ -7,12 +7,23 @@ import {
   Select,
   ToggleChip,
 } from "@vitavision/ui";
+import type { StageView } from "@vitavision/stage2d";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { NoImageList } from "../../components/NoImageList";
 import { PoseStepper } from "../../components/PoseStepper";
 import { ToolbarGroup, ViewerToolbar } from "../../components/ViewerToolbar";
 import { useStore } from "../../store";
+import { DepthStage } from "./DepthStage";
 import { loadDisparityView, type DisparityView } from "./depthView";
+import {
+  BLOCK_SIZES,
+  DEFAULT_BLOCK_SIZE,
+  DEFAULT_DOWNSCALE,
+  DOWNSCALES,
+  downscaleLabel,
+  matchedAtLabel,
+  matchParams,
+} from "./matchParams";
 
 // Three.js is heavy (~900 KB); only pull it in when the 3D view is opened.
 const PointCloudView = lazy(() =>
@@ -21,11 +32,6 @@ const PointCloudView = lazy(() =>
 
 /** A reprojected 3D point cloud (flat position/colour arrays). */
 type ViewMode = "rectified" | "disparity" | "overlay" | "depth" | "3d";
-
-// Matching is done at reduced resolution to keep the disparity search (and the
-// dev-build solve time) tractable; rebuild in release for full resolution.
-const BLOCK_SIZE = 11;
-const DOWNSCALE = 4;
 
 const VIEW_LABEL: Record<ViewMode, string> = {
   rectified: "rectified pair",
@@ -57,8 +63,16 @@ export function DepthWorkspace() {
     key: string;
     result: DisparityView | null;
     error: string | null;
+    /** The downscale the result was matched at (the control may have moved on). */
+    downscale: number;
   } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [blockSize, setBlockSize] = useState(DEFAULT_BLOCK_SIZE);
+  const [downscale, setDownscale] = useState<number>(DEFAULT_DOWNSCALE);
+  // The zoom and pan of the 2D views, kept per image size: the fields share
+  // one, the side-by-side pair (twice as wide) has its own, and a view of
+  // another matching size is not carried over.
+  const [stageViews, setStageViews] = useState<Record<string, StageView | null>>({});
   const requestSeqRef = useRef(0);
 
   const frameA = useMemo(
@@ -127,8 +141,8 @@ export function DepthWorkspace() {
     setLoading(true);
     setResultState((prev) =>
       prev?.key === key
-        ? { key, result: prev.result, error: null }
-        : { key, result: null, error: null },
+        ? { key, result: prev.result, error: null, downscale: prev.downscale }
+        : { key, result: null, error: null, downscale },
     );
     const args = {
       run: named,
@@ -137,7 +151,7 @@ export function DepthWorkspace() {
       cam_a: cameraA,
       cam_b: cameraB,
       pose: selectedPose,
-      params: { block_size: BLOCK_SIZE, semi_global: semiGlobal, downscale: DOWNSCALE },
+      params: matchParams({ blockSize, semiGlobal, downscale }),
     };
     const run = async () =>
       loadDisparityView(await (await api.jobs.disparity(args)).result);
@@ -151,11 +165,11 @@ export function DepthWorkspace() {
         next = await run();
       }
       if (requestSeqRef.current === seq) {
-        setResultState({ key, result: next, error: null });
+        setResultState({ key, result: next, error: null, downscale });
       }
     } catch (e) {
       if (requestSeqRef.current === seq) {
-        setResultState({ key, result: null, error: String(e) });
+        setResultState({ key, result: null, error: String(e), downscale });
       }
     } finally {
       if (requestSeqRef.current === seq) {
@@ -166,6 +180,12 @@ export function DepthWorkspace() {
 
   // "3d" is rendered as WebGL below.
   const imgSrc = view == null || viewMode === "3d" ? null : view.images[viewMode];
+  // The rectified pair is the two matched images side by side.
+  const pair = viewMode === "rectified";
+  const stageWidth = result ? (pair ? 2 * result.width : result.width) : 0;
+  const stageKey = result
+    ? `${pair ? "pair" : "field"}|${result.width}×${result.height}`
+    : "";
 
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-2.5">
@@ -207,6 +227,29 @@ export function DepthWorkspace() {
           >
             SGM
           </ToggleChip>
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-[11px] text-fg-muted">downscale</span>
+            <Select
+              aria-label="Downscale"
+              className="h-7 w-24 font-mono text-xs"
+              value={String(downscale)}
+              options={DOWNSCALES.map((d) => ({
+                value: String(d),
+                label: downscaleLabel(d),
+              }))}
+              onValueChange={(v) => setDownscale(Number(v))}
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-[11px] text-fg-muted">block</span>
+            <Select
+              aria-label="Block size"
+              className="h-7 w-16 font-mono text-xs"
+              value={String(blockSize)}
+              options={BLOCK_SIZES.map((b) => ({ value: String(b), label: String(b) }))}
+              onValueChange={(v) => setBlockSize(Number(v))}
+            />
+          </div>
           <Button
             variant="primary"
             size="sm"
@@ -238,11 +281,16 @@ export function DepthWorkspace() {
               <PointCloudView positions={cloud.positions} colors={cloud.colors} />
             </div>
           </Suspense>
-        ) : imgSrc ? (
-          <img
+        ) : imgSrc && result ? (
+          <DepthStage
+            // A new matching size is a new stage: it opens fitted.
+            key={stageKey}
             src={imgSrc}
-            alt={VIEW_LABEL[viewMode]}
-            className="max-h-full max-w-full object-contain p-2 [image-rendering:pixelated]"
+            label={VIEW_LABEL[viewMode]}
+            width={stageWidth}
+            height={result.height}
+            view={stageViews[stageKey] ?? null}
+            onView={(next) => setStageViews((prev) => ({ ...prev, [stageKey]: next }))}
           />
         ) : (
           <Hint>
@@ -280,7 +328,13 @@ export function DepthWorkspace() {
             label="baseline"
             value={`${(result.metrics.baseline_m * 1000).toFixed(0)} mm`}
           />
-          <Stat label="match size" value={`${result.width}×${result.height}`} />
+          <span data-testid="matched-at">
+            {matchedAtLabel(
+              result.width,
+              result.height,
+              resultState?.downscale ?? downscale,
+            )}
+          </span>
         </div>
       )}
     </section>

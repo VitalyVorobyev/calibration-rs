@@ -9,6 +9,8 @@ export interface EpipolarPaneProps {
   transform: ViewportTransform | null;
   onTransformChange: (t: ViewportTransform) => void;
   onPick?: ((pixel: { x: number; y: number }) => void) | undefined;
+  /** The pointer over the image (image px), `null` once it leaves. */
+  onCursor?: ((cursor: { x: number; y: number } | null) => void) | undefined;
   polyline?: [number, number][] | undefined;
   polylineColor?: string | undefined;
   markers?: OverlayPoint[] | undefined;
@@ -44,6 +46,7 @@ function PaneInner({
   transform,
   onTransformChange,
   onPick,
+  onCursor,
   polyline,
   polylineColor,
   markers,
@@ -65,6 +68,7 @@ function PaneInner({
           transform={transform}
           onTransformChange={onTransformChange}
           onPick={onPick}
+          {...(onCursor ? { onCursor } : {})}
         >
           <EpipolarOverlay
             polyline={polyline}

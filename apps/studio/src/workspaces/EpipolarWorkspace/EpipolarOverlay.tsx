@@ -2,7 +2,7 @@ import { imageViewBox, useScreenPx, useStage } from "@vitavision/stage2d";
 import {
   buildMarkerPaths,
   CROSS_STROKE_PX,
-  DOT_OPACITY,
+  HALO_PX,
   type MarkerSpec,
 } from "./markerPaths";
 
@@ -63,9 +63,23 @@ export function EpipolarOverlay({
           strokeLinejoin="round"
         />
       )}
+      {/* Halos first, so a marker is never covered by a neighbour's halo:
+          the overlay tokens are the same in both themes (images sit on a
+          dark ground), and the halo keeps a marker apart from any image. */}
+      {paths
+        .filter((p) => p.kind !== "cross")
+        .map((p) => (
+          <path
+            key={`halo-${p.key}`}
+            d={p.d}
+            fill="none"
+            stroke="var(--stage-halo)"
+            strokeWidth={(CROSS_STROKE_PX + HALO_PX) * unit}
+          />
+        ))}
       {paths.map((p) =>
         p.kind === "dot" ? (
-          <path key={p.key} d={p.d} fill={p.color} opacity={DOT_OPACITY} />
+          <path key={p.key} d={p.d} fill={p.color} />
         ) : (
           <path
             key={p.key}

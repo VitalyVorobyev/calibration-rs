@@ -18,9 +18,14 @@ import type { OverlayPoint } from "./EpipolarOverlay";
 import { EpipolarPane } from "./EpipolarPane";
 import {
   distanceToPolyline,
+  FEATURE_RADIUS_PX,
   featureDots,
   ghostDistanceTone,
+  hoverMarker,
+  SELECTED_COLOR,
+  selectedMarkers,
   snapToFeature,
+  TIE_RADIUS_PX,
 } from "./epipolarGeometry";
 import { RelativePoseStrip } from "./RelativePoseStrip";
 import { useUndistortedResiduals } from "./useUndistortedResiduals";
@@ -47,6 +52,8 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
     px: [number, number];
     feature: number | null;
   } | null>(null);
+  // The feature under the pointer, in whichever pane it is over.
+  const [hovered, setHovered] = useState<number | null>(null);
   const [overlay, setOverlay] = useState<EpipolarOverlayResult | null>(null);
   const [overlayError, setOverlayError] = useState<string | null>(null);
   const handleARef = useRef<FrameCanvasHandle | null>(null);
@@ -99,6 +106,7 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
   if (shownTuple !== tuple) {
     setShownTuple(tuple);
     setPicked(null);
+    setHovered(null);
     setOverlay(null);
     setOverlayError(null);
   }
@@ -164,14 +172,23 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
     return relativeCameraPose(cs[cameraA]!, cs[cameraB]!);
   }, [data, cameraA, cameraB]);
 
-  const dotSize = showFeatures ? 6 : showTieLines ? 4 : null;
+  // The feature under the pointer in either pane is ringed in both, unless
+  // it is the picked one (already marked).
+  const hoverId = hovered !== picked?.feature ? hovered : null;
+  const hoverA =
+    hoverId === null ? null : undistortedA.find((r) => r.feature === hoverId);
+  const hoverB =
+    hoverId === null ? null : undistortedB.find((r) => r.feature === hoverId);
+  const dotSize = showFeatures ? FEATURE_RADIUS_PX : showTieLines ? TIE_RADIUS_PX : null;
   const markersA: OverlayPoint[] = [
     ...(dotSize !== null ? featureDots(undistortedA, dotSize) : []),
-    ...(picked ? [{ px: picked.px, color: "var(--signal)", size: 8 }] : []),
+    ...(hoverA ? [hoverMarker(hoverA.observed_px)] : []),
+    ...(picked ? selectedMarkers(picked.px, picked.feature) : []),
   ];
   const markersB: OverlayPoint[] = [
     ...(dotSize !== null ? featureDots(undistortedB, dotSize) : []),
-    ...(ghostInB ? [{ px: ghostInB.observed_px, color: "var(--signal)", size: 8 }] : []),
+    ...(hoverB ? [hoverMarker(hoverB.observed_px)] : []),
+    ...(ghostInB ? selectedMarkers(ghostInB.observed_px, ghostInB.feature) : []),
     ...(overlay?.epipole_b
       ? [{ px: overlay.epipole_b, color: "var(--defect)", size: 7 }]
       : []),
@@ -271,6 +288,9 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
           transform={linked ? linkedTransform : transformA}
           onTransformChange={linked ? setLinkedTransform : setTransformA}
           onPick={(pixel) => void handlePickA(pixel)}
+          onCursor={(c) =>
+            setHovered(c ? snapToFeature([c.x, c.y], undistortedA).feature : null)
+          }
           markers={markersA}
           image={imageA?.image ?? null}
           caption={
@@ -285,7 +305,10 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
           transform={linked ? linkedTransform : transformB}
           onTransformChange={linked ? setLinkedTransform : setTransformB}
           polyline={clippedPolyline}
-          polylineColor="var(--signal)"
+          polylineColor={SELECTED_COLOR}
+          onCursor={(c) =>
+            setHovered(c ? snapToFeature([c.x, c.y], undistortedB).feature : null)
+          }
           markers={markersB}
           image={imageB?.image ?? null}
           caption={frameB ? `pane B · cam ${cameraB} · undistorted` : undefined}
@@ -294,7 +317,7 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
             ghostInB && ghostDistancePx != null
               ? {
                   px: ghostInB.observed_px,
-                  text: `Δ ${ghostDistancePx.toFixed(2)} px`,
+                  text: `#${ghostInB.feature}  Δ ${ghostDistancePx.toFixed(2)} px`,
                   color: `var(--${ghostDistanceTone(ghostDistancePx)})`,
                 }
               : undefined

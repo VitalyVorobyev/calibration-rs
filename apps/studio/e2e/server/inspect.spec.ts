@@ -121,6 +121,51 @@ test("a rig run: choose the camera, then its parameters and maps", async ({
   expect(errors).toEqual([]);
 });
 
+test("the residual map keeps its size while the pointer moves over it", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const dir = `${await libraryRoot(request)}/stereo-sn0042`;
+  await openLoggedIn(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/inspect/residuals?project=${enc(dir)}&run=run-001`);
+  const stage = page.getByRole("application", { name: "Residual map of camera 0" });
+  await expect(stage).toBeVisible({ timeout: 30_000 });
+  const frame = page.getByTestId("residual-map-frame");
+  const readout = page.getByTestId("map-readout");
+  const boxes = async () => ({
+    frame: await frame.boundingBox(),
+    stage: await stage.boundingBox(),
+    readout: await readout.boundingBox(),
+  });
+  const before = await boxes();
+  expect(before.stage).not.toBeNull();
+  // A definite height: tall enough to read, short enough to leave the
+  // records below within reach.
+  expect(before.frame!.height).toBeGreaterThanOrEqual(480);
+
+  const area = before.stage!;
+  const steps: [number, number][] = [
+    // Around the middle: the image is fitted with margins in the stage.
+    [0.5, 0.5],
+    [0.4, 0.45],
+    [0.6, 0.55],
+    [0.5, 0.6],
+  ];
+  for (const [fx, fy] of steps) {
+    await stage.hover({ position: { x: area.width * fx, y: area.height * fy } });
+    // The reading is on the map now: the rows hold values, not dashes.
+    await expect(readout).not.toContainText("Move over the map");
+    expect(await boxes()).toEqual(before);
+  }
+  // Off the map again: the prompt is back and nothing moved.
+  await page.mouse.move(5, 5);
+  await expect(readout).toContainText("Move over the map");
+  expect(await boxes()).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
 test("leaving the 3D scene for another screen logs no error", async ({
   page,
   request,

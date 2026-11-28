@@ -44,7 +44,8 @@ describe("MapViewer", () => {
   it("draws a legend in the channel's unit that says the scale clips", () => {
     renderViewer(<MapViewer {...distortion} />);
     // 99.5th percentile of |d| is 3.6, the top of the scale is 5: no clip.
-    expect(screen.getByText(/^\|d\|/)).toBeTruthy();
+    // (The legend's title and the readout's row both name the channel.)
+    expect(screen.getAllByText(/^\|d\|/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/≥ 5/)).toBeNull();
   });
 
