@@ -253,11 +253,13 @@ test("tries detector settings on one image, then applies them to the project", a
     const apply = page.getByRole("button", { name: "Apply to project" });
     await expect(apply).toBeDisabled();
     // A corner must respond this strongly: no corner of the image does.
-    await page.getByRole("switch", { name: /Chess corners/ }).click();
-    const field = page.getByRole("spinbutton", { name: /Min corner strength/ });
+    // The corner options show the detector's own values; no switch sets them.
+    const field = page.getByRole("spinbutton", { name: /Grid threshold/ });
     await field.fill("100000");
     await field.blur();
-    await expect(page.getByText("changed").first()).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Reset .* to baseline$/ }).first(),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Preview on this image" }).click();
     await expect(page.getByText("Preview (unsaved settings)")).toBeVisible();
     await expect(page.getByText(/−35 features against the saved settings/)).toBeVisible();

@@ -3,6 +3,9 @@
 //! a config resolved from a patch. The frontend carries no schema copy, so
 //! its forms cannot lag the back end it talks to.
 
+use calib_targets::aruco::builtins;
+use calib_targets::chessboard::ChessboardParams;
+use calib_targets::core::{DetectorConfig as CornerDetectorConfig, default_chess_config};
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::{Deserialize, Serialize};
 use vision_calibration::dataset::{DatasetSpec, ProblemKind};
@@ -42,15 +45,89 @@ pub fn config_form(_: &Ctx, args: ConfigFormArgs) -> Result<FormSchema, StudioEr
     })
 }
 
-/// The dataset manifest form: the schema of `DatasetSpec` and the manifest
-/// a new setup starts from (one chessboard camera, planar intrinsics).
+/// The dataset manifest form: the schema of `DatasetSpec` (its ChArUco
+/// `dictionary` closed to the dictionaries the detector accepts), the
+/// manifest a new setup starts from (one chessboard camera, planar
+/// intrinsics), and the values the detector uses for the options a manifest
+/// leaves out.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatasetFormArgs {}
 
-pub fn dataset_form(_: &Ctx, _: DatasetFormArgs) -> Result<FormSchema, StudioError> {
-    Ok(FormSchema {
-        schema: schema_for!(DatasetSpec).to_value(),
+/// The dataset manifest form.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DatasetForm {
+    /// The JSON Schema of `DatasetSpec` (draft 2020-12, as the library
+    /// emits it), with one addition: the ChArUco target's `dictionary`
+    /// carries an `enum` of the ArUco dictionaries the detector accepts.
+    pub schema: serde_json::Value,
+    /// The manifest a new setup starts from: one camera, a 9 × 6 chessboard
+    /// with 25 mm squares, planar intrinsics.
+    pub default: serde_json::Value,
+    /// What the detector does for each `detector` option the manifest
+    /// leaves out (`None` in the manifest means these values).
+    pub detector_defaults: DetectorDefaults,
+}
+
+/// The effective values of the manifest's `detector` options when it leaves
+/// them out, read from the detector and the runner this back end links.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DetectorDefaults {
+    /// The corner stage under the ChESS strategy (`chess_corners.strategy`
+    /// left out or `"chess"`).
+    pub chess: CornerDefaults,
+    /// The corner stage under the Radon strategy.
+    pub radon: CornerDefaults,
+    /// The fewest detected features a view (or a camera's slot in a rig
+    /// view) keeps: the runner's floor, the homography minimum. A manifest
+    /// value below it is raised to it.
+    pub min_features_per_view: usize,
+}
+
+/// The corner stage's defaults under one strategy
+/// (`detector.chess_corners`).
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CornerDefaults {
+    /// `chess_corners.threshold_value`: the corner detector's acceptance
+    /// threshold. Under ChESS an absolute floor on the raw response; under
+    /// Radon a fraction in `(0, 1]` of the frame's maximum response.
+    pub threshold_value: f32,
+    /// `chess_corners.min_corner_strength`: the grid builder's floor on a
+    /// corner's strength, on the strategy's response scale. Radon's scores
+    /// are orders of magnitude above ChESS's, so it never binds under Radon.
+    pub min_corner_strength: f32,
+}
+
+/// The runner's per-view feature floor. The pipeline keeps it private
+/// (`dataset_runner`'s view filter); `the_runner_keeps_a_view_at_the_floor`
+/// pins this copy against the runner's behaviour.
+const MIN_FEATURES_PER_VIEW: usize = 4;
+
+impl DetectorDefaults {
+    /// The defaults of the detector and the runner this back end links.
+    fn linked() -> Self {
+        // The detector's grid-builder floor: `ChessboardParams`' default,
+        // which the plain chessboard detector starts from and ChArUco's
+        // `CharucoParams::for_board` keeps.
+        let min_corner_strength = ChessboardParams::default().min_corner_strength;
+        Self {
+            chess: CornerDefaults {
+                threshold_value: default_chess_config().threshold,
+                min_corner_strength,
+            },
+            radon: CornerDefaults {
+                threshold_value: CornerDetectorConfig::radon().threshold,
+                min_corner_strength,
+            },
+            min_features_per_view: MIN_FEATURES_PER_VIEW,
+        }
+    }
+}
+
+pub fn dataset_form(_: &Ctx, _: DatasetFormArgs) -> Result<DatasetForm, StudioError> {
+    Ok(DatasetForm {
+        schema: with_dictionaries(schema_for!(DatasetSpec).to_value())?,
+        detector_defaults: DetectorDefaults::linked(),
         default: serde_json::json!({
             "version": 1,
             "topology": "planar_intrinsics",
@@ -65,6 +142,33 @@ pub fn dataset_form(_: &Ctx, _: DatasetFormArgs) -> Result<FormSchema, StudioErr
             ]
         }),
     })
+}
+
+/// `schema` (`DatasetSpec`'s) with the ChArUco target's `dictionary` closed
+/// to the ArUco dictionaries the detector accepts. The manifest crate keeps
+/// it a string, as it does not depend on the detector.
+fn with_dictionaries(mut schema: serde_json::Value) -> Result<serde_json::Value, StudioError> {
+    let dictionary = schema
+        .pointer_mut("/$defs/TargetSpec/oneOf")
+        .and_then(serde_json::Value::as_array_mut)
+        .and_then(|variants| {
+            variants.iter_mut().find(|variant| {
+                variant
+                    .pointer("/properties/kind/const")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("charuco")
+            })
+        })
+        .and_then(|charuco| charuco.pointer_mut("/properties/dictionary"))
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or_else(|| {
+            StudioError::internal("the manifest schema has no ChArUco `dictionary` property")
+        })?;
+    dictionary.insert(
+        "enum".to_owned(),
+        serde_json::json!(builtins::BUILTIN_DICTIONARY_NAMES),
+    );
+    Ok(schema)
 }
 
 /// The configuration of the workflow `topology` that `patch` makes from its
@@ -142,9 +246,33 @@ mod tests {
     use std::path::Path;
 
     use serde_json::json;
+    use vision_calibration::control::RunControl;
+    use vision_calibration::dataset::DatasetSpec;
+    use vision_calibration::dataset_runner::{Detection, RejectReason, build_planar_input};
+    use vision_calibration::detect::{
+        CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig,
+        CornerStrategy, DetectError, DetectionCache, DetectorConfig, Feature, FsDetectionCache,
+        GrayImageView,
+    };
 
+    use super::{DetectorDefaults, MIN_FEATURES_PER_VIEW};
     use crate::api::{Api, ErrorKind};
     use crate::scope::RootScope;
+
+    /// The ChArUco variant's `dictionary` property of a served manifest
+    /// schema.
+    fn charuco_dictionary(
+        schema: &mut serde_json::Value,
+    ) -> &mut serde_json::Map<String, serde_json::Value> {
+        schema["$defs"]["TargetSpec"]["oneOf"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|variant| variant["properties"]["kind"]["const"] == "charuco")
+            .unwrap()["properties"]["dictionary"]
+            .as_object_mut()
+            .unwrap()
+    }
 
     const TOPOLOGIES: [&str; 7] = [
         "planar_intrinsics",
@@ -180,7 +308,11 @@ mod tests {
             );
         }
         let form = api.invoke("dataset_form", json!({})).unwrap();
-        assert_eq!(form["schema"], published("dataset_spec"));
+        // The published manifest schema, with the dictionaries added.
+        let mut schema = form["schema"].clone();
+        let dictionary = charuco_dictionary(&mut schema);
+        assert!(dictionary.remove("enum").is_some());
+        assert_eq!(schema, published("dataset_spec"));
         assert_eq!(form["default"]["topology"], "planar_intrinsics");
         let err = api
             .invoke("config_form", json!({ "topology": "no_such_workflow" }))
@@ -222,5 +354,130 @@ mod tests {
             )
             .unwrap_err();
         assert_eq!(err.kind, ErrorKind::Config);
+    }
+
+    /// The served dictionaries are exactly the ones the ChArUco detector
+    /// accepts: each one configures a detector, a name outside them does not.
+    #[test]
+    fn the_charuco_dictionary_is_the_detectors_set() {
+        let api = Api::for_tests(RootScope::fixed([]));
+        let mut form = api.invoke("dataset_form", json!({})).unwrap();
+        let names: Vec<String> =
+            serde_json::from_value(charuco_dictionary(&mut form["schema"])["enum"].clone())
+                .unwrap();
+        assert!(names.iter().any(|name| name == "DICT_4X4_50"), "{names:?}");
+        let blank = [0u8; 64 * 64];
+        let image = GrayImageView::new(64, 64, &blank).unwrap();
+        // A 3 × 3-square board needs 4 markers, which every dictionary holds.
+        let detect = |name: &str| {
+            DetectorConfig::Charuco(CharucoConfig::new(3, 3, 0.02, 0.015, name)).detect(image)
+        };
+        for name in &names {
+            assert!(detect(name).unwrap().is_empty(), "{name}");
+        }
+        assert!(matches!(
+            detect("DICT_NO_SUCH"),
+            Err(DetectError::InvalidConfig(_))
+        ));
+    }
+
+    /// A rendered 6 × 8 chessboard, as a grayscale image.
+    fn rendered_board() -> image::GrayImage {
+        let document = calib_targets::generate::chessboard_document(6, 8, 20.0);
+        let bundle = calib_targets::printable::render_target_bundle(&document).unwrap();
+        image::load_from_memory(&bundle.png_bytes)
+            .unwrap()
+            .to_luma8()
+    }
+
+    /// Under each strategy, stating the served corner-stage defaults detects
+    /// what leaving them out does; the served values are the sources the
+    /// detector starts from.
+    #[test]
+    fn the_served_corner_defaults_are_the_detectors() {
+        let defaults = DetectorDefaults::linked();
+        let chess = calib_targets::core::default_chess_config().threshold;
+        let radon = calib_targets::core::DetectorConfig::radon().threshold;
+        let strength = calib_targets::chessboard::ChessboardParams::default().min_corner_strength;
+        assert_eq!(defaults.chess.threshold_value, chess);
+        assert_eq!(defaults.radon.threshold_value, radon);
+        assert_eq!(defaults.chess.min_corner_strength, strength);
+        assert_eq!(defaults.radon.min_corner_strength, strength);
+
+        let board = rendered_board();
+        let image = GrayImageView::new(board.width(), board.height(), board.as_raw()).unwrap();
+        for (strategy, served) in [
+            (CornerStrategy::Chess, &defaults.chess),
+            (CornerStrategy::Radon, &defaults.radon),
+        ] {
+            let mut left_out = ChessCornersConfig::new();
+            left_out.strategy = Some(strategy);
+            let mut stated = left_out;
+            stated.threshold_value = Some(served.threshold_value);
+            stated.min_corner_strength = Some(served.min_corner_strength);
+            let detect = |corners: ChessCornersConfig| {
+                let mut config = ChessboardConfig::new(6, 8, 0.02);
+                config.chess_corners = Some(corners);
+                DetectorConfig::Chessboard(config).detect(image).unwrap()
+            };
+            let plain = detect(left_out);
+            assert_eq!(plain.len(), 48, "{strategy:?}: every corner of the board");
+            assert_eq!(
+                format!("{:?}", detect(stated)),
+                format!("{plain:?}"),
+                "{strategy:?}"
+            );
+        }
+    }
+
+    /// The runner keeps a view with `MIN_FEATURES_PER_VIEW` features and
+    /// leaves out one with a feature fewer, for too few features, when the
+    /// manifest states no floor.
+    #[test]
+    fn the_runner_keeps_a_view_at_the_floor() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = FsDetectionCache::new(tmp.path().join("cache"));
+        let config = DetectorConfig::Chessboard(ChessboardConfig::new(9, 6, 0.025));
+        let views = [
+            ("floor.png", MIN_FEATURES_PER_VIEW),
+            ("under.png", MIN_FEATURES_PER_VIEW - 1),
+        ];
+        for (name, count) in views {
+            std::fs::write(tmp.path().join(name), name.as_bytes()).unwrap();
+            // A corner of the board's lattice, `count` of its corners.
+            let features: Vec<Feature> = (0..count as u32)
+                .map(|i| (i % 2, i / 2))
+                .map(|(u, v)| {
+                    Feature::new(
+                        [40.0 * f64::from(u), 40.0 * f64::from(v)],
+                        [0.025 * f64::from(u), 0.025 * f64::from(v), 0.0],
+                    )
+                })
+                .collect();
+            let key = CacheKey::for_detection(name.as_bytes(), &config, None);
+            cache.put(&key, &CachedFeatures::new(features)).unwrap();
+        }
+        let spec: DatasetSpec = serde_json::from_value(json!({
+            "version": 1,
+            "topology": "planar_intrinsics",
+            "target": { "kind": "chessboard", "rows": 9, "cols": 6, "square_size_m": 0.025 },
+            "cameras": [{
+                "id": "cam0",
+                "images": { "kind": "list", "paths": views.map(|(name, _)| name) }
+            }]
+        }))
+        .unwrap();
+        assert!(spec.detector.is_none());
+        let result = build_planar_input(
+            &spec,
+            tmp.path(),
+            Detection::Cached(&cache),
+            &RunControl::default(),
+        )
+        .unwrap();
+        assert_eq!(result.view_paths, [tmp.path().join("floor.png")]);
+        assert_eq!(result.rejected.len(), 1);
+        assert_eq!(result.rejected[0].path, tmp.path().join("under.png"));
+        assert_eq!(result.rejected[0].reason, RejectReason::TooFewFeatures);
     }
 }

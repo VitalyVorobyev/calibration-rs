@@ -1,4 +1,4 @@
-import type { JsonSchema } from "@vitavision/forms";
+import type { JsonSchema, UiSchema } from "@vitavision/forms";
 import { SchemaValueForm } from "@vitavision/forms";
 import { Callout, SkeletonRows } from "@vitavision/ui";
 import { useMemo } from "react";
@@ -7,6 +7,7 @@ import type { TargetSpec } from "../../../api/generated/types";
 import { dataFolder, close, isEditable, previewSpec } from "./newProjectModel";
 import { useProjectViews } from "../../../project/useProjectViews";
 import { useQuery } from "../../../session/query";
+import { targetFields, targetGroups } from "../../dataset/targetUi";
 import { BoardGlyph } from "./BoardGlyph";
 import type { NewProjectApi } from "./useNewProject";
 
@@ -28,16 +29,28 @@ export function TargetStep({ project }: { project: NewProjectApi }) {
     manifest !== null,
   );
 
-  // The target's own schema, with the manifest's definitions beside it.
+  // The target under its manifest key, with the manifest's definitions
+  // beside it, so the Dataset screen's target layout applies as it is.
   const targetSchema = useMemo<JsonSchema | undefined>(
     () =>
       schema
         ? ({
-            $ref: "#/$defs/TargetSpec",
+            type: "object",
+            properties: { target: { $ref: "#/$defs/TargetSpec" } },
+            required: ["target"],
             $defs: (schema as { $defs?: unknown }).$defs,
           } as unknown as JsonSchema)
         : undefined,
     [schema],
+  );
+  const kind = manifest?.target.kind ?? "chessboard";
+  const ui = useMemo<UiSchema>(
+    () => ({
+      labelPlacement: "side",
+      groups: targetGroups(kind),
+      fields: targetFields(kind),
+    }),
+    [kind],
   );
   if (!manifest) return null;
 
@@ -58,10 +71,11 @@ export function TargetStep({ project }: { project: NewProjectApi }) {
         {targetSchema ? (
           <SchemaValueForm
             schema={targetSchema}
-            value={manifest.target}
-            columns={2}
+            value={{ target: manifest.target }}
+            ui={ui}
+            columns={1}
             disabled={!editable}
-            onValueChange={(v) => edit(v as TargetSpec)}
+            onValueChange={(v) => edit((v as { target: TargetSpec }).target)}
           />
         ) : (
           <SkeletonRows rows={4} />

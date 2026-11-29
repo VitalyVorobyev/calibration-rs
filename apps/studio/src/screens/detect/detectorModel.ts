@@ -4,11 +4,13 @@
 import type { JsonSchema, UiSchema } from "@vitavision/forms";
 import type {
   DatasetSpec,
+  DetectorDefaults,
   DetectorSpec,
   ProjectSpec,
   ProjectView,
 } from "../../api/generated/types";
 import { withManifest } from "../../project/projectModel";
+import { cornerStrategy, detectorFields, detectorGroups } from "../dataset/detectorUi";
 
 /** The detector settings the project saves (`{}`: every detector's own defaults). */
 export function savedDetector(project: ProjectView): DetectorSpec {
@@ -34,10 +36,20 @@ export function detectorSchema(schema: JsonSchema | undefined): JsonSchema | nul
   };
 }
 
-/** The form's layout: the section's own block, named for the tab. */
-export const DETECTOR_UI: UiSchema = {
-  fields: { detector: { label: "Detector settings" } },
-};
+/** The form's layout: the Dataset screen's detector sheet (side labels, the
+ * detector's own values in place of the options left unset), for the
+ * project's target. */
+export function detectorUi(
+  targetKind: string,
+  detector: DetectorSpec,
+  defaults: DetectorDefaults | null,
+): UiSchema {
+  return {
+    labelPlacement: "side",
+    groups: detectorGroups(targetKind),
+    fields: detectorFields(targetKind, cornerStrategy(detector), defaults),
+  };
+}
 
 /** Whether the manifest is written in the project file, so the detector
  * settings can be saved with it. */

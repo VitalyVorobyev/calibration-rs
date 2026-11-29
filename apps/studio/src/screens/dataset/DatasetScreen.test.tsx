@@ -17,7 +17,7 @@ import { TooltipProvider } from "@vitavision/ui";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DatasetSpec, ProjectView, ProjectViews } from "../../api/generated/types";
 import { useProject } from "../../project/projectStore";
-import { projectView } from "../../test/projectFixtures";
+import { DETECTOR_DEFAULTS, projectView } from "../../test/projectFixtures";
 import { backend, resetShellStores } from "../../test/shellKit";
 import { DatasetScreen } from "./index";
 
@@ -69,7 +69,11 @@ function mount(
 ) {
   backend(undefined, {
     commands: {
-      dataset_form: () => ({ schema: SCHEMA, default: {} }),
+      dataset_form: () => ({
+        schema: SCHEMA,
+        default: {},
+        detector_defaults: DETECTOR_DEFAULTS,
+      }),
       project_views: ({ spec }) => (handlers.views ?? (() => REPLY))(spec),
       save_project: (args) => {
         handlers.saved?.push(args);
@@ -167,7 +171,7 @@ describe("the Dataset screen", () => {
     });
     open();
     fireEvent.click(await screen.findByRole("tab", { name: "Target" }));
-    const rows = await screen.findByRole("spinbutton", { name: /^Rows/ });
+    const rows = await screen.findByRole("spinbutton", { name: /^Inner rows/ });
     fireEvent.change(rows, { target: { value: "0" } });
     expect(
       await screen.findByText("chessboard requires rows >= 2", {}, { timeout: 3000 }),
@@ -183,7 +187,7 @@ describe("the Dataset screen", () => {
     mount({ saved });
     open();
     fireEvent.click(await screen.findByRole("tab", { name: "Target" }));
-    const rows = await screen.findByRole("spinbutton", { name: /^Rows/ });
+    const rows = await screen.findByRole("spinbutton", { name: /^Inner rows/ });
     fireEvent.change(rows, { target: { value: "9" } });
     const save = screen.getByRole("button", { name: "Save" });
     await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false), {
@@ -222,7 +226,7 @@ describe("the Dataset screen", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     fireEvent.click(await screen.findByRole("tab", { name: "Target" }));
     expect(
-      screen.getByRole("spinbutton", { name: /^Rows/ }).hasAttribute("disabled"),
+      screen.getByRole("spinbutton", { name: /^Inner rows/ }).hasAttribute("disabled"),
     ).toBe(true);
   });
 });

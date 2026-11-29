@@ -38,6 +38,11 @@ dirs = "5"
 # The API schema (`studio-schema`) and the command table's argument and
 # reply types. schemars 1.x, matching the workspace pin.
 schemars = { version = "1", features = ["derive"] }
+# The detector's own values the dataset form serves: the ArUco dictionaries
+# it accepts and its corner-stage defaults. The version and features of the
+# root workspace's pin (the one `vision-calibration-detect` builds on), so
+# the build holds one `calib-targets`.
+calib-targets = { version = "0.17.0", default-features = false, features = ["image"] }
 # Seed files written as TOML (`export_seed`), as the library reads them.
 toml = "1"
 

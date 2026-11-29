@@ -10,7 +10,7 @@
         "@tauri-apps/api": "^2.12.5",
         "@tauri-apps/plugin-dialog": "^2.8.4",
         "@vitavision/charts": "^0.8.5",
-        "@vitavision/forms": "^0.8.5",
+        "@vitavision/forms": "^0.9.2",
         "@vitavision/overlays": "0.4.0",
         "@vitavision/stage2d": "0.17.0",
         "@vitavision/three": "^0.2.2",
@@ -402,7 +402,7 @@
 
     "@vitavision/config-ts": ["@vitavision/config-ts@0.2.0", "", { "peerDependencies": { "tsdown": "0.23.0", "typescript": "^7.0.2" }, "optionalPeers": ["tsdown"] }, "sha512-Ykf3F3TkDBx/vwO4lczMeHSogzZ5Gphy3aCwedHXfafI457nOZNotH9fDbeWV2qElUgqmuJi+cttE/N5ViO29g=="],
 
-    "@vitavision/forms": ["@vitavision/forms@0.8.5", "", { "dependencies": { "@vitavision/ui": "^0.14.3" }, "peerDependencies": { "react": "^19.2.0", "react-dom": "^19.2.0" } }, "sha512-lv1/INkqIKU06npUcUQo3yK9lX/GF8Mvc7mjBeK6Q3k/AVER02CG6X5PNHtqX+QV6EndMvaiBr0E4/ufqWkweg=="],
+    "@vitavision/forms": ["@vitavision/forms@0.9.2", "", { "dependencies": { "@vitavision/ui": "^0.14.3" }, "peerDependencies": { "react": "^19.2.0", "react-dom": "^19.2.0" } }, "sha512-SEdq6NPj2JoI4zSzTxF/KnJGvznQQpqurt0rkJZ67yHI8ImNvOEh2VxR2KFsowRAdDRVvng+DaO98DYv4+bzDg=="],
 
     "@vitavision/overlays": ["@vitavision/overlays@0.4.0", "", { "peerDependencies": { "@vitavision/stage2d": ">=0.16.0 <1.0.0-0", "react": "^19.2.0", "react-dom": "^19.2.0" } }, "sha512-ISrISxNKBcMyqYlzoaq73oDU73DgPoP0cPuEUs/VQHCx6BAcMhrUp01zhwDnDyTQE+gwHz0rYgKqpCYeBnjtcQ=="],
 

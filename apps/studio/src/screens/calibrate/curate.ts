@@ -88,9 +88,11 @@ export function curateConfig(schema: JsonSchema, value: unknown): UiSchema {
           descriptionAs: "none",
         };
       } else if (key === "solver") {
-        // Its few numbers read as one setting: a single row.
+        // Its own rows under the tab's "Solver" heading, on the sheet's
+        // columns: a frame would repeat the heading, and a row of cells
+        // labelled from above would leave the label column.
         claims.solver.push(p);
-        fields[p] = { label: capitalised(pathLabel(p)), inline: true };
+        fields[p] = { label: capitalised(pathLabel(p)), frame: false };
         if (isObject) {
           for (const child of shape.fields) {
             fields[`${p}.${child.key}`] = {

@@ -2,8 +2,13 @@ import type { JsonSchema, RenderField } from "@vitavision/forms";
 import { SchemaValueForm } from "@vitavision/forms";
 import { Tabs } from "@vitavision/ui";
 import { useCallback, useMemo, useState } from "react";
-import type { DatasetSpec, ProjectViews } from "../../api/generated/types";
+import type {
+  DatasetSpec,
+  DetectorDefaults,
+  ProjectViews,
+} from "../../api/generated/types";
 import { CamerasEditor } from "./CamerasEditor";
+import { cornerStrategy } from "./detectorUi";
 import { formMessages, usesLaser, type DraftMessage } from "./datasetModel";
 import {
   datasetTabs,
@@ -17,12 +22,14 @@ import {
 /** The manifest's description: the workflow as a header row, then the
  * library's schema over a few tabs (cameras and pairing, target, robot
  * poses, laser, detector), each a dense list of property rows. Every changed
- * field is marked against the saved manifest with its reset, the library's
+ * field is marked against the saved manifest with its reset (a rule and a
+ * button in a slot kept for every row, so an edit moves nothing), the library's
  * messages sit under the fields they are about, and a tab that holds a
  * problem says how many. The cameras are a list of cards (`CamerasEditor`):
  * the schema's own control for a list of structures is a JSON box. */
 export function DatasetForm({
   schema,
+  detectorDefaults,
   manifest,
   baseline,
   onChange,
@@ -32,6 +39,8 @@ export function DatasetForm({
   disabled,
 }: {
   schema: JsonSchema;
+  /** The library's detector defaults, shown in place of the options left unset. */
+  detectorDefaults: DetectorDefaults | null;
   manifest: DatasetSpec;
   baseline: DatasetSpec | null;
   onChange: (next: DatasetSpec) => void;
@@ -44,10 +53,25 @@ export function DatasetForm({
   const tabs = useMemo(() => datasetTabs(manifest.topology), [manifest.topology]);
   // A workflow that leaves the chosen tab out falls back to the first.
   const tab = tabs.includes(chosen) ? chosen : "cameras";
+  const strategy = cornerStrategy(manifest.detector);
   const ui = useMemo(
     () =>
-      datasetUi(manifest.topology, manifest.cameras.length, tab, manifest.target.kind),
-    [manifest.topology, manifest.cameras.length, tab, manifest.target.kind],
+      datasetUi(
+        manifest.topology,
+        manifest.cameras.length,
+        tab,
+        manifest.target.kind,
+        strategy,
+        detectorDefaults,
+      ),
+    [
+      manifest.topology,
+      manifest.cameras.length,
+      tab,
+      manifest.target.kind,
+      strategy,
+      detectorDefaults,
+    ],
   );
   const header = useMemo(() => workflowUi(), []);
   const fieldMessages = useMemo(() => formMessages(messages), [messages]);

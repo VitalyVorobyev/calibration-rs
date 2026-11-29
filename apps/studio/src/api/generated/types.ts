@@ -1749,6 +1749,7 @@ export interface StudioApiTypes {
   ConfigPatchArgs?: ConfigPatchArgs;
   ConfigState?: ConfigState;
   CornerCovarianceSpec?: CornerCovarianceSpec;
+  CornerDefaults?: CornerDefaults;
   CornerDetail?: CornerDetail;
   CornerQuality?: CornerQuality;
   CornerStrategySpec?: CornerStrategySpec;
@@ -1756,6 +1757,7 @@ export interface StudioApiTypes {
   CreateProjectArgs?: CreateProjectArgs;
   DataOverlap?: DataOverlap;
   DataRelation?: DataRelation;
+  DatasetForm?: DatasetForm;
   DatasetFormArgs?: DatasetFormArgs;
   DatasetManifest?: DatasetManifest;
   DatasetSource?: DatasetSource;
@@ -1771,6 +1773,7 @@ export interface StudioApiTypes {
   DetectionOutcome?: DetectionOutcome;
   DetectionOverview?: DetectionOverview;
   DetectionOverviewArgs?: DetectionOverviewArgs;
+  DetectorDefaults?: DetectorDefaults;
   DetectorSpec?: DetectorSpec;
   DeviceHistories?: DeviceHistories;
   DeviceHistoryArgs?: DeviceHistoryArgs;
@@ -4449,6 +4452,24 @@ export interface StudioError {
   suggestions?: string[];
 }
 /**
+ * The corner stage's defaults under one strategy
+ * (`detector.chess_corners`).
+ */
+export interface CornerDefaults {
+  /**
+   * `chess_corners.min_corner_strength`: the grid builder's floor on a
+   * corner's strength, on the strategy's response scale. Radon's scores
+   * are orders of magnitude above ChESS's, so it never binds under Radon.
+   */
+  min_corner_strength: number;
+  /**
+   * `chess_corners.threshold_value`: the corner detector's acceptance
+   * threshold. Under ChESS an absolute floor on the raw response; under
+   * Radon a fraction in `(0, 1]` of the frame's maximum response.
+   */
+  threshold_value: number;
+}
+/**
  * Make the folder `dir` (created when missing, inside a root) a project of
  * `spec`, written as `calibration-project.toml`. Every path the spec names
  * must lie inside a root; `project_exists` when the folder already holds a
@@ -4604,8 +4625,53 @@ export interface DataOverlap {
   shared_images: number;
 }
 /**
- * The dataset manifest form: the schema of `DatasetSpec` and the manifest
- * a new setup starts from (one chessboard camera, planar intrinsics).
+ * The dataset manifest form.
+ */
+export interface DatasetForm {
+  /**
+   * The manifest a new setup starts from: one camera, a 9 × 6 chessboard
+   * with 25 mm squares, planar intrinsics.
+   */
+  default: unknown;
+  /**
+   * What the detector does for each `detector` option the manifest
+   * leaves out (`None` in the manifest means these values).
+   */
+  detector_defaults: DetectorDefaults;
+  /**
+   * The JSON Schema of `DatasetSpec` (draft 2020-12, as the library
+   * emits it), with one addition: the ChArUco target's `dictionary`
+   * carries an `enum` of the ArUco dictionaries the detector accepts.
+   */
+  schema: unknown;
+}
+/**
+ * The effective values of the manifest's `detector` options when it leaves
+ * them out, read from the detector and the runner this back end links.
+ */
+export interface DetectorDefaults {
+  /**
+   * The corner stage under the ChESS strategy (`chess_corners.strategy`
+   * left out or `"chess"`).
+   */
+  chess: CornerDefaults;
+  /**
+   * The fewest detected features a view (or a camera's slot in a rig
+   * view) keeps: the runner's floor, the homography minimum. A manifest
+   * value below it is raised to it.
+   */
+  min_features_per_view: number;
+  /**
+   * The corner stage under the Radon strategy.
+   */
+  radon: CornerDefaults;
+}
+/**
+ * The dataset manifest form: the schema of `DatasetSpec` (its ChArUco
+ * `dictionary` closed to the dictionaries the detector accepts), the
+ * manifest a new setup starts from (one chessboard camera, planar
+ * intrinsics), and the values the detector uses for the options a manifest
+ * leaves out.
  */
 export interface DatasetFormArgs {}
 /**
