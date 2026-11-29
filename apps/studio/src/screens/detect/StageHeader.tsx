@@ -1,5 +1,5 @@
-import { Badge, Button, SegmentedControl, Select } from "@vitavision/ui";
-import { Ban, RotateCcw } from "lucide-react";
+import { Badge, IconButton, SegmentedControl, Select } from "@vitavision/ui";
+import { Eye, EyeOff, Image, ImageOff } from "lucide-react";
 import type { DetectionDetail } from "../../api/generated/types";
 import type { Cell } from "./cell";
 import { outcomeSentence } from "./detectModel";
@@ -57,34 +57,28 @@ export function StageHeader({
           ))}
         {cell && cell.image && (
           <span className="ml-auto flex items-center gap-1.5">
-            <Button
-              size="sm"
+            <IconButton
               variant="secondary"
+              label={imageOut ? "Restore image" : "Exclude image"}
+              hint={
+                viewOut
+                  ? "The whole view is excluded."
+                  : "Leave this camera's image out of every run, or take it back."
+              }
+              shortcut="X"
+              icon={imageOut ? <Image /> : <ImageOff />}
               disabled={readOnly || viewOut}
-              title={viewOut ? "The whole view is excluded" : "Toggle this image (X)"}
               onClick={onToggleImage}
-            >
-              {imageOut ? (
-                <RotateCcw aria-hidden className="size-3" />
-              ) : (
-                <Ban aria-hidden className="size-3" />
-              )}
-              {imageOut ? "Restore image" : "Exclude image"}
-            </Button>
-            <Button
-              size="sm"
+            />
+            <IconButton
               variant="secondary"
+              label={viewOut ? "Restore view" : "Exclude view"}
+              hint="The view's images in every camera."
+              shortcut="⇧X"
+              icon={viewOut ? <Eye /> : <EyeOff />}
               disabled={readOnly}
-              title="Toggle the view in every camera (⇧X)"
               onClick={onToggleView}
-            >
-              {viewOut ? (
-                <RotateCcw aria-hidden className="size-3" />
-              ) : (
-                <Ban aria-hidden className="size-3" />
-              )}
-              {viewOut ? "Restore view" : "Exclude view"}
-            </Button>
+            />
           </span>
         )}
       </div>

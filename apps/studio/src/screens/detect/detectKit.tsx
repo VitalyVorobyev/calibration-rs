@@ -15,6 +15,7 @@ import {
   type MockJobControl,
   type MockTransport,
 } from "../../api/transport/mock";
+import { useFeatureTable } from "./tableStore";
 import { useProject } from "../../project/projectStore";
 import { startJobWatch, useJobs } from "../../session/jobs";
 import { queryCache } from "../../session/query";
@@ -121,7 +122,7 @@ export async function matrix() {
 export async function select(name: RegExp) {
   fireEvent.click(within(await matrix()).getByRole("gridcell", { name }));
   // The detail is read once the image is selected.
-  await screen.findByRole("table", { name: "Features of this image" });
+  await screen.findByRole("button", { name: "Feature table" });
 }
 
 export function press(key: string, init: KeyboardEventInit = {}) {
@@ -129,6 +130,8 @@ export function press(key: string, init: KeyboardEventInit = {}) {
 }
 
 export function resetDetect() {
+  // The table is one toggle away; most tests read and press its rows.
+  useFeatureTable.setState({ table: true });
   queryCache.clear();
   useExclusionHistory.getState().clear();
 }

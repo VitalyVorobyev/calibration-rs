@@ -384,7 +384,8 @@ calibration-studio-server token [--rotate] [--state-dir DIR]
   of `src/test/`; the transports have contract tests of their own.
 - **Playwright on the real server** (`bun run test:e2e`, `e2e/server/`):
   `scripts/e2e-server.mjs` copies the fixture library to a temporary root and
-  runs the debug server on 127.0.0.1:1431 with a token. Install the browser
+  runs the debug server on 127.0.0.1:1431 (`STUDIO_E2E_PORT` moves it, for
+  parallel runs) with a token. Install the browser
   once: `bunx playwright install chromium --with-deps`.
 - **Smoke** (`bun run test:e2e:smoke`): plain Vite, no back end; every
   screen's address mounts, says no back end answers and logs no error.

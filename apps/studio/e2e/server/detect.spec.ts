@@ -83,6 +83,12 @@ test("fills the matrix with Detect all and draws the detection over the image", 
   await expect(stage).toBeVisible();
   expect(await imageWidth(page, '[aria-label="Image images/cam1_0002.png"]')).toBe(96);
   await expect(page.locator('[aria-label^="Corners: 20 points"]')).toHaveCount(1);
+  // The score histogram is the default; the table is one toggle away.
+  await expect(page.getByRole("slider", { name: "Strength floor" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Features of this image" })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Feature table" }).click();
   await expect(page.getByRole("table", { name: "Features of this image" })).toBeVisible();
   await expect(page.getByText("20 of 20")).toBeVisible();
 
@@ -125,8 +131,7 @@ test("hovers a corner to read it, picks one on the stage and boxes the others", 
     // The corner at (114.5, 89.5) is the board's first.
     const first = await onStage(page, 114.5, 89.5);
     await page.mouse.move(first.x, first.y);
-    const region = page.getByRole("region", { name: "Image" });
-    await expect(region.getByRole("list").filter({ hasText: "114.50" })).toBeVisible();
+    await expect(page.getByLabel("Feature", { exact: true })).toContainText("114.50");
 
     // A press picks it; the overlay says one is selected.
     await page.mouse.click(first.x, first.y);
@@ -189,7 +194,7 @@ test("excludes an image and a view with the keys, marks them, undoes and restore
     await expect(
       matrix.getByRole("gridcell", { name: /view 1, camera cam0.*Excluded/ }),
     ).toBeVisible();
-    await expect(page.getByText("Excluded from calibration").first()).toBeVisible();
+    await expect(page.getByText("Excluded", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Restore image" })).toBeVisible();
     expect(await excludeOf(request, dir)).toMatchObject({
       images: [{ camera: "cam0", image: "images/view1.png" }],
@@ -212,7 +217,7 @@ test("excludes an image and a view with the keys, marks them, undoes and restore
 
     // Only excluded: the filter finds them again after a toggle.
     await page.keyboard.press("x");
-    await page.getByRole("switch", { name: "Only excluded" }).click();
+    await page.getByRole("button", { name: "Only excluded" }).click();
     await expect(matrix.getByRole("rowheader")).toHaveCount(1);
     // The panel lists it and restores it.
     await page.getByRole("button", { name: /^Exclusions/ }).click();
@@ -292,18 +297,49 @@ test("tries detector settings on one image, then applies them to the project", a
   }
 });
 
-test("a manifest that is a file of its own previews but does not apply", async ({
+test("dragging the strength floor on the histogram previews it on this image", async ({
   page,
   request,
 }) => {
+  const root = await libraryRoot(request);
+  const dir = `${root}/planar-demo`;
+  const original = await specOf(request, dir);
+  try {
+    await openDetect(page, root, "planar-demo");
+    await detectAll(page);
+    const matrix = page.getByRole("grid", { name: "Detections by camera and view" });
+    await expect(
+      matrix.getByRole("gridcell", { name: /view 0, camera cam0, 35/ }),
+    ).toBeVisible({ timeout: 60_000 });
+    await matrix.getByRole("gridcell", { name: /view 0, camera cam0/ }).click();
+    await expect(page.locator('[aria-label^="Corners: 35 points"]')).toHaveCount(1);
+
+    // The rule to the far end: no corner is strong enough, so the preview loses them all.
+    const rule = page.getByRole("slider", { name: "Strength floor" });
+    await rule.focus();
+    await page.keyboard.press("End");
+    await expect(page.getByText("0 of 35")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/floor .* \(saved 33\.00\)/)).toBeVisible();
+    // The draft is the Detector tab's too, and nothing was written.
+    await page.getByRole("tab", { name: "Detector" }).click();
+    await expect(page.getByText(/−35 features against the saved settings/)).toBeVisible();
+    expect(await specOf(request, dir)).toEqual(original);
+    // Discard puts the saved detection and the saved floor back.
+    await page.getByRole("tab", { name: "Features" }).click();
+    await page.getByRole("button", { name: "Discard floor" }).click();
+    await expect(page.getByText("35 of 35")).toBeVisible();
+  } finally {
+    await restore(request, dir, original);
+  }
+});
+
+test("a referenced manifest previews but does not apply", async ({ page, request }) => {
   const root = await libraryRoot(request);
   await openDetect(page, root, "referenced-demo");
   const matrix = page.getByRole("grid", { name: "Detections by camera and view" });
   await matrix.getByRole("gridcell").first().click();
   await page.getByRole("tab", { name: "Detector" }).click();
-  await expect(
-    page.getByText("Read-only: the manifest is a file of its own"),
-  ).toBeVisible();
+  await expect(page.getByText("Uses a dataset.toml outside this project")).toBeVisible();
   await expect(page.getByRole("button", { name: "Apply to project" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Preview on this image" })).toBeEnabled();
 });

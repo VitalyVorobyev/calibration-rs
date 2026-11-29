@@ -4,6 +4,7 @@ import {
   Button,
   Callout,
   ErrorBox,
+  IconButton,
   SegmentedControl,
   SkeletonRows,
 } from "@vitavision/ui";
@@ -15,18 +16,10 @@ import type {
   DetectorSpec,
   ProjectView,
 } from "../../api/generated/types";
-import { useDraft } from "../../project/draftStore";
-import { useProject } from "../../project/projectStore";
 import { useReadOnly } from "../../session/jobs";
 import { useQuery } from "../../session/query";
-import {
-  canApply,
-  DETECTOR_UI,
-  detectorSchema,
-  sameDetector,
-  savedDetector,
-  specWithDetector,
-} from "./detectorModel";
+import { DETECTOR_UI, detectorSchema, sameDetector } from "./detectorModel";
+import { useApplyDetector } from "./useApplyDetector";
 import { describeDiff, diffDetections } from "./overlayModel";
 import type { PreviewState } from "./useDetectData";
 
@@ -71,43 +64,29 @@ export function DetectorTab({
   onApplied: (applied: boolean) => void;
 }) {
   const readOnly = useReadOnly();
-  const draftDirty = useDraft((s) => s.manifestDirty);
   const form = useQuery("dataset_form", {}, () => api.datasetForm());
   const schema = useMemo(
     () => detectorSchema(form.data?.schema as JsonSchema | undefined),
     [form.data],
   );
-  const base = savedDetector(project);
-  const value = working ?? base;
-  const changed = working !== null && !sameDetector(working, base);
-  const writable = canApply(project);
+  const { value, base, changed, writable, draftDirty, apply } = useApplyDetector({
+    project,
+    working,
+    onWorking,
+    onApplied,
+  });
 
   const diff = useMemo(
     () => (preview?.detail && saved ? diffDetections(saved, preview.detail) : null),
     [preview, saved],
   );
 
-  const apply = async () => {
-    const spec = specWithDetector(project, value);
-    if (spec === null) return;
-    if (await useProject.getState().save(spec)) {
-      onWorking(null);
-      onApplied(true);
-    }
-  };
-
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-      <p className="text-xs text-fg-muted">
-        Try other detector settings on this image. A preview writes nothing; the settings
-        are saved only when you apply them to the project.
-      </p>
-
       {!writable && (
-        <Callout tone="info" title="Read-only: the manifest is a file of its own">
-          The detector settings live in the manifest, which this project keeps in a file
-          the app does not write. Preview works; to save the settings, copy the manifest
-          into the project file on the Dataset screen.
+        <Callout tone="info" title="Uses a dataset.toml outside this project">
+          Preview works. To save detector settings, make an editable copy on the Dataset
+          screen.
         </Callout>
       )}
       {draftDirty && writable && (
@@ -191,16 +170,14 @@ export function DetectorTab({
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
+          <IconButton
+            label="Preview on this image"
+            hint="Runs the detector on this image with these settings. Nothing is written until you apply them to the project."
             variant="secondary"
+            icon={<ScanSearch />}
             disabled={!hasImage || preview?.loading === true}
-            title={hasImage ? undefined : "Select an image first"}
             onClick={onPreview}
-          >
-            <ScanSearch aria-hidden className="size-3.5" />
-            Preview on this image
-          </Button>
+          />
           <Button
             size="sm"
             variant="primary"
@@ -209,18 +186,16 @@ export function DetectorTab({
           >
             Apply to project
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
+          <IconButton
+            label="Discard"
+            hint="Back to the saved settings"
+            icon={<RotateCcw />}
             disabled={!changed && preview === null}
             onClick={() => {
               onWorking(null);
               onShown("saved");
             }}
-          >
-            <RotateCcw aria-hidden className="size-3.5" />
-            Discard
-          </Button>
+          />
         </div>
       </div>
     </div>

@@ -1,16 +1,15 @@
 import {
-  Button,
-  Callout,
   Empty,
   ErrorBox,
+  IconButton,
+  IconToggleGroup,
   Input,
   Progress,
   Select,
   SkeletonRows,
-  ToggleChip,
 } from "@vitavision/ui";
 import type { SequenceMatrixSelection } from "@vitavision/workbench";
-import { Ban, Play, Search, Square } from "lucide-react";
+import { Ban, OctagonAlert, Play, Search, Square } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { DetectionOverview, Exclusions, ViewRow } from "../../api/generated/types";
 import { ViewMatrix } from "../../components/ViewMatrix/ViewMatrix";
@@ -40,6 +39,11 @@ function excludedMark(out: boolean) {
     </span>
   ) : null;
 }
+
+const FILTER_ITEMS = [
+  { value: "problems", label: "Only problems", icon: <OctagonAlert /> },
+  { value: "excluded", label: "Only excluded", icon: <Ban /> },
+];
 
 const COUNT_BELOW = ["any", "10", "20", "30", "50"];
 
@@ -128,49 +132,46 @@ export function MatrixPane({
               <span role="status" className="text-xs font-medium text-fg">
                 {line?.stage ?? "Starting detection"}
               </span>
-              <Button
-                size="sm"
-                variant="secondary"
+              <IconButton
                 className="ml-auto"
+                variant="secondary"
+                label={detectAll.row?.cancelling ? "Cancelling…" : "Cancel"}
+                hint="Counts fill in as it goes. A cancelled run keeps what it detected."
+                icon={<Square />}
                 disabled={!detectAll.row || detectAll.row.cancelling}
                 onClick={detectAll.cancel}
-              >
-                <Square aria-hidden className="size-3" />
-                {detectAll.row?.cancelling ? "Cancelling…" : "Cancel"}
-              </Button>
+              />
             </div>
             <Progress
               aria-label="Detection progress"
               value={line?.progress ? line.progress.done : null}
               max={line?.progress ? line.progress.total : 100}
             />
-            <p className="text-[11px] text-fg-muted">
-              Counts fill in as it goes. A cancelled run keeps what it detected.
-            </p>
           </div>
         ) : (
           <div className="flex items-center gap-2">
             {stats && stats.pending === 0 && stats.images > 0 ? (
-              <Button
-                size="sm"
+              <IconButton
                 variant="secondary"
+                label="Detect again"
+                hint="Detect every image again, ignoring the cache."
+                icon={<Play />}
                 disabled={readOnly}
-                title="Detect every image again, ignoring the cache"
                 onClick={() => void detectAll.start(true)}
-              >
-                <Play aria-hidden className="size-3" />
-                Detect again
-              </Button>
+              />
             ) : (
-              <Button
-                size="sm"
+              <IconButton
                 variant={never ? "primary" : "secondary"}
+                label="Detect all"
+                hint={
+                  never
+                    ? "Nothing has been detected with these detector settings yet; the matrix shows · until it is."
+                    : "Detect the images that have no detection yet."
+                }
+                icon={<Play />}
                 disabled={readOnly || overview === undefined}
                 onClick={() => void detectAll.start(false)}
-              >
-                <Play aria-hidden className="size-3" />
-                Detect all
-              </Button>
+              />
             )}
             {stats && stats.analysed > 0 && stats.pending > 0 && (
               <span className="text-[11px] text-fg-muted">
@@ -192,13 +193,6 @@ export function MatrixPane({
             </button>
           </ErrorBox>
         )}
-        {never && !detectAll.running && (
-          <Callout tone="info">
-            Nothing has been detected with these detector settings yet. Run detection to
-            fill in the counts; the matrix shows <span className="font-mono">·</span>{" "}
-            until then.
-          </Callout>
-        )}
       </div>
 
       <div
@@ -206,20 +200,22 @@ export function MatrixPane({
         aria-label="Filter the views"
         className="flex flex-wrap items-center gap-1.5"
       >
-        <ToggleChip
-          size="sm"
-          checked={filter.problemsOnly}
-          onCheckedChange={(problemsOnly) => setFilter({ ...filter, problemsOnly })}
-        >
-          Only problems
-        </ToggleChip>
-        <ToggleChip
-          size="sm"
-          checked={filter.excludedOnly}
-          onCheckedChange={(excludedOnly) => setFilter({ ...filter, excludedOnly })}
-        >
-          Only excluded
-        </ToggleChip>
+        <IconToggleGroup
+          type="multiple"
+          aria-label="Show only"
+          items={FILTER_ITEMS}
+          value={[
+            ...(filter.problemsOnly ? ["problems"] : []),
+            ...(filter.excludedOnly ? ["excluded"] : []),
+          ]}
+          onValueChange={(on) =>
+            setFilter({
+              ...filter,
+              problemsOnly: on.includes("problems"),
+              excludedOnly: on.includes("excluded"),
+            })
+          }
+        />
         <Select
           aria-label="Fewer features than"
           className="w-32"

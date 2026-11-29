@@ -5,6 +5,8 @@
  * preview writes nothing, Apply saves them into the project). */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { useFeatureTable } from "./tableStore";
+import type { DetectorSpec } from "../../api/generated/types";
 import { useJobs } from "../../session/jobs";
 import { projectView } from "../../test/projectFixtures";
 import { overview } from "./__fixtures__/details";
@@ -62,10 +64,10 @@ describe("the matrix", () => {
     });
     const grid = await matrix();
     expect(within(grid).getAllByRole("rowheader")).toHaveLength(3);
-    fireEvent.click(screen.getByRole("switch", { name: "Only problems" }));
+    fireEvent.click(screen.getByRole("button", { name: "Only problems" }));
     expect(within(await matrix()).getAllByRole("rowheader")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("switch", { name: "Only problems" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Only excluded" }));
+    fireEvent.click(screen.getByRole("button", { name: "Only problems" }));
+    fireEvent.click(screen.getByRole("button", { name: "Only excluded" }));
     const rows = within(await matrix()).getAllByRole("rowheader");
     expect(rows).toHaveLength(1);
     expect(rows[0]!.textContent).toBe("0001");
@@ -76,19 +78,15 @@ describe("the matrix", () => {
     ).toBeTruthy();
   });
 
-  it("says nothing has been detected yet and offers to run it", async () => {
+  it("offers to run detection when nothing has been detected yet", async () => {
     const never = overview();
     for (const v of never.views)
       v.images = v.images.map((i) =>
         i ? { image: i.image, state: { kind: "not_detected" } } : null,
       );
     mount({ overview: never });
-    expect(
-      await screen.findByText(
-        /Nothing has been detected with these detector settings yet/,
-      ),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Detect all" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Detect all" })).toBeTruthy();
+    expect(screen.queryByText(/Nothing has been detected/)).toBeNull();
   });
 
   it("says the dataset has no views", async () => {
@@ -133,16 +131,29 @@ describe("the selected image", () => {
     expect(await screen.findByText(/Select an image in the matrix/)).toBeTruthy();
     await select(/view 0001, camera cam0/);
     expect(screen.getByRole("heading", { name: /View 0001/ })).toBeTruthy();
-    expect(screen.getByText("Board found", { selector: "p" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Feature table" })).toBeTruthy();
   });
 
-  it("detects an image that has no cached detection only when asked", async () => {
+  it("says 'Not detected' on the stage, and detects only when asked", async () => {
     const mock = mount();
     fireEvent.click(
       within(await matrix()).getByRole("gridcell", { name: /view 0003, camera cam0/ }),
     );
-    expect(await screen.findByText(/No detection to show/)).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: "Detector" })).toBeTruthy();
+    expect(screen.queryByText(/No detection to show/)).toBeNull();
     expect(mock.calls.some((c) => c.command === "detection_detail")).toBe(false);
+  });
+
+  it("names every button, and tells the image's exclusion icon from the view's", async () => {
+    mount();
+    await select(/view 0001, camera cam0/);
+    const unnamed = screen
+      .getAllByRole("button")
+      .filter((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === "");
+    expect(unnamed).toHaveLength(0);
+    const icon = (name: string) =>
+      screen.getByRole("button", { name }).querySelector("svg")?.getAttribute("class");
+    expect(icon("Exclude image")).not.toBe(icon("Exclude view"));
   });
 
   it("lists what was rejected in the Rejected tab", async () => {
@@ -152,6 +163,30 @@ describe("the selected image", () => {
     expect(
       await screen.findByText("Corner candidate not taken by any labelled grid."),
     ).toBeTruthy();
+  });
+});
+
+describe("the strength floor on the histogram", () => {
+  it("previews the floor on this image when the rule is stepped, and discards it", async () => {
+    useFeatureTable.setState({ table: false });
+    const mock = mount();
+    await select(/view 0001, camera cam0/);
+    const rule = await screen.findByRole("slider", { name: "Strength floor" });
+    fireEvent.keyDown(rule, { key: "ArrowRight" });
+    await waitFor(() =>
+      expect(mock.calls.some((c) => c.command === "detect_preview")).toBe(true),
+    );
+    const call = mock.calls.find((c) => c.command === "detect_preview");
+    expect(call?.args).toMatchObject({
+      camera: 0,
+      image: "a/0001.png",
+    });
+    const detector = (call?.args as { detector: DetectorSpec }).detector;
+    expect(detector.chess_corners?.min_corner_strength).toBeGreaterThan(33);
+    expect(saves(mock)).toHaveLength(0);
+    expect(await screen.findByText(/saved 33\.00/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Discard floor" }));
+    await waitFor(() => expect(screen.queryByText(/saved 33\.00/)).toBeNull());
   });
 });
 
@@ -208,7 +243,7 @@ describe("trying detector settings", () => {
     );
   });
 
-  it("will not apply while the manifest is a file of its own, but still previews", async () => {
+  it("will not apply while the manifest is a referenced file, but still previews", async () => {
     mount({
       view: {
         ...projectView(DIR),
@@ -219,7 +254,7 @@ describe("trying detector settings", () => {
     await select(/view 0001, camera cam0/);
     fireEvent.click(await screen.findByRole("tab", { name: "Detector" }));
     expect(
-      await screen.findByText("Read-only: the manifest is a file of its own"),
+      await screen.findByText("Uses a dataset.toml outside this project"),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Apply to project" }).hasAttribute("disabled"),

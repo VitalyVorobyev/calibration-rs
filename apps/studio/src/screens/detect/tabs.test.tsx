@@ -4,7 +4,7 @@
  * rejected candidates in words. */
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@vitavision/ui";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   charucoDetail,
   chessboardDetail,
@@ -14,9 +14,13 @@ import {
 import { FeaturesTab } from "./FeaturesTab";
 import { RejectedTab } from "./RejectedTab";
 import { rejectedItems } from "./overlayModel";
+import { ruleOf } from "./scoreModel";
+import { useFeatureTable } from "./tableStore";
 import type { DetectionDetail } from "../../api/generated/types";
 
 afterEach(cleanup);
+// The table is one toggle away; most of these read it.
+beforeEach(() => useFeatureTable.setState({ table: true }));
 
 function features(
   detail: DetectionDetail,
@@ -24,12 +28,25 @@ function features(
 ) {
   const props = {
     detail,
+    saved: undefined,
     expected: 4,
     excluded: new Set<number>(),
     picked: new Set<number>(),
     hovered: null,
+    factIndex: null as number | null,
     onPick: vi.fn(),
     onHover: vi.fn(),
+    onPickBin: vi.fn(),
+    onHighlight: vi.fn(),
+    floor: {
+      rule: ruleOf(detail.target.kind, {}),
+      baseValue: 33,
+      savedValue: null,
+      applyBlocked: null,
+      onRule: vi.fn(),
+      onApply: vi.fn(),
+      onDiscard: vi.fn(),
+    },
     onExclude: vi.fn(),
     readOnly: false,
     unmatched: 0,
@@ -52,7 +69,6 @@ describe("the Features tab", () => {
     expect(strip.textContent).toContain("cell20.0 px");
     expect(strip.textContent).toContain("noise σ1.50");
     expect(strip.textContent).toContain("leave-one-out0.040 px");
-    expect(screen.getByText("Board found")).toBeTruthy();
     const table = screen.getByRole("table", { name: "Features of this image" });
     expect(within(table).getAllByRole("row")).toHaveLength(5);
     expect(within(table).getByText("1,0")).toBeTruthy();
@@ -133,11 +149,72 @@ describe("the Features tab", () => {
     expect(screen.queryByText("Labels are relative")).toBeNull();
   });
 
-  it("says what the detector made of an image it doubts", () => {
-    const detail = chessboardDetail();
-    detail.outcome = { status: "ambiguous", repeated_pixels: 3, repeated_points: 0 };
-    features(detail);
-    expect(screen.getByText(/Ambiguous: 3 features repeat a pixel/)).toBeTruthy();
+  it("reads the feature under the pointer as a block of facts", () => {
+    features(chessboardDetail(), { factIndex: 1 });
+    const facts = screen.getByLabelText("Feature");
+    expect(facts.textContent).toContain("1,0");
+    expect(facts.textContent).toContain("score0.90");
+    expect(facts.textContent).toContain("statuskept");
+  });
+});
+
+describe("the score histogram", () => {
+  beforeEach(() => useFeatureTable.setState({ table: false }));
+
+  it("is the default view, with the rule at the detector's floor, and no table", () => {
+    features(chessboardDetail());
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(
+      screen.getAllByRole("slider", { name: "Strength floor" }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Feature table" })).toBeTruthy();
+  });
+
+  it("steps the rule with the keys", () => {
+    const props = features(chessboardDetail());
+    const rule = screen.getAllByRole("slider", { name: "Strength floor" })[0]!;
+    fireEvent.keyDown(rule, { key: "ArrowRight" });
+    expect(props.floor.onRule).toHaveBeenCalledWith(expect.any(Number));
+  });
+
+  it("shows the table behind its toggle, and remembers the choice", () => {
+    features(chessboardDetail());
+    fireEvent.click(screen.getByRole("button", { name: "Feature table" }));
+    expect(screen.getByRole("table", { name: "Features of this image" })).toBeTruthy();
+    expect(useFeatureTable.getState().table).toBe(true);
+  });
+
+  it("offers Apply and Discard once the floor differs from the saved one", () => {
+    const base = features(chessboardDetail(), {});
+    expect(screen.queryByRole("button", { name: "Discard floor" })).toBeNull();
+    cleanup();
+    const props = features(chessboardDetail(), {
+      floor: { ...base.floor, rule: { kind: "editable", value: 50 }, savedValue: 33 },
+    });
+    expect(screen.getByText(/floor 50\.00 \(saved 33\.00\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Apply floor to project" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard floor" }));
+    expect(props.floor.onApply).toHaveBeenCalled();
+    expect(props.floor.onDiscard).toHaveBeenCalled();
+  });
+
+  it("has no rule on a ring grid, and a frozen one under Radon", () => {
+    features(ringgridDetail(true), { expected: 2 });
+    expect(screen.queryByRole("slider", { name: "Strength floor" })).toBeNull();
+    cleanup();
+    features(chessboardDetail(), {
+      floor: {
+        rule: ruleOf("chessboard", { chess_corners: { strategy: "radon" } }),
+        baseValue: 33,
+        savedValue: null,
+        applyBlocked: null,
+        onRule: vi.fn(),
+        onApply: vi.fn(),
+        onDiscard: vi.fn(),
+      },
+    });
+    const rule = screen.getAllByRole("slider", { name: "Strength floor" })[0]!;
+    expect(rule.getAttribute("aria-disabled")).toBe("true");
   });
 });
 
