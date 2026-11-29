@@ -36,9 +36,11 @@ test("opens a downloaded sample on the Dataset screen", async ({ page }) => {
   await page.goto("/#/library");
   await page.getByText("Quick start samples").click();
   await expect(page.getByText("Downloaded", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Open OpenCV chessboard · one camera" }).click();
-  await expect(page).toHaveURL(/#\/dataset\?project=.*opencv_left/);
+  await page
+    .getByRole("button", { name: "Open OpenCV chessboard · stereo pair" })
+    .click();
+  await expect(page).toHaveURL(/#\/dataset\?project=.*opencv_stereo/);
   await expect(page.getByRole("button", { name: "Project", exact: true })).toContainText(
-    "OpenCV chessboard · one camera",
+    "OpenCV chessboard · stereo pair",
   );
 });

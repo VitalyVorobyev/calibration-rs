@@ -245,13 +245,13 @@ describe("the first run on the desktop", () => {
       },
     });
     renderShell("/library");
-    expect(await screen.findByText(/Add a folder that holds your projects/)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Add folder…" }));
     await waitFor(() =>
       expect(mock.calls.some((c) => c.command === "add_root")).toBe(true),
     );
+    // The folder is in: the Library lists it instead of asking for one.
     await waitFor(() =>
-      expect(screen.queryByText(/Add a folder that holds your projects/)).toBeNull(),
+      expect(screen.queryByRole("button", { name: "Add folder…" })).toBeNull(),
     );
   });
 });

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#20262b"/><stop offset="1" stop-color="#0a0c0e"/></linearGradient>
+ <radialGradient id="glow" cx="0.5" cy="0.46" r="0.5"><stop offset="0" stop-color="#2db2d4" stop-opacity="0.22"/><stop offset="1" stop-color="#2db2d4" stop-opacity="0"/></radialGradient>
+ <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+ <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.35"/></filter>
+</defs>
+<g filter="url(#sh)"><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/></g>
+<g clip-path="url(#sq)">
+ <g fill="#ffffff" fill-opacity="0.045"><rect x="100.0" y="100.0" width="103.0" height="103.0"/><rect x="100.0" y="306.0" width="103.0" height="103.0"/><rect x="100.0" y="512.0" width="103.0" height="103.0"/><rect x="100.0" y="718.0" width="103.0" height="103.0"/><rect x="203.0" y="203.0" width="103.0" height="103.0"/><rect x="203.0" y="409.0" width="103.0" height="103.0"/><rect x="203.0" y="615.0" width="103.0" height="103.0"/><rect x="203.0" y="821.0" width="103.0" height="103.0"/><rect x="306.0" y="100.0" width="103.0" height="103.0"/><rect x="306.0" y="306.0" width="103.0" height="103.0"/><rect x="306.0" y="512.0" width="103.0" height="103.0"/><rect x="306.0" y="718.0" width="103.0" height="103.0"/><rect x="409.0" y="203.0" width="103.0" height="103.0"/><rect x="409.0" y="409.0" width="103.0" height="103.0"/><rect x="409.0" y="615.0" width="103.0" height="103.0"/><rect x="409.0" y="821.0" width="103.0" height="103.0"/><rect x="512.0" y="100.0" width="103.0" height="103.0"/><rect x="512.0" y="306.0" width="103.0" height="103.0"/><rect x="512.0" y="512.0" width="103.0" height="103.0"/><rect x="512.0" y="718.0" width="103.0" height="103.0"/><rect x="615.0" y="203.0" width="103.0" height="103.0"/><rect x="615.0" y="409.0" width="103.0" height="103.0"/><rect x="615.0" y="615.0" width="103.0" height="103.0"/><rect x="615.0" y="821.0" width="103.0" height="103.0"/><rect x="718.0" y="100.0" width="103.0" height="103.0"/><rect x="718.0" y="306.0" width="103.0" height="103.0"/><rect x="718.0" y="512.0" width="103.0" height="103.0"/><rect x="718.0" y="718.0" width="103.0" height="103.0"/><rect x="821.0" y="203.0" width="103.0" height="103.0"/><rect x="821.0" y="409.0" width="103.0" height="103.0"/><rect x="821.0" y="615.0" width="103.0" height="103.0"/><rect x="821.0" y="821.0" width="103.0" height="103.0"/></g>
+ <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+</g>
+<rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="3"/>
+<g transform="translate(231.5 312.5) scale(5.2) translate(-48.8 -83.7)" stroke="#e9eef1" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+ <path d="m102.8 113.4 15.6-27.6h34.7l-40 71s-.6 1.3-3.3 4.7c-1.6 2-4.3 3-7 3q-4.2 0-7-2.9c-1.6-1.7-4-6.2-4-6.2L52.4 85.8H87z"/>
+ <path d="m102.6 112.3 28.2-15.1-28 49.5-28-49.5Z"/>
+ <circle cx="102.7" cy="112" r="11.8" fill="#14191d" stroke="none"/>
+ <circle cx="102.6" cy="112" r="8.1" fill="#2db2d4" stroke="none"/>
+ <circle cx="102.6" cy="112" r="16.5" stroke="#2db2d4" stroke-width="1.2" stroke-opacity="0.55"/>
+</g>
+</svg>

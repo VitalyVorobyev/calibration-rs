@@ -3,7 +3,7 @@ import {
   Callout,
   DensityProvider,
   Empty,
-  PageHeader,
+  IconButton,
   SkeletonRows,
 } from "@vitavision/ui";
 import { FileInput, FolderOpen, FolderPlus, RefreshCw } from "lucide-react";
@@ -80,11 +80,7 @@ export function LibraryScreen() {
 
   if (status.kind !== "ready") {
     // No back end to list: the connection strip says why.
-    return (
-      <div className="p-6">
-        <PageHeader title="Library" />
-      </div>
-    );
+    return <h1 className="sr-only">Library</h1>;
   }
   const { info } = status;
   const roots = userRoots(info);
@@ -125,50 +121,46 @@ export function LibraryScreen() {
 
   return (
     <DensityProvider value="comfortable">
-      <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-3">
-        <PageHeader
-          title="Library"
-          meta={
-            firstRun ? (
-              "No folders yet"
+      <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-3">
+        <h1 className="sr-only">Library</h1>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {!firstRun && !empty && !loading && (
+            <LibraryToolbar
+              filter={view.filter}
+              onChange={(filter) => setView({ ...view, filter })}
+              topologies={topologies}
+            />
+          )}
+          <span className="ml-auto flex items-center gap-1.5">
+            {firstRun ? (
+              <AddRootButton hint="Add a folder that holds your projects or datasets. Calibration Studio reads nothing else." />
             ) : (
               <>
-                <span className="font-mono">{countLine(allRows)}</span>
-                <span aria-hidden>·</span>
-                <span>
-                  {roots.length} {roots.length === 1 ? "folder" : "folders"}
+                <span className="mr-1 font-mono text-xs text-fg-muted">
+                  {countLine(allRows)} · {roots.length}{" "}
+                  {roots.length === 1 ? "folder" : "folders"}
                 </span>
-              </>
-            )
-          }
-          actions={
-            !firstRun && (
-              <>
-                <Button
+                <IconButton
                   size="sm"
-                  variant="ghost"
-                  aria-label="Rescan the folders"
-                  title="Rescan the folders"
+                  label="Rescan the folders"
+                  icon={<RefreshCw className={scan.loading ? "animate-spin" : ""} />}
                   onClick={() => scan.refetch()}
-                >
-                  <RefreshCw
-                    aria-hidden
-                    className={`size-3.5 ${scan.loading ? "animate-spin" : ""}`}
-                  />
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => void openProject()}>
-                  <FolderOpen aria-hidden className="size-3.5" />
-                  Open…
-                </Button>
-                <Button
+                />
+                <IconButton
                   size="sm"
-                  variant="secondary"
+                  label="Open…"
+                  hint="Open a project folder"
+                  icon={<FolderOpen />}
+                  onClick={() => void openProject()}
+                />
+                <IconButton
+                  size="sm"
+                  label="Import export"
+                  hint="Start a project from a calibration exported elsewhere"
+                  icon={<FileInput />}
                   disabled={readOnly}
                   onClick={() => show({ kind: "import" })}
-                >
-                  <FileInput aria-hidden className="size-3.5" />
-                  Import export
-                </Button>
+                />
                 <Button
                   size="sm"
                   variant="primary"
@@ -179,29 +171,18 @@ export function LibraryScreen() {
                   New project
                 </Button>
               </>
-            )
-          }
-        />
+            )}
+          </span>
+        </div>
 
         {firstRun && (
-          <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 pt-6">
-            <Empty action={<AddRootButton />}>
-              Add a folder that holds your projects or datasets. Calibration Studio reads
-              nothing else.
-            </Empty>
+          <div className="min-h-0 flex-1 overflow-y-auto">
             <QuickStart samples={info.samples} />
           </div>
         )}
 
         {!firstRun && (
           <>
-            {!empty && (
-              <LibraryToolbar
-                filter={view.filter}
-                onChange={(filter) => setView({ ...view, filter })}
-                topologies={topologies}
-              />
-            )}
             {scan.error && (
               <Callout
                 tone="error"
@@ -226,32 +207,7 @@ export function LibraryScreen() {
                 <SkeletonRows rows={5} />
               </div>
             ) : empty ? (
-              <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 pt-6">
-                <Empty
-                  action={
-                    <div className="flex gap-2">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={readOnly}
-                        onClick={() => show({ kind: "new" })}
-                      >
-                        <FolderPlus aria-hidden className="size-3.5" />
-                        New project
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => void openProject()}
-                      >
-                        Open…
-                      </Button>
-                    </div>
-                  }
-                >
-                  No project under {roots.length === 1 ? "this folder" : "these folders"}{" "}
-                  yet. Start one from a folder of images, or open a Quick Start sample.
-                </Empty>
+              <div className="min-h-0 flex-1 overflow-y-auto">
                 <QuickStart samples={info.samples} />
               </div>
             ) : (
