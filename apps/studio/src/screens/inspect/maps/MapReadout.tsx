@@ -6,8 +6,8 @@ import { readoutNumber, unitLabel, type Readout } from "./mapModel";
  * It is also the map's text alternative.
  *
  * Its height is the same with and without a reading (every row is always
- * there, `–` before the pointer is on the map, and the prompt keeps its
- * line), so the map beside it does not reflow as the pointer moves. */
+ * there, `–` before the pointer is on the map), so the map beside it does
+ * not reflow as the pointer moves. */
 export function MapReadout({
   reading,
   channels,
@@ -44,9 +44,6 @@ export function MapReadout({
           );
         })}
       </dl>
-      <p className="mt-1 h-4 text-xs leading-4 text-fg-muted">
-        {reading === null ? "Move over the map to read a value." : ""}
-      </p>
     </section>
   );
 }

@@ -15,8 +15,7 @@ import { useUndistortedImageData } from "../../hooks/useImageData";
 import { ZOOM_STEP } from "../../hooks/useZoomShortcuts";
 import { relativeCameraPose } from "../../lib/se3";
 import { useStore } from "../../store";
-import { exportKindLabel } from "../../store/exportKind";
-import type { AnyExport, ExportKind } from "../../store/types";
+import type { AnyExport } from "../../store/types";
 import type { FrameKey, TargetFeatureResidual, ViewportTransform } from "../../types";
 // Generated wire type; aliased to avoid colliding with the overlay component.
 import type { EpipolarOverlay as EpipolarOverlayResult } from "../../api/generated/types";
@@ -38,7 +37,7 @@ import { useUndistortedResiduals } from "./useUndistortedResiduals";
 
 /** The epipolar pair of a rig export: pick a point in pane A, see its
  * epipolar line (and the matching feature) in pane B, both undistorted. */
-export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind }) {
+export function EpipolarBody({ data }: { data: AnyExport }) {
   const frames = useStore((s) => s.frames);
   const cameraValues = useStore((s) => s.cameraValues);
   const camerasByPose = useStore((s) => s.camerasByPose);
@@ -257,7 +256,8 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
               onChange: setLinked,
             },
             {
-              label: "Features (clickable dots)",
+              label:
+                "Features (clickable dots); click one, or anywhere in pane A, to pick",
               icon: <Crosshair />,
               checked: showFeatures,
               onChange: setShowFeatures,
@@ -270,9 +270,6 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
             },
           ]}
         />
-        <span className="ml-auto font-mono text-xs text-fg-muted">
-          {exportKindLabel(kind)}
-        </span>
       </ViewerToolbar>
 
       <RelativePoseStrip
@@ -297,11 +294,7 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
           }
           markers={markersA}
           image={imageA?.image ?? null}
-          caption={
-            frameA
-              ? `pane A · cam ${cameraA} · undistorted${showFeatures ? " · click feature or anywhere" : " · click to pick"}`
-              : undefined
-          }
+          caption={frameA ? "undistorted" : undefined}
           handleRef={handleARef}
         />
         <EpipolarPane
@@ -315,7 +308,7 @@ export function EpipolarBody({ data, kind }: { data: AnyExport; kind: ExportKind
           }
           markers={markersB}
           image={imageB?.image ?? null}
-          caption={frameB ? `pane B · cam ${cameraB} · undistorted` : undefined}
+          caption={frameB ? "undistorted" : undefined}
           handleRef={handleBRef}
           annotation={
             ghostInB && ghostDistancePx != null

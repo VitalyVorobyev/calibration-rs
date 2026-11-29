@@ -3,7 +3,6 @@ import {
   Callout,
   DensityProvider,
   Empty,
-  PageHeader,
   Select,
   SkeletonRows,
   Tabs,
@@ -112,45 +111,41 @@ export function CompareScreen() {
   return (
     <DensityProvider value="comfortable">
       <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
-        <PageHeader
-          title="Compare"
-          meta={
-            ids.length > 0 ? (
-              <span className="font-mono">
-                {ids.length} {ids.length === 1 ? "run" : "runs"} · reference {ids[0]}
-              </span>
-            ) : undefined
-          }
-          actions={
-            <div className="flex items-center gap-2">
-              {addable.length > 0 && ids.length < 6 && (
-                <Select
-                  aria-label="Add a run to the comparison"
-                  value=""
-                  placeholder="Add a run…"
-                  onValueChange={(id) =>
-                    id && useCompareSet.getState().toggle(project.dir, id)
-                  }
-                  options={addable.map((r) => ({
-                    value: r.id,
-                    label: r.notes.label ? `${r.id} · ${r.notes.label}` : r.id,
-                  }))}
-                  className="w-44"
-                />
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label="Compare again"
-                title="Compare again"
-                disabled={ids.length < 2}
-                onClick={() => comparison.refetch()}
-              >
-                <RefreshCw aria-hidden className="size-3.5" />
-              </Button>
-            </div>
-          }
-        />
+        <h1 className="sr-only">Compare</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-xs text-fg-muted">
+            {ids.length > 0
+              ? `${ids.length} ${ids.length === 1 ? "run" : "runs"} · reference ${ids[0]}`
+              : ""}
+          </span>
+          <div className="flex items-center gap-2">
+            {addable.length > 0 && ids.length < 6 && (
+              <Select
+                aria-label="Add a run to the comparison"
+                value=""
+                placeholder="Add a run…"
+                onValueChange={(id) =>
+                  id && useCompareSet.getState().toggle(project.dir, id)
+                }
+                options={addable.map((r) => ({
+                  value: r.id,
+                  label: r.notes.label ? `${r.id} · ${r.notes.label}` : r.id,
+                }))}
+                className="w-44"
+              />
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Compare again"
+              title="Compare again"
+              disabled={ids.length < 2}
+              onClick={() => comparison.refetch()}
+            >
+              <RefreshCw aria-hidden className="size-3.5" />
+            </Button>
+          </div>
+        </div>
 
         {ids.length < 2 ? (
           <div className="mx-auto flex max-w-xl flex-col gap-3 pt-6">

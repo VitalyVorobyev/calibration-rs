@@ -138,9 +138,6 @@ export function Viewer3DWorkspace() {
             },
           ]}
         />
-        <span className="ml-auto font-mono text-xs text-fg-muted">
-          {exportKindLabel(kind)}
-        </span>
       </ViewerToolbar>
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_18rem] gap-3 overflow-hidden">

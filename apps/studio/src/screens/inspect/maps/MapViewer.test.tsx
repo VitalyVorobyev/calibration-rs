@@ -205,8 +205,8 @@ describe("MapReadout", () => {
     expect(box.textContent).toContain("5 χ");
   });
 
-  it("asks for the pointer before there is a reading", () => {
+  it("shows dashes before there is a reading", () => {
     render(<MapReadout reading={null} channels={[]} readout={[]} />);
-    expect(screen.getByText("Move over the map to read a value.")).toBeTruthy();
+    expect(screen.getByTestId("map-readout").textContent).toContain("–");
   });
 });

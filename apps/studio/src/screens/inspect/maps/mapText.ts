@@ -83,13 +83,11 @@ export function residualStatement(source: MapSource): string | null {
 }
 
 /** The provenance line of a residual map: its kernel and its sample. */
-export function residualProvenance(map: ResidualMap, run: string): string {
+export function residualProvenance(map: ResidualMap): string {
   const how =
     map.bandwidth_selection.kind === "cross_validated" ? "cross-validated" : "given";
   const views = `${map.views} view${map.views === 1 ? "" : "s"}`;
   return [
-    run,
-    `camera ${map.camera}`,
     "residual map",
     gridText(map.grid),
     `bandwidth ${Math.round(map.bandwidth_px)} px (${how})`,

@@ -156,12 +156,12 @@ test("the residual map keeps its size while the pointer moves over it", async ({
   for (const [fx, fy] of steps) {
     await stage.hover({ position: { x: area.width * fx, y: area.height * fy } });
     // The reading is on the map now: the rows hold values, not dashes.
-    await expect(readout).not.toContainText("Move over the map");
+    await expect(readout).not.toContainText("u, v–");
     expect(await boxes()).toEqual(before);
   }
-  // Off the map again: the prompt is back and nothing moved.
+  // Off the map again: the dashes are back and nothing moved.
   await page.mouse.move(5, 5);
-  await expect(readout).toContainText("Move over the map");
+  await expect(readout).toContainText("u, v–");
   expect(await boxes()).toEqual(before);
   expect(errors).toEqual([]);
 });
