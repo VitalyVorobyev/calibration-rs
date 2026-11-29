@@ -20,7 +20,7 @@ export interface Commands {
   read_manifest: { args: T.ReadManifestArgs; reply: T.DatasetSpec };
   sniff_folder: { args: T.SniffFolderArgs; reply: T.SniffedFolder };
   config_form: { args: T.ConfigFormArgs; reply: T.FormSchema };
-  dataset_form: { args: T.DatasetFormArgs; reply: T.FormSchema };
+  dataset_form: { args: T.DatasetFormArgs; reply: T.DatasetForm };
   resolve_config: { args: T.ResolveConfigArgs; reply: T.ResolveConfigReply };
   config_patch: { args: T.ConfigPatchArgs; reply: T.ConfigPatch };
   scan_library: { args: T.ScanLibraryArgs; reply: T.LibraryListing };
@@ -168,11 +168,14 @@ export function createClient(t: Transport, hub: JobHub) {
     configForm: (args: T.ConfigFormArgs): Promise<T.FormSchema> =>
       t.invoke("config_form", args) as Promise<T.FormSchema>,
     /**
-     * The dataset manifest form: the schema of `DatasetSpec` and the manifest
-     * a new setup starts from (one chessboard camera, planar intrinsics).
+     * The dataset manifest form: the schema of `DatasetSpec` (its ChArUco
+     * `dictionary` closed to the dictionaries the detector accepts), the
+     * manifest a new setup starts from (one chessboard camera, planar
+     * intrinsics), and the values the detector uses for the options a manifest
+     * leaves out.
      */
-    datasetForm: (args: T.DatasetFormArgs = {}): Promise<T.FormSchema> =>
-      t.invoke("dataset_form", args) as Promise<T.FormSchema>,
+    datasetForm: (args: T.DatasetFormArgs = {}): Promise<T.DatasetForm> =>
+      t.invoke("dataset_form", args) as Promise<T.DatasetForm>,
     /**
      * The configuration of the workflow `topology` that `patch` makes from its
      * defaults: tables merge key by key, anything else replaces (the library's

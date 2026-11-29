@@ -17,7 +17,7 @@ import { TooltipProvider } from "@vitavision/ui";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DatasetSpec, ProjectView, ProjectViews } from "../../api/generated/types";
 import { useProject } from "../../project/projectStore";
-import { projectView } from "../../test/projectFixtures";
+import { DETECTOR_DEFAULTS, projectView } from "../../test/projectFixtures";
 import { backend, resetShellStores } from "../../test/shellKit";
 import { DatasetScreen } from "./index";
 
@@ -69,7 +69,11 @@ function mount(
 ) {
   backend(undefined, {
     commands: {
-      dataset_form: () => ({ schema: SCHEMA, default: {} }),
+      dataset_form: () => ({
+        schema: SCHEMA,
+        default: {},
+        detector_defaults: DETECTOR_DEFAULTS,
+      }),
       project_views: ({ spec }) => (handlers.views ?? (() => REPLY))(spec),
       save_project: (args) => {
         handlers.saved?.push(args);

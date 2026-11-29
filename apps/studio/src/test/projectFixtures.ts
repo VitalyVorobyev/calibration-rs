@@ -1,6 +1,11 @@
 /** Wire-typed project fixtures for component tests: an open project as
  * `open_project` answers it, and a run the `calibrate` job wrote. */
-import type { DatasetSpec, ProjectView, RunInfo } from "../api/generated/types";
+import type {
+  DatasetSpec,
+  DetectorDefaults,
+  ProjectView,
+  RunInfo,
+} from "../api/generated/types";
 
 export const MANIFEST = {
   version: 1,
@@ -8,6 +13,13 @@ export const MANIFEST = {
   target: { kind: "chessboard", rows: 6, cols: 8, square_size_m: 0.03 },
   cameras: [{ id: "cam0", images: { kind: "glob", pattern: "img/*.png" } }],
 } as unknown as DatasetSpec;
+
+/** The detector defaults a `dataset_form` reply carries. */
+export const DETECTOR_DEFAULTS: DetectorDefaults = {
+  chess: { threshold_value: 15, min_corner_strength: 33 },
+  radon: { threshold_value: 0.28, min_corner_strength: 33 },
+  min_features_per_view: 4,
+};
 
 export const DIGEST = {
   dataset: "sha256:d",

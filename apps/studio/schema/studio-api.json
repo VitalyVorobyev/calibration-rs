@@ -125,11 +125,11 @@
       "args": {
         "$ref": "#/definitions/DatasetFormArgs"
       },
-      "doc": "The dataset manifest form: the schema of `DatasetSpec` and the manifest\na new setup starts from (one chessboard camera, planar intrinsics).",
+      "doc": "The dataset manifest form: the schema of `DatasetSpec` (its ChArUco\n`dictionary` closed to the dictionaries the detector accepts), the\nmanifest a new setup starts from (one chessboard camera, planar\nintrinsics), and the values the detector uses for the options a manifest\nleaves out.",
       "kind": "plain",
       "name": "dataset_form",
       "reply": {
-        "$ref": "#/definitions/FormSchema"
+        "$ref": "#/definitions/DatasetForm"
       }
     },
     {
@@ -2083,6 +2083,26 @@
       },
       "type": "object"
     },
+    "CornerDefaults": {
+      "description": "The corner stage's defaults under one strategy\n(`detector.chess_corners`).",
+      "properties": {
+        "min_corner_strength": {
+          "description": "`chess_corners.min_corner_strength`: the grid builder's floor on a\ncorner's strength, on the strategy's response scale. Radon's scores\nare orders of magnitude above ChESS's, so it never binds under Radon.",
+          "format": "float",
+          "type": "number"
+        },
+        "threshold_value": {
+          "description": "`chess_corners.threshold_value`: the corner detector's acceptance\nthreshold. Under ChESS an absolute floor on the raw response; under\nRadon a fraction in `(0, 1]` of the frame's maximum response.",
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "threshold_value",
+        "min_corner_strength"
+      ],
+      "type": "object"
+    },
     "CornerDetail": {
       "description": "One labelled board corner, aligned with a [`Feature`].",
       "properties": {
@@ -2406,9 +2426,34 @@
         }
       ]
     },
+    "DatasetForm": {
+      "description": "The dataset manifest form.",
+      "properties": {
+        "default": {
+          "description": "The manifest a new setup starts from: one camera, a 9 × 6 chessboard\nwith 25 mm squares, planar intrinsics."
+        },
+        "detector_defaults": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DetectorDefaults"
+            }
+          ],
+          "description": "What the detector does for each `detector` option the manifest\nleaves out (`None` in the manifest means these values)."
+        },
+        "schema": {
+          "description": "The JSON Schema of `DatasetSpec` (draft 2020-12, as the library\nemits it), with one addition: the ChArUco target's `dictionary`\ncarries an `enum` of the ArUco dictionaries the detector accepts."
+        }
+      },
+      "required": [
+        "schema",
+        "default",
+        "detector_defaults"
+      ],
+      "type": "object"
+    },
     "DatasetFormArgs": {
       "additionalProperties": false,
-      "description": "The dataset manifest form: the schema of `DatasetSpec` and the manifest\na new setup starts from (one chessboard camera, planar intrinsics).",
+      "description": "The dataset manifest form: the schema of `DatasetSpec` (its ChArUco\n`dictionary` closed to the dictionaries the detector accepts), the\nmanifest a new setup starts from (one chessboard camera, planar\nintrinsics), and the values the detector uses for the options a manifest\nleaves out.",
       "type": "object"
     },
     "DatasetManifest": {
@@ -2914,6 +2959,39 @@
       },
       "required": [
         "dir"
+      ],
+      "type": "object"
+    },
+    "DetectorDefaults": {
+      "description": "The effective values of the manifest's `detector` options when it leaves\nthem out, read from the detector and the runner this back end links.",
+      "properties": {
+        "chess": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CornerDefaults"
+            }
+          ],
+          "description": "The corner stage under the ChESS strategy (`chess_corners.strategy`\nleft out or `\"chess\"`)."
+        },
+        "min_features_per_view": {
+          "description": "The fewest detected features a view (or a camera's slot in a rig\nview) keeps: the runner's floor, the homography minimum. A manifest\nvalue below it is raised to it.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "radon": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CornerDefaults"
+            }
+          ],
+          "description": "The corner stage under the Radon strategy."
+        }
+      },
+      "required": [
+        "chess",
+        "radon",
+        "min_features_per_view"
       ],
       "type": "object"
     },

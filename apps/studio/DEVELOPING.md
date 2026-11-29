@@ -88,10 +88,13 @@ Tauri, calls a transport or writes an `/api/` URL (`src/api/seam.test.ts`).
 A command's arguments and reply are documented there, not here.
 
 **Forms.** The back end serves the forms: `config_form { topology }` (the
-workflow's config schema and the library's default) and `dataset_form`;
-`config_patch` and `resolve_config` are the library's diff and merge, so the
-frontend holds no copy of a Rust default. A studio-core test
-(`forms.rs`) compares them with the repository's `schemas/`.
+workflow's config schema and the library's default) and `dataset_form` (the
+manifest schema, its ChArUco `dictionary` closed to the detector's ArUco
+dictionaries, and the values the detector uses for the `detector` options a
+manifest leaves out); `config_patch` and `resolve_config` are the library's
+diff and merge, so the frontend holds no copy of a Rust default. A
+studio-core test (`forms.rs`) compares them with the repository's `schemas/`
+and pins the defaults against the detector and the runner.
 
 ## Paths, roots and the session
 

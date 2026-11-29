@@ -20,7 +20,7 @@ import { useProject } from "../../project/projectStore";
 import { startJobWatch, useJobs } from "../../session/jobs";
 import { queryCache } from "../../session/query";
 import { useSelection } from "../../session/selection";
-import { projectView } from "../../test/projectFixtures";
+import { DETECTOR_DEFAULTS, projectView } from "../../test/projectFixtures";
 import { chessboardDetail, overview } from "./__fixtures__/details";
 import { DetectScreen } from "./index";
 import { useExclusionHistory } from "./useExclusions";
@@ -65,7 +65,11 @@ export function mount(options: Options = {}): MockTransport {
   let current = view;
   const mock = createMockTransport({
     commands: {
-      dataset_form: () => ({ schema: FORM_SCHEMA, default: {} }),
+      dataset_form: () => ({
+        schema: FORM_SCHEMA,
+        default: {},
+        detector_defaults: DETECTOR_DEFAULTS,
+      }),
       detection_overview: () => options.overview ?? overview(),
       detection_detail: () => options.detail ?? chessboardDetail(),
       detect_preview: ({ detector }) => {
