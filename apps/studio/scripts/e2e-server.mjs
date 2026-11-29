@@ -43,14 +43,14 @@ const library = join(base, "library");
 cpSync(join(app, "e2e", "fixtures", "library"), library, { recursive: true });
 // A Quick start sample already downloaded (no network in the specs): the
 // samples' folder holds a project named as `fetch_sample` names one.
-const sample = join(base, "state", "samples", "opencv_left");
+const sample = join(base, "state", "samples", "opencv_stereo");
 cpSync(join(library, "planar-demo"), sample, { recursive: true });
 const sampleFile = join(sample, "calibration-project.toml");
 writeFileSync(
   sampleFile,
   readFileSync(sampleFile, "utf8").replace(
     'name = "planar-demo"',
-    'name = "OpenCV chessboard · one camera"',
+    'name = "OpenCV chessboard · stereo pair"',
   ),
 );
 const tokenFile = join(base, "token");

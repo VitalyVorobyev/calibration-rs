@@ -59,6 +59,11 @@ pub struct SampleInfo {
     pub licence: String,
 }
 
+/// Catalogue samples Quick Start leaves out: `opencv_left` is the left
+/// camera of `opencv_stereo`, the same images, so the stereo pair stands
+/// for both (the library keeps it as its planar-intrinsics example).
+const NOT_OFFERED: &[&str] = &["opencv_left"];
+
 /// The samples this back end offers.
 fn sample_list() -> Vec<SampleInfo> {
     if !cfg!(feature = "samples") {
@@ -66,6 +71,7 @@ fn sample_list() -> Vec<SampleInfo> {
     }
     vision_calibration::dataset::samples::catalogue()
         .iter()
+        .filter(|s| !NOT_OFFERED.contains(&s.id.as_str()))
         .map(|s| {
             let manifest = s.manifest();
             SampleInfo {
