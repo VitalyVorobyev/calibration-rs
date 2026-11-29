@@ -71,7 +71,7 @@ pub fn sniff_folder(ctx: &Ctx, args: SniffFolderArgs) -> Result<SniffedFolder, S
 /// as a project and answer its folder: the files are downloaded into the
 /// back end's samples folder (always one of its roots), checked against
 /// their SHA-256 and reused later, and the folder becomes a project
-/// referencing the sample's manifest (once; an existing project is kept
+/// holding an editable copy of the sample's manifest (once; an existing project is kept
 /// with its runs). A back end built without samples answers `invalid`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -103,16 +103,21 @@ pub fn fetch_sample(
     })
 }
 
-/// The sample `id` in `dir` as a project referencing its `manifest`.
+/// The sample `id` in `dir` as a project holding a copy of its `manifest`
+/// (inline, its data folder `dir` the project's own): the project is the
+/// user's to edit, the cached files stay as they were downloaded.
 fn sample_project(id: &str, dir: &Path, manifest: &Path) -> Result<(), StudioError> {
-    use vision_calibration::project::{Project, ProjectError, ProjectSpec};
+    use vision_calibration::dataset::DatasetSpec;
+    use vision_calibration::project::{DatasetSource, Project, ProjectError, ProjectSpec};
     match Project::open(dir) {
         Ok(_) => return Ok(()),
         Err(ProjectError::NotAProject { .. }) => {}
         Err(e) => return Err(e.into()),
     }
-    let name = manifest.file_name().map(Path::new).unwrap_or(manifest);
-    let mut spec = ProjectSpec::for_manifest(name);
+    let dataset = DatasetSpec::from_path(manifest).map_err(|e| {
+        StudioError::new(ErrorKind::Io, e.to_string()).at(crate::runs::slash(manifest))
+    })?;
+    let mut spec = ProjectSpec::new(DatasetSource::inline(".", dataset));
     spec.name = Some(samples::sample(id).map_or(id, |s| s.title()).to_owned());
     spec.description = samples::sample(id).ok().map(|s| s.description.clone());
     match Project::create(dir, spec) {
@@ -164,6 +169,13 @@ mod tests {
             Some("KUKA arm · eye-in-hand")
         );
         assert!(project.dataset().is_ok());
+        // The manifest is the project's own (editable), its data folder the
+        // sample's.
+        assert!(matches!(
+            project.spec().dataset,
+            vision_calibration::project::DatasetSource::Inline { .. }
+        ));
+        assert_eq!(project.data_root().unwrap(), dir);
         let revision = project.revision().to_owned();
         // Again: the project is kept as it is.
         sample_project("kuka_1", &dir, &manifest).unwrap();

@@ -6277,7 +6277,7 @@ export interface SeedRun {
  * as a project and answer its folder: the files are downloaded into the
  * back end's samples folder (always one of its roots), checked against
  * their SHA-256 and reused later, and the folder becomes a project
- * referencing the sample's manifest (once; an existing project is kept
+ * holding an editable copy of the sample's manifest (once; an existing project is kept
  * with its runs). A back end built without samples answers `invalid`.
  */
 export interface FetchSampleArgs {

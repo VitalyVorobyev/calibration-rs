@@ -3,7 +3,6 @@
  * pattern matched, which groups of the form a workflow uses, and the
  * draft's problems counted by severity. */
 import type { FieldMessage, FieldMessages } from "@vitavision/forms";
-import type { UiSchema } from "@vitavision/forms";
 import type {
   CameraSource,
   DatasetSpec,
@@ -11,7 +10,6 @@ import type {
   ProjectViews,
   StudioError,
 } from "../../api/generated/types";
-import { exportKindLabel } from "../../store/exportKind";
 
 /** A message about the draft, placed (`path`) on a field of the manifest
  * form when it can be, else listed (`path` is `null`). */
@@ -169,65 +167,3 @@ export const usesLaser = (t: ProblemKind) => LASER.includes(t);
 /** A single camera with no robot poses needs no pairing. */
 export const usesPairing = (t: ProblemKind, cameras: number) =>
   cameras > 1 || usesPoses(t) || usesLaser(t);
-
-/** The form's layout for `topology`: five groups, the ones a workflow does
- * not use hidden (their fields stay in the manifest as they are), the
- * bookkeeping fields never shown. */
-export function datasetUi(topology: ProblemKind, cameras: number): UiSchema {
-  const hide = (paths: string[]) =>
-    Object.fromEntries(paths.map((p) => [p, { hidden: true as const }]));
-  const hidden = [
-    "_unresolved",
-    "version",
-    ...(usesPoses(topology) ? [] : ["robot_poses", "pose_convention"]),
-    ...(usesLaser(topology) ? [] : ["laser"]),
-    ...(topology === "rig_laserline_device" ? [] : ["upstream_calibration"]),
-    ...(usesPairing(topology, cameras) ? [] : ["pose_pairing"]),
-  ];
-  return {
-    groups: [
-      { id: "workflow", title: "Workflow", fields: ["topology"] },
-      { id: "cameras", title: "Cameras", fields: ["cameras"] },
-      { id: "pairing", title: "Pairing", fields: ["pose_pairing"] },
-      { id: "target", title: "Target", fields: ["target"] },
-      {
-        id: "poses",
-        title: "Poses & motion",
-        fields: ["robot_poses", "pose_convention"],
-      },
-      { id: "laser", title: "Laser", fields: ["laser", "upstream_calibration"] },
-      {
-        id: "detector",
-        title: "Detector",
-        fields: ["detector"],
-        collapsible: true,
-        defaultOpen: false,
-      },
-      {
-        id: "notes",
-        title: "Description",
-        fields: ["description"],
-        collapsible: true,
-        defaultOpen: false,
-      },
-    ],
-    fields: {
-      ...hide(hidden),
-      topology: {
-        label: "What is calibrated",
-        enumLabels: Object.fromEntries(
-          [
-            "planar_intrinsics",
-            "single_cam_handeye",
-            "laserline_device",
-            "rig_extrinsics",
-            "rig_handeye",
-            "rig_handeye_laserline",
-            "rig_laserline_device",
-          ].map((k) => [k, exportKindLabel(k as ProblemKind)]),
-        ),
-        descriptionAs: "inline",
-      },
-    },
-  };
-}

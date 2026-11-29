@@ -1,6 +1,14 @@
-import { Empty, Input, Select, SkeletonRows, ToggleChip } from "@vitavision/ui";
+import {
+  Empty,
+  IconButton,
+  Input,
+  Select,
+  SkeletonRows,
+  Slider,
+  Tooltip,
+} from "@vitavision/ui";
 import type { SequenceMatrixSelection } from "@vitavision/workbench";
-import { Search } from "lucide-react";
+import { AlertTriangle, Images, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { DatasetSpec, ProjectViews } from "../../api/generated/types";
 import {
@@ -11,19 +19,26 @@ import {
 } from "../../components/ViewMatrix/matrixModel";
 import { ViewMatrix } from "../../components/ViewMatrix/ViewMatrix";
 import type { Selection } from "../../lib/selection";
+import { ImageGrid } from "./ImageGrid";
+import { cellHeight, MAX_CELL, MIN_CELL, thumbSize, viewsLayout } from "./viewLayout";
 
 const ALL = "__all__";
 
-/** The dataset as a camera × view matrix of thumbnails, with the filters
- * that find a bad view among hundreds: only the views with a missing image,
- * one camera, a token. The selection is the app's (a camera and a view), so
- * the keys that step views and cameras move it here too. */
+/** The dataset's images with the filters that find a bad view among
+ * hundreds: only the views with a missing image, one camera, a token. One
+ * camera is a wrapping grid of its images; several are the camera × view
+ * matrix, whose columns share one draggable width. The thumbnail size (the
+ * same number) is a slider in the toolbar. The selection is the app's (a
+ * camera and a view), so the keys that step views and cameras move it here
+ * too. */
 export function MatrixPane({
   reply,
   loading,
   manifest,
   dataRoot,
   selection,
+  cell,
+  onCell,
   onSelect,
 }: {
   reply: ProjectViews | null;
@@ -31,6 +46,9 @@ export function MatrixPane({
   manifest: DatasetSpec | null;
   dataRoot: string;
   selection: Selection;
+  /** The shared cell width (a grid tile's minimum), px. */
+  cell: number;
+  onCell: (cell: number) => void;
   onSelect: (camera: number, view: number) => void;
 }) {
   const [filter, setFilter] = useState<RowFilter>(NO_ROW_FILTER);
@@ -43,6 +61,7 @@ export function MatrixPane({
     [reply, camera],
   );
   const problems = useMemo(() => all.filter(hasGap).length, [all]);
+  const layout = viewsLayout(reply?.cameras.length ?? 0);
 
   // The matrix's selection is the app's: a camera and a view by index.
   const value = useMemo<SequenceMatrixSelection | null>(() => {
@@ -64,18 +83,19 @@ export function MatrixPane({
         aria-label="Filter the views"
         className="flex flex-wrap items-center gap-2"
       >
-        <ToggleChip
-          size="sm"
-          checked={filter.problemsOnly}
+        <IconButton
+          label={problems > 0 ? `Problems only · ${problems}` : "Problems only"}
+          hint="Only the views with a missing image"
+          icon={<AlertTriangle />}
+          pressed={filter.problemsOnly}
           disabled={problems === 0 && !filter.problemsOnly}
-          onCheckedChange={(problemsOnly) => setFilter({ ...filter, problemsOnly })}
-        >
-          Problems only{problems > 0 ? ` · ${problems}` : ""}
-        </ToggleChip>
+          variant={filter.problemsOnly ? "secondary" : "ghost"}
+          onClick={() => setFilter({ ...filter, problemsOnly: !filter.problemsOnly })}
+        />
         {(reply?.cameras.length ?? 0) > 1 && (
           <Select
             aria-label="Camera"
-            className="w-36"
+            className="w-32"
             value={camera}
             onValueChange={setCamera}
             options={[
@@ -84,7 +104,7 @@ export function MatrixPane({
             ]}
           />
         )}
-        <div className="relative w-40">
+        <div className="relative w-36">
           <Search
             aria-hidden
             className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle"
@@ -98,10 +118,26 @@ export function MatrixPane({
             onChange={(e) => setFilter({ ...filter, token: e.target.value })}
           />
         </div>
-        <span className="ml-auto font-mono text-xs text-fg-muted">
-          {views.length === all.length
-            ? `${all.length} ${all.length === 1 ? "view" : "views"}`
-            : `${views.length} of ${all.length} views`}
+        <span className="ml-auto flex items-center gap-2">
+          <Tooltip content="Thumbnail size">
+            <span className="flex items-center gap-1.5 text-fg-subtle">
+              <Images aria-hidden className="size-3.5" />
+              <Slider
+                aria-label="Thumbnail size"
+                className="w-24"
+                min={MIN_CELL}
+                max={MAX_CELL}
+                step={8}
+                value={cell}
+                onValueChange={onCell}
+              />
+            </span>
+          </Tooltip>
+          <span className="font-mono text-xs whitespace-nowrap text-fg-muted">
+            {views.length === all.length
+              ? `${all.length} ${all.length === 1 ? "view" : "views"}`
+              : `${views.length} of ${all.length} views`}
+          </span>
         </span>
       </div>
 
@@ -123,6 +159,19 @@ export function MatrixPane({
           </Empty>
         ) : views.length === 0 ? (
           <Empty className="py-10">No view passes the filter.</Empty>
+        ) : layout === "grid" ? (
+          <ImageGrid
+            aria-label="Images"
+            views={views}
+            camera={0}
+            dataRoot={dataRoot}
+            cell={cell}
+            selected={value?.row ?? null}
+            onSelect={(token) => {
+              const view = all.findIndex((v) => v.token === token);
+              if (view >= 0) onSelect(0, view);
+            }}
+          />
         ) : (
           <ViewMatrix
             aria-label="Camera by view"
@@ -131,6 +180,10 @@ export function MatrixPane({
             dataRoot={dataRoot}
             value={value}
             onValueChange={choose}
+            colWidth={cell}
+            rowHeight={cellHeight(cell)}
+            thumbMax={thumbSize(cell)}
+            resizable={{ min: MIN_CELL, max: MAX_CELL, onChange: onCell }}
             className="h-full"
           />
         )}

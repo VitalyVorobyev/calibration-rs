@@ -1,9 +1,9 @@
 import type { JsonSchema } from "@vitavision/forms";
-import { Button, Callout, DensityProvider, ErrorBox, SkeletonRows } from "@vitavision/ui";
+import { DensityProvider, ErrorBox, SkeletonRows } from "@vitavision/ui";
 import { useEffect, useMemo } from "react";
 import { api } from "../../api";
 import type { ProjectView } from "../../api/generated/types";
-import { dirnamePath, joinPath, relativePath } from "../../lib/paths";
+import { useDragResize } from "../../hooks/useDragResize";
 import { useDraft } from "../../project/draftStore";
 import { useDatasetProblems } from "../../project/problems";
 import { withManifest } from "../../project/projectModel";
@@ -14,17 +14,21 @@ import { useSelection } from "../../session/selection";
 import { useStore } from "../../store";
 import { countProblems, derivedWarnings, placeMessages } from "./datasetModel";
 import { DatasetForm } from "./DatasetForm";
+import { ManifestSource } from "./ManifestSource";
 import { MatrixPane } from "./MatrixPane";
 import { SaveBar } from "./SaveBar";
 import { useViewKeys } from "./useViewKeys";
+import { MAX_PANEL, MIN_PANEL, useDatasetLayout } from "./viewLayout";
 import { ViewDetail } from "./ViewDetail";
 
-/** The Dataset screen: how the data is laid out, as a form on the left, the
- * camera × view matrix of what that description finds in the middle, and the
- * selected image on the right. The description is an explicit draft: every
- * edit asks the library again what the layout and its problems are (400 ms
- * after the last), Save writes the manifest into the project file. A
- * manifest that is a file of its own is shown, never written. */
+/** The Dataset screen: how the data is laid out, as a tabbed form on the
+ * left (its width draggable), the images of what that description finds in
+ * the middle (a grid for one camera, the camera × view matrix for several),
+ * and the selected image on the right. The description is an explicit draft:
+ * every edit asks the library again what the layout and its problems are
+ * (400 ms after the last), Save writes the manifest into the project file. A
+ * manifest that is a file of its own is shown, and one click makes an
+ * editable copy of it in the project file. */
 export function DatasetScreen() {
   const project = useProject((s) => s.project);
   return project === null ? null : <DatasetBody project={project} />;
@@ -83,40 +87,63 @@ function DatasetBody({ project }: { project: ProjectView }) {
     }
   }, [projectError]);
 
+  // Open on an image: the first view of the first camera, when nothing is
+  // selected yet (the detail has nothing to say before).
+  const viewCount = reply?.views.length ?? 0;
+  useEffect(() => {
+    const { selection: now, setSelection: select } = useSelection.getState();
+    if (viewCount > 0 && now.view === null)
+      select({ camera: now.camera ?? 0, view: 0, feature: null });
+  }, [viewCount]);
+
   useViewKeys(noRun, reply?.views.length ?? 0, reply?.cameras.length ?? 0);
+
+  const panel = useDatasetLayout((s) => s.panel);
+  const setPanel = useDatasetLayout((s) => s.setPanel);
+  const cell = useDatasetLayout((s) => s.cell);
+  const setCell = useDatasetLayout((s) => s.setCell);
+  useEffect(() => useDatasetLayout.getState().open(project.dir), [project.dir]);
+  const resize = useDragResize({ value: panel, onChange: setPanel });
 
   const view = selection.view !== null ? (reply?.views[selection.view] ?? null) : null;
   const unreadable = project.dataset.kind === "unreadable" ? project.dataset.error : null;
 
   return (
     <DensityProvider value="compact">
-      <div className="grid h-full min-h-0 grid-cols-[minmax(19rem,26rem)_minmax(20rem,1fr)_minmax(16rem,22rem)] gap-3">
-        <section
-          aria-label="Description of the dataset"
-          className="flex min-h-0 flex-col overflow-hidden rounded-panel border border-line bg-surface"
-        >
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {unreadable && (
-              <ErrorBox className="mb-3">
-                The manifest cannot be read: {unreadable.message}
-              </ErrorBox>
-            )}
-            {!editable && manifest && <ReferencedNotice project={project} />}
-            {loose.length > 0 && (
-              <ul
-                aria-label="Problems with the dataset"
-                className="mb-3 flex flex-col gap-1.5 rounded-control border border-defect/30 bg-defect/8 p-2.5 text-xs"
-              >
-                {loose.map((m) => (
-                  <li key={m.text} className="flex gap-2 text-fg">
-                    <span
-                      aria-hidden
-                      className="mt-1.5 size-1.5 shrink-0 rounded-full bg-defect"
-                    />
-                    <span className="min-w-0 break-words">{m.text}</span>
-                  </li>
-                ))}
-              </ul>
+      <div
+        style={{
+          gridTemplateColumns: `minmax(${MIN_PANEL}px,${panel}px) minmax(14rem,1fr) minmax(14rem,22rem)`,
+        }}
+        className="grid h-full min-h-0 gap-3"
+      >
+        <div className="relative min-h-0">
+          <section
+            aria-label="Description of the dataset"
+            className="flex h-full min-h-0 flex-col overflow-hidden rounded-panel border border-line bg-surface"
+          >
+            {!editable && manifest && <ManifestSource project={project} />}
+            {(unreadable || loose.length > 0) && (
+              <div className="flex flex-col gap-2 p-3 pb-0">
+                {unreadable && (
+                  <ErrorBox>The manifest cannot be read: {unreadable.message}</ErrorBox>
+                )}
+                {loose.length > 0 && (
+                  <ul
+                    aria-label="Problems with the dataset"
+                    className="flex flex-col gap-1.5 rounded-control border border-defect/30 bg-defect/8 p-2.5 text-xs"
+                  >
+                    {loose.map((m) => (
+                      <li key={m.text} className="flex gap-2 text-fg">
+                        <span
+                          aria-hidden
+                          className="mt-1.5 size-1.5 shrink-0 rounded-full bg-defect"
+                        />
+                        <span className="min-w-0 break-words">{m.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
             {manifest && schema ? (
               <DatasetForm
@@ -130,18 +157,34 @@ function DatasetBody({ project }: { project: ProjectView }) {
                 disabled={!editable}
               />
             ) : unreadable ? null : (
-              <div role="status" aria-busy aria-label="Loading the description">
+              <div
+                role="status"
+                aria-busy
+                aria-label="Loading the description"
+                className="p-3"
+              >
                 <SkeletonRows rows={6} />
               </div>
             )}
-          </div>
-          <SaveBar
-            dirty={dirty}
-            errors={errors}
-            warnings={warnings}
-            editable={editable}
+            <SaveBar
+              dirty={dirty}
+              errors={errors}
+              warnings={warnings}
+              editable={editable}
+            />
+          </section>
+          <span
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Width of the settings panel"
+            aria-valuenow={panel}
+            aria-valuemin={MIN_PANEL}
+            aria-valuemax={MAX_PANEL}
+            tabIndex={0}
+            {...resize}
+            className="absolute inset-y-0 -right-2 z-10 w-2 cursor-col-resize touch-none rounded-full outline-none hover:bg-signal/40 focus-visible:bg-signal/60"
           />
-        </section>
+        </div>
 
         <section aria-label="Views" className="flex min-h-0 min-w-0 flex-col">
           <MatrixPane
@@ -150,6 +193,8 @@ function DatasetBody({ project }: { project: ProjectView }) {
             manifest={manifest}
             dataRoot={project.data_root}
             selection={selection}
+            cell={cell}
+            onCell={setCell}
             onSelect={(camera, v) => setSelection({ camera, view: v, feature: null })}
           />
         </section>
@@ -173,40 +218,5 @@ function DatasetBody({ project }: { project: ProjectView }) {
         </aside>
       </div>
     </DensityProvider>
-  );
-}
-
-/** The manifest is a file the project points at: shown as it is, and the
- * way to edit it here, a copy in the project file. */
-function ReferencedNotice({ project }: { project: ProjectView }) {
-  const manifest = useDraft((s) => s.manifest);
-  const reference =
-    typeof project.spec.dataset.manifest === "string"
-      ? project.spec.dataset.manifest
-      : null;
-  if (manifest === null || reference === null) return null;
-  const file = joinPath(project.dir, reference);
-  const embed = () =>
-    useProject.getState().save({
-      ...project.spec,
-      dataset: {
-        root: relativePath(project.dir, dirnamePath(file)),
-        manifest,
-      },
-    });
-  return (
-    <Callout
-      tone="info"
-      title="Read-only: the manifest is a file of its own"
-      className="mb-3"
-      actions={
-        <Button size="sm" onClick={() => void embed()}>
-          Copy into the project to edit
-        </Button>
-      }
-    >
-      <span className="font-mono text-[11px] break-all">{reference}</span> is shown as it
-      is and never written. Edit the file, or copy it into the project file.
-    </Callout>
   );
 }

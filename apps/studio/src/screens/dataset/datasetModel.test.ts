@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { DatasetSpec, StudioError } from "../../api/generated/types";
 import {
   countProblems,
-  datasetUi,
   derivedWarnings,
   formMessages,
   isManifestPath,
   patternMatch,
   placeMessages,
   toFormPath,
-  usesPairing,
 } from "./datasetModel";
 
 const manifest = {
@@ -126,34 +124,5 @@ describe("what a camera's pattern matched", () => {
       },
     ]);
     expect(derivedWarnings(null, manifest)).toEqual([]);
-  });
-});
-
-describe("the form's layout", () => {
-  it("hides the groups a workflow does not use and the bookkeeping fields", () => {
-    const planar = datasetUi("planar_intrinsics", 1).fields!;
-    expect(planar["robot_poses"]).toEqual({ hidden: true });
-    expect(planar["laser"]).toEqual({ hidden: true });
-    expect(planar["pose_pairing"]).toEqual({ hidden: true });
-    expect(planar["_unresolved"]).toEqual({ hidden: true });
-    const handeye = datasetUi("rig_handeye_laserline", 3).fields!;
-    expect(handeye["robot_poses"]).toBeUndefined();
-    expect(handeye["laser"]).toBeUndefined();
-    expect(handeye["pose_pairing"]).toBeUndefined();
-    expect(datasetUi("rig_extrinsics", 2).fields!["pose_pairing"]).toBeUndefined();
-    expect(usesPairing("planar_intrinsics", 2)).toBe(true);
-  });
-
-  it("orders the groups: workflow, cameras, pairing, target, poses, laser, detector", () => {
-    expect(datasetUi("rig_extrinsics", 2).groups!.map((g) => g.id)).toEqual([
-      "workflow",
-      "cameras",
-      "pairing",
-      "target",
-      "poses",
-      "laser",
-      "detector",
-      "notes",
-    ]);
   });
 });

@@ -8,6 +8,7 @@ import {
 import { ImageOff } from "lucide-react";
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import type { ViewRow } from "../../api/generated/types";
+import { ColumnResizeHandle } from "./ColumnResizeHandle";
 import { hasGap, imagePath } from "./matrixModel";
 import { Thumb } from "./Thumb";
 
@@ -37,6 +38,12 @@ export interface ViewMatrixProps {
   /** Size the matrix to its content, at most this many rows high (it then
    * scrolls inside); without it the matrix fills the box its parent gives. */
   fitRows?: number;
+  /** Makes the columns' width draggable (one width for all, the range
+   * `[min, max]`): a handle on each header's edge calls `onChange` with the
+   * width proposed. The owner keeps `colWidth` and `rowHeight` in step. */
+  resizable?: { min: number; max: number; onChange: (width: number) => void };
+  /** The thumbnails' longest side to load; 160 by default. */
+  thumbMax?: 160 | 320 | 640 | 1280;
   className?: string | undefined;
 }
 
@@ -57,6 +64,8 @@ export function ViewMatrix({
   colWidth = 112,
   rowHeight = 72,
   fitRows,
+  resizable,
+  thumbMax,
   className,
   ...rest
 }: ViewMatrixProps) {
@@ -115,7 +124,17 @@ export function ViewMatrix({
         );
       }}
       renderColumnHeader={(column) => (
-        <span className="truncate font-medium text-fg">{column.id}</span>
+        <>
+          <span className="truncate font-medium text-fg">{column.id}</span>
+          {resizable && (
+            <ColumnResizeHandle
+              width={colWidth}
+              min={resizable.min}
+              max={resizable.max}
+              onChange={resizable.onChange}
+            />
+          )}
+        </>
       )}
       cellLabel={(row, column) => {
         const view = byToken.get(row.id);
@@ -140,7 +159,7 @@ export function ViewMatrix({
                 <ImageOff aria-hidden className="size-4" />
               </span>
             ) : (
-              <Thumb path={path} />
+              <Thumb path={path} {...(thumbMax ? { max: thumbMax } : {})} />
             )}
             {/* The selection is a ring over the picture, which would hide a tint. */}
             {state.selected && (
