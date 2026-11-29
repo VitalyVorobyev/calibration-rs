@@ -136,10 +136,6 @@ export function LibraryScreen() {
               <AddRootButton hint="Add a folder that holds your projects or datasets. Calibration Studio reads nothing else." />
             ) : (
               <>
-                <span className="mr-1 font-mono text-xs text-fg-muted">
-                  {countLine(allRows)} · {roots.length}{" "}
-                  {roots.length === 1 ? "folder" : "folders"}
-                </span>
                 <IconButton
                   size="sm"
                   label="Rescan the folders"

@@ -4,10 +4,13 @@ import {
   Callout,
   Disclosure,
   ErrorBox,
+  IconButton,
+  InfoHint,
   Skeleton,
   Table,
   type Column,
 } from "@vitavision/ui";
+import { Check, Copy, X } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../api";
 import type { CameraParameterSet, RunRef } from "../../api/generated/types";
@@ -104,18 +107,21 @@ const OTHER_COLUMNS: Column<ParameterRow>[] = [
 function OtherParameters({ rows }: { rows: ParameterRow[] }) {
   if (rows.length === 0) return null;
   return (
-    <section aria-label="Other poses" className="flex flex-col gap-1">
-      <h3 className="text-[11px] uppercase tracking-wider text-fg-muted">Other poses</h3>
+    <section aria-label="Other poses" className="flex max-w-3xl flex-col gap-1">
+      <h3 className="flex items-center gap-1 text-[11px] uppercase tracking-wider text-fg-muted">
+        Other poses
+        <InfoHint label="About other poses">
+          Rotations in degrees, translations in millimetres. A pose is listed by its
+          uncertainty alone: its covariance is over a small change of it, not over a
+          value.
+        </InfoHint>
+      </h3>
       <Table
         caption="Pose and plane parameters"
         columns={OTHER_COLUMNS}
         rows={rows}
         rowKey={(r) => r.label}
       />
-      <p className="text-xs text-fg-muted">
-        Rotations in degrees, translations in millimetres. A pose is listed by its
-        uncertainty alone: its covariance is over a small change of it, not over a value.
-      </p>
     </section>
   );
 }
@@ -131,7 +137,11 @@ function ParameterGroups({ set }: { set: CameraParameterSet }) {
   return (
     <>
       {groupParameters(set.parameters).map((g) => (
-        <section key={g.group} aria-label={g.title} className="flex flex-col gap-1">
+        <section
+          key={g.group}
+          aria-label={g.title}
+          className="flex max-w-3xl flex-col gap-1"
+        >
           <h3 className="text-[11px] uppercase tracking-wider text-fg-muted">
             {g.title}
           </h3>
@@ -195,21 +205,23 @@ function FitStrip() {
 function CopyJson({ set }: { set: CameraParameterSet }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   return (
-    <Button
+    <IconButton
       size="sm"
+      label={
+        state === "copied"
+          ? "Copied"
+          : state === "failed"
+            ? "Copy failed"
+            : "Copy as JSON"
+      }
+      icon={state === "copied" ? <Check /> : state === "failed" ? <X /> : <Copy />}
       onClick={() => {
         navigator.clipboard.writeText(parametersJson(set)).then(
           () => setState("copied"),
           () => setState("failed"),
         );
       }}
-    >
-      {state === "copied"
-        ? "Copied"
-        : state === "failed"
-          ? "Copy failed"
-          : "Copy as JSON"}
-    </Button>
+    />
   );
 }
 

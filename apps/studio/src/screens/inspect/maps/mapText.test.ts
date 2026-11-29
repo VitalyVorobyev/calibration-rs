@@ -82,10 +82,9 @@ describe("map statements", () => {
   it("writes the provenance of a residual map", () => {
     const line = residualProvenance(
       residualReply({ bandwidth_selection: { kind: "given" }, views: 1 }),
-      "run-007",
     );
     expect(line).toBe(
-      "run-007 · camera 0 · residual map · 4 × 3 nodes of 10 px · bandwidth 12 px (given) · 1 view · 40 features",
+      "residual map · 4 × 3 nodes of 10 px · bandwidth 12 px (given) · 1 view · 40 features",
     );
   });
 });

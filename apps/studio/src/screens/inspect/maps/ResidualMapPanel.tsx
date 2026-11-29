@@ -47,9 +47,7 @@ function build(source: MapSource, c: Context): MapDescription {
       : {}),
     underlay: c.underlay,
     name: `Residual map of camera ${c.camera}`,
-    provenance: map
-      ? residualProvenance(map, c.run)
-      : `${c.run} · camera ${c.camera} · residual map`,
+    provenance: map ? residualProvenance(map) : "residual map",
     statement: residualStatement(source),
     children: (
       <div className="flex max-w-sm flex-col gap-1.5">

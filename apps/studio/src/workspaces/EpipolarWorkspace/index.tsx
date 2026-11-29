@@ -32,7 +32,7 @@ export function EpipolarWorkspace() {
     );
   }
 
-  return <EpipolarBody data={data} kind={kind} />;
+  return <EpipolarBody data={data} />;
 }
 
 function EmptyEpipolar({ children }: { children: ReactNode }) {

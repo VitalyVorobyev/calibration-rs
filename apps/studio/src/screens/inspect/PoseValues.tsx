@@ -1,4 +1,4 @@
-import { Table, type Column } from "@vitavision/ui";
+import { InfoHint, Table, type Column } from "@vitavision/ui";
 import type { PlaneParameter, PoseParameter } from "../../api/generated/types";
 import { planeView, poseView, type PlaneView, type PoseView } from "./parameterModel";
 
@@ -54,20 +54,22 @@ const PLANE_COLUMNS: Column<PlaneView>[] = [
 export function PoseValues({ poses }: { poses: readonly PoseParameter[] }) {
   if (poses.length === 0) return null;
   return (
-    <section aria-label="Poses" className="flex flex-col gap-1">
-      <h3 className="text-[11px] uppercase tracking-wider text-fg-muted">Poses</h3>
+    <section aria-label="Poses" className="flex max-w-3xl flex-col gap-1">
+      <h3 className="flex items-center gap-1 text-[11px] uppercase tracking-wider text-fg-muted">
+        Poses
+        <InfoHint label="About poses">
+          A pose <span className="font-mono">to_se3_from</span> is the translation of the
+          from frame&apos;s origin in the to frame and an axis-angle rotation. Its σ is of
+          a small rotation about and translation along the from frame&apos;s axes, not of
+          these components.
+        </InfoHint>
+      </h3>
       <Table
         caption="Pose values"
         columns={POSE_COLUMNS}
         rows={poses.map(poseView)}
         rowKey={(r) => r.label}
       />
-      <p className="text-xs text-fg-muted">
-        A pose <span className="font-mono">to_se3_from</span> is the translation of the
-        from frame&apos;s origin in the to frame and an axis-angle rotation. Its σ is of a
-        small rotation about and translation along the from frame&apos;s axes, not of
-        these components.
-      </p>
     </section>
   );
 }
@@ -77,7 +79,7 @@ export function PoseValues({ poses }: { poses: readonly PoseParameter[] }) {
 export function PlaneValues({ planes }: { planes: readonly PlaneParameter[] }) {
   if (planes.length === 0) return null;
   return (
-    <section aria-label="Laser plane" className="flex flex-col gap-1">
+    <section aria-label="Laser plane" className="flex max-w-3xl flex-col gap-1">
       <h3 className="text-[11px] uppercase tracking-wider text-fg-muted">Laser plane</h3>
       <Table
         caption="Laser plane values"

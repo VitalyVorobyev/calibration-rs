@@ -1,3 +1,4 @@
+import { InfoHint } from "@vitavision/ui";
 import { api } from "../../api";
 import type { RunRef } from "../../api/generated/types";
 import { ARROW_GAIN } from "../../components/frameOverlayPaths";
@@ -52,7 +53,12 @@ export function ResidualLegend({
       <span>diverged {cell ? cell.unprojected : empty ? 0 : "–"}</span>
       <span>mean {px(cell?.stats.mean)}</span>
       <span>max {px(cell?.stats.max)}</span>
-      <span>arrows: observed − projected, from the observed corner, ×{ARROW_GAIN}</span>
+      <span className="inline-flex items-center gap-1">
+        arrows
+        <InfoHint label="About the arrows">
+          Observed − projected, drawn from the observed corner, ×{ARROW_GAIN}.
+        </InfoHint>
+      </span>
       <RampLegend ramp={ramp} label="Reprojection error" />
     </div>
   );

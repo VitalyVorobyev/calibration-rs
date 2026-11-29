@@ -21,9 +21,10 @@ export function CameraSelect({ target }: { target: Target }) {
   );
 }
 
-/** A per-camera tab: `title`, the camera chooser (when the run has more
- * than one camera) and `children(target)`; the plain words when no run is
- * shown. */
+/** A per-camera tab: the camera chooser (when the run has more than one
+ * camera) and `children(target)`; the plain words when no run is shown.
+ * `title` only names the region: the tab strip and the shell's run selector
+ * already say what and which run. */
 export function CameraFrame({
   title,
   children,
@@ -51,14 +52,11 @@ export function CameraFrame({
   }
   return (
     <section aria-label={title} className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-sm font-medium text-fg">{title}</h2>
-        {target.cameras.length > 1 && <CameraSelect target={target} />}
-        <span className="font-mono text-xs text-fg-muted">
-          {target.run.id}
-          {target.cameras.length === 1 ? ` · camera ${target.camera}` : ""}
-        </span>
-      </div>
+      {target.cameras.length > 1 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <CameraSelect target={target} />
+        </div>
+      )}
       {children(target)}
     </section>
   );

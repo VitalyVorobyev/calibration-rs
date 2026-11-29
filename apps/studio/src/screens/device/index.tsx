@@ -3,7 +3,6 @@ import {
   Callout,
   DensityProvider,
   Empty,
-  PageHeader,
   SkeletonRows,
   Switch,
   Tabs,
@@ -81,7 +80,7 @@ export function DeviceScreen() {
   if (status.kind !== "ready") {
     return (
       <div className="p-6">
-        <PageHeader title="Device" />
+        <h1 className="sr-only">Device</h1>
       </div>
     );
   }
@@ -131,60 +130,55 @@ export function DeviceScreen() {
   return (
     <DensityProvider value="comfortable">
       <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-3">
-        <PageHeader
-          title="Device"
-          meta={
-            target && first ? (
-              <>
-                {isType ? (
-                  <span>
-                    <span className="font-mono">{target.product}</span> · {views.length}{" "}
-                    {views.length === 1 ? "unit" : "units"}
-                  </span>
-                ) : (
-                  <span>
-                    {first.device.product && (
-                      <span className="font-mono">{first.device.product} · </span>
-                    )}
-                    <span className="font-mono">
-                      {first.device.label ?? first.device.id}
-                    </span>
-                    {first.device.label && (
-                      <span className="font-mono text-fg-subtle"> {first.device.id}</span>
-                    )}
-                  </span>
+        <h1 className="sr-only">Device</h1>
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <DevicePicker
+              groups={groups}
+              target={target}
+              lastDevice={lastDevice ?? target?.id ?? null}
+              onChange={choose}
+            />
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Read the history again"
+            title="Read the history again"
+            onClick={() => {
+              scan.refetch();
+              history.refetch();
+              series.refetch();
+            }}
+          >
+            <RefreshCw aria-hidden className="size-3.5" />
+          </Button>
+        </div>
+        {target && first && (
+          <div className="flex flex-wrap items-center gap-x-2 text-xs text-fg-muted">
+            {isType ? (
+              <span>
+                <span className="font-mono">{target.product}</span> · {views.length}{" "}
+                {views.length === 1 ? "unit" : "units"}
+              </span>
+            ) : (
+              <span>
+                {first.device.product && (
+                  <span className="font-mono">{first.device.product} · </span>
                 )}
-                <span aria-hidden>·</span>
-                <span className="font-mono">
-                  {runCount} {runCount === 1 ? "run" : "runs"} ({starCount} starred) in{" "}
-                  {projectCount} {projectCount === 1 ? "project" : "projects"}
-                </span>
-              </>
-            ) : undefined
-          }
-          actions={
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Read the history again"
-              title="Read the history again"
-              onClick={() => {
-                scan.refetch();
-                history.refetch();
-                series.refetch();
-              }}
-            >
-              <RefreshCw aria-hidden className="size-3.5" />
-            </Button>
-          }
-        />
-
-        <DevicePicker
-          groups={groups}
-          target={target}
-          lastDevice={lastDevice ?? target?.id ?? null}
-          onChange={choose}
-        />
+                <span className="font-mono">{first.device.label ?? first.device.id}</span>
+                {first.device.label && (
+                  <span className="font-mono text-fg-subtle"> {first.device.id}</span>
+                )}
+              </span>
+            )}
+            <span aria-hidden>·</span>
+            <span className="font-mono">
+              {runCount} {runCount === 1 ? "run" : "runs"} ({starCount} starred) in{" "}
+              {projectCount} {projectCount === 1 ? "project" : "projects"}
+            </span>
+          </div>
+        )}
 
         {target === null ? (
           <div className="mx-auto flex max-w-xl flex-col gap-4 pt-6">

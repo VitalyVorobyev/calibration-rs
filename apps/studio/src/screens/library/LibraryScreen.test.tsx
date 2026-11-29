@@ -158,8 +158,7 @@ describe("the Library", () => {
   it("opens New project from an empty library", async () => {
     library({ failures: [], projects: [] });
     renderShell("/library");
-    expect(await screen.findByText("0 runs · 0 projects · 1 folder")).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "New project" })[0]!);
+    fireEvent.click((await screen.findAllByRole("button", { name: "New project" }))[0]!);
     const dialog = await screen.findByRole("dialog", { name: "New project" });
     // Closed again: an open modal would hide the next test's page from queries.
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

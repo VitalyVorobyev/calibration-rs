@@ -1,4 +1,4 @@
-import { Badge, Button, Callout, ErrorBox, Skeleton } from "@vitavision/ui";
+import { Badge, Button, Callout, ErrorBox, InfoHint, Skeleton } from "@vitavision/ui";
 import { useLocation, useNavigate } from "react-router";
 import { api } from "../../api";
 import type { QualityCheck, RunRef } from "../../api/generated/types";
@@ -88,6 +88,7 @@ function Check({ check }: { check: QualityCheck }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={statusTone(check.status)}>{STATUS_WORDS[check.status]}</Badge>
         <span className="text-sm font-medium text-fg">{words.title}</span>
+        <InfoHint label={`About ${words.title}`}>{words.about}</InfoHint>
         {check.camera != null && (
           <span className="font-mono text-xs text-fg-muted">camera {check.camera}</span>
         )}
@@ -104,7 +105,6 @@ function Check({ check }: { check: QualityCheck }) {
           </Button>
         )}
       </div>
-      <p className="text-xs text-fg-muted">{words.about}</p>
       {measured && <p className="font-mono text-xs text-fg">{measured}</p>}
       <p className="text-xs text-fg">{check.message}</p>
       {(check.subjects?.length ?? 0) > 0 && (
