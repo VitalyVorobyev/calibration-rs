@@ -107,10 +107,11 @@ test("creates a project from a folder of images through the five steps", async (
   // 3. The target.
   await dialog.getByRole("spinbutton", { name: /rows/i }).first().fill("4");
   await dialog.getByRole("spinbutton", { name: /cols/i }).first().fill("5");
+  // In millimetres: the manifest stores 0.02 m.
   await dialog
-    .getByRole("spinbutton", { name: /square size/i })
+    .getByRole("spinbutton", { name: /^Square/ })
     .first()
-    .fill("0.02");
+    .fill("20");
   await dialog.getByRole("button", { name: "Next" }).click();
 
   // 4. The device (optional).

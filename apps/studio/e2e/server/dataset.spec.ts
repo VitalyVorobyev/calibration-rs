@@ -59,7 +59,7 @@ test("edits the description, sees the library judge it, and saves", async ({
   // A target the library refuses: the error is under the field, the rail
   // counts it, and Save is refused.
   await page.getByRole("tab", { name: "Target" }).click();
-  const rows = page.getByRole("spinbutton", { name: /^Rows/ }).first();
+  const rows = page.getByRole("spinbutton", { name: /^Inner rows/ }).first();
   await rows.fill("0");
   await expect(page.getByText(/invalid target/)).toBeVisible();
   // The rail counts the error on the Dataset link.
@@ -71,10 +71,11 @@ test("edits the description, sees the library judge it, and saves", async ({
 
   // Back to a valid one with another square size: Save writes it.
   await rows.fill("5");
+  // In millimetres: the manifest stores 0.025 m.
   await page
-    .getByRole("spinbutton", { name: /^Square size/ })
+    .getByRole("spinbutton", { name: /^Square/ })
     .first()
-    .fill("0.025");
+    .fill("25");
   await expect(page.getByText(/invalid target/)).toHaveCount(0);
   await expect(save).toBeEnabled();
   await save.click();
@@ -119,7 +120,7 @@ test("a project file changed on disk under unsaved edits is said, and my edits g
 
   // An edit of mine: the target's rows.
   await page.getByRole("tab", { name: "Target" }).click();
-  const rows = page.getByRole("spinbutton", { name: /^Rows/ }).first();
+  const rows = page.getByRole("spinbutton", { name: /^Inner rows/ }).first();
   await rows.fill("6");
 
   // Another client saves the project with a different square size.
@@ -141,9 +142,9 @@ test("a project file changed on disk under unsaved edits is said, and my edits g
   await page.getByRole("button", { name: "Reload and keep my edits" }).click();
   await expect(page.getByText("The project file changed on disk")).toHaveCount(0);
   await expect(rows).toHaveValue("6");
-  await expect(
-    page.getByRole("spinbutton", { name: /^Square size/ }).first(),
-  ).toHaveValue("0.03");
+  await expect(page.getByRole("spinbutton", { name: /^Square/ }).first()).toHaveValue(
+    "30",
+  );
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
   const after = await command(request, "open_project", { dir });
