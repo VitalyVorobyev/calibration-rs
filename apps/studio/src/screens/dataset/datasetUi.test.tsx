@@ -96,11 +96,12 @@ describe("the form's tabs", () => {
 });
 
 describe("the Target tab as rendered", () => {
-  it("reads rows, cols and the square size on one row, before Measure blur", () => {
+  it("reads rows, cols and the square size (in mm) on one row, before Measure blur", () => {
     render(
       <TooltipProvider>
         <DatasetForm
           schema={schema as unknown as JsonSchema}
+          detectorDefaults={null}
           manifest={chessboard}
           baseline={chessboard}
           onChange={() => {}}
@@ -113,9 +114,12 @@ describe("the Target tab as rendered", () => {
     );
     fireEvent.click(screen.getByRole("tab", { name: "Target" }));
     const panel = screen.getByRole("tabpanel");
-    const rows = screen.getByRole("spinbutton", { name: /^Rows/ });
-    const cols = screen.getByRole("spinbutton", { name: /^Cols/ });
-    const square = screen.getByRole("spinbutton", { name: /^Square size \(m\)/ });
+    const rows = screen.getByRole("spinbutton", { name: /^Inner rows/ });
+    const cols = screen.getByRole("spinbutton", { name: /^Inner cols/ });
+    const square = screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Square/ });
+    // The manifest's metres, shown as millimetres; no heading repeats the tab.
+    expect(square.value).toBe("30");
+    expect(within(panel).queryByRole("heading", { name: "Target" })).toBeNull();
     const blur = within(panel).getByRole("switch", { name: /Measure blur/ });
     const before = (a: Node, b: Node) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);

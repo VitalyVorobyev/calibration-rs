@@ -191,7 +191,10 @@ describe("the editor", () => {
     renderScreen();
     await editMaxIters("20");
     await waitFor(() => expect(screen.getAllByText("1 change")).toHaveLength(2));
-    expect(screen.getAllByText("changed").length).toBeGreaterThan(0);
+    // The field is marked by its reset, in a slot kept for every row.
+    expect(
+      screen.getAllByRole("button", { name: /^Reset .* to baseline$/ }).length,
+    ).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Reset all" }));
     await waitFor(() => expect(screen.getByText("No changes")).toBeTruthy());
     expect(screen.queryAllByText("1 change")).toHaveLength(0);

@@ -18,7 +18,7 @@ import type {
 } from "../../api/generated/types";
 import { useReadOnly } from "../../session/jobs";
 import { useQuery } from "../../session/query";
-import { DETECTOR_UI, detectorSchema, sameDetector } from "./detectorModel";
+import { detectorSchema, detectorUi, sameDetector } from "./detectorModel";
 import { useApplyDetector } from "./useApplyDetector";
 import { describeDiff, diffDetections } from "./overlayModel";
 import type { PreviewState } from "./useDetectData";
@@ -76,6 +76,14 @@ export function DetectorTab({
     onApplied,
   });
 
+  const targetKind =
+    project.dataset.kind === "ok" ? project.dataset.spec.target.kind : "";
+  const defaults = form.data?.detector_defaults ?? null;
+  const ui = useMemo(
+    () => detectorUi(targetKind, value, defaults),
+    [targetKind, value, defaults],
+  );
+
   const diff = useMemo(
     () => (preview?.detail && saved ? diffDetections(saved, preview.detail) : null),
     [preview, saved],
@@ -128,7 +136,7 @@ export function DetectorTab({
           schema={schema}
           value={{ detector: value }}
           baseline={{ detector: base }}
-          ui={DETECTOR_UI}
+          ui={ui}
           columns={1}
           disabled={readOnly}
           onValueChange={(next) => {

@@ -3,10 +3,12 @@
  * rows with side labels and descriptions behind hints. The workflow choice is
  * a header above the tabs, not a tab. Every group is ordered explicitly: the
  * back end's schema arrives with its properties sorted by name. */
-import type { FieldUi, UiGroup, UiSchema } from "@vitavision/forms";
-import type { ProblemKind } from "../../api/generated/types";
+import type { FieldUi, UiSchema } from "@vitavision/forms";
+import type { DetectorDefaults, ProblemKind } from "../../api/generated/types";
 import { exportKindLabel } from "../../store/exportKind";
 import { usesLaser, usesPairing, usesPoses, type DraftMessage } from "./datasetModel";
+import { detectorFields, detectorGroups } from "./detectorUi";
+import { targetFields, targetGroups } from "./targetUi";
 
 export type DatasetTab = "cameras" | "target" | "poses" | "laser" | "detector";
 
@@ -105,95 +107,6 @@ export function workflowUi(): UiSchema {
   };
 }
 
-// The target tab. The union's own control (the kind) comes first; every
-// other field of the chosen kind is claimed by a group, so the groups and
-// not the schema's sorted order place it: the board's counts and size on one
-// row, then the markers, then the options with Measure blur last. (A group
-// path is resolved in any kind that has it, so the groups are made for the
-// kind in the manifest.)
-interface TargetLayout {
-  board: string[];
-  markers?: string[];
-  options?: string[];
-}
-const TARGETS: Record<string, TargetLayout> = {
-  chessboard: {
-    board: ["rows", "cols", "square_size_m"],
-    options: ["measure_blur"],
-  },
-  charuco: {
-    board: ["rows", "cols", "square_size_m"],
-    markers: ["marker_size_m", "dictionary"],
-  },
-  puzzleboard: {
-    board: ["cell_size_m"],
-    markers: ["layout"],
-    options: ["measure_blur"],
-  },
-  ringgrid: {
-    board: ["rows", "long_row_cols", "pitch_m"],
-    markers: ["marker_outer_radius_m", "marker_inner_radius_m", "marker_ring_width_m"],
-    options: ["center_method", "coding", "lattice", "min_confidence"],
-  },
-};
-const target = (keys: string[]) => keys.map((k) => `target.${k}`);
-
-/** The target tab's groups for a target of `kind`. */
-export function targetGroups(kind: string): UiGroup[] {
-  const layout = TARGETS[kind];
-  const groups: UiGroup[] = [{ id: "target-kind", title: "Target", fields: ["target"] }];
-  if (layout === undefined) return groups;
-  groups.push({
-    id: "target-board",
-    title: "Board",
-    fields: target(layout.board),
-    inline: true,
-  });
-  if (layout.markers)
-    groups.push({
-      id: "target-markers",
-      title: "Markers",
-      fields: target(layout.markers),
-    });
-  if (layout.options)
-    groups.push({
-      id: "target-options",
-      title: "Options",
-      fields: target(layout.options),
-    });
-  return groups;
-}
-
-const TARGET_FIELDS: Record<string, FieldUi> = {
-  // The kind's own description is long prose: the form's hint carries it.
-  target: {
-    label: "Kind",
-    descriptionAs: "none",
-    enumLabels: {
-      chessboard: "Chessboard",
-      charuco: "ChArUco",
-      puzzleboard: "PuzzleBoard",
-      ringgrid: "Ring grid",
-    },
-  },
-  "target.center_method": {
-    enumLabels: { ellipse: "Ellipse", photometric: "Photometric" },
-  },
-  "target.coding": { enumLabels: { coded: "Coded", plain: "Plain" } },
-  "target.lattice": { enumLabels: { hex: "Hexagonal", rect: "Rectangular" } },
-  "target.rows": { label: "Rows" },
-  "target.cols": { label: "Cols" },
-  "target.long_row_cols": { label: "Long-row cols" },
-  "target.square_size_m": { label: "Square size (m)" },
-  "target.pitch_m": { label: "Pitch (m)" },
-  "target.cell_size_m": { label: "Cell size (m)" },
-  "target.marker_size_m": { label: "Marker size (m)" },
-  "target.marker_outer_radius_m": { label: "Outer radius (m)" },
-  "target.marker_inner_radius_m": { label: "Inner radius (m)" },
-  "target.marker_ring_width_m": { label: "Ring width (m)" },
-  "target.measure_blur": { widget: "switch" },
-};
-
 /** The form's layout for `tab` of `topology`: the fields of the other tabs
  * are hidden (kept as they are), the rest ordered and laid out for the tab. */
 export function datasetUi(
@@ -201,6 +114,8 @@ export function datasetUi(
   cameras: number,
   tab: DatasetTab,
   targetKind = "chessboard",
+  strategy: "chess" | "radon" = "chess",
+  defaults: DetectorDefaults | null = null,
 ): UiSchema {
   const fields = {
     ...hidden([
@@ -215,30 +130,42 @@ export function datasetUi(
         ...base,
         fields: {
           ...fields,
+          // Required wherever it is shown, with no default (the library never
+          // guesses a pairing): a choice of two, not a switch.
           pose_pairing: {
             ...fields["pose_pairing"],
+            label: "Pairing",
+            presence: "implicit",
+            frame: false,
+            widget: "segmented",
             descriptionAs: "none",
             enumLabels: {
               by_index: "By index",
-              shared_filename_token: "Shared file-name token",
+              shared_filename_token: "File-name token",
+            },
+            seeds: {
+              shared_filename_token: {
+                kind: "shared_filename_token",
+                regex: "(?<view>\\d+)",
+                group: "view",
+              },
             },
           },
+          "pose_pairing.regex": { label: "Pattern" },
+          "pose_pairing.group": { label: "Group" },
         },
+        // The tab names the cameras: no heading repeats it.
         groups: [
-          { id: "cameras", title: "Cameras", fields: ["cameras"] },
+          { id: "cameras", fields: ["cameras"] },
           { id: "pairing", title: "Pairing", fields: ["pose_pairing"] },
-          {
-            id: "notes",
-            title: "Description",
-            fields: ["description"],
-          },
+          { id: "notes", fields: ["description"] },
         ],
       };
     case "target":
       return {
         ...base,
         groups: targetGroups(targetKind),
-        fields: { ...fields, ...TARGET_FIELDS },
+        fields: { ...fields, ...targetFields(targetKind) },
       };
     case "poses":
       return {
@@ -304,15 +231,8 @@ export function datasetUi(
     case "detector":
       return {
         ...base,
-        fields: {
-          ...fields,
-          "detector.chess_corners.strategy": {
-            enumLabels: { chess: "ChESS", radon: "Radon" },
-          },
-          "detector.chess_corners.covariance.image_noise": {
-            enumLabels: { estimate: "Estimate" },
-          },
-        },
+        groups: detectorGroups(targetKind),
+        fields: { ...fields, ...detectorFields(targetKind, strategy, defaults) },
       };
   }
 }

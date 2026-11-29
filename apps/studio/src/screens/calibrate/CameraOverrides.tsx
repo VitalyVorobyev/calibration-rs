@@ -1,4 +1,4 @@
-import { Field, IconButton, InfoHint, Select, ToggleChip } from "@vitavision/ui";
+import { Field, IconButton, InfoHint, Select, ToggleChip, cn } from "@vitavision/ui";
 import { Trash2 } from "lucide-react";
 import {
   DISTORTION_KINDS,
@@ -54,6 +54,7 @@ export function CameraOverrides({
 }) {
   const rows = asOverrides(value);
   const was = asOverrides(baseline);
+  const changed = JSON.stringify(rows) !== JSON.stringify(was);
   const name = (index: number) => cameras[index] ?? `camera ${index}`;
   // The rig's cameras, and any override that names one the dataset lacks.
   const indices = [
@@ -75,41 +76,46 @@ export function CameraOverrides({
 
   return (
     <div role="group" aria-label="Per-camera overrides" className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <span className="inline-flex items-center gap-1 text-xs font-semibold text-fg">
-          Per-camera overrides
+      {/* A property row on the sheet's columns; a change is the gutter rule
+          the form's own fields use, which moves nothing. */}
+      <div
+        data-changed={changed ? "" : undefined}
+        className={cn(
+          "relative grid min-h-7 grid-cols-[var(--field-label-w,8.5rem)_minmax(0,1fr)] items-center gap-x-3",
+          changed &&
+            "before:absolute before:-left-2.5 before:top-0.5 before:bottom-0.5 before:w-0.5 before:rounded-full before:bg-signal",
+        )}
+      >
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-fg">
+          <span className="truncate">Per camera</span>
           <InfoHint label="About per-camera overrides">
             Cameras whose model differs from the one above, such as a tilted laser camera
             beside a frontal one or a fisheye beside a narrow lens. Press a camera to give
             it its own model; every other camera has the rig's.
           </InfoHint>
         </span>
-        {indices.map((index) => (
-          <ToggleChip
-            key={index}
-            checked={has(index)}
-            disabled={disabled}
-            title={
-              has(index)
-                ? `${name(index)} has its own model`
-                : `Give ${name(index)} its own model`
-            }
-            onCheckedChange={(on) => toggle(index, on)}
-          >
-            {name(index)}
-          </ToggleChip>
-        ))}
-        {JSON.stringify(rows) !== JSON.stringify(was) && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-signal">
-            <span aria-hidden className="size-1.5 rounded-full bg-signal" />
-            changed
-          </span>
-        )}
-        {cameras.length === 0 && rows.length === 0 && (
-          <span className="text-xs text-fg-subtle">
-            The dataset's cameras are not known yet.
-          </span>
-        )}
+        <span className="flex flex-wrap items-center gap-1.5">
+          {indices.map((index) => (
+            <ToggleChip
+              key={index}
+              checked={has(index)}
+              disabled={disabled}
+              title={
+                has(index)
+                  ? `${name(index)} has its own model`
+                  : `Give ${name(index)} its own model`
+              }
+              onCheckedChange={(on) => toggle(index, on)}
+            >
+              {name(index)}
+            </ToggleChip>
+          ))}
+          {cameras.length === 0 && rows.length === 0 && (
+            <span className="text-xs text-fg-subtle">
+              The dataset's cameras are not known yet.
+            </span>
+          )}
+        </span>
       </div>
       {rows.map((row, at) => {
         const slots = fixSlots(row.model);
@@ -130,13 +136,14 @@ export function CameraOverrides({
           </Field>
         );
         return (
-          <fieldset
-            key={row.camera}
-            className="flex flex-col gap-1.5 rounded-panel border border-line p-2"
-          >
-            <legend className="px-1 text-xs font-semibold text-fg">
-              {name(row.camera)}{" "}
-              <span className="font-mono font-normal text-fg-subtle">#{row.camera}</span>
+          // A sub-heading over rows on the sheet's columns, as the form's own
+          // nested blocks: no border, no indent.
+          <fieldset key={row.camera} className="relative flex flex-col gap-1.5">
+            <legend className="mb-1.5 flex h-6 items-center gap-1.5 text-[11px] font-semibold tracking-wide text-fg-muted uppercase">
+              {name(row.camera)}
+              <span className="font-mono font-normal normal-case text-fg-subtle">
+                #{row.camera}
+              </span>
             </legend>
             {pick("distortion", DISTORTION_KINDS)}
             {pick("projection", PROJECTION_KINDS)}
@@ -151,7 +158,7 @@ export function CameraOverrides({
                 onChange={(fix) => update(at, { fix })}
               />
             )}
-            <div className="flex justify-end">
+            <div className="absolute top-0 right-0">
               <IconButton
                 label={`Remove the override of ${name(row.camera)}`}
                 icon={<Trash2 />}

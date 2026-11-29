@@ -194,7 +194,7 @@ describe("trying detector settings", () => {
   async function editMinFeatures(value: string) {
     fireEvent.click(await screen.findByRole("tab", { name: "Detector" }));
     const field = await screen.findByRole("spinbutton", {
-      name: /Min features per view/,
+      name: /^Min features/,
     });
     fireEvent.change(field, { target: { value } });
     fireEvent.blur(field);

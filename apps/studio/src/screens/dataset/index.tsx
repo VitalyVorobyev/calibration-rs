@@ -148,6 +148,7 @@ function DatasetBody({ project }: { project: ProjectView }) {
             {manifest && schema ? (
               <DatasetForm
                 schema={schema}
+                detectorDefaults={form.data?.detector_defaults ?? null}
                 manifest={manifest}
                 baseline={baseline}
                 onChange={setManifest}

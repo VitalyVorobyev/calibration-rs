@@ -307,6 +307,23 @@ The package rule is AGENTS.md §12. What is the app's own:
   `InfoHint`s and tooltips, never into a permanent line under a field. A settings
   form puts its labels at the side (`labelPlacement="side"`), two columns when it
   has the room; the Calibrate sheet (`screens/calibrate/sheet.ts`) is the model.
+- Rhythm in a settings sheet: one row height, one label column, every control on
+  the same left edge. Nesting is a small sub-heading over rows on those columns,
+  never a border or an indent (a frame per level makes a staircase). No heading
+  repeats the tab, the step or the field under it (`UiGroup` without a `title`,
+  `FieldUi.frame: false`); a group of one field has no heading.
+- State never moves the layout. A changed field is the gutter rule and a reset in
+  a slot every row keeps (what it was is the reset's tooltip); a required `*`
+  shows only while the field is empty.
+- Values in the person's terms: lengths in mm (`FieldUi.scale: 1000`, the
+  manifest keeps metres), a closed set as a choice and never free text (a strip
+  up to about four values, a select beyond; the back end serves a set the library
+  types as a string, as `dataset_form` does the ArUco dictionaries), an option
+  whose absence means "the library's default" shows that default
+  (`FieldUi.implied`, from `dataset_form`'s `detector_defaults`) instead of
+  "none", and choosing a kind starts from a real one (`FieldUi.seeds`, e.g.
+  `screens/dataset/targetUi.ts`), never zeros. A layout used on two screens is
+  one module (`targetUi.ts`, `detectorUi.ts`).
 - `components/FrameCanvas.tsx` draws overlays as batched SVG layers (one
   `<path>` per colour, never one element per feature), in the detectors'
   coordinates (the centre of pixel *i* is at *i*).

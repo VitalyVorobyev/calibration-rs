@@ -171,7 +171,7 @@ describe("the Dataset screen", () => {
     });
     open();
     fireEvent.click(await screen.findByRole("tab", { name: "Target" }));
-    const rows = await screen.findByRole("spinbutton", { name: /^Rows/ });
+    const rows = await screen.findByRole("spinbutton", { name: /^Inner rows/ });
     fireEvent.change(rows, { target: { value: "0" } });
     expect(
       await screen.findByText("chessboard requires rows >= 2", {}, { timeout: 3000 }),
@@ -187,7 +187,7 @@ describe("the Dataset screen", () => {
     mount({ saved });
     open();
     fireEvent.click(await screen.findByRole("tab", { name: "Target" }));
-    const rows = await screen.findByRole("spinbutton", { name: /^Rows/ });
+    const rows = await screen.findByRole("spinbutton", { name: /^Inner rows/ });
     fireEvent.change(rows, { target: { value: "9" } });
     const save = screen.getByRole("button", { name: "Save" });
     await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false), {
@@ -226,7 +226,7 @@ describe("the Dataset screen", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     fireEvent.click(await screen.findByRole("tab", { name: "Target" }));
     expect(
-      screen.getByRole("spinbutton", { name: /^Rows/ }).hasAttribute("disabled"),
+      screen.getByRole("spinbutton", { name: /^Inner rows/ }).hasAttribute("disabled"),
     ).toBe(true);
   });
 });
