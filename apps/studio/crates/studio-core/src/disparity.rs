@@ -17,7 +17,7 @@ use std::path::Path;
 use nalgebra::Matrix3;
 use serde::{Deserialize, Serialize};
 use vision_calibration::common::calibrated_cameras;
-use vision_calibration::core::{Iso3, Pt2, Vec3};
+use vision_calibration::core::{CalibratedRig, Iso3, PixelRect, Pt2, Pt3, Vec3};
 use vision_calibration::mvg::dense::{BlockMatchOptions, DisparityMap, GrayImage, match_block};
 use vision_calibration::mvg::rectification::{RectifyOptions, StereoRectification, rectify};
 
@@ -69,6 +69,10 @@ pub struct DisparityMetrics {
     pub plane_rms: Option<f64>,
     /// Inlier pixel count of that planar fit.
     pub plane_inliers: usize,
+    /// The inliers' share of the valid pixels (`plane_inliers / valid`,
+    /// 0–1; 0 with no valid pixel). Low ⇒ the map holds more than the one
+    /// surface `plane_rms` describes.
+    pub plane_inlier_fraction: f64,
     /// Stereo baseline in calibration units (m).
     pub baseline_m: f64,
     /// Whether semi-global aggregation was used.
@@ -89,13 +93,20 @@ pub struct PointCloud {
 /// Upper bound on rendered points; the cloud is grid-subsampled past this.
 const MAX_POINTS: usize = 60_000;
 
-/// Core pipeline: parse calibration → rectify → match → render.
+/// One side of the stereo pair: an image file, cropped to `roi` when the
+/// camera is a tile of it (the calibration's pixels are the tile's).
+#[derive(Debug, Clone, Copy)]
+pub struct StereoSource<'a> {
+    pub path: &'a Path,
+    pub roi: Option<PixelRect>,
+}
+
+/// Core pipeline: parse calibration → rectify → match → render. `sources`
+/// and `cams` are `[left, right]`.
 pub fn compute(
     export: &serde_json::Value,
-    path_a: &Path,
-    path_b: &Path,
-    cam_a: usize,
-    cam_b: usize,
+    sources: [StereoSource<'_>; 2],
+    cams: [usize; 2],
     pose: usize,
     params: &DisparityParams,
 ) -> Result<DisparityData, String> {
@@ -109,32 +120,25 @@ pub fn compute(
         .calibrated_rig()
         .map_err(|e| format!("calibration decode: {e}"))?;
     let n_cams = rig.num_cameras();
+    let [cam_a, cam_b] = cams;
     if cam_a >= n_cams || cam_b >= n_cams || cam_a == cam_b {
         return Err(format!(
             "invalid camera pair (cam_a={cam_a}, cam_b={cam_b}, num_cameras={n_cams})"
         ));
     }
 
-    // Nominal board depth in the reference frame (for the disparity search).
-    let z_board = export
-        .get("rig_se3_target")
-        .and_then(|v| serde_json::from_value::<Vec<Iso3>>(v.clone()).ok())
-        .and_then(|poses| poses.get(pose).map(|p| p.translation.z))
-        .filter(|z| z.is_finite() && *z > 0.05)
-        .unwrap_or(1.0);
-
     // Rectify the full-resolution images straight into the matching size:
     // `scale` shrinks the rectified intrinsics, so the output is 1/s of the
     // source. The source is prefiltered by the same factor to avoid aliasing.
-    let left_src = load_gray(path_a)?;
-    let right_src = load_gray(path_b)?;
+    let left_src = load_gray(sources[0])?;
+    let right_src = load_gray(sources[1])?;
     let (w, h) = (left_src.width() / s, left_src.height() / s);
     if w == 0 || h == 0 {
         return Err("image too small for the chosen downscale".to_string());
     }
     let mut rect_opts = RectifyOptions::default();
     rect_opts.scale = 1.0 / s as f64;
-    let rect = rectify(&rig, [cam_a, cam_b], &rect_opts).map_err(|e| format!("rectify: {e}"))?;
+    let rect = rectify(&rig, cams, &rect_opts).map_err(|e| format!("rectify: {e}"))?;
     let rect_left = rect
         .rectify_image(0, &box_filter(&left_src, s)?, w, h)
         .map_err(|e| format!("rectify: {e}"))?;
@@ -142,14 +146,15 @@ pub fn compute(
         .rectify_image(1, &box_filter(&right_src, s)?, w, h)
         .map_err(|e| format!("rectify: {e}"))?;
 
-    let f_rect = rect.k_rect().fx;
-    let disp_nominal = (f_rect * rect.baseline() / z_board) as f32;
-    let min_d = (disp_nominal * 0.6).round().max(0.0) as i32;
-    let num_d = (disp_nominal * 0.85).round().max(16.0) as i32;
+    let raw_sizes = [
+        (left_src.width(), left_src.height()),
+        (right_src.width(), right_src.height()),
+    ];
+    let window = search_window(export, &rig, &rect, pose, raw_sizes, (w, h));
 
     let mut opts = BlockMatchOptions::default();
-    opts.min_disparity = min_d;
-    opts.num_disparities = num_d;
+    opts.min_disparity = window.min;
+    opts.num_disparities = window.count;
     opts.block_size = params.block_size;
     if params.semi_global {
         opts.semi_global = true;
@@ -163,6 +168,11 @@ pub fn compute(
     let density = valid as f64 / (w * h) as f64;
     let (lo, hi) = valid_range(&disp).unwrap_or((0.0, 1.0));
     let (plane_rms, plane_inliers) = planarity_rms(&disp);
+    let plane_inlier_fraction = if valid == 0 {
+        0.0
+    } else {
+        plane_inliers as f64 / valid as f64
+    };
 
     // Reproject to metric depth + a 3D point cloud (reference-camera frame).
     let (point_cloud, depth) = reproject(&disp, &rect_left, &rect);
@@ -181,6 +191,7 @@ pub fn compute(
             disp_max: hi,
             plane_rms,
             plane_inliers,
+            plane_inlier_fraction,
             baseline_m: rect.baseline(),
             semi_global: params.semi_global,
         },
@@ -188,14 +199,180 @@ pub fn compute(
 }
 
 // ---------------------------------------------------------------------------
+// Disparity search window
+// ---------------------------------------------------------------------------
+
+/// A disparity search range `[min, min + count)`, in matched pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SearchWindow {
+    min: i32,
+    count: i32,
+}
+
+/// Fewest disparities searched (room for the matcher's sub-pixel and
+/// uniqueness neighbours on a fronto-parallel board).
+const MIN_SEARCH: i32 = 16;
+
+/// The search window of the board at `pose`: its features' disparity range
+/// where they are visible in both rectified images
+/// ([`board_disparity_range`]), widened by a margin ([`window_around`]).
+/// Without a feature visible in both (or without the features in the
+/// export), the range around the board origin's depth.
+fn search_window(
+    export: &serde_json::Value,
+    rig: &CalibratedRig,
+    rect: &StereoRectification,
+    pose: usize,
+    raw_sizes: [(usize, usize); 2],
+    canvas: (usize, usize),
+) -> SearchWindow {
+    let rig_se3_target = export
+        .get("rig_se3_target")
+        .and_then(|v| serde_json::from_value::<Vec<Iso3>>(v.clone()).ok())
+        .and_then(|poses| poses.get(pose).copied());
+    let board = board_points(export);
+    rig_se3_target
+        .and_then(|pose| board_disparity_range(rig, rect, &pose, &board, raw_sizes, canvas))
+        .and_then(|range| window_around(range, canvas.0))
+        .unwrap_or_else(|| {
+            // The board origin's depth in the reference frame, 1 m when unknown.
+            let z = rig_se3_target
+                .map(|p| p.translation.z)
+                .filter(|z| z.is_finite() && *z > 0.05)
+                .unwrap_or(1.0);
+            origin_window(rect.k_rect().fx * rect.baseline() / z)
+        })
+}
+
+/// The board's feature points (target frame, metres) the calibration
+/// observed, from the export's per-feature residuals; empty when it has
+/// none.
+fn board_points(export: &serde_json::Value) -> Vec<Pt3> {
+    export
+        .pointer("/diagnostics/per_feature_residuals/target")
+        .and_then(|v| v.as_array())
+        .map(|features| {
+            features
+                .iter()
+                .filter_map(|f| {
+                    let xyz = f.get("target_xyz_m")?.as_array()?;
+                    let c = |i: usize| xyz.get(i).and_then(|v| v.as_f64());
+                    Some(Pt3::new(c(0)?, c(1)?, c(2)?))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The disparity range (min, max), in rectified pixels of `rect`, of the
+/// board points `board` (target frame) at `rig_se3_target`, over the points
+/// visible in both cameras: inside each raw image of `raw_sizes` and inside
+/// both rectified images of size `canvas`. `None` when none is.
+fn board_disparity_range(
+    rig: &CalibratedRig,
+    rect: &StereoRectification,
+    rig_se3_target: &Iso3,
+    board: &[Pt3],
+    raw_sizes: [(usize, usize); 2],
+    canvas: (usize, usize),
+) -> Option<(f64, f64)> {
+    let k = rect.k_rect();
+    let cams = rect.cameras();
+    let (cw, ch) = (canvas.0 as f64 - 1.0, canvas.1 as f64 - 1.0);
+    // The rectified column of the board point `p_rig` on `side`, if visible.
+    let column = |side: usize, p_rig: &Pt3| -> Option<f64> {
+        let cam = cams[side];
+        let p_cam = rig.cam_se3_rig().get(cam)? * p_rig;
+        let raw = rig.model(cam)?.project_point(&p_cam)?;
+        let (rw, rh) = (
+            raw_sizes[side].0 as f64 - 1.0,
+            raw_sizes[side].1 as f64 - 1.0,
+        );
+        if !(raw.x >= 0.0 && raw.y >= 0.0 && raw.x <= rw && raw.y <= rh) {
+            return None;
+        }
+        let v = rect.rect_r_cam(side) * p_cam.coords;
+        if !(v.z.is_finite() && v.z > 0.0) {
+            return None;
+        }
+        let (x, y) = (k.fx * v.x / v.z + k.cx, k.fy * v.y / v.z + k.cy);
+        (x >= 0.0 && y >= 0.0 && x <= cw && y <= ch).then_some(x)
+    };
+    board
+        .iter()
+        .filter_map(|p| {
+            let p_rig = rig_se3_target * p;
+            Some(column(0, &p_rig)? - column(1, &p_rig)?)
+        })
+        .filter(|d| d.is_finite())
+        .fold(None, |acc, d| match acc {
+            None => Some((d, d)),
+            Some((lo, hi)) => Some((f64::min(lo, d), f64::max(hi, d))),
+        })
+}
+
+/// The search window around the disparity range `(lo, hi)`: widened by 15 %
+/// of its span on each side, at least 4 px (the board extends past its
+/// outermost features, and the window needs room around the extremes),
+/// clamped to positive disparities and the canvas width `width`, and at
+/// least [`MIN_SEARCH`] wide. `None` when the range lies outside the canvas.
+fn window_around((lo, hi): (f64, f64), width: usize) -> Option<SearchWindow> {
+    let margin = (0.15 * (hi - lo)).max(4.0);
+    let min = ((lo - margin).floor().max(0.0)) as i32;
+    let max = ((hi + margin).ceil().min(width as f64 - 1.0)) as i32;
+    if max <= min {
+        return None;
+    }
+    let count = max - min + 1;
+    if count >= MIN_SEARCH {
+        return Some(SearchWindow { min, count });
+    }
+    let min = (min - (MIN_SEARCH - count) / 2).max(0);
+    Some(SearchWindow {
+        min,
+        count: MIN_SEARCH,
+    })
+}
+
+/// The window around a nominal disparity `nominal` (px) when the board's
+/// extent is unknown: `[0.6, 1.45]·nominal`.
+fn origin_window(nominal: f64) -> SearchWindow {
+    SearchWindow {
+        min: (nominal * 0.6).round().max(0.0) as i32,
+        count: ((nominal * 0.85).round() as i32).max(MIN_SEARCH),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Image loading
 // ---------------------------------------------------------------------------
 
-fn load_gray(path: &Path) -> Result<GrayImage, String> {
+/// The source's luminance, cropped to its ROI (the camera's tile).
+fn load_gray(source: StereoSource<'_>) -> Result<GrayImage, String> {
+    let path = source.path;
     let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let img = image::load_from_memory(&bytes)
+    let mut img = image::load_from_memory(&bytes)
         .map_err(|e| format!("decode {}: {e}", path.display()))?
         .to_luma8();
+    if let Some(roi) = source.roi {
+        let inside = roi.w > 0
+            && roi.h > 0
+            && roi.x.checked_add(roi.w).is_some_and(|r| r <= img.width())
+            && roi.y.checked_add(roi.h).is_some_and(|b| b <= img.height());
+        if !inside {
+            return Err(format!(
+                "roi {}×{} at ({}, {}) is not inside {} ({}×{})",
+                roi.w,
+                roi.h,
+                roi.x,
+                roi.y,
+                path.display(),
+                img.width(),
+                img.height()
+            ));
+        }
+        img = image::imageops::crop_imm(&img, roi.x, roi.y, roi.w, roi.h).to_image();
+    }
     let (w, h) = (img.width() as usize, img.height() as usize);
     GrayImage::new(w, h, img.into_raw()).map_err(|e| format!("decode {}: {e}", path.display()))
 }
@@ -406,6 +583,295 @@ fn rgb_to_png(w: usize, h: usize, rgb: &[[u8; 3]]) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
+    fn sources<'a>(a: &'a Path, b: &'a Path) -> [StereoSource<'a>; 2] {
+        [
+            StereoSource { path: a, roi: None },
+            StereoSource { path: b, roi: None },
+        ]
+    }
+
+    // -- the search window ---------------------------------------------------
+
+    use vision_calibration::core::{
+        BrownConrady5, FxFyCxCy, Uncertainty, make_pinhole_camera, pinhole_camera_params,
+    };
+    use vision_calibration::nalgebra::{Translation3, UnitQuaternion, Vector3};
+
+    const RAW: (usize, usize) = (640, 480);
+
+    /// A two-camera rig with barrel distortion: camera 1 is 12 cm along the
+    /// baseline and, when `rolled`, turned 35° about its optical axis with
+    /// the baseline 3 cm out of the image row (a strongly rolled pair).
+    fn rig(rolled: bool) -> CalibratedRig {
+        let k = FxFyCxCy {
+            fx: 800.0,
+            fy: 800.0,
+            cx: 320.0,
+            cy: 240.0,
+        };
+        let distortion = BrownConrady5 {
+            k1: -0.1,
+            iters: 30,
+            ..Default::default()
+        };
+        let camera = pinhole_camera_params(&make_pinhole_camera(k, distortion));
+        let right = if rolled {
+            Iso3::from_parts(
+                Translation3::new(-0.12, 0.03, 0.01),
+                UnitQuaternion::from_euler_angles(0.02, -0.03, 35f64.to_radians()),
+            )
+        } else {
+            Iso3::translation(-0.12, 0.0, 0.0)
+        };
+        CalibratedRig::new(
+            vec![camera.clone(), camera],
+            vec![Iso3::identity(), right],
+            Uncertainty::default(),
+        )
+        .unwrap()
+    }
+
+    /// A 12 × 9 board of 6 mm pitch, its centre on the target origin.
+    fn board() -> Vec<Pt3> {
+        (0..12)
+            .flat_map(|i| {
+                (0..9)
+                    .map(move |j| Pt3::new((i as f64 - 5.5) * 0.006, (j as f64 - 4.0) * 0.006, 0.0))
+            })
+            .collect()
+    }
+
+    /// The board slanted 30° about the vertical, its centre at `centre`.
+    fn board_pose(centre: Vector3<f64>) -> Iso3 {
+        Iso3::from_parts(
+            Translation3::from(centre),
+            UnitQuaternion::from_euler_angles(0.0, 30f64.to_radians(), 0.0),
+        )
+    }
+
+    fn rectified(rig: &CalibratedRig) -> StereoRectification {
+        let mut opts = RectifyOptions::default();
+        opts.scale = 0.5;
+        rectify(rig, [0, 1], &opts).unwrap()
+    }
+
+    /// The disparity of a point (rig frame) from its depth in the rectified
+    /// frame, `fx·B / Z` — independent of the image projection.
+    fn depth_disparity(rect: &StereoRectification, p_rig: &Pt3) -> f64 {
+        let z = (rect.rect_r_cam(0) * p_rig.coords).z;
+        rect.k_rect().fx * rect.baseline() / z
+    }
+
+    #[test]
+    fn the_window_spans_the_boards_disparities_on_a_plain_and_a_rolled_pair() {
+        for rolled in [false, true] {
+            let rig = rig(rolled);
+            let rect = rectified(&rig);
+            let canvas = (RAW.0 / 2, RAW.1 / 2);
+            let pose = board_pose(Vector3::new(0.05, 0.0, 0.4));
+            let (lo, hi) = board_disparity_range(&rig, &rect, &pose, &board(), [RAW, RAW], canvas)
+                .expect("the whole board is in view");
+            // The whole board is in both images: its range is the depth's.
+            let truth: Vec<f64> = board()
+                .iter()
+                .map(|p| depth_disparity(&rect, &(pose * p)))
+                .collect();
+            let (tlo, thi) = truth
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &d| {
+                    (a.min(d), b.max(d))
+                });
+            assert!(
+                (lo - tlo).abs() < 1e-6 && (hi - thi).abs() < 1e-6,
+                "rolled={rolled}: range {lo:.3}..{hi:.3}, from depth {tlo:.3}..{thi:.3}"
+            );
+            // The slanted board spans a real range; the window holds it
+            // with a margin of 15 % of the span, at least 4 px.
+            assert!(hi - lo > 8.0, "rolled={rolled}: span {}", hi - lo);
+            let w = window_around((lo, hi), canvas.0).unwrap();
+            let margin = (0.15 * (hi - lo)).max(4.0);
+            assert!(f64::from(w.min) <= lo - margin + 1e-9, "{w:?}");
+            assert!(f64::from(w.min) > lo - margin - 1.0, "{w:?}");
+            let top = f64::from(w.min + w.count - 1);
+            assert!(
+                top >= hi + margin - 1e-9 && top < hi + margin + 1.0,
+                "{w:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_board_points_seen_in_both_images_set_the_window() {
+        let rig = rig(true);
+        let rect = rectified(&rig);
+        let canvas = (RAW.0 / 2, RAW.1 / 2);
+        // A board partly out of the right image (whose view starts 12 cm to
+        // the right): part of it is not seen by both, so the range is
+        // narrower than the whole board's.
+        let pose = board_pose(Vector3::new(-0.04, 0.0, 0.4));
+        let whole = board()
+            .iter()
+            .map(|p| depth_disparity(&rect, &(pose * p)))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), d| {
+                (a.min(d), b.max(d))
+            });
+        let (lo, hi) =
+            board_disparity_range(&rig, &rect, &pose, &board(), [RAW, RAW], canvas).unwrap();
+        assert!(lo >= whole.0 - 1e-9 && hi <= whole.1 + 1e-9);
+        assert!(
+            hi - lo < 0.8 * (whole.1 - whole.0),
+            "{lo}..{hi} of {whole:?}"
+        );
+
+        // A board behind the cameras has no visible point.
+        let behind = board_pose(Vector3::new(0.0, 0.0, -0.4));
+        assert_eq!(
+            board_disparity_range(&rig, &rect, &behind, &board(), [RAW, RAW], canvas),
+            None
+        );
+    }
+
+    #[test]
+    fn without_a_visible_board_the_window_follows_the_origins_depth() {
+        let rig = rig(false);
+        let rect = rectified(&rig);
+        let canvas = (RAW.0 / 2, RAW.1 / 2);
+        let pose = board_pose(Vector3::new(0.0, 0.0, 0.4));
+        let export = |features: serde_json::Value| {
+            serde_json::json!({
+                "rig_se3_target": [pose],
+                "diagnostics": {"per_feature_residuals": {"target": features}},
+            })
+        };
+        let nominal = rect.k_rect().fx * rect.baseline() / 0.4;
+        let fallback = origin_window(nominal);
+        assert_eq!(fallback.min, (0.6 * nominal).round() as i32);
+        // No features in the export, or none in view: the origin's depth.
+        let none = export(serde_json::json!([]));
+        assert_eq!(
+            search_window(&none, &rig, &rect, 0, [RAW, RAW], canvas),
+            fallback
+        );
+        let far = export(serde_json::json!([{"target_xyz_m": [5.0, 5.0, 0.0]}]));
+        assert_eq!(
+            search_window(&far, &rig, &rect, 0, [RAW, RAW], canvas),
+            fallback
+        );
+        // With the board's features, the window is the board's.
+        let features: Vec<_> = board()
+            .iter()
+            .map(|p| serde_json::json!({"target_xyz_m": [p.x, p.y, p.z]}))
+            .collect();
+        let with_board = export(serde_json::Value::Array(features));
+        let w = search_window(&with_board, &rig, &rect, 0, [RAW, RAW], canvas);
+        let (lo, hi) =
+            board_disparity_range(&rig, &rect, &pose, &board(), [RAW, RAW], canvas).unwrap();
+        assert_eq!(Some(w), window_around((lo, hi), canvas.0));
+        assert_ne!(w, fallback);
+    }
+
+    #[test]
+    fn the_window_is_clamped_and_never_narrower_than_the_minimum() {
+        // A fronto-parallel board: 4 px each side, widened to 16.
+        let w = window_around((50.2, 50.4), 320).unwrap();
+        assert_eq!(w.count, MIN_SEARCH);
+        assert!(w.min <= 46 && w.min + w.count > 54, "{w:?}");
+        // Clamped at zero and at the canvas.
+        assert_eq!(window_around((1.0, 30.0), 320).unwrap().min, 0);
+        let edge = window_around((280.0, 330.0), 320).unwrap();
+        assert_eq!(edge.min + edge.count - 1, 319);
+        // A range beyond the canvas has no window.
+        assert_eq!(window_around((400.0, 420.0), 320), None);
+    }
+
+    // -- tiled cameras -------------------------------------------------------
+
+    /// Two cameras that are tiles of one file, with their ROIs, match exactly
+    /// as the two files do: the calibration's pixels are the tile's.
+    #[test]
+    fn tiles_of_one_file_match_as_separate_files() {
+        let project =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e/fixtures/library/rig-demo");
+        let export: serde_json::Value = serde_json::from_reader(
+            std::fs::File::open(project.join("runs/run-001/export.json")).unwrap(),
+        )
+        .unwrap();
+        let (pa, pb) = (
+            project.join("images/cam0_view0.png"),
+            project.join("images/cam1_view0.png"),
+        );
+        let (a, b) = (
+            image::open(&pa).unwrap().to_luma8(),
+            image::open(&pb).unwrap().to_luma8(),
+        );
+        // One 2-tile frame: camera 1 to the right of camera 0, offset in
+        // both axes, on a textured background.
+        let (ra, rb) = (
+            PixelRect::new(5, 3, a.width(), a.height()),
+            PixelRect::new(a.width() + 13, 9, b.width(), b.height()),
+        );
+        let mut tiled = image::GrayImage::from_fn(rb.x + rb.w + 4, rb.y + rb.h + 6, |x, y| {
+            image::Luma([((x * 37 + y * 11) % 251) as u8])
+        });
+        image::imageops::replace(&mut tiled, &a, ra.x.into(), ra.y.into());
+        image::imageops::replace(&mut tiled, &b, rb.x.into(), rb.y.into());
+        let dir = tempfile::tempdir().unwrap();
+        let tiled_path = dir.path().join("frame.png");
+        tiled.save(&tiled_path).unwrap();
+
+        let params = DisparityParams {
+            block_size: 5,
+            semi_global: true,
+            downscale: 1,
+        };
+        let separate = compute(&export, sources(&pa, &pb), [0, 1], 0, &params).unwrap();
+        let from_tiles = compute(
+            &export,
+            [
+                StereoSource {
+                    path: &tiled_path,
+                    roi: Some(ra),
+                },
+                StereoSource {
+                    path: &tiled_path,
+                    roi: Some(rb),
+                },
+            ],
+            [0, 1],
+            0,
+            &params,
+        )
+        .unwrap();
+        assert!(separate.metrics.density > 0.05, "{:?}", separate.metrics);
+        assert_eq!(
+            (from_tiles.width, from_tiles.height),
+            (separate.width, separate.height)
+        );
+        let bits = |d: &[f32]| d.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&from_tiles.disparity), bits(&separate.disparity));
+
+        // A ROI outside the file is refused.
+        let outside = PixelRect::new(rb.x, rb.y, rb.w + 100, rb.h);
+        let err = compute(
+            &export,
+            [
+                StereoSource {
+                    path: &tiled_path,
+                    roi: Some(ra),
+                },
+                StereoSource {
+                    path: &tiled_path,
+                    roi: Some(outside),
+                },
+            ],
+            [0, 1],
+            0,
+            &params,
+        )
+        .unwrap_err();
+        assert!(err.contains("not inside"), "{err}");
+    }
+
     /// End-to-end: the actual command pipeline on the committed `data/stereo`
     /// rig must rectify, dense-match, and recover a coherent planar board.
     /// Skips gracefully if the committed dataset is absent.
@@ -426,7 +892,8 @@ mod tests {
             semi_global: true,
             downscale: 4,
         };
-        let res = compute(&export, &pa, &pb, 0, 1, 0, &params).expect("compute disparity");
+        let res =
+            compute(&export, sources(&pa, &pb), [0, 1], 0, &params).expect("compute disparity");
 
         let m = &res.metrics;
         assert!(m.density > 0.1, "density too low: {}", m.density);

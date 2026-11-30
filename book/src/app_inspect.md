@@ -57,7 +57,7 @@ Click a point in one camera's image and the corresponding epipolar line is drawn
 
 ## Depth
 
-Pick two cameras and a pose from a rig export and click compute. The app rectifies the pair ([Stereo from a Calibration](mvg_rectification.md)), runs block matching or semi-global matching ([Dense Stereo](mvg_dense.md)) and gives you rectified, disparity, overlay, depth and 3D point-cloud views. Toggle semi-global aggregation to fill in the low-texture regions that plain block matching leaves blank. It needs a stereo rig export (two cameras with extrinsics), the same gate as Epipolar.
+Pick two cameras and a pose from a rig export and click compute. The app rectifies the pair ([Stereo from a Calibration](mvg_rectification.md)), runs block matching or semi-global matching ([Dense Stereo](mvg_dense.md)) and gives you rectified, disparity, overlay, depth and 3D point-cloud views. Toggle semi-global aggregation to fill in the low-texture regions that plain block matching leaves blank. The disparity search spans the board at the chosen pose: the disparities of its calibrated features that both rectified images see, plus a margin. Cameras that are tiles of one image are matched from their own tiles. Below the views, the planarity RMS is the fit of one plane to the disparity map, and "inliers … % of valid" is the share of the matched pixels on that plane; a low share means the map holds more than one surface. It needs a stereo rig export (two cameras with extrinsics), the same gate as Epipolar.
 
 ## Walkthrough: Read a Run
 

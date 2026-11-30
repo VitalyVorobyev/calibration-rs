@@ -3,11 +3,12 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use vision_calibration::core::PixelRect;
 use vision_calibration::optim::ProjectionUncertainty;
 
 use crate::api::{Ctx, JobCx, StudioError};
 use crate::blobs::{BlobRef, BlobStore};
-use crate::disparity::{DisparityMetrics, DisparityParams};
+use crate::disparity::{DisparityMetrics, DisparityParams, StereoSource};
 use crate::epipolar::{self, EpipolarOverlay};
 use crate::images::ImageCache;
 use crate::planes;
@@ -126,6 +127,13 @@ pub struct DisparityArgs {
     pub run: RunRef,
     pub path_a: UserPath,
     pub path_b: UserPath,
+    /// The rectangle of `path_a` that is camera `cam_a`'s image, when the
+    /// cameras are tiles of one file; the whole file when absent.
+    #[serde(default)]
+    pub roi_a: Option<PixelRect>,
+    /// The same for `path_b` and camera `cam_b`.
+    #[serde(default)]
+    pub roi_b: Option<PixelRect>,
     pub cam_a: usize,
     pub cam_b: usize,
     pub pose: usize,
@@ -167,6 +175,7 @@ pub fn disparity(
     // and the calibration.
     let request = serde_json::json!({
         "images": [ImageCache::key(&path_a, "")?, ImageCache::key(&path_b, "")?],
+        "rois": [roi_key(args.roi_a), roi_key(args.roi_b)],
         "cam_a": args.cam_a,
         "cam_b": args.cam_b,
         "pose": args.pose,
@@ -191,10 +200,17 @@ pub fn disparity(
 
     let data = crate::disparity::compute(
         &run.export,
-        &path_a,
-        &path_b,
-        args.cam_a,
-        args.cam_b,
+        [
+            StereoSource {
+                path: &path_a,
+                roi: args.roi_a,
+            },
+            StereoSource {
+                path: &path_b,
+                roi: args.roi_b,
+            },
+        ],
+        [args.cam_a, args.cam_b],
         args.pose,
         &args.params,
     )
@@ -229,6 +245,13 @@ pub fn disparity(
         .map_err(|e| StudioError::internal(format!("serialize the disparity result: {e}")))?;
     ctx.blobs.put(id("result"), "application/json", memo);
     Ok(result)
+}
+
+/// A ROI as the request key spells it (`null` for the whole image).
+fn roi_key(roi: Option<PixelRect>) -> serde_json::Value {
+    roi.map_or(serde_json::Value::Null, |r| {
+        serde_json::json!([r.x, r.y, r.w, r.h])
+    })
 }
 
 #[cfg(test)]

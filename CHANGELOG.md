@@ -918,6 +918,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   camera's label gives its principal point, and the Scene says when an
   outline leaves the distortion out because the back end could not
   back-project the image border.
+- Calibration Studio's Depth view no longer splits a flat board into two
+  planes. The disparity search now spans the board's own disparities: its
+  calibrated features at the selected pose, where both rectified images see
+  them, plus a margin. It used to be set from the depth of the board origin,
+  and on a strongly slanted or off-centre board part of the board fell
+  outside it: those pixels matched at the edge of the search or on a
+  repeated marker one period away, a second plane. The status bar shows
+  the share of the valid pixels on the fitted plane as "inliers … % of
+  valid" next to the planarity RMS, which is computed over those inliers
+  alone.
+- Calibration Studio's Depth view matches cameras that are tiles of one
+  image (a manifest `roi_xywh`) from their own tiles. It used to apply the
+  tile's calibration to the whole frame.
 - The folder sniffer no longer drafts `by_index` pairing for cameras that
   each miss a different view: equal image counts paired the wrong images
   with no error. It now pairs by a generated `shared_filename_token` regex
