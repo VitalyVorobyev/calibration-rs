@@ -10,10 +10,13 @@ import { useSession } from "../session/session";
 export function AddRootButton({
   onAdded,
   hint,
+  variant = "primary",
 }: {
-  onAdded?: () => void;
+  /** Called with the root as the back end now names it. */
+  onAdded?: (root: string) => void;
   /** What adding a folder does, as the button's tooltip. */
   hint?: string;
+  variant?: "primary" | "secondary";
 }) {
   const editable = useSession(
     (s) => s.status.kind === "ready" && s.status.info.roots_editable,
@@ -26,16 +29,24 @@ export function AddRootButton({
     try {
       const path = await pickNativeFolder();
       if (path === null) return;
-      setInfo(await api.addRoot({ path }));
+      const status = useSession.getState().status;
+      const before = new Set(
+        status.kind === "ready" ? status.info.roots.map((r) => r.path) : [],
+      );
+      const info = await api.addRoot({ path });
+      setInfo(info);
       setError(null);
-      onAdded?.();
+      // The back end names the root canonically (symbolic links resolved);
+      // a folder already a root is that root.
+      const added = info.roots.find((r) => !before.has(r.path))?.path ?? path;
+      onAdded?.(added);
     } catch (e) {
       setError(String(e));
     }
   };
 
   const button = (
-    <Button variant="primary" size="sm" onClick={() => void add()}>
+    <Button variant={variant} size="sm" onClick={() => void add()}>
       <FolderPlus aria-hidden className="size-3.5" />
       Add folder…
     </Button>

@@ -3,10 +3,11 @@
 //! [`sniff_folder_report`] walks a dataset directory and reads its layout
 //! from the file and folder names alone: which images are which camera's,
 //! which are a second kind of frame (laser frames), how the images pair
-//! into views, and a robot-pose file's presence and format. Everything that
-//! needs domain knowledge (board geometry, target kind, frame convention,
-//! the topology when it is genuinely ambiguous) is left at a best-guess
-//! placeholder and its dotted field path is recorded in
+//! into views, and a robot-pose file's presence, format and (for a tabular
+//! file) the columns its header names. Everything that needs domain
+//! knowledge (board geometry, target kind, frame convention, the topology
+//! when it is genuinely ambiguous) is left at a best-guess placeholder and
+//! its dotted field path is recorded in
 //! [`DatasetSpec::unresolved`]. The runner refuses to proceed until that
 //! list is cleared, so placeholders are never trusted numerically; they
 //! exist only so the manifest deserializes and the schema-driven form has
@@ -35,6 +36,7 @@
 //! and the app's folder sniffing all call this function, so they share one
 //! inference.
 
+mod header;
 mod layout;
 mod pairing;
 mod pattern;
@@ -51,8 +53,9 @@ use crate::spec::{
     CameraSource, DatasetSpec, PoseConvention, ProblemKind, RobotPoseFormat, RobotPoseSource,
     RotationFormat, TargetSpec, TransformConvention, TranslationUnits,
 };
+use header::{MappedColumns, PoseHeader};
 use layout::{ImageFile, Layout, Reading};
-use pairing::{Pairing, PoseFacts};
+use pairing::{Pairing, PoseFacts, PoseIds};
 
 #[doc(hidden)]
 pub use pattern::natural_cmp;
@@ -205,14 +208,19 @@ pub fn sniff_folder_report(root: &Path) -> Result<SniffReport, SniffError> {
     let pose = detect_pose_file(root, &files.others);
     let facts = pose.as_ref().map(|p| PoseFacts {
         rows: p.count,
-        ids: matches!(
-            p.format,
-            RobotPoseFormat::Csv | RobotPoseFormat::Json | RobotPoseFormat::Jsonl
-        ),
+        ids: match &p.header {
+            PoseHeader::Fixed | PoseHeader::MatrixField { .. } => PoseIds::None,
+            PoseHeader::Unmapped(_) => PoseIds::Unmapped,
+            PoseHeader::Columns(MappedColumns { ids: None, .. }) => PoseIds::None,
+            PoseHeader::Columns(MappedColumns { ids: Some(ids), .. }) => PoseIds::Values(ids),
+        },
     });
 
     let layout = Layout::new(&files.images);
     let mut notes = Vec::new();
+    if let Some(p) = &pose {
+        notes.extend(header_note(p));
+    }
     if !layout.ignored.is_empty() {
         notes.push(format!(
             "left out {} image{} that fit no stream of two or more: {}",
@@ -374,39 +382,11 @@ fn draft(
         }
     };
 
-    // Assemble pose source + convention.
     let (robot_poses, pose_convention) = match pose {
         None => (None, None),
         Some(p) => {
-            let source = RobotPoseSource {
-                path: p.rel.clone(),
-                format: p.format,
-                columns: None,
-                matrix_field: None,
-            };
-            match p.format {
-                RobotPoseFormat::Rowmajor4x4 | RobotPoseFormat::Counted4x4 => {
-                    // The matrix formats fix the rotation format; the transform
-                    // direction and translation units are not inferable from
-                    // the numbers, so pre-fill the KUKA/UR defaults but flag
-                    // them for confirmation.
-                    unresolved.push("pose_convention.transform".to_string());
-                    unresolved.push("pose_convention.translation_units".to_string());
-                    let conv = PoseConvention {
-                        transform: TransformConvention::TBaseTcp,
-                        rotation_format: RotationFormat::Matrix4x4RowMajor,
-                        translation_units: TranslationUnits::M,
-                    };
-                    (Some(source), Some(conv))
-                }
-                RobotPoseFormat::Csv | RobotPoseFormat::Json | RobotPoseFormat::Jsonl => {
-                    // Tabular formats need a column mapping and a full
-                    // convention the sniffer cannot read off the structure.
-                    unresolved.push("robot_poses.columns".to_string());
-                    unresolved.push("pose_convention".to_string());
-                    (Some(source), None)
-                }
-            }
+            let (source, convention) = pose_draft(p, &mut unresolved);
+            (Some(source), convention)
         }
     };
 
@@ -444,6 +424,108 @@ fn draft(
         spec,
         summary,
         notes,
+    }
+}
+
+/// The pose source and convention drafted for the pose file `p`, its open
+/// fields pushed onto `unresolved`.
+///
+/// What the file's structure or header decides is set; what it only
+/// suggests is pre-filled and left open for a person to confirm: the
+/// transform direction always, the translation units always (guessed from
+/// the values' size), the rotation format unless it is a matrix or a
+/// quaternion named by its columns. A header that does not map leaves the
+/// columns and the whole convention open.
+fn pose_draft(
+    p: &PoseFile,
+    unresolved: &mut Vec<String>,
+) -> (RobotPoseSource, Option<PoseConvention>) {
+    let mut source = RobotPoseSource::new(p.rel.clone(), p.format);
+    let open = |unresolved: &mut Vec<String>, fields: &[&str]| {
+        unresolved.extend(fields.iter().map(|f| format!("pose_convention.{f}")));
+    };
+    let convention = match &p.header {
+        PoseHeader::Fixed => {
+            // The matrix formats fix the rotation format; the transform
+            // direction and the units are pre-filled with the KUKA/UR
+            // defaults for confirmation.
+            open(unresolved, &["transform", "translation_units"]);
+            Some(PoseConvention::new(
+                TransformConvention::TBaseTcp,
+                RotationFormat::Matrix4x4RowMajor,
+                TranslationUnits::M,
+            ))
+        }
+        PoseHeader::MatrixField { field, units } => {
+            source.matrix_field = Some(field.clone());
+            open(unresolved, &["transform", "translation_units"]);
+            Some(PoseConvention::new(
+                TransformConvention::TBaseTcp,
+                RotationFormat::Matrix4x4RowMajor,
+                *units,
+            ))
+        }
+        PoseHeader::Columns(mapped) => {
+            source.columns = Some(mapped.map.clone());
+            if mapped.decided {
+                open(unresolved, &["transform", "translation_units"]);
+            } else {
+                open(
+                    unresolved,
+                    &["transform", "rotation_format", "translation_units"],
+                );
+            }
+            Some(PoseConvention::new(
+                TransformConvention::TBaseTcp,
+                mapped.rotation,
+                mapped.units,
+            ))
+        }
+        PoseHeader::Unmapped(_) => {
+            unresolved.push("robot_poses.columns".to_string());
+            unresolved.push("pose_convention".to_string());
+            None
+        }
+    };
+    (source, convention)
+}
+
+/// What the pose file's header told the draft, for the person reviewing
+/// it.
+fn header_note(p: &PoseFile) -> Option<String> {
+    let path = rel_string(&p.rel);
+    match &p.header {
+        PoseHeader::Fixed => None,
+        PoseHeader::Unmapped(why) => Some(format!(
+            "robot_poses.columns: {path} {why}; map its columns by hand"
+        )),
+        PoseHeader::Columns(mapped) => Some(format!(
+            "robot_poses.columns: read from the header of {path}; pose_convention is \
+             pre-filled ({}, {}) for you to confirm",
+            rotation_words(mapped.rotation),
+            units_words(mapped.units)
+        )),
+        PoseHeader::MatrixField { field, units } => Some(format!(
+            "robot_poses.matrix_field: each pose of {path} is the 4×4 matrix under {field:?}; \
+             pose_convention is pre-filled ({}) for you to confirm",
+            units_words(*units)
+        )),
+    }
+}
+
+fn rotation_words(format: RotationFormat) -> &'static str {
+    match format {
+        RotationFormat::QuatXyzw | RotationFormat::QuatWxyz => "a quaternion",
+        RotationFormat::EulerZyxDeg => "Z-Y-X Euler angles in degrees",
+        RotationFormat::AxisAngleRad => "a rotation vector in radians",
+        _ => "the rotation as named",
+    }
+}
+
+fn units_words(units: TranslationUnits) -> &'static str {
+    match units {
+        TranslationUnits::Mm => "translations in millimetres, from their size",
+        _ => "translations in metres, from their size",
     }
 }
 
@@ -549,6 +631,8 @@ struct PoseFile {
     rel: PathBuf,
     format: RobotPoseFormat,
     count: usize,
+    /// What its header (a tabular file's) says.
+    header: PoseHeader,
 }
 
 /// Find and classify a robot-pose file among the non-image files. A file is
@@ -600,21 +684,35 @@ fn detect_pose_file(root: &Path, others: &[PathBuf]) -> Option<PoseFile> {
         // For rowmajor4x4 each non-empty line is one pose; for CSV the
         // header row is not a pose; for JSON count array elements when valid
         // JSON array.
-        let count = match format {
-            RobotPoseFormat::Rowmajor4x4 => nonempty.len(),
-            RobotPoseFormat::Counted4x4 => counted4x4_count(&contents).unwrap_or(0),
-            RobotPoseFormat::Csv => nonempty.len().saturating_sub(1),
+        let (count, header) = match format {
+            RobotPoseFormat::Rowmajor4x4 => (nonempty.len(), PoseHeader::Fixed),
+            RobotPoseFormat::Counted4x4 => {
+                (counted4x4_count(&contents).unwrap_or(0), PoseHeader::Fixed)
+            }
+            RobotPoseFormat::Csv => (
+                nonempty.len().saturating_sub(1),
+                header::read_csv(&contents),
+            ),
             RobotPoseFormat::Json => match serde_json::from_str::<serde_json::Value>(&contents) {
-                Ok(serde_json::Value::Array(arr)) => arr.len(),
+                Ok(serde_json::Value::Array(arr)) => (arr.len(), header::read_json(&arr)),
                 _ => continue,
             },
-            RobotPoseFormat::Jsonl => nonempty.len(),
+            RobotPoseFormat::Jsonl => {
+                // A line that is not JSON ends what is read; the runner
+                // names it when it reads the file.
+                let values: Vec<serde_json::Value> = nonempty
+                    .iter()
+                    .map_while(|line| serde_json::from_str(line).ok())
+                    .collect();
+                (nonempty.len(), header::read_json(&values))
+            }
         };
 
         return Some(PoseFile {
             rel: rel.clone(),
             format,
             count,
+            header,
         });
     }
 

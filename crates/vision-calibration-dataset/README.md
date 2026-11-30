@@ -13,8 +13,9 @@ You can write a manifest by hand, or generate a skeleton with `sniff_folder`
 crate).
 
 The sniffer reads the layout from the file and folder names by structure
-(cameras, frames of another kind, image globs, robot-pose file format,
-pairing), checking every pattern and pairing against the folder's listing.
+(cameras, frames of another kind, image globs, robot-pose file format and
+the columns its header names, pairing), checking every pattern and pairing
+against the folder's listing.
 Everything that needs domain knowledge (board geometry, target kind, frame
 convention) is left as a placeholder and listed under `_unresolved`; the
 runner refuses the manifest until that list is cleared. A folder that reads

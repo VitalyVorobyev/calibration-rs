@@ -95,6 +95,48 @@ describe("the form's tabs", () => {
   });
 });
 
+describe("the ring grid's coding", () => {
+  it("says what a plain board is and hides its one-value origin-dot switch", () => {
+    const ringgrid = {
+      ...chessboard,
+      target: {
+        kind: "ringgrid",
+        rows: 15,
+        long_row_cols: 14,
+        pitch_m: 0.008,
+        marker_outer_radius_m: 0.0048,
+        marker_inner_radius_m: 0.0032,
+        marker_ring_width_m: 0.001152,
+        coding: { plain: { origin_dots: true } },
+      },
+    } as unknown as DatasetSpec;
+    const fields = datasetUi("planar_intrinsics", 1, "target", "ringgrid").fields!;
+    expect(fields["target.coding"]?.enumLabels).toEqual({
+      coded: "Coded rings",
+      plain: "Plain + origin dots",
+    });
+    render(
+      <TooltipProvider>
+        <DatasetForm
+          schema={schema as unknown as JsonSchema}
+          detectorDefaults={null}
+          manifest={ringgrid}
+          baseline={ringgrid}
+          onChange={() => {}}
+          messages={[]}
+          views={null}
+          dataRoot="/d"
+          disabled={false}
+        />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Target" }));
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).getAllByText("Plain + origin dots").length).toBeGreaterThan(0);
+    expect(within(panel).queryByRole("switch", { name: /origin dots/i })).toBeNull();
+  });
+});
+
 describe("the Target tab as rendered", () => {
   it("reads rows, cols and the square size (in mm) on one row, before Measure blur", () => {
     render(

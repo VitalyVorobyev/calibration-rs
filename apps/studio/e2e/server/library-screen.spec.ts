@@ -142,6 +142,86 @@ test("creates a project from a folder of images through the five steps", async (
   expect(errors).toEqual([]);
 });
 
+test("drafts a robot pose file's columns from its header and asks only to confirm the convention", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const root = await libraryRoot(request);
+  await openLoggedIn(page);
+  await page.goto("/#/library");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+
+  // Two cameras' images named by time, and a KUKA pose file `id,x,y,z,a,b,c`.
+  await dialog.getByRole("button", { name: /A folder of images/ }).click();
+  // A server's folders are its own: the picker says so instead of adding one.
+  await expect(
+    page
+      .getByRole("dialog", { name: "Pick the folder of images" })
+      .getByText("The server reads only the folders it was started with."),
+  ).toBeVisible();
+  await pick(page, "Pick the folder of images", root, "robot-pair");
+  await expect(dialog.getByText("2 cameras, 4 to decide in the next step")).toBeVisible();
+  await dialog.getByRole("button", { name: "Next" }).click();
+
+  // The convention, pre-filled from the header and the values, confirmed
+  // one question at a time.
+  await expect(dialog.getByText("3 things the layout does not say")).toBeVisible();
+  await expect(dialog.getByText(/read from the header of poses\.csv/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
+  for (const question of [
+    "What does each robot pose row hold?",
+    "How is the robot rotation written?",
+    "In which units are the robot translations?",
+  ]) {
+    await dialog.getByRole("button", { name: `Confirm: ${question}` }).click();
+  }
+  await expect(dialog.getByRole("button", { name: "Next" })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Next" }).click();
+
+  // The target: a plain ring grid with its origin dots.
+  await dialog.getByRole("radio", { name: "Ring grid" }).click();
+  await dialog.getByRole("radio", { name: "Plain + origin dots" }).click();
+  await expect(dialog.getByRole("radio", { name: "Plain + origin dots" })).toBeChecked();
+  await expect(dialog.getByRole("switch", { name: /origin dots/i })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await dialog.getByRole("button", { name: /^(Next|Set later)$/ }).click();
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const made = await command(request, "open_project", { dir: `${root}/robot-pair` });
+  expect(made.status).toBe(200);
+  const dataset = (
+    made.body.spec as {
+      dataset: {
+        manifest: {
+          robot_poses: unknown;
+          pose_pairing: unknown;
+          pose_convention: unknown;
+          target: { kind: string; coding: unknown };
+          _unresolved?: string[];
+        };
+      };
+    }
+  ).dataset.manifest;
+  expect(dataset.robot_poses).toEqual({
+    path: "poses.csv",
+    format: "csv",
+    columns: { pose_id: "id", tx: "x", ty: "y", tz: "z", rotation: ["a", "b", "c"] },
+  });
+  expect(dataset.pose_pairing).toEqual({ kind: "by_index" });
+  expect(dataset.pose_convention).toEqual({
+    transform: "t_base_tcp",
+    rotation_format: "euler_zyx_deg",
+    translation_units: "mm",
+  });
+  expect(dataset.target.kind).toBe("ringgrid");
+  expect(dataset.target.coding).toEqual({ plain: { origin_dots: true } });
+  expect(dataset._unresolved).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
 test("refuses a project folder that already holds a project, keeping what was entered", async ({
   page,
   request,

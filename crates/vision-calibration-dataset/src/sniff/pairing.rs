@@ -7,6 +7,10 @@
 //! without ids forces it, or the token is not in the file names. A token in
 //! the file names is paired by a generated `shared_filename_token` regex.
 //! Anything else leaves `pose_pairing` open, with the reason.
+//!
+//! A pose file's mapped id column pairs views only when its ids are the
+//! view tokens: ids that number the rows (`1, 2, 3`) beside a time token in
+//! the file names pair by order, as a file without ids does.
 
 use std::collections::BTreeSet;
 
@@ -19,12 +23,23 @@ const GROUP: &str = "view";
 
 /// What a pose file tells the pairing rule.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct PoseFacts {
+pub(super) struct PoseFacts<'a> {
     /// Its pose count.
     pub(super) rows: usize,
-    /// Whether its format can carry a pose id (a tabular file can; a matrix
-    /// file cannot).
-    pub(super) ids: bool,
+    /// The pose ids it carries.
+    pub(super) ids: PoseIds<'a>,
+}
+
+/// The pose ids a pose file carries.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum PoseIds<'a> {
+    /// None: a matrix file, a matrix field, or columns mapped without an
+    /// id column.
+    None,
+    /// Perhaps: a tabular file whose columns are not mapped yet.
+    Unmapped,
+    /// The values of its mapped id column.
+    Values(&'a BTreeSet<String>),
 }
 
 /// The pairing a reading gets.
@@ -44,7 +59,7 @@ pub(super) fn choose(
     layout: &Layout<'_>,
     reading: &Reading,
     ids: &[String],
-    poses: Option<PoseFacts>,
+    poses: Option<PoseFacts<'_>>,
 ) -> Pairing {
     let cams = &reading.cameras;
     let laser = cams.iter().any(|c| c.laser.is_some());
@@ -82,11 +97,19 @@ pub(super) fn choose(
     let aligned = complete && lists.iter().all(|c| c.tokens() == first);
     let regex = shared_regex(layout, &lists);
     let index = lists.iter().all(|c| layout.single_view_axis(c));
-    let idless = poses.is_some_and(|p| !p.ids);
+    // Why the pose rows cannot pair by the view tokens, when they cannot.
+    let idless = poses.and_then(|p| match p.ids {
+        PoseIds::None => Some("the pose file has no id column to pair views by"),
+        PoseIds::Unmapped => None,
+        PoseIds::Values(ids) => (!lists
+            .iter()
+            .all(|c| c.tokens().iter().all(|t| ids.contains(t))))
+        .then_some("the pose file's ids are not the file names' view tokens"),
+    });
 
     if aligned {
         return match regex {
-            Some(regex) if !index && !idless => token_pairing(regex, poses),
+            Some(regex) if !index && idless.is_none() => token_pairing(regex, poses),
             _ => Pairing::Chosen(PosePairing::ByIndex, None),
         };
     }
@@ -96,9 +119,9 @@ pub(super) fn choose(
         missing_views(reading, ids, views)
     };
     match regex {
-        Some(_) if idless => Pairing::Open(format!(
-            "{why}, and the pose file has no id column to pair views by; by_index would pair \
-             the wrong images"
+        Some(_) if idless.is_some() => Pairing::Open(format!(
+            "{why}, and {}; by_index would pair the wrong images",
+            idless.unwrap_or_default()
         )),
         Some(regex) => token_pairing(regex, poses),
         None => Pairing::Open(format!(
@@ -108,11 +131,16 @@ pub(super) fn choose(
     }
 }
 
-fn token_pairing(regex: String, poses: Option<PoseFacts>) -> Pairing {
-    let note = poses.map(|_| {
-        "pose_pairing: the pose rows pair with the views by their pose_id column, which \
-         robot_poses.columns has to map"
-            .to_string()
+fn token_pairing(regex: String, poses: Option<PoseFacts<'_>>) -> Pairing {
+    let note = poses.map(|p| match p.ids {
+        PoseIds::Values(_) => {
+            "pose_pairing: the pose rows pair with the views by their pose_id column".to_string()
+        }
+        PoseIds::None | PoseIds::Unmapped => {
+            "pose_pairing: the pose rows pair with the views by their pose_id column, which \
+             robot_poses.columns has to map"
+                .to_string()
+        }
     });
     Pairing::Chosen(
         PosePairing::SharedFilenameToken {

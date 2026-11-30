@@ -13,12 +13,12 @@ import {
   chooseReading,
   dataFolder,
   isEditable,
+  layoutQuestions,
   openFields,
   previewSpec,
-  questionFor,
-  readingQuestion,
   valueAt,
 } from "./newProjectModel";
+import { FieldsQuestion } from "./FieldsQuestion";
 import { QuestionRow } from "./QuestionRow";
 import type { NewProjectApi } from "./useNewProject";
 
@@ -42,17 +42,7 @@ export function LayoutStep({ project }: { project: NewProjectApi }) {
   const editable = source !== null && isEditable(source);
 
   const questions = useMemo(
-    () =>
-      manifest
-        ? openFields(manifest)
-            .filter((p) => p !== "target")
-            .map((p) =>
-              // A folder that reads several ways: choose among the readings.
-              p === "cameras" && readings.length > 0
-                ? readingQuestion(readings)
-                : questionFor(p, manifest, schema),
-            )
-        : [],
+    () => (manifest ? layoutQuestions(manifest, readings, schema) : []),
     [manifest, readings, schema],
   );
   if (!manifest || folder === null) return null;
@@ -110,16 +100,28 @@ export function LayoutStep({ project }: { project: NewProjectApi }) {
               </Callout>
             )}
             <div className="flex flex-col gap-3">
-              {questions.map((q) => (
-                <QuestionRow
-                  key={q.path}
-                  question={q}
-                  value={q.path === "cameras" ? "" : valueAt(manifest, q.path)}
-                  dataRoot={folder}
-                  disabled={!editable}
-                  onAnswer={(v) => onAnswer(q.path, v)}
-                />
-              ))}
+              {questions.map((q) =>
+                q.control.kind === "fields" && schema ? (
+                  <FieldsQuestion
+                    key={q.path}
+                    question={q}
+                    manifest={manifest}
+                    schema={schema}
+                    disabled={!editable}
+                    onEdit={edit}
+                    onAnswer={(v) => onAnswer(q.path, v)}
+                  />
+                ) : (
+                  <QuestionRow
+                    key={q.path}
+                    question={q}
+                    value={q.path === "cameras" ? "" : valueAt(manifest, q.path)}
+                    dataRoot={folder}
+                    disabled={!editable}
+                    onAnswer={(v) => onAnswer(q.path, v)}
+                  />
+                ),
+              )}
             </div>
 
             {notes.length > 0 && (
