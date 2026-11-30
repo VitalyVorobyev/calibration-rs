@@ -1,5 +1,5 @@
 use super::*;
-use crate::spec::{ImagePattern, PosePairing};
+use crate::spec::{ImagePattern, PoseColumnMap, PosePairing};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Minimal self-cleaning temp directory (avoids a `tempfile` dep).
@@ -670,4 +670,331 @@ fn the_report_is_deterministic() {
     let a = serde_json::to_string(&report(&dir)).unwrap();
     let b = serde_json::to_string(&report(&dir)).unwrap();
     assert_eq!(a, b);
+}
+
+// ── A tabular pose file's header ────────────────────────────────────────────
+
+/// Two cameras with a date and time in their file names (`Cam1_<date>_<time>`)
+/// and a pose file `name` holding `contents`, one pose per view.
+fn rig_with_poses(tag: &str, views: usize, name: &str, contents: &str) -> SniffReport {
+    let dir = TempDir::new(tag);
+    for view in 0..views {
+        for cam in 1..=2 {
+            dir.touch(&format!("Cam{cam}_20250101_1200{view:02}.png"));
+        }
+    }
+    dir.write(name, contents);
+    report(&dir)
+}
+
+/// A CSV pose file of `views` rows under `header`, each row `row(i)`.
+fn csv(header: &str, views: usize, row: impl Fn(usize) -> String) -> String {
+    let mut text = format!("{header}\n");
+    for i in 0..views {
+        text.push_str(&row(i));
+        text.push('\n');
+    }
+    text
+}
+
+fn columns(spec: &DatasetSpec) -> &PoseColumnMap {
+    spec.robot_poses
+        .as_ref()
+        .and_then(|p| p.columns.as_ref())
+        .expect("columns mapped")
+}
+
+fn open(spec: &DatasetSpec, field: &str) -> bool {
+    spec.unresolved.iter().any(|u| u == field)
+}
+
+fn strings(names: &[&str]) -> Vec<String> {
+    names.iter().map(|s| s.to_string()).collect()
+}
+
+/// `spec` with its open fields confirmed as drafted and a real target.
+fn confirmed(spec: &DatasetSpec) -> DatasetSpec {
+    let mut spec = spec.clone();
+    spec.unresolved.clear();
+    spec.target = TargetSpec::Chessboard {
+        rows: 6,
+        cols: 9,
+        square_size_m: 0.025,
+        measure_blur: false,
+    };
+    spec
+}
+
+#[test]
+fn a_kuka_header_maps_and_prefills_the_convention_for_confirmation() {
+    // KUKA: translation in millimetres, A, B, C in degrees; the ids number
+    // the rows while the file names carry a date and a time.
+    let text = csv("id,x,y,z,a,b,c", 6, |i| {
+        format!(
+            "{},{}.5,-420.0,910.25,{},-2.5,178.0",
+            i + 1,
+            600 + i,
+            10 * i
+        )
+    });
+    let r = rig_with_poses("kuka", 6, "poses.csv", &text);
+    let spec = &r.spec;
+    let map = columns(spec);
+    assert_eq!(map.pose_id.as_deref(), Some("id"));
+    assert_eq!((&*map.tx, &*map.ty, &*map.tz), ("x", "y", "z"));
+    assert_eq!(map.rotation, strings(&["a", "b", "c"]));
+    let conv = spec.pose_convention.expect("pre-filled");
+    assert_eq!(conv.rotation_format, RotationFormat::EulerZyxDeg);
+    assert_eq!(conv.translation_units, TranslationUnits::Mm);
+    assert_eq!(conv.transform, TransformConvention::TBaseTcp);
+    // Each pre-fill is open; the mapping and the convention as a whole not.
+    for field in [
+        "pose_convention.transform",
+        "pose_convention.rotation_format",
+        "pose_convention.translation_units",
+    ] {
+        assert!(open(spec, field), "{field} open");
+    }
+    assert!(!open(spec, "robot_poses.columns"));
+    assert!(!open(spec, "pose_convention"));
+    // Row numbers are not the file names' tokens: the rows pair by order.
+    assert!(matches!(spec.pose_pairing, Some(PosePairing::ByIndex)));
+    assert_eq!(spec.topology, ProblemKind::RigHandeye);
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.starts_with("robot_poses.columns: read from")),
+        "{:?}",
+        r.notes
+    );
+    // Confirmed as pre-filled, the draft validates.
+    crate::validate(&confirmed(spec)).unwrap();
+}
+
+#[test]
+fn a_quaternion_header_decides_its_format_by_the_order_of_its_columns() {
+    // w first in the file: wxyz.
+    let text = csv("tx,ty,tz,qw,qx,qy,qz", 4, |i| {
+        format!("0.{i},0.2,0.3,1,0,0,0")
+    });
+    let spec = rig_with_poses("quatwxyz", 4, "robot_poses.csv", &text).spec;
+    assert_eq!(columns(&spec).rotation, strings(&["qw", "qx", "qy", "qz"]));
+    let conv = spec.pose_convention.unwrap();
+    assert_eq!(conv.rotation_format, RotationFormat::QuatWxyz);
+    assert_eq!(conv.translation_units, TranslationUnits::M);
+    assert!(!open(&spec, "pose_convention.rotation_format"));
+    assert!(open(&spec, "pose_convention.translation_units"));
+    assert!(open(&spec, "pose_convention.transform"));
+    // No id column: nothing to pair by but the order.
+    assert_eq!(columns(&spec).pose_id, None);
+    crate::validate(&confirmed(&spec)).unwrap();
+
+    // w after x, whatever the order of the others: xyzw, listed in order.
+    let text = csv("T_X,T_Y,T_Z,qz,qx,qw,qy", 4, |_| {
+        "1,2,3,0,0,1,0".to_string()
+    });
+    let spec = rig_with_poses("quatxyzw", 4, "robot_poses.csv", &text).spec;
+    let map = columns(&spec);
+    assert_eq!((&*map.tx, &*map.tz), ("T_X", "T_Z"));
+    assert_eq!(map.rotation, strings(&["qx", "qy", "qz", "qw"]));
+    assert_eq!(
+        spec.pose_convention.unwrap().rotation_format,
+        RotationFormat::QuatXyzw
+    );
+    assert!(!open(&spec, "pose_convention.rotation_format"));
+}
+
+#[test]
+fn a_rotation_vector_and_roll_pitch_yaw_are_suggestions() {
+    // UR: a rotation vector in radians, positions in metres.
+    let text = csv("frame,px,py,pz,rx,ry,rz", 4, |i| {
+        format!("{i},0.4,-0.1,0.3,0.1,2.9,0.0")
+    });
+    let spec = rig_with_poses("ur", 4, "poses.csv", &text).spec;
+    let map = columns(&spec);
+    assert_eq!(map.pose_id.as_deref(), Some("frame"));
+    assert_eq!(map.rotation, strings(&["rx", "ry", "rz"]));
+    let conv = spec.pose_convention.unwrap();
+    assert_eq!(conv.rotation_format, RotationFormat::AxisAngleRad);
+    assert_eq!(conv.translation_units, TranslationUnits::M);
+    assert!(open(&spec, "pose_convention.rotation_format"));
+
+    // Roll, pitch, yaw: listed yaw first for Z-Y-X, unit suffixes ignored.
+    let text = csv(
+        "Nr,pos_x [mm],pos_y [mm],pos_z [mm],roll(deg),pitch_deg,Yaw",
+        4,
+        |i| format!("{i},100,200,300,1,2,3"),
+    );
+    let spec = rig_with_poses("rpy", 4, "poses.csv", &text).spec;
+    let map = columns(&spec);
+    assert_eq!(map.pose_id.as_deref(), Some("Nr"));
+    assert_eq!(map.tx, "pos_x [mm]");
+    assert_eq!(map.rotation, strings(&["Yaw", "pitch_deg", "roll(deg)"]));
+    let conv = spec.pose_convention.unwrap();
+    assert_eq!(conv.rotation_format, RotationFormat::EulerZyxDeg);
+    assert_eq!(conv.translation_units, TranslationUnits::Mm);
+    assert!(open(&spec, "pose_convention.rotation_format"));
+}
+
+#[test]
+fn every_id_name_of_the_vocabulary_maps() {
+    for id in [
+        "id",
+        "pose_id",
+        "pose",
+        "index",
+        "idx",
+        "frame",
+        "frame_id",
+        "view",
+        "image",
+        "img",
+        "name",
+        "nr",
+        "no",
+        "n",
+        "ID",
+        " Pose_Id ",
+    ] {
+        let text = csv(&format!("{id},x,y,z,a,b,c"), 3, |i| {
+            format!("{i},1,2,3,0,0,0")
+        });
+        let spec = rig_with_poses("ids", 3, "poses.csv", &text).spec;
+        assert_eq!(columns(&spec).pose_id.as_deref(), Some(id.trim()), "{id}");
+    }
+}
+
+#[test]
+fn a_header_that_does_not_map_leaves_the_columns_and_convention_open() {
+    for header in [
+        // Unknown names.
+        "stamp,u,v,w,alpha,beta,gamma",
+        // Two translation sets.
+        "x,y,z,tx,ty,tz,a,b,c",
+        // Two rotation sets.
+        "x,y,z,a,b,c,rx,ry,rz",
+        // Two id columns.
+        "id,frame,x,y,z,a,b,c",
+        // No rotation.
+        "id,x,y,z",
+    ] {
+        let cells = vec!["1"; header.split(',').count()].join(",");
+        let text = csv(header, 3, |_| cells.clone());
+        let r = rig_with_poses("unmapped", 3, "poses.csv", &text);
+        let spec = &r.spec;
+        let poses = spec.robot_poses.as_ref().unwrap();
+        assert!(poses.columns.is_none(), "{header}");
+        assert!(spec.pose_convention.is_none(), "{header}");
+        assert!(open(spec, "robot_poses.columns"), "{header}");
+        assert!(open(spec, "pose_convention"), "{header}");
+        let named = format!(
+            "robot_poses.columns: poses.csv has the header {}",
+            header.replace(',', ", ")
+        );
+        assert!(
+            r.notes.iter().any(|n| n.starts_with(&named)),
+            "{header}: {:?}",
+            r.notes
+        );
+    }
+}
+
+#[test]
+fn a_text_column_is_not_a_translation() {
+    let text = csv("id,x,y,z,a,b,c", 3, |i| format!("{i},left,2,3,0,0,0"));
+    let spec = rig_with_poses("textcol", 3, "poses.csv", &text).spec;
+    assert!(open(&spec, "robot_poses.columns"));
+}
+
+#[test]
+fn json_rows_map_by_their_keys_and_a_matrix_key_is_the_matrix_field() {
+    // Keys of numbers map like a CSV header; the id may be a string.
+    let rows: Vec<String> = (0..4)
+        .map(|i| format!(r#"{{"view":"v{i}","x":1200.0,"y":0,"z":5,"qx":0,"qy":0,"qz":0,"qw":1}}"#))
+        .collect();
+    let json = format!("[{}]", rows.join(","));
+    let spec = rig_with_poses("jsoncols", 4, "poses.json", &json).spec;
+    let map = columns(&spec);
+    assert_eq!(map.pose_id.as_deref(), Some("view"));
+    assert_eq!(map.rotation.len(), 4);
+    let conv = spec.pose_convention.unwrap();
+    assert!(matches!(
+        conv.rotation_format,
+        RotationFormat::QuatWxyz | RotationFormat::QuatXyzw
+    ));
+    assert_eq!(conv.translation_units, TranslationUnits::Mm);
+    assert!(!open(&spec, "pose_convention.rotation_format"));
+
+    // The same rows one per line.
+    let spec = rig_with_poses("jsonlcols", 4, "poses.jsonl", &rows.join("\n")).spec;
+    assert_eq!(columns(&spec).pose_id.as_deref(), Some("view"));
+
+    // One key holding a 4×4 matrix (nested, or flat): the matrix field.
+    let nested = "[[1,0,0,0.4],[0,1,0,0.1],[0,0,1,0.3],[0,0,0,1]]";
+    let flat = "[1,0,0,400,0,1,0,100,0,0,1,300,0,0,0,1]";
+    for (matrix, units) in [(nested, TranslationUnits::M), (flat, TranslationUnits::Mm)] {
+        let rows: Vec<String> = (0..4)
+            .map(|i| format!(r#"{{"stamp":{i},"tcp2base":{matrix}}}"#))
+            .collect();
+        let json = format!("[{}]", rows.join(","));
+        let spec = rig_with_poses("jsonmatrix", 4, "poses.json", &json).spec;
+        let poses = spec.robot_poses.as_ref().unwrap();
+        assert_eq!(poses.matrix_field.as_deref(), Some("tcp2base"));
+        assert!(poses.columns.is_none());
+        let conv = spec.pose_convention.unwrap();
+        assert_eq!(conv.rotation_format, RotationFormat::Matrix4x4RowMajor);
+        assert_eq!(conv.translation_units, units);
+        assert!(open(&spec, "pose_convention.transform"));
+        assert!(open(&spec, "pose_convention.translation_units"));
+        assert!(!open(&spec, "pose_convention.rotation_format"));
+        assert!(!open(&spec, "robot_poses.columns"));
+        // A matrix field carries no id: the views pair by order.
+        assert!(matches!(spec.pose_pairing, Some(PosePairing::ByIndex)));
+        crate::validate(&confirmed(&spec)).unwrap();
+    }
+
+    // Two matrix keys: nothing to choose by.
+    let json = format!(r#"[{{"a2b":{flat},"b2a":{flat}}}]"#);
+    let spec = rig_with_poses("jsontwo", 1, "poses.json", &json).spec;
+    assert!(spec.robot_poses.as_ref().unwrap().matrix_field.is_none());
+    assert!(open(&spec, "pose_convention"));
+}
+
+#[test]
+fn ids_that_are_the_view_tokens_pair_by_them() {
+    // Camera 2 misses view 2: by order would pair the wrong images.
+    let dir = TempDir::new("idtokens");
+    for view in 0..5 {
+        dir.touch(&format!("Cam1_20250101_1200{view:02}.png"));
+        if view != 2 {
+            dir.touch(&format!("Cam2_20250101_1200{view:02}.png"));
+        }
+    }
+    let rows = |id: &dyn Fn(usize) -> String| {
+        csv("image,x,y,z,a,b,c", 5, |i| format!("{},1,2,3,0,0,0", id(i)))
+    };
+    // The date is the same in every name: the time alone is the view token.
+    dir.write("poses.csv", &rows(&|i| format!("1200{i:02}")));
+    let r = report(&dir);
+    assert!(token_regex(&r.spec).contains("(?P<view>"));
+    assert_eq!(columns(&r.spec).pose_id.as_deref(), Some("image"));
+    assert!(
+        r.notes.iter().any(
+            |n| n == "pose_pairing: the pose rows pair with the views by their pose_id column"
+        ),
+        "{:?}",
+        r.notes
+    );
+
+    // Ids that number the rows cannot pair the incomplete grid.
+    dir.write("poses.csv", &rows(&|i| format!("{}", i + 1)));
+    let r = report(&dir);
+    assert!(r.spec.pose_pairing.is_none());
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.contains("the pose file's ids are not the file names' view tokens")),
+        "{:?}",
+        r.notes
+    );
 }

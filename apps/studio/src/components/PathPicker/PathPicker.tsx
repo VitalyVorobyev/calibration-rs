@@ -1,11 +1,14 @@
 /** The shell's path picker: a dialog over the back end's folder listing
  * (`list_dir`), on the desktop and in the browser alike. It starts at the
  * root folders and never leaves them; what it offers depends on the pick
- * (`pickRules.ts`). Mounted once by the shell; `requestPath` opens it. */
+ * (`pickRules.ts`). On the desktop "Add folder…" adds a root and opens it;
+ * in the browser a line says the server's roots are fixed. Mounted once by
+ * the shell; `requestPath` opens it. */
 import { Button, Dialog, Empty, ErrorBox, Listbox } from "@vitavision/ui";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import type { DirEntry, DirListing, Show } from "../../api/generated/types";
+import { useSession } from "../../session/session";
 import { AddRootButton } from "../../shell/AddRootButton";
 import { usePathPicker } from "./pickerStore";
 import {
@@ -88,7 +91,17 @@ function PathPicker({
     };
   }, [reload]);
 
+  const rootsEditable = useSession(
+    (s) => s.status.kind === "ready" && s.status.info.roots_editable,
+  );
+  // A folder just added opens in the picker: choosing it is one click.
+  const added = (root: string) => {
+    setReload((n) => n + 1);
+    setDir(root);
+  };
+
   const entries = listing?.entries ?? [];
+  const noRoots = listing?.path === null && entries.length === 0;
   const chosen = entries.find((e) => e.path === selected) ?? null;
   const open = (entry: DirEntry) => {
     if (entry.kind === "dir") setDir(entry.path);
@@ -111,6 +124,16 @@ function PathPicker({
       className="w-[min(40rem,92vw)]"
       footer={
         <>
+          {/* Another folder: added on the desktop, fixed on a server. */}
+          <div className="mr-auto">
+            {rootsEditable ? (
+              !noRoots && <AddRootButton variant="secondary" onAdded={added} />
+            ) : (
+              <p className="text-[11px] text-fg-muted">
+                The server reads only the folders it was started with.
+              </p>
+            )}
+          </div>
           <Button variant="ghost" onClick={() => onAnswer(null)}>
             Cancel
           </Button>
@@ -145,8 +168,8 @@ function PathPicker({
         ))}
       </nav>
       {error && <ErrorBox className="mb-2">{error}</ErrorBox>}
-      {listing?.path === null && entries.length === 0 ? (
-        <Empty action={<AddRootButton onAdded={() => setReload((n) => n + 1)} />}>
+      {noRoots ? (
+        <Empty action={<AddRootButton onAdded={added} />}>
           No folders yet: Calibration Studio reads only the folders you add.
         </Empty>
       ) : (

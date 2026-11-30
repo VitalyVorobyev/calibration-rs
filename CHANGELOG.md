@@ -578,6 +578,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Calibration Studio's version is the library's, from this release on.
+- The folder sniffer reads a tabular pose file's header. A CSV header or
+  the keys of a JSON file's rows that name a translation (`x, y, z`,
+  `tx, ty, tz`, …), a rotation (KUKA's `a, b, c`, a quaternion
+  `qw, qx, qy, qz`, UR's `rx, ry, rz`, or `roll, pitch, yaw`) and optionally
+  a pose id (`id`, `frame`, `image`, …) are drafted as `robot_poses.columns`,
+  with a unit suffix such as `x [mm]` ignored, and `pose_convention` is
+  pre-filled: the rotation format the names suggest, `t_base_tcp`, and
+  millimetres when a translation exceeds 10 (else metres). Each pre-fill
+  stays in `_unresolved` as its own field (`pose_convention.transform`,
+  `pose_convention.translation_units`, and `pose_convention.rotation_format`
+  unless the columns are a quaternion's) for a person to confirm. A JSON
+  file whose rows hold one 4×4 matrix under one key gets it as
+  `matrix_field`. A pose-id column pairs views only when its ids are the
+  file names' view tokens: ids that number the rows beside a time stamp in
+  the file names pair by order (`by_index`) instead of a filename token the
+  ids would never match. A header that maps to nothing leaves
+  `robot_poses.columns` and `pose_convention` open as before, with a note
+  naming it.
+- Calibration Studio's new-project dialog answers every open field of a
+  drafted manifest in the dialog: a field that is a structure (the pose
+  columns, the whole pose convention, the pairing) is a small form of its
+  own with a Confirm, a pre-filled choice is confirmed with one click, and
+  the rotation formats and transform directions say what they mean. The
+  path picker offers "Add folder…" on the desktop wherever it is open (the
+  new folder opens in it), and says in the browser that the server reads
+  only the folders it was started with. The ring-grid target's coding reads
+  "Coded rings" or "Plain + origin dots", and the plain board's origin-dot
+  switch, which has one supported value, is no longer shown.
 - The folder sniffer (`sniff_folder`, `vcal init`, `vcal project init`, the
   app's new-project dialog) reads a layout by its structure instead of one
   camera per folder: a folder per capture holding one file per camera

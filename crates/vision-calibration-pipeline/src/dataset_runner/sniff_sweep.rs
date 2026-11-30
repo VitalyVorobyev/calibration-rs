@@ -20,7 +20,9 @@
 //! fewer than three); a view token that is an index, a zero-padded index, a
 //! time of one day or of two days (a date and a time field); views missing
 //! from some cameras or not; a second stream of laser frames beside every
-//! target image or not; a row-major pose file of one pose per view or not.
+//! target image or not; a pose file of one pose per view or not: row-major
+//! matrices, or a CSV `id,x,y,z,a,b,c` whose ids number the rows or are the
+//! view tokens (rotated over the layouts with poses).
 //!
 //! The criterion: the draft is the truth, or it holds `cameras` in its
 //! `_unresolved` and the truth is the draft or one of the alternatives. A
@@ -71,6 +73,20 @@ const TOKENS: [Token; 4] = [Token::Index, Token::Padded, Token::Time, Token::Two
 
 const NAMES: [&str; 6] = ["left", "right", "top", "bottom", "front", "back"];
 
+/// The pose file of a layout with poses.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PoseFile {
+    /// Headerless row-major 4×4 matrices, one per line.
+    Matrix,
+    /// A CSV `id,x,y,z,a,b,c` (KUKA: millimetres, degrees) whose ids
+    /// number the rows.
+    CsvRows,
+    /// The same CSV whose ids are the view tokens of the file names.
+    CsvTokens,
+}
+
+const POSE_FILES: [PoseFile; 3] = [PoseFile::Matrix, PoseFile::CsvRows, PoseFile::CsvTokens];
+
 #[derive(Debug, Clone, Copy)]
 struct Case {
     family: Family,
@@ -80,6 +96,8 @@ struct Case {
     gaps: bool,
     laser: bool,
     poses: bool,
+    /// The pose file's kind, when `poses`.
+    pose_file: PoseFile,
 }
 
 /// The truth of a layout: per camera, the target image and laser frame of
@@ -96,6 +114,16 @@ fn token_text(token: Token, view: usize, views: usize) -> String {
         Token::Padded => format!("{:04}", view + 1),
         Token::Time => format!("20250101_{time}"),
         Token::TwoDays => format!("2025010{}_{time}", 1 + usize::from(2 * view >= views)),
+    }
+}
+
+/// The view token the file names carry for view `view`, as a pairing regex
+/// captures it: the time alone when the date is the same in every name.
+fn view_token(token: Token, view: usize, views: usize) -> String {
+    let text = token_text(token, view, views);
+    match token {
+        Token::Time => text.rsplit('_').next().unwrap_or(&text).to_string(),
+        Token::Index | Token::Padded | Token::TwoDays => text,
     }
 }
 
@@ -186,10 +214,26 @@ fn build(case: &Case, seed: u64, root: &Path) -> Truth {
     }
     if case.poses {
         // Row `j` is view `j`'s pose: a translation of `j` metres.
-        let rows: String = (0..case.views)
-            .map(|j| format!("1 0 0 {j}\t0 1 0 0\t0 0 1 0\t0 0 0 1\n"))
-            .collect();
-        std::fs::write(root.join("robot_poses.txt"), rows).unwrap();
+        match case.pose_file {
+            PoseFile::Matrix => {
+                let rows: String = (0..case.views)
+                    .map(|j| format!("1 0 0 {j}\t0 1 0 0\t0 0 1 0\t0 0 0 1\n"))
+                    .collect();
+                std::fs::write(root.join("robot_poses.txt"), rows).unwrap();
+            }
+            PoseFile::CsvRows | PoseFile::CsvTokens => {
+                let mut text = String::from("id,x,y,z,a,b,c\n");
+                for j in 0..case.views {
+                    let id = if case.pose_file == PoseFile::CsvRows {
+                        format!("{}", j + 1)
+                    } else {
+                        view_token(case.token, j, case.views)
+                    };
+                    text.push_str(&format!("{id},{},0,500,10,-5,170\n", 1000 * j));
+                }
+                std::fs::write(root.join("poses.csv"), text).unwrap();
+            }
+        }
     }
     Truth { cameras }
 }
@@ -260,6 +304,23 @@ fn check(spec: &DatasetSpec, truth: &Truth, case: &Case, root: &Path) -> Result<
     }
     if !open("topology") && spec.topology != truth_topology(case) {
         return Err(format!("topology {:?}", spec.topology));
+    }
+    if case.poses {
+        // The pose file reads with the drafted columns and the pre-filled
+        // convention, each pose as the translation it was written with.
+        if case.pose_file != PoseFile::Matrix && open("robot_poses.columns") {
+            return Err("the pose file's header was not read".to_string());
+        }
+        let (Some(source), Some(convention)) = (&spec.robot_poses, &spec.pose_convention) else {
+            return Err("no pose source or convention drafted".to_string());
+        };
+        let poses =
+            super::poses::load_robot_poses(source, convention, root).map_err(|e| e.to_string())?;
+        for (j, pose) in poses.iter().enumerate() {
+            if (pose.base_se3_gripper.translation.vector.x - j as f64).abs() > 1e-9 {
+                return Err(format!("pose {j} reads as another translation"));
+            }
+        }
     }
     if spec.pose_pairing.is_none() {
         let needed = case.cams > 1 || case.poses || case.laser;
@@ -384,6 +445,8 @@ fn cases() -> Vec<Case> {
                                 gaps,
                                 laser,
                                 poses,
+                                // Rotated across the layouts the same way.
+                                pose_file: POSE_FILES[(k / 4 + k / 12) % POSE_FILES.len()],
                             });
                             k += 1;
                         }
@@ -398,14 +461,19 @@ fn cases() -> Vec<Case> {
 #[test]
 fn the_sniffer_is_never_confidently_wrong_over_the_layout_sweep() {
     let cases = cases();
-    // Per (laser frames, poses): layouts, read right, ambiguous.
-    let mut tally: BTreeMap<(bool, bool), [usize; 3]> = BTreeMap::new();
+    // Per (laser frames, pose file): layouts, read right, ambiguous.
+    let mut tally: BTreeMap<(bool, String), [usize; 3]> = BTreeMap::new();
     let mut wrong = Vec::new();
     for (i, case) in cases.iter().enumerate() {
         let dir = tempfile::tempdir().unwrap();
         let truth = build(case, i as u64, dir.path());
         let report = sniff_folder_report(dir.path()).unwrap();
-        let counts = tally.entry((case.laser, case.poses)).or_default();
+        let poses = if case.poses {
+            format!("{:?}", case.pose_file)
+        } else {
+            "none".to_string()
+        };
+        let counts = tally.entry((case.laser, poses)).or_default();
         counts[0] += 1;
         match judge(&report, &truth, case, dir.path()) {
             Outcome::Right => counts[1] += 1,

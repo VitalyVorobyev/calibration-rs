@@ -65,7 +65,10 @@ export type QuestionControl =
   | { kind: "choice"; options: { value: string; label: string; note?: string }[] }
   | { kind: "text" }
   | { kind: "number" }
-  /** Answered in the Target step or the full Dataset form. */
+  /** A structure (the pose columns, a whole convention, the pairing),
+   * answered by a small form of its own in the dialog. */
+  | { kind: "fields" }
+  /** Answered in another step (the target, in the Target step). */
   | { kind: "form"; where: string };
 
 export interface Question {
@@ -83,6 +86,8 @@ const QUESTIONS: Record<string, string> = {
   robot_poses: "Which file holds the robot poses?",
   "robot_poses.path": "Which file holds the robot poses?",
   "robot_poses.format": "In which format are the robot poses stored?",
+  "robot_poses.columns": "Which columns of the pose file hold the pose?",
+  pose_convention: "How are the robot poses written?",
   "pose_convention.transform": "What does each robot pose row hold?",
   "pose_convention.translation_units": "In which units are the robot translations?",
   "pose_convention.rotation_format": "How is the robot rotation written?",
@@ -97,6 +102,14 @@ const OPTION_NOTES: Record<string, string> = {
   t_tcp_world: "the world's pose in the tool frame",
   m: "metres",
   mm: "millimetres",
+  quat_xyzw: "a quaternion, its columns x, y, z, w",
+  quat_wxyz: "a quaternion, its columns w, x, y, z",
+  euler_xyz_deg: "X-Y-Z Euler angles in degrees",
+  euler_xyz_rad: "X-Y-Z Euler angles in radians",
+  euler_zyx_deg: "Z-Y-X Euler angles in degrees (KUKA A, B, C)",
+  euler_zyx_rad: "Z-Y-X Euler angles in radians",
+  axis_angle_rad: "rotation vector in radians (UR)",
+  matrix4x4_row_major: "a 4×4 matrix, row by row",
 };
 
 /** The question for the open field `path` of the draft `spec`, with the
@@ -133,7 +146,24 @@ export function questionFor(
   if (node?.type === "string" || path.endsWith("path")) {
     return { path, text, control: { kind: "text" } };
   }
-  return { path, text, control: { kind: "form", where: "the full dataset form" } };
+  return { path, text, control: { kind: "fields" } };
+}
+
+/** The questions the Layout step asks of the draft `spec`: every open field
+ * but the target (the next step's), `cameras` as a choice of the readings
+ * when the folder reads several ways. */
+export function layoutQuestions(
+  spec: DatasetSpec,
+  readings: SniffReading[],
+  schema: JsonSchema | undefined,
+): Question[] {
+  return openFields(spec)
+    .filter((p) => p !== "target")
+    .map((p) =>
+      p === "cameras" && readings.length > 0
+        ? readingQuestion(readings)
+        : questionFor(p, spec, schema),
+    );
 }
 
 /** One way the sniffer read a folder: the draft or one of its

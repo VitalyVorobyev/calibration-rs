@@ -90,14 +90,17 @@ describe("questions", () => {
     });
   });
 
-  it("sends the target to its own step and an unknown field to the full form", () => {
+  it("sends the target to its own step and asks a structure as fields of its own", () => {
     expect(questionFor("target", sniffed, SCHEMA).control).toEqual({
       kind: "form",
       where: "the Target step",
     });
+    expect(questionFor("pose_convention", sniffed, SCHEMA).control).toEqual({
+      kind: "fields",
+    });
     const odd = questionFor("something.else", sniffed, SCHEMA);
     expect(odd.text).toBe("Set something.else");
-    expect(odd.control.kind).toBe("form");
+    expect(odd.control.kind).toBe("fields");
   });
 });
 

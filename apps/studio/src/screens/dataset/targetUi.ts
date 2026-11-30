@@ -126,7 +126,15 @@ export function targetFields(kind: string): Record<string, FieldUi> {
       label: "Centre",
       enumLabels: { ellipse: "Ellipse", photometric: "Photometric" },
     },
-    "target.coding": { enumLabels: { coded: "Coded", plain: "Plain" } },
+    "target.coding": {
+      enumLabels: { coded: "Coded rings", plain: "Plain + origin dots" },
+      hint: "Coded rings each carry a code that names their place on the board. A plain board's rings carry none: three filled origin dots near its centre fix its axes, and a view needs all three.",
+      seeds: { plain: { plain: { origin_dots: true } } },
+    },
+    // A plain board without its origin dots is refused before detection:
+    // the one supported value stays in the manifest, unshown.
+    "target.coding.plain": { frame: false },
+    "target.coding.plain.origin_dots": { hidden: true },
     "target.lattice": { enumLabels: { hex: "Hexagonal", rect: "Rectangular" } },
   };
 }
