@@ -303,7 +303,9 @@ The package rule is AGENTS.md §12. What is the app's own:
 - Density: toolbars and settings are compact. Toolbars (`components/ViewerToolbar.tsx`)
   use icon buttons and icon toggle groups (`IconButton`, `LayerToggles`) named by
   their tooltips, a `ToolbarSelect` for a choice with many values, and no caption
-  text beside a control; a label that needs words is a tooltip. Prose hints go into
+  text beside a control; a label that needs words is a tooltip. A camera is
+  chosen with `components/CameraPicker` (one click per camera up to six, the
+  other side's camera of a pair swaps the two), never a dropdown of its own. Prose hints go into
   `InfoHint`s and tooltips, never into a permanent line under a field. A settings
   form puts its labels at the side (`labelPlacement="side"`), two columns when it
   has the room; the Calibrate sheet (`screens/calibrate/sheet.ts`) is the model.
@@ -330,8 +332,12 @@ The package rule is AGENTS.md §12. What is the app's own:
 - The 3D scene (`workspaces/Viewer3DWorkspace/`) takes its primitives from
   `@vitavision/three(-react)`; the packages do no camera math, so
   `useBorderRays` back-projects the image border through `undistort_points`
-  (a distorted field of view bows; pinhole `K⁻¹` without a back end). Board
-  and fan outlines are not pickable; frustums pick through a padded hull.
+  (a distorted field of view bows; pinhole `K⁻¹` without a back end, and the
+  Scene says so when the back end refuses). The border is the camera's image
+  size as the run's record states it, else its region of interest
+  (`cameraImageSizes.ts`); a camera with neither is its axes, never a guessed
+  size. Board and fan outlines are not pickable; frustums pick through a
+  padded hull.
 
 ## The server (`calibration-studio-server`)
 

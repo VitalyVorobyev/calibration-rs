@@ -1,13 +1,11 @@
-import { NumberInput } from "@vitavision/ui";
+import { Checkbox, NumberInput } from "@vitavision/ui";
 import { Blend, Image as ImageIcon, MoveUpRight, Waves } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   LayerToggles,
   ToolbarGroup,
-  ToolbarSelect,
   type LayerToggle,
 } from "../../../components/ViewerToolbar";
-import { SEQUENTIAL_CHOICES, type ColormapChoice } from "./viewerModel";
 
 /** One switch of the layers group: whether it is on, and why it is off the
  * table when it cannot be. */
@@ -21,25 +19,20 @@ export interface LayerSwitch {
   label?: string;
 }
 
-/** The viewer's own toolbar groups, after the tab's: the colour map, the
- * range (automatic or a fixed top, so two maps share a scale) and the layers
- * a map offers. A signed quantity has the diverging map only. */
+/** The viewer's own toolbar groups, after the tab's: the range (automatic,
+ * or a fixed top so two maps share a scale) and the layers a map offers.
+ * The colour map is not a choice: it follows the quantity and the image. */
 export function MapControls({
-  signed,
-  colormap,
-  onColormap,
   fixedMax,
   autoTop,
   onFixed,
   unit,
   layers,
 }: {
-  signed: boolean;
-  colormap: ColormapChoice;
-  onColormap: (choice: ColormapChoice) => void;
   /** The fixed top of the range, `null` for automatic. */
   fixedMax: number | null;
-  /** The top the automatic range has now, where a fixed one starts. */
+  /** The top the automatic range has now: shown while it is automatic, and
+   * where a fixed one starts. */
   autoTop: number;
   onFixed: (max: number | null) => void;
   unit: string;
@@ -65,44 +58,27 @@ export function MapControls({
     };
   return (
     <>
-      <ToolbarGroup label="Colours">
-        <ToolbarSelect
-          label="Colour map"
-          value={signed ? "blueOrange" : colormap}
-          onValueChange={(v) => onColormap((v || "auto") as ColormapChoice)}
-          disabled={signed}
-          options={
-            signed
-              ? [{ value: "blueOrange", label: "Blue–orange (signed)" }]
-              : SEQUENTIAL_CHOICES.map((c) => ({
-                  value: c,
-                  label: c === "auto" ? "Automatic" : c,
-                }))
-          }
-          className="h-7 w-36 text-xs"
+      <ToolbarGroup
+        label="Top of the colour range: automatic, or a fixed value so two maps share a scale"
+        tip
+      >
+        <Checkbox
+          checked={fixedMax === null}
+          onCheckedChange={(auto) => onFixed(auto ? null : autoTop)}
+          label={<span className="text-xs">Auto</span>}
+          className="items-center gap-1.5 [&>span:first-child]:mt-0"
         />
-      </ToolbarGroup>
-      <ToolbarGroup label="Range">
-        <ToolbarSelect
-          label="Range"
-          value={fixedMax === null ? "auto" : "fixed"}
-          onValueChange={(v) => onFixed(v === "fixed" ? autoTop : null)}
-          options={[
-            { value: "auto", label: "Auto range" },
-            { value: "fixed", label: "Fixed top" },
-          ]}
-          className="h-7 w-28 text-xs"
-        />
-        {fixedMax !== null && (
+        <span className="w-24">
           <NumberInput
             aria-label="Top of the range"
-            value={fixedMax}
+            value={fixedMax ?? autoTop}
             min={0}
             unit={unit}
+            disabled={fixedMax === null}
             onValueChange={(max) => max > 0 && onFixed(max)}
-            className="h-7 w-24 text-xs"
+            className="h-7 text-xs"
           />
-        )}
+        </span>
       </ToolbarGroup>
       <LayerToggles
         label="Layers"

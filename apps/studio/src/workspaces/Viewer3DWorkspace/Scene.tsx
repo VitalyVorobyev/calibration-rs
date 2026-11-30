@@ -7,6 +7,7 @@ import { useStore } from "../../store";
 import type { AnyExport, Iso3Wire, LaserPlaneWire, CameraWire } from "../../store/types";
 import type { TargetFeatureResidual } from "../../types";
 import { CameraFrustum } from "./CameraFrustum";
+import type { ImageSize } from "./cameraImageSizes";
 import { laserFanPose } from "./laserFanPose";
 import { LaserPlane } from "./LaserPlane";
 import { LaserTargetCuts } from "./LaserTargetCuts";
@@ -18,16 +19,13 @@ interface SceneProps {
   showAllPoses: boolean;
   /** Render `laser_planes_rig` as bounded translucent quads. */
   showLaserPlanes: boolean;
-  /** Per-camera image dimensions (pixels). Built from the manifest's
-   * ROI metadata in the workspace; falls back to a sensible default
-   * when a camera has no manifest entry. The frustum aspect ratio
-   * comes from these — using the same value for every camera skews the
-   * field of view on tiled rigs (e.g. the puzzle 130×130 6×720×540). */
-  cameraDimensions: Map<number, { width: number; height: number }>;
-  /** Last-resort fallback when a camera index has no manifest entry. */
-  fallbackImage: { width: number; height: number };
+  /** Each camera's image size in pixels (`cameraImageSizes`): the border
+   * its frustum outlines. A camera without one is drawn as its axes. */
+  cameraDimensions: Map<number, ImageSize>;
   /** Where the active camera's DOM label goes (see `CameraFrustum`). */
   labelPortal: RefObject<HTMLElement | null>;
+  /** Hears, per camera, why its outline leaves the distortion out. */
+  onOutlineError?: ((camera: number, message: string | null) => void) | undefined;
 }
 
 // Stable fallbacks for the optional export arrays. `data.cam_se3_rig ?? []`
@@ -46,8 +44,8 @@ export function Scene({
   showAllPoses,
   showLaserPlanes,
   cameraDimensions,
-  fallbackImage,
   labelPortal,
+  onOutlineError,
 }: SceneProps) {
   // Tokens via `@vitavision/three-react`; index.css aliases its token
   // names onto this app's palette.
@@ -135,21 +133,20 @@ export function Scene({
         .map(({ camera, id }) => {
           const pose = camSe3Rig[id];
           if (!pose) return null;
-          const dims = cameraDimensions.get(id) ?? fallbackImage;
           return (
             <CameraFrustum
               key={`cam-${id}`}
               cameraIndex={id}
               camera={camera}
               camSe3Rig={pose}
-              imageWidth={dims.width}
-              imageHeight={dims.height}
+              image={cameraDimensions.get(id) ?? null}
               farDepth={scale.frustumDepth}
               color={id === cameraA ? colors.signal : colors.muted}
               active={id === cameraA}
               onSelect={() => setCamera(id, "A")}
               label={`cam ${id}`}
               labelPortal={labelPortal}
+              onOutlineError={onOutlineError}
             />
           );
         })}

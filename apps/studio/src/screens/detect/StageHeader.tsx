@@ -1,10 +1,10 @@
-import { Badge, IconButton, SegmentedControl, Select } from "@vitavision/ui";
+import { Badge, IconButton } from "@vitavision/ui";
 import { Eye, EyeOff, Image, ImageOff } from "lucide-react";
 import type { DetectionDetail } from "../../api/generated/types";
+import { cameraLabel } from "../../components/cameraChoices";
+import { CameraPicker } from "../../components/CameraPicker";
 import type { Cell } from "./cell";
 import { outcomeSentence } from "./detectModel";
-
-const SEGMENTED_MAX = 4;
 
 /** Above the stage, two lines: which camera's image of the view this is
  * (stepped with `,` and `.`) beside the two exclusion gestures, the image
@@ -33,28 +33,17 @@ export function StageHeader({
   onToggleView: () => void;
   readOnly: boolean;
 }) {
-  const options = cameras.map((id, i) => ({ value: String(i), label: id }));
+  const choices = cameras.map((id, i) => ({ id: String(i), label: cameraLabel(id, i) }));
   return (
     <header className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        {cameras.length > 1 &&
-          (cameras.length <= SEGMENTED_MAX ? (
-            <SegmentedControl
-              aria-label="Camera"
-              value={cell ? String(cell.camera) : ""}
-              options={options}
-              onValueChange={(v) => v !== "" && onCamera(Number(v))}
-            />
-          ) : (
-            <Select
-              aria-label="Camera"
-              className="w-32"
-              value={cell ? String(cell.camera) : ""}
-              options={options}
-              placeholder="Camera"
-              onValueChange={(v) => onCamera(Number(v))}
-            />
-          ))}
+        {cameras.length > 1 && (
+          <CameraPicker
+            cameras={choices}
+            value={cell ? String(cell.camera) : ""}
+            onChange={(id) => onCamera(Number(id))}
+          />
+        )}
         {cell && cell.image && (
           <span className="ml-auto flex items-center gap-1.5">
             <IconButton

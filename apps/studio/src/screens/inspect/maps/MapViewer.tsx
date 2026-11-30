@@ -2,8 +2,7 @@
  * a zoomable stage over the camera's image extent with the heatmap, its
  * iso-lines and arrows and an optional image under it; a vertical legend
  * with the unit, its clipping and its marked limit; the reading under the
- * pointer; and the toolbar that sets the colour map, the range and the
- * layers. What each map says of itself comes in as props; nothing here
+ * pointer; and the toolbar that sets the range and the layers. What each map says of itself comes in as props; nothing here
  * knows which map it draws. */
 import { ColormapLegend, colormapRgb } from "@vitavision/charts";
 import { InfoHint } from "@vitavision/ui";
@@ -39,13 +38,13 @@ import {
   unitLabel,
 } from "./mapModel";
 import {
+  automaticTop,
   chosenDomain,
-  effectiveColormap,
+  colormapFor,
   heatOpacity,
   isoStep,
   legendClipped,
   legendMarkers,
-  type ColormapChoice,
   type MapKind,
 } from "./viewerModel";
 
@@ -127,7 +126,6 @@ export function MapViewer({
 
   const [view, setView] = useState<StageView | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null);
-  const [colormapChoice, setColormapChoice] = useState<ColormapChoice>("auto");
   // The person's top value for a channel; another channel is automatic again.
   const [fixed, setFixed] = useState<{ channel: string; max: number } | null>(null);
   const [isoOn, setIsoOn] = useState(true);
@@ -142,7 +140,7 @@ export function MapViewer({
   const fixedMax = fixed?.channel === quantity.channel ? fixed.max : null;
   const domain = chosenDomain(quantity.kind, auto, fixedMax);
   const showImage = imageOn && !!underlay?.url;
-  const map = effectiveColormap(quantity.kind, colormapChoice, showImage);
+  const map = colormapFor(quantity.kind, showImage);
   const colormap = useMemo(() => (t: number) => colormapRgb(map, t), [map]);
 
   const maskName = mask?.channel;
@@ -216,11 +214,8 @@ export function MapViewer({
       <ViewerToolbar label="Map display">
         {controls}
         <MapControls
-          signed={signed}
-          colormap={colormapChoice}
-          onColormap={setColormapChoice}
           fixedMax={fixedMax}
-          autoTop={domain[1]}
+          autoTop={automaticTop(quantity.kind, auto)}
           onFixed={(max) =>
             setFixed(max === null ? null : { channel: quantity.channel, max })
           }
