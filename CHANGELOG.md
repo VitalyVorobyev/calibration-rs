@@ -961,6 +961,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The documentation site has a landing page that leads to the book, the API
+  reference and the desktop app's installers. The book moved to
+  `https://vitalyvorobyev.github.io/calibration-rs/book/`; each of its old
+  addresses forwards to the page's new one, so existing links keep working.
 - The book has a new chapter, "Writing a Dataset Manifest": from a folder of
   images to a working manifest for one camera, a stereo pair, a camera on a
   robot arm (a matrix pose file and a CSV pose table) and cameras tiled in

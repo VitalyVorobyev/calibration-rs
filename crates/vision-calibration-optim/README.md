@@ -38,5 +38,5 @@ functions of `vision-calibration`.
 ## See Also
 
 - [vision-calibration](https://crates.io/crates/vision-calibration): the calibration workflows
-- [Book: Your Own Residual](https://vitalyvorobyev.github.io/calibration-rs/custom_residual.html)
-- [Book: Non-linear Optimization](https://vitalyvorobyev.github.io/calibration-rs/nlls_overview.html), [robust losses](https://vitalyvorobyev.github.io/calibration-rs/robust_loss.html), [solver backends](https://vitalyvorobyev.github.io/calibration-rs/solver_backends.html)
+- [Book: Your Own Residual](https://vitalyvorobyev.github.io/calibration-rs/book/custom_residual.html)
+- [Book: Non-linear Optimization](https://vitalyvorobyev.github.io/calibration-rs/book/nlls_overview.html), [robust losses](https://vitalyvorobyev.github.io/calibration-rs/book/robust_loss.html), [solver backends](https://vitalyvorobyev.github.io/calibration-rs/book/solver_backends.html)

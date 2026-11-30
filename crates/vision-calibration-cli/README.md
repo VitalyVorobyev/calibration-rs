@@ -30,5 +30,5 @@ command line and 3 when `run` finished but the verdict is fail.
 `pip install --pre vision-calibration` installs the same program. The
 commands are a thin layer over [`vision-calibration`](https://crates.io/crates/vision-calibration),
 the library to use from code. The book's
-[command-line chapter](https://vitalyvorobyev.github.io/calibration-rs/cli.html)
+[command-line chapter](https://vitalyvorobyev.github.io/calibration-rs/book/cli.html)
 walks through a calibration.

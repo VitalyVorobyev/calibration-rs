@@ -74,4 +74,4 @@ Modules:
 
 - [vision-calibration-linear](https://crates.io/crates/vision-calibration-linear): Linear solvers using these primitives
 - [vision-calibration-optim](https://crates.io/crates/vision-calibration-optim): Non-linear refinement
-- [Book: camera model](https://vitalyvorobyev.github.io/calibration-rs/camera_pipeline.html), [RANSAC](https://vitalyvorobyev.github.io/calibration-rs/ransac.html), [synthetic data](https://vitalyvorobyev.github.io/calibration-rs/synthetic.html)
+- [Book: camera model](https://vitalyvorobyev.github.io/calibration-rs/book/camera_pipeline.html), [RANSAC](https://vitalyvorobyev.github.io/calibration-rs/book/ransac.html), [synthetic data](https://vitalyvorobyev.github.io/calibration-rs/book/synthetic.html)

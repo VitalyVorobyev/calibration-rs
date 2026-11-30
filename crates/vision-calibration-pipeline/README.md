@@ -30,7 +30,7 @@ Each module also provides a `run_calibration` function that runs all steps.
 
 The `vision-calibration` crate documentation opens with a session calibrating
 a camera on synthetic data, and the book's
-[Getting Started](https://vitalyvorobyev.github.io/calibration-rs/getting_started.html)
+[Getting Started](https://vitalyvorobyev.github.io/calibration-rs/book/getting_started.html)
 walks through it in Rust and Python.
 
 ## See Also
@@ -39,4 +39,4 @@ walks through it in Rust and Python.
 - [vision-calibration-core](https://crates.io/crates/vision-calibration-core): math types and camera models
 - [vision-calibration-linear](https://crates.io/crates/vision-calibration-linear): linear initialization solvers
 - [vision-calibration-optim](https://crates.io/crates/vision-calibration-optim): non-linear optimization
-- [Book: session API](https://vitalyvorobyev.github.io/calibration-rs/session.html)
+- [Book: session API](https://vitalyvorobyev.github.io/calibration-rs/book/session.html)
