@@ -1,6 +1,6 @@
 [package]
 name = "calibration-studio"
-version = "0.1.0"
+version.workspace = true
 description = "Calibration Studio, the calibration-rs desktop app (Tauri 2 + React)"
 authors = ["Vitaly Vorobyev <vit.vorobiev@gmail.com>"]
 license = "MIT"

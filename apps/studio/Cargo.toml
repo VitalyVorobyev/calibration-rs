@@ -14,3 +14,9 @@
 [workspace]
 members = ["crates/studio-core", "crates/studio-server", "src-tauri"]
 resolver = "3"
+
+# The app's one version, the library's: every release bumps it with the
+# workspace (docs/RELEASE-RUNBOOK.md), and the release workflow refuses a tag
+# it does not match. Tauri reads it from `src-tauri` for the installers.
+[workspace.package]
+version = "1.0.0-rc.1"

@@ -4,7 +4,9 @@ Everything the library does is reachable from Rust and Python. The desktop app, 
 
 ## Launching
 
-The app is built from a local checkout with [bun](https://bun.sh). It uses bun exclusively (never `npm`, `pnpm` or `yarn`); the Tauri CLI is a development dependency, so no global install is needed.
+Each [release](https://github.com/VitalyVorobyev/calibration-rs/releases) carries the installers: a `.dmg` for macOS on Apple Silicon, an `.msi` and a `-setup.exe` for Windows, a `.deb`, an `.rpm` and an AppImage for Linux, and the server for Linux. They are not signed, so macOS asks once (System Settings → Privacy & Security → **Open Anyway**) and so does Windows SmartScreen (**More info** → **Run anyway**).
+
+From a local checkout, the app is built with [bun](https://bun.sh). It uses bun exclusively (never `npm`, `pnpm` or `yarn`); the Tauri CLI is a development dependency, so no global install is needed.
 
 ```bash
 cd apps/studio
@@ -13,7 +15,7 @@ bun run tauri dev      # launches the desktop app
 bun run tauri build    # bundles the app (installer or binary)
 ```
 
-**Use `bun run tauri dev` for the desktop app.** Plain `bun run dev` starts only the Vite development server, which talks to a running Calibration Studio server (below); without one the app says that no back end answers. Signed installers are not provided.
+**Use `bun run tauri dev` for the desktop app.** Plain `bun run dev` starts only the Vite development server, which talks to a running Calibration Studio server (below); without one the app says that no back end answers.
 
 On its first start the desktop app reads no folder at all: the Library asks you to **Add folder…**, and every dataset and project you open must lie inside a folder you added. **Settings** (the gear in the top bar) lists those folders and removes one. The app reads and writes only inside them: a project whose dataset, or a manifest whose images or pose file, lie elsewhere is refused with an error instead of being read silently.
 

@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Calibration Studio",
-  "version": "0.1.0",
   "mainBinaryName": "calibration-studio",
   "identifier": "com.vitalyvorobyev.calibration-studio",
   "build": {

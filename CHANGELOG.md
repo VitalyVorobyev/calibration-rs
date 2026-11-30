@@ -569,9 +569,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exclusions, configuration and quality thresholds as they stand, as a run
   records them, without reading an image: a run whose digest differs in one
   of them was made from other inputs than the project now states.
+- Calibration Studio installers on every release: a `.dmg` for macOS on
+  Apple Silicon, an `.msi` and a `-setup.exe` for Windows, a `.deb`, an `.rpm`
+  and an AppImage for Linux, and `calibration-studio-server` for x86_64 and
+  aarch64 Linux, with a `SHA256SUMS.txt`. They are unsigned; the README says
+  how to open them the first time.
 
 ### Changed
 
+- Calibration Studio's version is the library's, from this release on.
 - The folder sniffer (`sniff_folder`, `vcal init`, `vcal project init`, the
   app's new-project dialog) reads a layout by its structure instead of one
   camera per folder: a folder per capture holding one file per camera
