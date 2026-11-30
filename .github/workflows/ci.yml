@@ -17,11 +17,14 @@ env:
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
-  # Windows and macOS run in the Full CI workflow (`ci-full.yml`): on every
-  # push to main, before a release, and on a pull request labelled
-  # `full-ci`. Pull requests run Linux only.
+  # Pull requests run Linux only; Windows and macOS run in the Full CI
+  # workflow (`ci-full.yml`): on every push to main, before a release, and
+  # on a pull request labelled `full-ci`.
+  #
+  # The tests are CPU-bound (about 37 CPU-min on one 4-core runner), so one
+  # job builds them once into a nextest archive and three run a third each.
   build:
-    name: build (ubuntu-latest)
+    name: Build the tests (Linux)
     runs-on: ubuntu-latest
 
     steps:
@@ -30,8 +33,6 @@ jobs:
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
 
       # Pull requests restore main's cache but do not save their own: a
       # PR's cache is rarely reused.
@@ -46,20 +47,16 @@ jobs:
         with:
           tool: cargo-nextest
 
-      - name: Cargo fmt
-        run: cargo fmt --all --check
+      - name: Build and archive the tests
+        run: cargo nextest archive --workspace --all-features --archive-file tests.tar.zst
 
-      - name: Cargo clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-
-      # nextest runs the tests of every binary at once, where `cargo test`
-      # runs the ~80 binaries one after another; the doctests, which nextest
-      # does not run, follow.
-      - name: Cargo test
-        run: cargo nextest run --workspace --all-features --no-fail-fast
-
-      - name: Doctests
-        run: cargo test --workspace --all-features --doc
+      - name: Upload the test archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: tests.tar.zst
+          retention-days: 1
+          compression-level: 0
 
       # Both real-image detector tests use the same KUKA view.
       - name: Test detectors with the KUKA image
@@ -81,6 +78,61 @@ jobs:
               and .target.name == "vision_calibration_detect"
               and (.target.kind | index("lib"))) | .executable')
           "$exe" --ignored chessboard::tests::
+
+  test:
+    name: Tests (${{ matrix.partition }}/3)
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [ 1, 2, 3 ]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - name: Download the test archive
+        uses: actions/download-artifact@v4
+        with:
+          name: tests
+
+      - name: Run a third of the tests
+        run: >-
+          cargo nextest run --archive-file tests.tar.zst --workspace-remap .
+          --partition count:${{ matrix.partition }}/3 --no-fail-fast
+
+  # Formatting, lints, doctests, generated files and docs.
+  lint:
+    name: Lints, doctests and docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # The cache key does not see Cargo profile changes; bump on one.
+          prefix-key: v1-rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Cargo fmt
+        run: cargo fmt --all --check
+
+      - name: Cargo clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Doctests
+        run: cargo test --workspace --all-features --doc
 
       # The config, manifest, input and export schemas in `schemas/` and the
       # Python package's TypedDicts are all generated from the Rust types.
@@ -270,23 +322,23 @@ jobs:
   # lists them, builds their binaries once and runs them in parallel.
   #
   # Together they take about 1.5 h on one 4-core runner, so they are split
-  # into shards of about equal time, each on a runner of its own: a shard
-  # takes about 8 min of gates after a 4 min release build. Raise the shard
-  # count with the gates' time (`--shard` balances by the script's seconds).
-  # This is the quick tier; the long gates (over 10 min each) run in the Full
-  # CI workflow.
+  # into tiers and shards of about equal time, each on a runner of its own.
+  # Pull requests run the quick tier (gates under 5 min each) in 4 shards of
+  # about 8 min after a 4 min release build; the long tier runs in the Full
+  # CI workflow. Raise the shard count with the gates' time (`--shard`
+  # balances by the script's seconds).
   #
   # They run only when a change can move them (`scripts/gates_scope.sh`): a
   # change to the app, the docs or another workflow passes them at once. On
   # main the push is compared with the previous tip, so every library change
   # runs them there.
   uncertainty-gates:
-    name: Uncertainty gates (${{ matrix.shard }}/8)
+    name: Uncertainty gates (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -310,7 +362,7 @@ jobs:
 
       - name: Release-only gates
         if: steps.scope.outputs.run == 'true'
-        run: python3 scripts/uncertainty_gates.py --tier quick --shard ${{ matrix.shard }}/8
+        run: python3 scripts/uncertainty_gates.py --tier quick --shard ${{ matrix.shard }}/4
 
   # Exit criterion 9: the package and `vcal` work from an install, without
   # the source tree. The wheel goes into a fresh venv and the examples run

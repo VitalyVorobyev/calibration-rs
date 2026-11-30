@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parent.parent
 Gate = tuple[str, str, tuple[str, ...], int]
 
 # A gate this long or longer is in the long tier (see the module docstring).
-LONG_SECONDS = 600
+LONG_SECONDS = 300
 
 GATES: list[Gate] = [
     # 200 joint rig laser solves each, on every core.

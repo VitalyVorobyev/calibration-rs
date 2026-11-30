@@ -1,7 +1,7 @@
 name: Full CI
 
 # What pull requests skip to keep their checks short: the tests on Windows
-# and macOS, and the long uncertainty gates (over 10 min each). It runs on
+# and macOS, and the long uncertainty gates (5 min or more each). It runs on
 # every push to main, by hand, and on a pull request labelled `full-ci`
 # (add the label to a change that is platform-specific or moves the
 # uncertainty of the joint laser rig). A release refuses a commit on which
@@ -66,8 +66,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [ 1, 2 ]
-    name: Long uncertainty gates (${{ matrix.shard }}/2)
+        shard: [ 1, 2, 3, 4 ]
+    name: Long uncertainty gates (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -92,4 +92,4 @@ jobs:
 
       - name: Long gates
         if: steps.scope.outputs.run == 'true'
-        run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/2
+        run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/4

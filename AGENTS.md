@@ -83,7 +83,7 @@ passed.
   release-only `--ignored` tests, builds them once and runs them in
   parallel; a new Monte-Carlo test is `#[ignore]`d and added there with
   its measured time, which balances CI's equal-time shards (`--shard K/N`,
-  one runner each) and puts a gate of 10 min or more in the long tier
+  one runner each) and puts a gate of 5 min or more in the long tier
   (`--tier long`, Full CI). They run only when a change reaches the
   library crates, the manifests or the data;
 * the install smoke test (the wheel's examples and `vcal` outside the
