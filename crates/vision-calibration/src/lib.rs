@@ -50,8 +50,8 @@
 //!
 //! On real images, a [`dataset::DatasetSpec`] manifest names the images, the
 //! target and the workflow, and
-//! [`calibrate_dataset`](dataset_runner::calibrate_dataset) detects the target
-//! and runs the workflow; [`dataset::samples`] lists sample datasets with
+//! [`DatasetRun`](dataset_runner::DatasetRun) detects the target and runs the
+//! workflow; [`dataset::samples`] lists sample datasets with
 //! ready manifests. Each problem type below has a runnable example.
 //!
 //! # Module Organization
@@ -140,7 +140,7 @@ pub mod session {
 /// A [`RunControl`](control::RunControl) carries an optional
 /// [`CancelToken`](control::CancelToken) and observers. Hand it to a
 /// session ([`CalibrationSession::set_control`](session::CalibrationSession::set_control)),
-/// to [`dataset_runner::calibrate_dataset`] and the `build_*_input`
+/// to a [`dataset_runner::DatasetRun`] and the `build_*_input`
 /// converters, or to [`optim::problem::solve`] through its options: the call
 /// reports each image read, each step of `run_calibration` and each solver
 /// iteration as a [`Progress`](control::Progress), and stops with a
@@ -589,10 +589,9 @@ pub mod dataset {
 /// per-problem config into the existing `*Input` IR by running (cached)
 /// detection on the per-camera images.
 ///
-/// [`calibrate_dataset`](dataset_runner::calibrate_dataset) runs a manifest
-/// end to end, whatever its topology;
-/// [`calibrate_dataset_with_seed`](dataset_runner::calibrate_dataset_with_seed)
-/// starts it from a [`DeviceSeed`](device_seed::DeviceSeed).
+/// [`DatasetRun`](dataset_runner::DatasetRun) runs a manifest end to end,
+/// whatever its topology, optionally starting from a
+/// [`DeviceSeed`](device_seed::DeviceSeed).
 ///
 /// Re-exported from the pipeline crate's `dataset_runner` module — see that
 /// module's doc comment for the full list of `build_*_input` converters and
@@ -601,15 +600,14 @@ pub mod dataset {
 pub mod dataset_runner {
     pub use vision_calibration_pipeline::dataset_runner::{
         CachedDetection, CalibrateDatasetError, CalibrationConfig, CalibrationExport, ConfigPatch,
-        CovarianceFault, DatasetCalibration, Detection, HandeyeRunResult, LaserPixelExtractor,
-        LaserlineRunResult, PairedViews, PlanarRunResult, PoseRow, RejectReason, RejectedDetection,
-        RigHandeyeLaserlineRunResult, RigLaserlineRunResult, RigRunResult, RunError,
-        UnpairedLaserFrame, ViewLaserFrames, ViewPoses, build_laserline_device_input,
-        build_planar_input, build_rig_extrinsics_input, build_rig_handeye_input,
-        build_rig_handeye_laserline_input, build_rig_laserline_device_input,
-        build_single_cam_handeye_input, cached_detection, calibrate_dataset,
-        calibrate_dataset_with_seed, camera_image_sizes, detect_target, detect_target_detail,
-        detection_detail, input_files,
+        CovarianceFault, DatasetCalibration, DatasetRun, Detection, HandeyeRunResult,
+        LaserPixelExtractor, LaserlineRunResult, PairedViews, PlanarRunResult, PoseRow,
+        RejectReason, RejectedDetection, RigHandeyeLaserlineRunResult, RigLaserlineRunResult,
+        RigRunResult, RunError, UnpairedLaserFrame, ViewLaserFrames, ViewPoses,
+        build_laserline_device_input, build_planar_input, build_rig_extrinsics_input,
+        build_rig_handeye_input, build_rig_handeye_laserline_input,
+        build_rig_laserline_device_input, build_single_cam_handeye_input, cached_detection,
+        camera_image_sizes, detect_target, detect_target_detail, detection_detail, input_files,
     };
 }
 

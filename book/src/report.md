@@ -50,20 +50,19 @@ The desktop app writes `report.html` into every saved run's folder
 ([The Desktop App](app.md)).
 
 In Rust, `html_report` takes any export and the image sizes that
-[`assess`](quality.md) takes; `dataset_runner::calibrate_dataset` returns
+[`assess`](quality.md) takes; a `dataset_runner::DatasetRun` returns
 them with the export:
 
 ```rust,no_run
 use std::path::Path;
 use vision_calibration::analysis::{ReportOptions, html_report};
 use vision_calibration::dataset::DatasetSpec;
-use vision_calibration::control::RunControl;
-use vision_calibration::dataset_runner::{Detection, calibrate_dataset};
+use vision_calibration::dataset_runner::DatasetRun;
 
 fn main() -> anyhow::Result<()> {
     let dir = Path::new("data/my_camera");
     let spec = DatasetSpec::from_path(dir.join("dataset.toml"))?;
-    let run = calibrate_dataset(&spec, dir, None, Detection::Uncached, None, &RunControl::default())?;
+    let run = DatasetRun::new(spec.clone(), dir).calibrate()?;
 
     let mut options = ReportOptions::default();
     options.title = "Bench camera".to_string();

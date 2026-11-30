@@ -247,8 +247,8 @@ fn a_view_without_corners_is_not_a_covariance_fault() {
 }
 
 #[test]
-fn calibrate_dataset_matches_the_session_route() {
-    use vision_calibration_pipeline::dataset_runner::{CalibrationExport, calibrate_dataset};
+fn a_dataset_run_matches_the_session_route() {
+    use vision_calibration_pipeline::dataset_runner::{CalibrationExport, DatasetRun};
 
     let dir = tempfile::tempdir().unwrap();
     let files = write_views(dir.path());
@@ -267,15 +267,10 @@ fn calibrate_dataset_matches_the_session_route() {
     run_calibration(&mut session).unwrap();
     let by_session = session.export().unwrap();
 
-    let one_call = calibrate_dataset(
-        &spec,
-        dir.path(),
-        None,
-        Detection::Cached(&cache),
-        None,
-        &RunControl::default(),
-    )
-    .expect("calibrate_dataset");
+    let one_call = DatasetRun::new(spec.clone(), dir.path())
+        .cache(&cache)
+        .calibrate()
+        .expect("a dataset run");
     assert_eq!(one_call.usable_views, run.usable_views);
     assert_eq!(one_call.total_views, run.total_views);
     assert_eq!(one_call.rejected.len(), run.rejected.len());
@@ -288,7 +283,7 @@ fn calibrate_dataset_matches_the_session_route() {
         .diagnostics
         .image_manifest
         .clone()
-        .expect("calibrate_dataset records the views' images");
+        .expect("a dataset run records the views' images");
     assert_eq!(images.frames.len(), run.usable_views);
     let mut by_session = by_session;
     by_session.diagnostics.image_manifest = Some(images);
@@ -337,20 +332,22 @@ fn recording(
 }
 
 #[test]
-fn calibrate_dataset_reports_progress_and_stops_when_cancelled() {
+fn a_dataset_run_reports_progress_and_stops_when_cancelled() {
     use vision_calibration_core::Progress;
-    use vision_calibration_pipeline::dataset_runner::{CalibrateDatasetError, calibrate_dataset};
+    use vision_calibration_pipeline::dataset_runner::{CalibrateDatasetError, DatasetRun};
 
     let dir = tempfile::tempdir().unwrap();
     let files = write_views(dir.path());
     let spec = spec(&files, json!({}));
     let run = |control: &RunControl| {
-        calibrate_dataset(&spec, dir.path(), None, Detection::Uncached, None, control)
+        DatasetRun::new(spec.clone(), dir.path())
+            .control(control)
+            .calibrate()
     };
 
-    let plain = run(&RunControl::default()).expect("calibrate_dataset");
+    let plain = run(&RunControl::default()).expect("a dataset run");
     let (control, seen) = recording(|_| false);
-    let observed = run(&control).expect("calibrate_dataset with an observer");
+    let observed = run(&control).expect("a dataset run with an observer");
     // A side channel: the export is the same, bit for bit.
     assert_eq!(
         serde_json::to_value(&plain.export).unwrap(),

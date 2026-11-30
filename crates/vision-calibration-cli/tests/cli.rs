@@ -271,8 +271,7 @@ fn former_merge(base: &mut serde_json::Value, changes: &serde_json::Value) {
 #[test]
 fn a_config_file_gives_the_export_the_former_merge_gave() {
     use vision_calibration::dataset::DatasetSpec;
-    use vision_calibration::dataset_runner::{CalibrationConfig, Detection, calibrate_dataset};
-    use vision_calibration::detect::FsDetectionCache;
+    use vision_calibration::dataset_runner::{CalibrationConfig, DatasetRun};
 
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -304,16 +303,11 @@ fn a_config_file_gives_the_export_the_former_merge_gave() {
     let changes: serde_json::Value = toml::from_str(text).unwrap();
     former_merge(&mut tagged["config"], &changes);
     let config: CalibrationConfig = serde_json::from_value(tagged).unwrap();
-    let cache = FsDetectionCache::new(dir.join(".detections"));
-    let mut run = calibrate_dataset(
-        &spec,
-        dir,
-        Some(config),
-        Detection::Cached(&cache),
-        None,
-        &RunControl::default(),
-    )
-    .unwrap();
+    let mut run = DatasetRun::new(spec, dir)
+        .config(config)
+        .cache_dir(".detections")
+        .calibrate()
+        .unwrap();
     let images = run
         .export
         .diagnostics_mut()

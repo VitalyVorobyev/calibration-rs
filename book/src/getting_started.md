@@ -184,10 +184,8 @@ use anyhow::{Result, bail};
 use vision_calibration::analysis::{CheckStatus, QualityThresholds, assess};
 use vision_calibration::common::CalibratedCameras;
 use vision_calibration::core::Uncertainty;
-use vision_calibration::dataset::{DatasetSpec, sniff_folder};
-use vision_calibration::control::RunControl;
-use vision_calibration::dataset_runner::{Detection, calibrate_dataset};
-use vision_calibration::detect::FsDetectionCache;
+use vision_calibration::dataset::sniff_folder;
+use vision_calibration::dataset_runner::DatasetRun;
 
 fn main() -> Result<()> {
     let dir = PathBuf::from("my_board_images");
@@ -201,10 +199,8 @@ fn main() -> Result<()> {
         bail!("fill in {:?} in {}, delete `_unresolved`", draft.unresolved, manifest.display());
     }
 
-    // 2. Detect (cached for the next run) and calibrate.
-    let spec = DatasetSpec::from_path(&manifest)?;
-    let cache = FsDetectionCache::new(dir.join(".detections"));
-    let run = calibrate_dataset(&spec, &dir, None, Detection::Cached(&cache), None, &RunControl::default())?;
+    // 2. Detect (cached beside the manifest for the next run) and calibrate.
+    let run = DatasetRun::from_manifest(&manifest)?.cache_dir(".detections").calibrate()?;
     println!("{} of {} views used", run.usable_views, run.total_views);
 
     // 3. The camera and the uncertainty of its parameters.
@@ -230,7 +226,7 @@ fn main() -> Result<()> {
 }
 ```
 
-`calibrate_dataset` reads the manifest's `topology` and runs that workflow with its default configuration; pass `Some(CalibrationConfig::...)` to change it (see [Configuring a Run](#configuring-a-run)). Its result holds the export, which every analysis accepts whichever workflow produced it, and the detections it left out with the reason for each. The library ships this program, generalized to several cameras, as the `calibrate_folder` example:
+`DatasetRun` reads the manifest's `topology` and runs that workflow with its default configuration; `.config(CalibrationConfig::...)` changes it (see [Configuring a Run](#configuring-a-run)). Its result holds the export, which every analysis accepts whichever workflow produced it, and the detections it left out with the reason for each. The library ships this program, generalized to several cameras, as the `calibrate_folder` example:
 
 ```bash
 cargo run --release -p vision-calibration --example calibrate_folder -- my_board_images 1024 576
@@ -304,15 +300,12 @@ vision-calibration = { version = "1.0.0-rc.1", features = ["fetch"] }
 ```
 
 ```rust,no_run
-use vision_calibration::dataset::{DatasetSpec, samples};
-use vision_calibration::control::RunControl;
-use vision_calibration::dataset_runner::{Detection, calibrate_dataset};
+use vision_calibration::dataset::samples;
+use vision_calibration::dataset_runner::DatasetRun;
 
 fn main() -> anyhow::Result<()> {
     let manifest = samples::fetch("opencv_left", &samples::default_cache_dir()?)?;
-    let spec = DatasetSpec::from_path(&manifest)?;
-    let dir = manifest.parent().expect("the manifest sits in the sample's folder");
-    let run = calibrate_dataset(&spec, dir, None, Detection::Uncached, None, &RunControl::default())?;
+    let run = DatasetRun::from_manifest(&manifest)?.calibrate()?;
     println!("{} of {} views used", run.usable_views, run.total_views);
     Ok(())
 }
@@ -327,7 +320,7 @@ The cache is `vision-calibration` in the platform's cache directory; the `VISION
 
 ## Configuring a Run
 
-Every workflow has a `*Config` type with the same grouped shape (`solver`, `camera`, `init`, ...). Rust updates it on the session or hands it to `calibrate_dataset` wrapped in `CalibrationConfig`; Python passes it to the runner, to `calibrate_dataset` or to the session's `set_config`.
+Every workflow has a `*Config` type with the same grouped shape (`solver`, `camera`, `init`, ...). Rust updates it on the session or hands it to `DatasetRun::config` wrapped in `CalibrationConfig`; Python passes it to the runner, to `calibrate_dataset` or to the session's `set_config`.
 
 ### Rust
 
@@ -350,21 +343,16 @@ run_calibration(&mut session)?; // the same two steps in one call
 From a manifest, the configuration names its workflow, and a configuration for a different problem kind than the manifest's is an error raised before any image is read:
 
 ```rust,no_run
-use std::path::PathBuf;
-use vision_calibration::control::RunControl;
-use vision_calibration::dataset::DatasetSpec;
-use vision_calibration::dataset_runner::{CalibrationConfig, Detection, calibrate_dataset};
-use vision_calibration::detect::FsDetectionCache;
+use vision_calibration::dataset_runner::{CalibrationConfig, DatasetRun};
 use vision_calibration::planar_intrinsics::PlanarIntrinsicsConfig;
 # fn main() -> anyhow::Result<()> {
-# let dir = PathBuf::from("my_board_images");
-# let spec = DatasetSpec::from_path(dir.join("dataset.toml"))?;
-# let cache = FsDetectionCache::new(dir.join(".detections"));
 
 let mut config = PlanarIntrinsicsConfig::default();
 config.solver.max_iters = 80;
-let config = CalibrationConfig::PlanarIntrinsics(config);
-let run = calibrate_dataset(&spec, &dir, Some(config), Detection::Cached(&cache), None, &RunControl::default())?;
+let run = DatasetRun::from_manifest("my_board_images/dataset.toml")?
+    .config(CalibrationConfig::PlanarIntrinsics(config))
+    .cache_dir(".detections")
+    .calibrate()?;
 # Ok(())
 # }
 ```

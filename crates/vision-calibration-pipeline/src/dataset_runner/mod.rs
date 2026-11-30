@@ -3,10 +3,10 @@
 //! per-problem `*Config` and produces the existing `*Input` IR by
 //! running detection (cached) on the per-camera images.
 //!
-//! [`calibrate_dataset`] runs a manifest end to end: it picks the converter
-//! and the problem type by the manifest's topology and returns the export as
-//! a [`CalibrationExport`]; [`calibrate_dataset_with_seed`] runs it from a
-//! [`DeviceSeed`](crate::device_seed::DeviceSeed), a previous calibration
+//! [`DatasetRun`] runs a manifest end to end: it picks the converter and
+//! the problem type by the manifest's topology and returns the export as a
+//! [`CalibrationExport`]; its [`seed`](DatasetRun::seed) starts the run from
+//! a [`DeviceSeed`](crate::device_seed::DeviceSeed), a previous calibration
 //! of the device or its datasheet.
 //! [`camera_image_sizes`] reads each camera's image size, which the
 //! image-wide analyses take; [`input_files`] lists every file a run reads.
@@ -97,8 +97,7 @@ mod view_filter;
 
 pub(crate) use calibrate::calibrate_dataset_with;
 pub use calibrate::{
-    CalibrateDatasetError, CalibrationConfig, CalibrationExport, DatasetCalibration,
-    calibrate_dataset, calibrate_dataset_with_seed,
+    CalibrateDatasetError, CalibrationConfig, CalibrationExport, DatasetCalibration, DatasetRun,
 };
 pub use config_patch::ConfigPatch;
 pub(crate) use convert_options::ConvertOptions;
@@ -1435,8 +1434,8 @@ fn cached_or_detected(
 
 /// The manifest's `pose_pairing`, or [`RunError::AskUser`] for a topology
 /// that needs one and leaves it open. One place for the question, so every
-/// converter and [`calibrate_dataset`](crate::dataset_runner::calibrate_dataset)
-/// asks it the same way, before any image is read.
+/// converter and [`DatasetRun`](crate::dataset_runner::DatasetRun) asks it
+/// the same way, before any image is read.
 pub(crate) fn require_pose_pairing(
     spec: &DatasetSpec,
 ) -> Result<Option<&vision_calibration_dataset::PosePairing>, RunError> {

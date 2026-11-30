@@ -86,29 +86,24 @@ not need to intervene between them.
 You do not have to assemble correspondences yourself. Describe the dataset once
 in a `DatasetSpec` manifest — where the images are, what target is on them, how
 views pair across cameras, where robot poses come from — and the *dataset
-runner* detects features and builds the problem input for you:
+runner* calibrates it end to end: it detects the target, pairs and screens the
+views, and runs the workflow the manifest's topology names.
 
 ```rust
-use std::path::Path;
-use vision_calibration::control::RunControl;
-use vision_calibration::dataset::DatasetSpec;
-use vision_calibration::dataset_runner::{Detection, build_planar_input};
-use vision_calibration::detect::FsDetectionCache;
-use vision_calibration::planar_intrinsics::{PlanarIntrinsicsProblem, run_calibration};
-use vision_calibration::session::CalibrationSession;
+use vision_calibration::dataset_runner::DatasetRun;
 
 fn main() -> anyhow::Result<()> {
-    let spec = DatasetSpec::from_path("dataset.toml")?; // TOML or JSON
-    let cache = FsDetectionCache::new(".detect-cache");
-    let run = build_planar_input(&spec, Path::new("."), Detection::Cached(&cache), &RunControl::default())?;
+    let run = DatasetRun::from_manifest("my_board_images/dataset.toml")? // TOML or JSON
+        .cache_dir(".detections") // beside the manifest; reused by the next run
+        .calibrate()?;
     println!("{} of {} views usable", run.usable_views, run.total_views);
-
-    let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
-    session.set_input(run.input)?;
-    run_calibration(&mut session)?;
+    std::fs::write("calibration.json", serde_json::to_string_pretty(&run.export)?)?;
     Ok(())
 }
 ```
+
+To step through a workflow yourself, a `build_*_input` converter turns the
+manifest into the problem's input for a calibration session.
 
 `vcal init <folder>` (the `vision-calibration-cli` crate) sniffs a folder and
 writes a starting manifest; the validator flags anything it could not determine

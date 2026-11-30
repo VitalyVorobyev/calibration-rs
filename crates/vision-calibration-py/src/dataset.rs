@@ -401,11 +401,11 @@ fn dataset_err(py: Python<'_>, err: runner::CalibrateDatasetError) -> PyErr {
     }
 }
 
-/// `dataset_runner::calibrate_dataset`: the manifest's topology picks the
-/// converter and the problem; `config` is that problem's config payload,
-/// tagged as `config_topology` when the caller knows it (a mismatch with the
-/// manifest is an error) and otherwise taken for the manifest's own. With a
-/// `seed` payload (a `DeviceSeed`), `calibrate_dataset_with_seed`.
+/// `dataset_runner::DatasetRun`: the manifest's topology picks the converter
+/// and the problem; `config` is that problem's config payload, tagged as
+/// `config_topology` when the caller knows it (a mismatch with the manifest
+/// is an error) and otherwise taken for the manifest's own; a `seed` payload
+/// (a `DeviceSeed`) starts the run from it.
 #[pyfunction]
 #[pyo3(signature = (manifest, config=None, config_topology=None, base_dir=None, cache=None, force_redetect=false, laser_extractor=None, progress=None, seed=None))]
 #[allow(clippy::too_many_arguments)] // The Python keyword arguments.
@@ -448,24 +448,29 @@ pub(crate) fn calibrate_dataset(
         .filter(|object| !object.is_none())
         .map(PyLaserExtractor::new)
         .transpose()?;
-    let run = convert(
-        py,
-        cache,
-        force_redetect,
-        progress,
-        |detection, control| {
-            let extractor = extractor.as_ref().map(|e| e as &dyn LaserPixelExtractor);
-            match &seed {
-                Some(seed) => runner::calibrate_dataset_with_seed(
-                    &spec, &base, config, seed, detection, extractor, control,
-                ),
-                None => {
-                    runner::calibrate_dataset(&spec, &base, config, detection, extractor, control)
-                }
-            }
-        },
-        |err| dataset_err(py, err),
-    )?;
+    let control = PyRunControl::new(progress);
+    let run_control = control.control();
+    let cache = cache.as_ref().map(|cache| cache.inner());
+    let result = py.detach(|| {
+        let mut run = runner::DatasetRun::new(spec, base).control(run_control);
+        if let Some(cache) = cache {
+            run = run.cache(cache);
+        }
+        if force_redetect {
+            run = run.force_redetect();
+        }
+        if let Some(config) = config {
+            run = run.config(config);
+        }
+        if let Some(seed) = &seed {
+            run = run.seed(seed);
+        }
+        if let Some(extractor) = &extractor {
+            run = run.laser_extractor(extractor);
+        }
+        run.calibrate()
+    });
+    let run = control.finish(result, |err| dataset_err(py, err))?;
     to_py(
         py,
         &DatasetOutput {

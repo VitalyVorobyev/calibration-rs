@@ -77,6 +77,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the settings), and the Features tab's histogram gains a draggable
   confidence floor for ring grids, like the corner-strength floor.
 
+- **One builder runs a dataset manifest in Rust.**
+  `dataset_runner::DatasetRun` replaces `dataset_runner::calibrate_dataset`
+  and `dataset_runner::calibrate_dataset_with_seed`, whose six and seven
+  positional arguments were mostly `None` and defaults. A run is built from
+  the manifest file (`DatasetRun::from_manifest(path)`, TOML or JSON, its
+  relative paths resolved against the manifest's folder) or from a spec in
+  memory (`DatasetRun::new(spec, base_dir)`), takes only the settings it
+  needs (`config`, `cache` or `cache_dir`, `force_redetect`, `seed`,
+  `laser_extractor`, `control`, `base_dir`) and runs with `calibrate()`,
+  which returns the same `DatasetCalibration` and checks the same things
+  before any image is read. A relative `cache_dir` resolves against the
+  dataset's folder. A manifest file that cannot be read or parsed is the
+  new `CalibrateDatasetError::Manifest`. Python's `calibrate_dataset` and
+  `vcal run` are unchanged.
+
+  ```rust
+  // Before
+  let spec = DatasetSpec::from_path(dir.join("dataset.toml"))?;
+  let cache = FsDetectionCache::new(dir.join(".detections"));
+  let run = calibrate_dataset(&spec, dir, Some(config), Detection::Cached(&cache), None, &RunControl::default())?;
+  let run = calibrate_dataset_with_seed(&spec, dir, None, &seed, Detection::Refresh(&cache), Some(&extractor), &control)?;
+
+  // After
+  let run = DatasetRun::from_manifest(dir.join("dataset.toml"))?
+      .config(config)
+      .cache_dir(".detections")
+      .calibrate()?;
+  let run = DatasetRun::new(spec, dir)
+      .seed(&seed)
+      .cache(&cache)
+      .force_redetect()
+      .laser_extractor(&extractor)
+      .control(&control)
+      .calibrate()?;
+  ```
+
 ### Added
 
 - A read-only demo of Calibration Studio that runs in a browser with no

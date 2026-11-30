@@ -1,5 +1,5 @@
-//! One call from a manifest to an export: [`calibrate_dataset`] picks the
-//! converter and the problem type by the manifest's topology.
+//! From a manifest to an export: [`DatasetRun`] picks the converter and the
+//! problem type by the manifest's topology.
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +9,8 @@ use vision_calibration_core::{
     CameraParams, FrameKind, FrameRef, ImageManifest, Iso3, LaserPlane, PixelRect, RunControl,
     Uncertainty, data_relative_path,
 };
-use vision_calibration_dataset::{DatasetSpec, ProblemKind};
+use vision_calibration_dataset::{DatasetSpec, ManifestError, ProblemKind};
+use vision_calibration_detect::{DetectionCache, FsDetectionCache};
 
 use super::convert_options::ConvertOptions;
 use super::handeye::build_single_cam_handeye_input_with;
@@ -77,7 +78,7 @@ pub enum CalibrationConfig {
 
 impl CalibrationConfig {
     /// Check the configuration on its own, as its problem's `set_config`
-    /// does; [`calibrate_dataset`] runs it before any detection.
+    /// does; [`DatasetRun::calibrate`] runs it before any detection.
     pub(super) fn validate(&self) -> Result<(), Error> {
         match self {
             Self::PlanarIntrinsics(c) => PlanarIntrinsicsProblem::validate_config(c),
@@ -219,7 +220,8 @@ impl CalibratedCameras for CalibrationExport {
     }
 }
 
-/// The result of [`calibrate_dataset`]: the export and what detection kept.
+/// The result of [`DatasetRun::calibrate`]: the export and what detection
+/// kept.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct DatasetCalibration {
@@ -237,10 +239,14 @@ pub struct DatasetCalibration {
     pub rejected: Vec<RejectedDetection>,
 }
 
-/// Why [`calibrate_dataset`] failed.
+/// Why a [`DatasetRun`] failed.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum CalibrateDatasetError {
+    /// The manifest file cannot be read or is not a manifest
+    /// ([`DatasetRun::from_manifest`]).
+    #[error(transparent)]
+    Manifest(ManifestError),
     /// The manifest is invalid, or detection or pairing failed, before any
     /// solve. [`RunError::AskUser`] is the case where the manifest leaves a
     /// choice open.
@@ -268,19 +274,21 @@ pub enum CalibrateDatasetError {
     /// calibration.
     #[error("cancelled")]
     Cancelled,
-    /// The seed of [`calibrate_dataset_with_seed`] does not fit the dataset
-    /// or the config; raised before any image is read.
+    /// The run's [`seed`](DatasetRun::seed) does not fit the dataset or
+    /// the config; raised before any image is read.
     #[error(transparent)]
     Seed(DeviceSeedError),
 }
 
 impl CalibrateDatasetError {
     /// The manifest field the error is about, as a dotted path:
-    /// [`RunError::field`] of a [`Run`](Self::Run) error, `None` for the
-    /// others, which are about the configuration, the extractor, the seed
-    /// or the solve.
+    /// [`RunError::field`] of a [`Run`](Self::Run) error,
+    /// [`ManifestError::field`] of a [`Manifest`](Self::Manifest) one,
+    /// `None` for the others, which are about the configuration, the
+    /// extractor, the seed or the solve.
     pub fn field(&self) -> Option<String> {
         match self {
+            Self::Manifest(e) => e.field(),
             Self::Run(e) => e.field(),
             Self::ConfigTopologyMismatch { .. }
             | Self::LaserExtractorRequired { .. }
@@ -300,6 +308,12 @@ impl From<RunError> for CalibrateDatasetError {
     }
 }
 
+impl From<ManifestError> for CalibrateDatasetError {
+    fn from(err: ManifestError) -> Self {
+        Self::Manifest(err)
+    }
+}
+
 impl From<DeviceSeedError> for CalibrateDatasetError {
     fn from(err: DeviceSeedError) -> Self {
         Self::Seed(err)
@@ -315,166 +329,307 @@ impl From<Error> for CalibrateDatasetError {
     }
 }
 
-/// Calibrates the dataset a manifest describes.
+/// Calibrates the dataset a manifest describes, end to end.
 ///
-/// The manifest's `topology` selects the converter (detection, pairing and
-/// screening) and the problem type; `config` is that problem's
-/// configuration, or `None` for its defaults. The problem's
-/// `run_calibration` runs every step and the session's export is returned.
-/// Relative paths in the manifest resolve against `base_dir`, usually the
-/// directory that holds it.
+/// Built from a manifest file ([`from_manifest`](Self::from_manifest)) or
+/// a [`DatasetSpec`] already in memory ([`new`](Self::new)), set up with
+/// the optional settings below, and run by
+/// [`calibrate`](Self::calibrate). The manifest's `topology` selects the
+/// converter (detection, pairing and screening) and the problem type; the
+/// problem's `run_calibration` runs every step and the session's export is
+/// returned in a [`DatasetCalibration`].
+///
+/// Every setting is optional:
+///
+/// | Setting | Without it |
+/// |---|---|
+/// | [`config`](Self::config) | the topology's default configuration |
+/// | [`cache`](Self::cache) / [`cache_dir`](Self::cache_dir) | every image is detected, nothing is stored |
+/// | [`force_redetect`](Self::force_redetect) | cached detections are reused |
+/// | [`seed`](Self::seed) | the closed-form initializations |
+/// | [`laser_extractor`](Self::laser_extractor) | a laser topology is refused |
+/// | [`control`](Self::control) | no progress reports, no cancellation |
+/// | [`base_dir`](Self::base_dir) | the manifest's folder ([`from_manifest`](Self::from_manifest)) |
 ///
 /// The export's `diagnostics.image_manifest` names the image of each kept
 /// `(view, camera)` slot, and of each laser frame, in the input's view
 /// order: the identity of every view the calibration used. Its root is
-/// `.`, standing for `base_dir`, and each frame's path is relative to
-/// `base_dir` (absolute for an image outside it). An export written to
-/// another folder restates the root for it with
-/// [`ImageManifest::rebased`] through
+/// `.`, standing for the base directory, and each frame's path is relative
+/// to it (absolute for an image outside it). An export written to another
+/// folder restates the root for it with [`ImageManifest::rebased`] through
 /// [`CalibrationExport::diagnostics_mut`].
-///
-/// `laser_extractor` is required by the laser topologies
-/// (`laserline_device`, `rig_laserline_device`, `rig_handeye_laserline`) and
-/// unused by the others.
-///
-/// `control` reports each image read ([`Progress::Detection`],
-/// [`Progress::LaserExtraction`]), each calibration step
-/// ([`Progress::Step`]) and each solver iteration
-/// ([`Progress::Iteration`]), and is polled at each of them;
-/// `&RunControl::default()` reports nothing and never stops early.
-///
-/// [`Progress::Detection`]: vision_calibration_core::Progress::Detection
-/// [`Progress::LaserExtraction`]: vision_calibration_core::Progress::LaserExtraction
-/// [`Progress::Step`]: vision_calibration_core::Progress::Step
-/// [`Progress::Iteration`]: vision_calibration_core::Progress::Iteration
-///
-/// # Errors
-///
-/// - [`CalibrateDatasetError::ConfigTopologyMismatch`] and
-///   [`CalibrateDatasetError::LaserExtractorRequired`] before any image is
-///   read.
-/// - [`CalibrateDatasetError::Run`]: an invalid manifest, a camera whose
-///   images differ in size ([`RunError::ImageSizeMismatch`]), a choice the
-///   manifest leaves open ([`RunError::AskUser`]), or detection and pairing
-///   failures.
-/// - [`CalibrateDatasetError::Calibration`] from the session.
-/// - [`CalibrateDatasetError::Cancelled`] once `control`'s token is
-///   cancelled.
 ///
 /// # Example
 ///
 /// ```no_run
-/// use std::path::Path;
-/// use vision_calibration_dataset::DatasetSpec;
-/// use vision_calibration_detect::FsDetectionCache;
-/// use vision_calibration_core::RunControl;
-/// use vision_calibration_pipeline::dataset_runner::{Detection, calibrate_dataset};
+/// use vision_calibration_pipeline::dataset_runner::DatasetRun;
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let dir = Path::new("my_dataset");
-/// let spec = DatasetSpec::from_path(dir.join("dataset.toml"))?;
-/// let cache = FsDetectionCache::new(dir.join(".detections"));
-/// let control = RunControl::default();
-/// let run = calibrate_dataset(&spec, dir, None, Detection::Cached(&cache), None, &control)?;
+/// let run = DatasetRun::from_manifest("my_dataset/dataset.toml")?
+///     .cache_dir(".detections")
+///     .calibrate()?;
 /// println!("{} of {} views used", run.usable_views, run.total_views);
 /// println!("{}", serde_json::to_string_pretty(&run.export)?);
 /// # Ok(())
 /// # }
 /// ```
-pub fn calibrate_dataset(
-    spec: &DatasetSpec,
-    base_dir: &Path,
+#[must_use = "a DatasetRun does nothing until `calibrate` is called"]
+pub struct DatasetRun<'a> {
+    spec: DatasetSpec,
+    base_dir: PathBuf,
     config: Option<CalibrationConfig>,
-    detection: Detection<'_>,
-    laser_extractor: Option<&dyn LaserPixelExtractor>,
-    control: &RunControl,
-) -> Result<DatasetCalibration, CalibrateDatasetError> {
-    calibrate_dataset_with(
-        spec,
-        base_dir,
-        config,
-        detection,
-        laser_extractor,
-        control,
-        &ConvertOptions::default(),
-        None,
-    )
+    cache: RunCache<'a>,
+    force_redetect: bool,
+    seed: Option<&'a DeviceSeed>,
+    laser_extractor: Option<&'a dyn LaserPixelExtractor>,
+    control: Option<&'a RunControl>,
 }
 
-/// [`calibrate_dataset`], each initialization of the workflow from a
-/// [`DeviceSeed`]: a previous calibration of the device, or of one of its
-/// type, or its datasheet ([`DeviceSeed::from_calibration`],
-/// [`DeviceSeed::from_spec`]).
-///
-/// The seed is an initial value: the calibration estimates everything it
-/// would estimate unseeded, from the seeded values instead of the closed-form
-/// ones. What the seed holds is used where the workflow initializes it:
-///
-/// | Topology | Seeded |
-/// |---|---|
-/// | `planar_intrinsics` | the lens |
-/// | `single_cam_handeye` | the lens, the hand-eye |
-/// | `laserline_device` | the lens, the laser plane |
-/// | `rig_extrinsics` | every lens, the mounts |
-/// | `rig_handeye` | every lens, the mounts, the hand-eye |
-/// | `rig_laserline_device` | the laser planes (the input's upstream calibration gives the cameras and the rig) |
-/// | `rig_handeye_laserline` | every lens, the mounts, the hand-eye, the laser planes |
-///
-/// A lens is the intrinsics, the distortion and the sensor tilt of a
-/// calibrated lens, or the intrinsics and the tilt of a nominal one (the
-/// distortion then starts at zero). The mounts and the hand-eye are
-/// re-expressed in the frame of the config's reference camera, whatever the
-/// seed's rig frame. The seeded lenses replace a rig hand-eye config's
-/// `manual_init`.
-///
-/// Two seeded values change how the calibration proceeds, as their seeded
-/// steps document: a seeded tilt of a Scheimpflug camera in planar
-/// intrinsics runs the refinement bounded around the seed, and a laserline
-/// device holds a Scheimpflug camera's tilt at the seed unless
-/// `camera.fix.sensor` lists the tilts to estimate.
-///
-/// # Errors
-///
-/// Those of [`calibrate_dataset`], and [`CalibrateDatasetError::Seed`]
-/// before any image is read: a seed that does not validate; cameras that
-/// are not the manifest's ([`DeviceSeedError::CameraIdsDiffer`]: a seed for
-/// some of a device's cameras is made with [`DeviceSeed::select`]); a
-/// calibrated lens of another model than the config's, projection included
-/// ([`DeviceSeedError::ModelMismatch`]: [`DeviceSeed::nominal`] keeps only
-/// the intrinsics and the tilt) or a nominal tilt for an untilted model
-/// ([`DeviceSeedError::TiltForUntiltedModel`]); a hand-eye of the other
-/// mode ([`DeviceSeedError::HandeyeModeMismatch`]); lenses or laser planes
-/// seeded for some cameras and not others
-/// ([`DeviceSeedError::PartialField`]); a seed of which nothing applies
-/// ([`DeviceSeedError::NothingToSeed`]). A camera whose seed is for another
-/// image size ([`DeviceSeedError::ImageSizeMismatch`]) fails once the
-/// images' headers are read, before any detection.
-pub fn calibrate_dataset_with_seed(
-    spec: &DatasetSpec,
-    base_dir: &Path,
-    config: Option<CalibrationConfig>,
-    seed: &DeviceSeed,
-    detection: Detection<'_>,
-    laser_extractor: Option<&dyn LaserPixelExtractor>,
-    control: &RunControl,
-) -> Result<DatasetCalibration, CalibrateDatasetError> {
-    calibrate_dataset_with(
-        spec,
-        base_dir,
-        config,
-        detection,
-        laser_extractor,
-        control,
-        &ConvertOptions::default(),
-        Some(seed),
-    )
+/// Where a [`DatasetRun`] keeps its detections.
+enum RunCache<'a> {
+    /// No cache: every image is detected.
+    None,
+    /// The caller's cache.
+    Borrowed(&'a dyn DetectionCache),
+    /// A filesystem cache the run opens under this folder, resolved
+    /// against the base directory.
+    Dir(PathBuf),
 }
 
-/// [`calibrate_dataset`], leaving out of the input what `options` names,
-/// and seeded from `seed` when one is given
-/// ([`calibrate_dataset_with_seed`]); unseeded, every step is the one
-/// [`calibrate_dataset`] runs.
-#[allow(clippy::too_many_arguments)] // The public entry points' arguments and the two crate-internal ones.
+impl std::fmt::Debug for DatasetRun<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let cache: &dyn std::fmt::Debug = match &self.cache {
+            RunCache::None => &"none",
+            RunCache::Borrowed(_) => &"borrowed",
+            RunCache::Dir(dir) => dir,
+        };
+        f.debug_struct("DatasetRun")
+            .field("spec", &self.spec)
+            .field("base_dir", &self.base_dir)
+            .field("config", &self.config)
+            .field("cache", cache)
+            .field("force_redetect", &self.force_redetect)
+            .field("seed", &self.seed)
+            .field(
+                "laser_extractor",
+                &self.laser_extractor.map(LaserPixelExtractor::name),
+            )
+            .field("control", &self.control)
+            .finish()
+    }
+}
+
+impl<'a> DatasetRun<'a> {
+    /// A run of the manifest file at `path`: TOML for a `.toml` extension,
+    /// JSON otherwise. The manifest's relative paths resolve against the
+    /// folder that holds it (`.` for a bare file name); [`base_dir`](Self::base_dir)
+    /// changes that.
+    ///
+    /// # Errors
+    ///
+    /// [`CalibrateDatasetError::Manifest`] when the file cannot be read or
+    /// is not a manifest ([`DatasetSpec::from_path`]).
+    pub fn from_manifest(path: impl AsRef<Path>) -> Result<Self, CalibrateDatasetError> {
+        let path = path.as_ref();
+        let spec = DatasetSpec::from_path(path)?;
+        let base_dir = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        Ok(Self::new(spec, base_dir))
+    }
+
+    /// A run of `spec`, a manifest already in memory, whose relative paths
+    /// resolve against `base_dir`, usually the folder that holds the
+    /// dataset.
+    pub fn new(spec: DatasetSpec, base_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            spec,
+            base_dir: base_dir.into(),
+            config: None,
+            cache: RunCache::None,
+            force_redetect: false,
+            seed: None,
+            laser_extractor: None,
+            control: None,
+        }
+    }
+
+    /// The folder the manifest's relative paths resolve against, in place
+    /// of the one given at construction.
+    pub fn base_dir(mut self, base_dir: impl Into<PathBuf>) -> Self {
+        self.base_dir = base_dir.into();
+        self
+    }
+
+    /// The problem's configuration, in place of the topology's default
+    /// ([`CalibrationConfig::default_for`]). It must be for the manifest's
+    /// topology: [`calibrate`](Self::calibrate) refuses another, and an
+    /// invalid one, before any image is read.
+    pub fn config(mut self, config: CalibrationConfig) -> Self {
+        self.config = Some(config);
+        self
+    }
+
+    /// Keep detections in `cache`: an image the cache has seen with the same
+    /// detector and config is not detected again, the others are detected
+    /// and stored. Replaces a [`cache_dir`](Self::cache_dir).
+    pub fn cache(mut self, cache: &'a dyn DetectionCache) -> Self {
+        self.cache = RunCache::Borrowed(cache);
+        self
+    }
+
+    /// Keep detections in a [`FsDetectionCache`] under `dir`, as
+    /// [`cache`](Self::cache) does. A relative `dir` resolves against the
+    /// base directory, like the manifest's own paths, so
+    /// `.cache_dir(".detections")` keeps them beside the dataset. Replaces
+    /// a [`cache`](Self::cache).
+    pub fn cache_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.cache = RunCache::Dir(dir.into());
+        self
+    }
+
+    /// Detect every image again and overwrite its cache entry: for a
+    /// detector change the cache key does not capture. Without a cache,
+    /// every image is detected anyway.
+    pub fn force_redetect(mut self) -> Self {
+        self.force_redetect = true;
+        self
+    }
+
+    /// Start each initialization of the workflow from `seed`: a previous
+    /// calibration of the device, or of one of its type, or its datasheet
+    /// ([`DeviceSeed::from_calibration`], [`DeviceSeed::from_spec`]).
+    ///
+    /// The seed is an initial value: the calibration estimates everything
+    /// it would estimate unseeded, from the seeded values instead of the
+    /// closed-form ones. What the seed holds is used where the workflow
+    /// initializes it:
+    ///
+    /// | Topology | Seeded |
+    /// |---|---|
+    /// | `planar_intrinsics` | the lens |
+    /// | `single_cam_handeye` | the lens, the hand-eye |
+    /// | `laserline_device` | the lens, the laser plane |
+    /// | `rig_extrinsics` | every lens, the mounts |
+    /// | `rig_handeye` | every lens, the mounts, the hand-eye |
+    /// | `rig_laserline_device` | the laser planes (the input's upstream calibration gives the cameras and the rig) |
+    /// | `rig_handeye_laserline` | every lens, the mounts, the hand-eye, the laser planes |
+    ///
+    /// A lens is the intrinsics, the distortion and the sensor tilt of a
+    /// calibrated lens, or the intrinsics and the tilt of a nominal one (the
+    /// distortion then starts at zero). The mounts and the hand-eye are
+    /// re-expressed in the frame of the config's reference camera, whatever
+    /// the seed's rig frame. The seeded lenses replace a rig hand-eye
+    /// config's `manual_init`.
+    ///
+    /// Two seeded values change how the calibration proceeds, as their
+    /// seeded steps document: a seeded tilt of a Scheimpflug camera in
+    /// planar intrinsics runs the refinement bounded around the seed, and a
+    /// laserline device holds a Scheimpflug camera's tilt at the seed unless
+    /// `camera.fix.sensor` lists the tilts to estimate.
+    ///
+    /// A seed that does not fit fails [`calibrate`](Self::calibrate) with
+    /// [`CalibrateDatasetError::Seed`] before any image is read: a seed
+    /// that does not validate; cameras that are not the manifest's
+    /// ([`DeviceSeedError::CameraIdsDiffer`]: a seed for some of a device's
+    /// cameras is made with [`DeviceSeed::select`]); a calibrated lens of
+    /// another model than the config's, projection included
+    /// ([`DeviceSeedError::ModelMismatch`]: [`DeviceSeed::nominal`] keeps
+    /// only the intrinsics and the tilt) or a nominal tilt for an untilted
+    /// model ([`DeviceSeedError::TiltForUntiltedModel`]); a hand-eye of the
+    /// other mode ([`DeviceSeedError::HandeyeModeMismatch`]); lenses or
+    /// laser planes seeded for some cameras and not others
+    /// ([`DeviceSeedError::PartialField`]); a seed of which nothing applies
+    /// ([`DeviceSeedError::NothingToSeed`]). A camera whose seed is for
+    /// another image size ([`DeviceSeedError::ImageSizeMismatch`]) fails
+    /// once the images' headers are read, before any detection.
+    pub fn seed(mut self, seed: &'a DeviceSeed) -> Self {
+        self.seed = Some(seed);
+        self
+    }
+
+    /// The laser-line extractor, required by the laser topologies
+    /// (`laserline_device`, `rig_laserline_device`,
+    /// `rig_handeye_laserline`) and unused by the others.
+    pub fn laser_extractor(mut self, extractor: &'a dyn LaserPixelExtractor) -> Self {
+        self.laser_extractor = Some(extractor);
+        self
+    }
+
+    /// Report and stop the run through `control`: it reports each image
+    /// read ([`Progress::Detection`], [`Progress::LaserExtraction`]), each
+    /// calibration step ([`Progress::Step`]) and each solver iteration
+    /// ([`Progress::Iteration`]), and is polled at each of them. Without
+    /// one, the run reports nothing and never stops early.
+    ///
+    /// [`Progress::Detection`]: vision_calibration_core::Progress::Detection
+    /// [`Progress::LaserExtraction`]: vision_calibration_core::Progress::LaserExtraction
+    /// [`Progress::Step`]: vision_calibration_core::Progress::Step
+    /// [`Progress::Iteration`]: vision_calibration_core::Progress::Iteration
+    pub fn control(mut self, control: &'a RunControl) -> Self {
+        self.control = Some(control);
+        self
+    }
+
+    /// Detect, pair and screen the dataset's images, and calibrate.
+    ///
+    /// # Errors
+    ///
+    /// - [`CalibrateDatasetError::ConfigTopologyMismatch`],
+    ///   [`CalibrateDatasetError::LaserExtractorRequired`], an invalid
+    ///   config ([`CalibrateDatasetError::Calibration`]), a choice the
+    ///   manifest leaves open ([`RunError::AskUser`]) and
+    ///   [`CalibrateDatasetError::Seed`] before any image is read.
+    /// - [`CalibrateDatasetError::Run`]: an invalid manifest, a camera whose
+    ///   images differ in size ([`RunError::ImageSizeMismatch`]), or
+    ///   detection and pairing failures.
+    /// - [`CalibrateDatasetError::Calibration`] from the session.
+    /// - [`CalibrateDatasetError::Cancelled`] once the control's token is
+    ///   cancelled.
+    pub fn calibrate(self) -> Result<DatasetCalibration, CalibrateDatasetError> {
+        let Self {
+            spec,
+            base_dir,
+            config,
+            cache,
+            force_redetect,
+            seed,
+            laser_extractor,
+            control,
+        } = self;
+        let fs_cache;
+        let cache: Option<&dyn DetectionCache> = match &cache {
+            RunCache::None => None,
+            RunCache::Borrowed(cache) => Some(*cache),
+            RunCache::Dir(dir) => {
+                fs_cache = FsDetectionCache::new(base_dir.join(dir));
+                Some(&fs_cache)
+            }
+        };
+        let detection = match cache {
+            Some(cache) if force_redetect => Detection::Refresh(cache),
+            Some(cache) => Detection::Cached(cache),
+            None => Detection::Uncached,
+        };
+        let no_control = RunControl::default();
+        calibrate_dataset_with(
+            &spec,
+            &base_dir,
+            config,
+            detection,
+            laser_extractor,
+            control.unwrap_or(&no_control),
+            &ConvertOptions::default(),
+            seed,
+        )
+    }
+}
+
+/// [`DatasetRun::calibrate`], leaving out of the input what `options`
+/// names (a project's exclusions); with no exclusions it is exactly the
+/// builder's run.
+#[allow(clippy::too_many_arguments)] // The builder's settings and the crate-internal exclusions.
 pub(crate) fn calibrate_dataset_with(
     spec: &DatasetSpec,
     base_dir: &Path,
@@ -790,15 +945,10 @@ mod tests {
             "target": { "kind": "chessboard", "rows": 6, "cols": 8, "square_size_m": 0.02 },
         }))
         .unwrap();
-        let err = calibrate_dataset(
-            &spec,
-            Path::new("."),
-            Some(CalibrationConfig::default_for(ProblemKind::RigExtrinsics)),
-            Detection::Uncached,
-            None,
-            &RunControl::default(),
-        )
-        .unwrap_err();
+        let err = DatasetRun::new(spec, ".")
+            .config(CalibrationConfig::default_for(ProblemKind::RigExtrinsics))
+            .calibrate()
+            .unwrap_err();
         assert!(matches!(
             err,
             CalibrateDatasetError::ConfigTopologyMismatch {
@@ -821,15 +971,10 @@ mod tests {
         .unwrap();
         let mut config = PlanarIntrinsicsConfig::default();
         config.solver.max_iters = 0;
-        let err = calibrate_dataset(
-            &spec,
-            Path::new("."),
-            Some(CalibrationConfig::PlanarIntrinsics(config)),
-            Detection::Uncached,
-            None,
-            &RunControl::default(),
-        )
-        .unwrap_err();
+        let err = DatasetRun::new(spec, ".")
+            .config(CalibrationConfig::PlanarIntrinsics(config))
+            .calibrate()
+            .unwrap_err();
         assert!(
             matches!(
                 err,
@@ -856,15 +1001,7 @@ mod tests {
             },
         }))
         .unwrap();
-        let err = calibrate_dataset(
-            &spec,
-            Path::new("."),
-            None,
-            Detection::Uncached,
-            None,
-            &RunControl::default(),
-        )
-        .unwrap_err();
+        let err = DatasetRun::new(spec, ".").calibrate().unwrap_err();
         assert!(
             matches!(
                 err,
@@ -887,15 +1024,7 @@ mod tests {
             "target": { "kind": "chessboard", "rows": 6, "cols": 8, "square_size_m": 0.02 },
         }))
         .unwrap();
-        let err = calibrate_dataset(
-            &spec,
-            Path::new("."),
-            None,
-            Detection::Uncached,
-            None,
-            &RunControl::default(),
-        )
-        .unwrap_err();
+        let err = DatasetRun::new(spec, ".").calibrate().unwrap_err();
         assert!(matches!(
             err,
             CalibrateDatasetError::LaserExtractorRequired {
@@ -969,15 +1098,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let cache = vision_calibration_detect::FsDetectionCache::new(tmp.path().join("cache"));
         let spec = planar_dataset(tmp.path(), &cache);
-        let run = calibrate_dataset(
-            &spec,
-            tmp.path(),
-            None,
-            Detection::Cached(&cache),
-            None,
-            &RunControl::default(),
-        )
-        .unwrap();
+        let run = DatasetRun::new(spec, tmp.path())
+            .cache(&cache)
+            .calibrate()
+            .unwrap();
         assert_eq!((run.usable_views, run.total_views), (7, 8));
         let manifest = run
             .export
@@ -1074,6 +1198,82 @@ mod tests {
         let kept = residuals(&masked);
         assert_eq!(kept.len(), residuals(&plain).len() - 1);
         assert!(!kept.contains(&first));
+    }
+
+    /// The builder runs exactly the runner's call: the export is the same,
+    /// byte for byte, whether the run is built from a spec in memory, from
+    /// the manifest file, or with the cache opened from its folder.
+    #[test]
+    fn the_builder_runs_the_runner_s_call() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = vision_calibration_detect::FsDetectionCache::new(tmp.path().join("cache"));
+        let spec = planar_dataset(tmp.path(), &cache);
+        let direct = calibrate_dataset_with(
+            &spec,
+            tmp.path(),
+            None,
+            Detection::Cached(&cache),
+            None,
+            &RunControl::default(),
+            &ConvertOptions::default(),
+            None,
+        )
+        .unwrap();
+        let json = |run: &DatasetCalibration| serde_json::to_string(&run.export).unwrap();
+
+        let built = DatasetRun::new(spec.clone(), tmp.path())
+            .cache(&cache)
+            .calibrate()
+            .unwrap();
+        assert_eq!(json(&built), json(&direct));
+        assert_eq!(built.image_sizes, direct.image_sizes);
+        assert_eq!(
+            (built.usable_views, built.total_views),
+            (direct.usable_views, direct.total_views)
+        );
+        assert_eq!(built.rejected.len(), direct.rejected.len());
+
+        // From the manifest file, by its absolute path: the test's working
+        // directory is not the dataset's, so the images and the cache are
+        // found only through the manifest's folder.
+        let manifest = tmp.path().join("dataset.json");
+        std::fs::write(&manifest, serde_json::to_string(&spec).unwrap()).unwrap();
+        assert_ne!(std::env::current_dir().unwrap(), tmp.path());
+        let from_file = DatasetRun::from_manifest(&manifest)
+            .unwrap()
+            .cache_dir("cache")
+            .calibrate()
+            .unwrap();
+        assert_eq!(json(&from_file), json(&direct));
+    }
+
+    /// `force_redetect` maps to a refreshed cache: the fixture's blank
+    /// images, detected again, hold no board.
+    #[test]
+    fn force_redetect_detects_every_image_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = vision_calibration_detect::FsDetectionCache::new(tmp.path().join("cache"));
+        let spec = planar_dataset(tmp.path(), &cache);
+        let err = DatasetRun::new(spec, tmp.path())
+            .cache(&cache)
+            .force_redetect()
+            .calibrate()
+            .unwrap_err();
+        assert!(matches!(err, CalibrateDatasetError::Run(_)), "{err:?}");
+    }
+
+    #[test]
+    fn a_missing_manifest_is_a_manifest_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = DatasetRun::from_manifest(tmp.path().join("dataset.toml")).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                CalibrateDatasetError::Manifest(ManifestError::Io { .. })
+            ),
+            "{err:?}"
+        );
+        assert_eq!(err.field(), None);
     }
 
     #[test]

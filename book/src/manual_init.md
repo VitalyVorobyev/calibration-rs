@@ -245,28 +245,25 @@ A seed is stored as JSON (`serde_json::to_string(&seed)`), with a `version`; `De
 
 ### A seeded dataset run
 
-`dataset_runner::calibrate_dataset_with_seed` is `calibrate_dataset` with every initialization of the workflow taken from a seed: the step list is the same, each stage starts from what the seed holds for it.
+`DatasetRun::seed` runs a manifest with every initialization of the workflow taken from a seed: the step list is the same, each stage starts from what the seed holds for it.
 
 ```rust,no_run
-use std::path::Path;
 use vision_calibration::common::calibrated_cameras;
-use vision_calibration::control::RunControl;
 use vision_calibration::dataset::DatasetSpec;
-use vision_calibration::dataset_runner::{Detection, calibrate_dataset_with_seed};
-use vision_calibration::detect::FsDetectionCache;
+use vision_calibration::dataset_runner::DatasetRun;
 use vision_calibration::device_seed::DeviceSeed;
 # fn main() -> anyhow::Result<()> {
-let dir = Path::new("unit_0008");
-let spec = DatasetSpec::from_path(dir.join("dataset.toml"))?;
+let spec = DatasetSpec::from_path("unit_0008/dataset.toml")?;
 
 // The previous unit's export, with its cameras' ids and image sizes.
 let previous = calibrated_cameras(&std::fs::read_to_string("unit_0007/calibration.json")?)?;
 let ids: Vec<String> = spec.cameras.iter().map(|camera| camera.id.clone()).collect();
 let seed = DeviceSeed::from_calibration(previous.as_ref(), &ids, &[[1280, 1024]; 2])?;
 
-let cache = FsDetectionCache::new(dir.join(".detections"));
-let control = RunControl::default();
-let run = calibrate_dataset_with_seed(&spec, dir, None, &seed, Detection::Cached(&cache), None, &control)?;
+let run = DatasetRun::new(spec, "unit_0008")
+    .seed(&seed)
+    .cache_dir(".detections")
+    .calibrate()?;
 println!("{} of {} views used", run.usable_views, run.total_views);
 # Ok(())
 # }

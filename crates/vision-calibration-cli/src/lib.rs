@@ -21,7 +21,7 @@
 //!
 //! Every command is a thin layer over the library: `init` is
 //! [`sniff_folder_report`], `check` is [`camera_image_sizes`], `run` is
-//! [`calibrate_dataset`] followed by [`assess`], `project` is
+//! [`DatasetRun`] followed by [`assess`], `project` is
 //! [`Project`] and [`scan_library`], `seed` is [`DeviceSeed::from_run`],
 //! [`DeviceSeed::aggregate`] and [`DeviceSeed::from_spec`], and `sample` is
 //! [`samples`]. The same commands ship with the Python package as its `vcal`
@@ -70,10 +70,8 @@ use vision_calibration::dataset::{
     DatasetSpec, ManifestError, ProblemKind, SniffReport, samples, sniff_folder_report,
 };
 use vision_calibration::dataset_runner::{
-    CalibrateDatasetError, CalibrationConfig, ConfigPatch, Detection, calibrate_dataset,
-    calibrate_dataset_with_seed, camera_image_sizes,
+    CalibrateDatasetError, CalibrationConfig, ConfigPatch, DatasetRun, camera_image_sizes,
 };
-use vision_calibration::detect::FsDetectionCache;
 use vision_calibration::device_seed::{DeviceSeed, DeviceSpec};
 use vision_calibration::project::{
     DatasetSource, DeviceIdentity, LibraryScan, LibraryScanOptions, PROJECT_FILE,
@@ -785,12 +783,6 @@ fn calibrate(
     let config = config
         .map(|path| configuration(spec.topology, path))
         .transpose()?;
-    let cache = FsDetectionCache::new(base.join(CACHE_DIR));
-    let detection = if redetect {
-        Detection::Refresh(&cache)
-    } else {
-        Detection::Cached(&cache)
-    };
     // The CLI has no laser-line extractor; a laser topology fails before any
     // detection with an error that says so.
     let status = std::io::stderr().is_terminal().then(StatusLine::new);
@@ -803,12 +795,19 @@ fn calibrate(
         }
         None => control.clone(),
     };
-    let run = match seed {
-        Some(seed) => {
-            calibrate_dataset_with_seed(&spec, &base, config, &seed.seed, detection, None, &control)
-        }
-        None => calibrate_dataset(&spec, &base, config, detection, None, &control),
-    };
+    let mut builder = DatasetRun::new(spec.clone(), &base)
+        .cache_dir(CACHE_DIR)
+        .control(&control);
+    if let Some(config) = config {
+        builder = builder.config(config);
+    }
+    if let Some(seed) = seed {
+        builder = builder.seed(&seed.seed);
+    }
+    if redetect {
+        builder = builder.force_redetect();
+    }
+    let run = builder.calibrate();
     if let Some(line) = &status {
         line.clear();
     }
