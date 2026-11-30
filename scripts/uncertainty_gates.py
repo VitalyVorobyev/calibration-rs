@@ -64,6 +64,11 @@ GATES: list[Gate] = [
     ),
     ("vision-calibration-pipeline", "compare_runs_gates", ("sweep_over",), 350),
     ("vision-calibration", "rig_extrinsics_scheimpflug", (), 370),
+    # 200 rig hand-eye solves each, on every core.
+    ("vision-calibration-bench", "rig_handeye_sigma", ("_pinhole",), 360),
+    ("vision-calibration-bench", "rig_handeye_sigma", ("_fisheye",), 360),
+    # 50 paired solves under robot error.
+    ("vision-calibration-bench", "rig_handeye_sigma", ("freed_extrinsics",), 120),
     # 36 captures on their own threads.
     (
         "vision-calibration-pipeline",

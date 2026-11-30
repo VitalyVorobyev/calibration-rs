@@ -55,6 +55,8 @@ Joint optimization of all parameters:
 
 **Factor**: one `ReprojPoint` with a rig hand-eye chain per observation, which composes the full transform chain.
 
+The reference camera's extrinsics stay at identity: they define the rig frame. By default the stage refines everything the earlier stages estimated, so its covariance covers all of it. Holding the extrinsics (`handeye_optimize.refine_cam_se3_rig: false`) keeps the rig stage's values, leaves them out of the covariance, and makes the hand-eye and the intrinsics look better determined than they are. The per-view robot-pose corrections (`handeye_optimize.robot_poses`) keep the robot's pose error out of the extrinsics.
+
 ## Configuration
 
 `RigHandeyeConfig` groups the settings by stage:

@@ -1257,9 +1257,9 @@ fn handeye_cases(entry: &BenchEntry) -> Vec<(&'static str, BenchEntry)> {
     );
     cases.push(("loose_robot_prior", loose));
 
-    let mut final_rig_refine = entry.clone();
-    if set_final_rig_refine(&mut final_rig_refine) {
-        cases.push(("final_rig_tilt_refine", final_rig_refine));
+    let mut final_rig_held = entry.clone();
+    if set_final_rig_held(&mut final_rig_held) {
+        cases.push(("final_rig_tilt_held", final_rig_held));
     }
 
     if matches!(entry.problem, ProblemKind::RigHandeye) {
@@ -1387,7 +1387,9 @@ fn scheimpflug_rig_nominal_seed(entry: &BenchEntry) -> ManualInitSeed {
     }))
 }
 
-fn set_final_rig_refine(entry: &mut BenchEntry) -> bool {
+/// The final rig hand-eye stage holding the extrinsics and the sensor tilts
+/// at the rig stage's estimates (the defaults refine both).
+fn set_final_rig_held(entry: &mut BenchEntry) -> bool {
     if !matches!(entry.problem, ProblemKind::RigHandeye) {
         return false;
     }
@@ -1395,8 +1397,8 @@ fn set_final_rig_refine(entry: &mut BenchEntry) -> bool {
         .rig_handeye
         .get_or_insert_with(RigHandeyeOverride::default);
     let mut ba = overrides.handeye_optimize.clone().unwrap_or_default();
-    ba.refine_cam_se3_rig = Some(true);
-    ba.refine_sensor = Some(true);
+    ba.refine_cam_se3_rig = Some(false);
+    ba.refine_sensor = Some(false);
     overrides.handeye_optimize = Some(ba);
     true
 }

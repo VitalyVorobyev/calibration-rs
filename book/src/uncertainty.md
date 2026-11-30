@@ -34,7 +34,7 @@ consequences follow:
   scaled by it. It is set only when the excess is larger than its own
   sampling noise (from six views), so data that fit the noise model keep the
   plain covariance. On the public real-image entries it is 2.8 to 4.9, and
-  25 for the joint three-camera `ds8` rig. An error common to every
+  37 for the joint three-camera `ds8` rig. An error common to every
   view, such as a wrong board cell size, still leaves `σ` small and the
   estimate biased. Watch the per-feature residuals for structure.
 - `σ` shrinks with more data roughly as `1/√views` and grows quickly when the

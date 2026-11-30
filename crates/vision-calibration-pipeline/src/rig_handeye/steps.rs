@@ -331,8 +331,8 @@ pub fn step_handeye_init(
 /// This step jointly optimizes:
 /// - Per-camera intrinsics, as `handeye_optimize.refine_intrinsics` and
 ///   `refine_sensor` say
-/// - Per-camera extrinsics (`cam_se3_rig`), when
-///   `handeye_optimize.refine_cam_se3_rig`
+/// - Per-camera extrinsics (`cam_se3_rig`) but the reference camera's, as
+///   `handeye_optimize.refine_cam_se3_rig` says
 /// - The hand-eye transform
 /// - The target pose of the mode
 /// - Optionally: per-view robot pose corrections
