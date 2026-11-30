@@ -1,0 +1,95 @@
+name: Full CI
+
+# What pull requests skip to keep their checks short: the tests on Windows
+# and macOS, and the long uncertainty gates (5 min or more each). It runs on
+# every push to main, by hand, and on a pull request labelled `full-ci`
+# (add the label to a change that is platform-specific or moves the
+# uncertainty of the joint laser rig). A release refuses a commit on which
+# this workflow and CI have not both passed (release.yml).
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    types: [ opened, synchronize, reopened, labeled ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-full-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
+jobs:
+  # What can differ by platform (files, paths, threads, floating point in
+  # the solvers): the libraries', binaries' and integration tests, without
+  # the bench tool and without compiling the examples and doctests, which
+  # are platform-independent code that CI builds and runs on Linux.
+  platforms:
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-latest, macos-latest ]
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # The cache key does not see Cargo profile changes; bump on one.
+          prefix-key: v1-rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # On Windows, the toolchain's lld links the test binaries faster than
+      # the MSVC linker.
+      - name: Cargo test (libraries, binaries, integration tests)
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+        run: >-
+          cargo test --workspace --all-features
+          --exclude vision-calibration-bench --lib --bins --tests
+
+  # The long tier of `scripts/uncertainty_gates.py`, one runner each.
+  long-gates:
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [ 1, 2, 3, 4 ]
+    name: Long uncertainty gates (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Does the change reach the gates
+        id: scope
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: scripts/gates_scope.sh
+
+      - name: Set up Rust
+        if: steps.scope.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.run == 'true'
+        with:
+          # The cache key does not see Cargo profile changes; bump on one.
+          prefix-key: v1-rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Long gates
+        if: steps.scope.outputs.run == 'true'
+        run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/4

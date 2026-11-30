@@ -27,7 +27,14 @@ fn vcal_with(args: &[&str], control: &RunControl) -> u8 {
 /// `vcal` run as its binary, for what it prints: the exit status, standard
 /// output and standard error.
 fn vcal_output(args: &[&str]) -> (i32, String, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_vcal"))
+    // CI runs the tests from a nextest archive built on another machine,
+    // where the build's path no longer exists: nextest names the binary's
+    // new place at run time.
+    let exe = std::env::var_os("NEXTEST_BIN_EXE_vcal").map_or_else(
+        || env!("CARGO_BIN_EXE_vcal").into(),
+        std::path::PathBuf::from,
+    );
+    let out = std::process::Command::new(exe)
         .args(args)
         .output()
         .expect("vcal runs");

@@ -11,6 +11,14 @@ order; the exit status is non-zero if any gate fails.
     python3 scripts/uncertainty_gates.py focus laser   # gates whose line matches
     python3 scripts/uncertainty_gates.py --jobs 2      # at most two at a time
     python3 scripts/uncertainty_gates.py --list        # print the gates
+    python3 scripts/uncertainty_gates.py --shard 2/8   # the 2nd of 8 equal-time shards
+    python3 scripts/uncertainty_gates.py --tier quick  # all but the long gates
+
+CI runs the shards on runners of their own, in parallel: on one 4-core
+runner the whole set takes well over an hour. Pull requests run the quick
+tier; the long gates (``LONG_SECONDS`` or more each) run in the Full CI
+workflow, on every push to main and on a pull request labelled
+``full-ci``.
 
 Running the binaries directly (not one ``cargo test -p …`` per gate) keeps
 the one build: cargo resolves features per invocation, and a single-package
@@ -30,35 +38,49 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# (package, test target or "lib", test-name filters). Each gate runs that
-# target's ignored tests, narrowed by the filters when there are any. Longest
-# first (release times on a laptop, all gates at once): the pool starts them
-# in this order, so the long ones do not start last.
-GATES: list[tuple[str, str, tuple[str, ...]]] = [
+# (package, test target or "lib", test-name filters, seconds). Each gate runs
+# that target's ignored tests, narrowed by the filters when there are any.
+# The seconds are the gate's share of a 4-core CI runner (from the shards'
+# logs: its time scaled by the share of the shard's gates it ran beside): they balance the CI
+# shards (`--shard`), and the pool starts the longest first so they do not
+# start last. Give a new gate its measured time; split a test target whose
+# gates take over ~10 min between filters, so no shard waits on one gate.
+Gate = tuple[str, str, tuple[str, ...], int]
+
+# A gate this long or longer is in the long tier (see the module docstring).
+LONG_SECONDS = 300
+
+GATES: list[Gate] = [
+    # 200 joint rig laser solves each, on every core.
+    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("fisheye",), 1460),
+    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("pinhole",), 830),
     # The compare_runs tests' Monte-Carlo gates, each on every core.
-    ("vision-calibration-pipeline", "compare_runs_gates", ("sweep_over",)),  # 400 s
-    ("vision-calibration-pipeline", "compare_runs_gates", ("rig_pose",)),  # 370 s
+    ("vision-calibration-pipeline", "compare_runs_gates", ("rig_pose",), 430),
     (
         "vision-calibration-pipeline",
         "compare_runs_gates",
         ("independent_captures", "nested_runs"),
-    ),  # 80 s
-    # 400 joint rig laser solves, on up to 8 threads.
-    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ()),  # 510 s
-    ("vision-calibration", "rig_extrinsics_scheimpflug", ()),  # 340 s
-    ("vision-calibration", "second_order_error", ()),  # 250 s
-    # 36 captures on their own threads: 230 s on 12 cores.
+        415,
+    ),
+    ("vision-calibration-pipeline", "compare_runs_gates", ("sweep_over",), 350),
+    ("vision-calibration", "rig_extrinsics_scheimpflug", (), 370),
+    # 36 captures on their own threads.
     (
         "vision-calibration-pipeline",
         "lib",
         ("analysis::residual_map::tests::residual_map_sweep_over_captures",),
-    ),  # 230 s
-    ("vision-calibration-optim", "uncertainty", ()),  # 200 s
-    ("vision-calibration", "handeye_frame_uncertainty", ()),  # 190 s
-    ("vision-calibration", "bundle_adjust_uncertainty", ()),  # 175 s
-    ("vision-calibration-optim", "feature_covariance", ()),  # 175 s
-    ("vision-calibration", "rig_laser_uncertainty", ()),  # 170 s
-    ("vision-calibration-optim", "rig_laser_problem", ()),  # 160 s
+        335,
+    ),
+    ("vision-calibration", "second_order_error", (), 200),
+    ("vision-calibration", "rig_laser_uncertainty", (), 195),
+    ("vision-calibration-optim", "robot_pose_priors", ("estimated_robot_sigma",), 195),
+    ("vision-calibration", "triangulation_uncertainty", (), 165),
+    ("vision-calibration-optim", "uncertainty", (), 160),
+    ("vision-calibration", "pose_uncertainty", (), 140),
+    ("vision-calibration-optim", "feature_covariance", (), 120),
+    ("vision-calibration-optim", "rig_laser_problem", (), 110),
+    ("vision-calibration", "stereo_uncertainty", (), 105),
+    ("vision-calibration", "handeye_frame_uncertainty", (), 100),
     (
         "vision-calibration-pipeline",
         "lib",
@@ -66,33 +88,47 @@ GATES: list[tuple[str, str, tuple[str, ...]]] = [
             "analysis::residual_map::tests::residual_map_standard_error",
             "analysis::residual_map::tests::residual_map_finds_no_field",
         ),
-    ),  # 145 s
-    ("vision-calibration", "metrology_uncertainty", ()),  # 105 s
-    ("vision-calibration", "pose_uncertainty", ()),  # 95 s
-    ("vision-calibration", "dense_cloud_uncertainty", ()),  # 65 s
-    ("vision-calibration-pipeline", "residual_map_end_to_end", ()),  # 55 s
-    ("vision-calibration", "triangulation_uncertainty", ()),  # 60 s
-    ("vision-calibration", "stereo_uncertainty", ()),  # 55 s
-    ("vision-calibration-optim", "robot_pose_priors", ("estimated_robot_sigma",)),  # 50 s
-    ("vision-calibration-bench", "split_half_honesty", ()),  # 50 s
-    ("vision-calibration", "compose_pipeline", ()),  # 40 s
-    ("vision-calibration-pipeline", "lib", ("dataset_runner::seed",)),  # 35 s
-    ("vision-calibration-pipeline", "lib", ("analysis::next_view",)),  # 40 s
-    ("vision-calibration", "quality_tilt_conditioning", ()),  # 20 s
-    ("vision-mvg", "triangulation_cov", ()),  # 20 s
-    ("vision-calibration", "custom_residual", ()),  # 15 s
-    ("vision-calibration-pipeline", "lib", ("analysis::cross_validation",)),  # 10 s
-    ("vision-calibration-pipeline", "lib", ("analysis::focus",)),  # 4 s
+        90,
+    ),
+    ("vision-calibration", "bundle_adjust_uncertainty", (), 75),
+    ("vision-calibration", "metrology_uncertainty", (), 55),
+    ("vision-calibration-bench", "split_half_honesty", (), 45),
+    ("vision-calibration-pipeline", "lib", ("analysis::next_view",), 45),
+    ("vision-calibration", "compose_pipeline", (), 40),
+    ("vision-calibration-pipeline", "lib", ("dataset_runner::seed",), 35),
+    ("vision-calibration", "custom_residual", (), 30),
+    ("vision-calibration", "dense_cloud_uncertainty", (), 30),
+    ("vision-calibration", "quality_tilt_conditioning", (), 25),
+    ("vision-mvg", "triangulation_cov", (), 20),
+    ("vision-calibration-pipeline", "lib", ("analysis::cross_validation",), 20),
+    ("vision-calibration-pipeline", "residual_map_end_to_end", (), 10),
+    ("vision-calibration-pipeline", "lib", ("analysis::focus",), 5),
 ]
 
 
-def label(gate: tuple[str, str, tuple[str, ...]]) -> str:
-    package, target, filters = gate
+def label(gate: Gate) -> str:
+    package, target, filters, _ = gate
     where = "--lib" if target == "lib" else f"--test {target}"
     return " ".join([f"-p {package}", where, *filters])
 
 
-def build(gates: list[tuple[str, str, tuple[str, ...]]]) -> dict[tuple[str, str], tuple[str, Path]]:
+def shard(gates: list[Gate], index: int, count: int) -> list[Gate]:
+    """The ``index``-th (1-based) of ``count`` shards of about equal time.
+
+    Longest first, each gate goes to the shard with the least time so far: a
+    deterministic split, so the shards of one run cover every gate once.
+    """
+    loads = [0] * count
+    mine: list[Gate] = []
+    for gate in sorted(gates, key=lambda g: -g[3]):
+        lightest = loads.index(min(loads))
+        loads[lightest] += gate[3]
+        if lightest == index - 1:
+            mine.append(gate)
+    return mine
+
+
+def build(gates: list[Gate]) -> dict[tuple[str, str], tuple[str, Path]]:
     """Build the gates' test binaries; map (package, target) to (executable, package dir)."""
     cmd = ["cargo", "test", "--release", "--locked", "--no-run", "--message-format=json-render-diagnostics"]
     for package in sorted({g[0] for g in gates}):
@@ -125,9 +161,29 @@ def main() -> int:
     parser.add_argument("match", nargs="*", help="run only gates whose label contains one of these")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--list", action="store_true", help="print the gates and exit")
+    parser.add_argument(
+        "--tier", choices=("quick", "long"),
+        help=f"only the gates under {LONG_SECONDS} s (quick) or the others (long)",
+    )
+    parser.add_argument(
+        "--shard", metavar="K/N",
+        help="run only the K-th of N shards of about equal time (CI runs each on its own runner)",
+    )
     args = parser.parse_args()
 
     gates = [g for g in GATES if not args.match or any(m in label(g) for m in args.match)]
+    if args.tier:
+        gates = [g for g in gates if (g[3] >= LONG_SECONDS) == (args.tier == "long")]
+    if args.shard:
+        try:
+            index, count = (int(x) for x in args.shard.split("/"))
+            if not 1 <= index <= count:
+                raise ValueError
+        except ValueError:
+            parser.error(f"--shard takes K/N with 1 <= K <= N, not {args.shard!r}")
+        gates = shard(gates, index, count)
+    # The longest start first, so they do not start last.
+    gates.sort(key=lambda g: -g[3])
     if args.list:
         print("\n".join(label(g) for g in gates))
         return 0
@@ -141,7 +197,7 @@ def main() -> int:
         print("no test binary for: " + "; ".join(missing), file=sys.stderr)
         return 2
 
-    def run(gate: tuple[str, str, tuple[str, ...]]) -> tuple[int, float, str]:
+    def run(gate: Gate) -> tuple[int, float, str]:
         exe, pkg_dir = binaries[(gate[0], gate[1])]
         env = dict(os.environ, CARGO_MANIFEST_DIR=str(pkg_dir))
         start = time.monotonic()
