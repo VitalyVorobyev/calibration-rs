@@ -1,4 +1,5 @@
 import { StatusBar } from "@vitavision/workbench";
+import { isDemo } from "../api";
 import { isDirty, useDraft } from "../project/draftStore";
 import { useProject } from "../project/projectStore";
 import { useJobs } from "../session/jobs";
@@ -14,13 +15,16 @@ export function StatusLine() {
   const connection = useJobs((s) => s.connection);
   const info = status.kind === "ready" ? status.info : null;
 
-  const transport = info
-    ? info.shell === "desktop"
-      ? "Desktop"
-      : `Server ${window.location.origin}`
-    : status.kind === "login"
-      ? `Server ${window.location.origin}`
-      : null;
+  const demo = isDemo();
+  const transport = demo
+    ? "Read-only demo"
+    : info
+      ? info.shell === "desktop"
+        ? "Desktop"
+        : `Server ${window.location.origin}`
+      : status.kind === "login"
+        ? `Server ${window.location.origin}`
+        : null;
 
   return (
     <StatusBar
@@ -29,7 +33,7 @@ export function StatusLine() {
         { label: "transport", value: transport },
         {
           label: "session",
-          value: info ? (info.shell === "desktop" ? "local" : "token ok") : null,
+          value: info && !demo ? (info.shell === "desktop" ? "local" : "token ok") : null,
         },
       ]}
       end={[

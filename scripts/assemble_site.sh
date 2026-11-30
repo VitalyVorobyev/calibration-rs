@@ -4,6 +4,7 @@
 #   _site/index.html, img/   the landing page (.github/pages)
 #   _site/book/              the mdBook (`mdbook build book`)
 #   _site/api/               rustdoc (`cargo doc --workspace --all-features --no-deps`)
+#   _site/demo/              the read-only Studio demo (`bun run build:demo`), if built
 #   _site/<page>.html        a redirect from each book page's old URL at the
 #                            site root to book/<page>.html
 #   _site/404.html           the book's 404 page, served for any missing path
@@ -73,6 +74,16 @@ while IFS= read -r rel; do
 <p>This page moved to <a href="$target">$target</a>.</p>
 EOF
 done
+
+# The read-only Studio demo at /demo/ (`bun run build:demo` in apps/studio),
+# when it was built.
+demo="$root/apps/studio/dist-demo"
+if [ -d "$demo" ]; then
+    mkdir -p "$out/demo"
+    cp -R "$demo/." "$out/demo/"
+else
+    echo "assemble_site: no $demo, so no demo (bun run build:demo in apps/studio)" >&2
+fi
 
 touch "$out/.nojekyll"
 echo "assembled $out"

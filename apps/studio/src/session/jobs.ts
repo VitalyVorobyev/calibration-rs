@@ -4,7 +4,14 @@
  * stream was down. The rules for a row are `jobModel.ts`. */
 import { toast } from "@vitavision/ui";
 import { create } from "zustand";
-import { api, asStudioError, events, isNetworkError, type Connection } from "../api";
+import {
+  api,
+  asStudioError,
+  events,
+  isDemo,
+  isNetworkError,
+  type Connection,
+} from "../api";
 import type { ServerEvent } from "../api/generated/types";
 import {
   applyJobEvent,
@@ -57,9 +64,11 @@ export const useJobs = create<JobsState>()((set, get) => ({
 }));
 
 /** Whether what writes should be disabled: the connection is lost, so a
- * command would only fail. */
+ * command would only fail, or the page is the read-only demo, which has no
+ * back end to write to. */
 export function useReadOnly(): boolean {
-  return useJobs((s) => s.connection === "lost");
+  const lost = useJobs((s) => s.connection === "lost");
+  return lost || isDemo();
 }
 
 /** Take one event of the stream into the store; a job that just finished

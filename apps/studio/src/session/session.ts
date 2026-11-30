@@ -3,7 +3,7 @@
  * change, whether samples download). The shell starts it once; a login, an
  * added or removed root refreshes it. */
 import { create } from "zustand";
-import { api, login, StudioError } from "../api";
+import { api, demoInfo, isDemo, login, StudioError } from "../api";
 import type { ServerInfo } from "../api/generated/types";
 import { useProject } from "../project/projectStore";
 import { startFragment } from "../shell/fragment";
@@ -89,9 +89,12 @@ export const useSession = create<SessionState>()((set, get) => {
         const fragment = startFragment();
         if (fragment?.token) await submitToken(fragment.token);
         else await refresh();
-        if (fragment?.project && get().status.kind === "ready") {
-          await useProject.getState().open(fragment.project);
-        }
+        if (get().status.kind !== "ready") return;
+        // The demo opens its project unless the address names one.
+        const project =
+          fragment?.project ??
+          (isDemo() && !addressNamesProject() ? await demoProject() : null);
+        if (project) await useProject.getState().open(project);
       })().finally(() => {
         starting = null;
       });
@@ -102,3 +105,19 @@ export const useSession = create<SessionState>()((set, get) => {
 
 /** The start in flight, if any. */
 let starting: Promise<void> | null = null;
+
+/** Whether the address already names a project (`#/…?project=…`), which
+ * `useUrlSync` opens. */
+function addressNamesProject(): boolean {
+  const query = window.location.hash.split("?")[1] ?? "";
+  return new URLSearchParams(query).has("project");
+}
+
+/** The project the demo opens, `null` when its description is missing. */
+async function demoProject(): Promise<string | null> {
+  try {
+    return (await demoInfo()).project;
+  } catch {
+    return null;
+  }
+}

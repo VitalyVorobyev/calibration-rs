@@ -15,3 +15,9 @@ apps/studio/src-tauri/icons/*.png -filter -diff -merge -text
 # The viewer test fixture images are read by `cargo test` in the app job,
 # whose checkout does not fetch LFS.
 apps/studio/e2e/fixtures/**/*.png -filter -diff -merge -text
+# The read-only demo's recorded images and blobs are named by their key,
+# with no extension: binary, never normalised, never LFS (Pages builds do
+# not fetch it).
+apps/studio/demo-data/r/image/** -text
+apps/studio/demo-data/r/undistorted_image/** -text
+apps/studio/demo-data/r/blob/** -text

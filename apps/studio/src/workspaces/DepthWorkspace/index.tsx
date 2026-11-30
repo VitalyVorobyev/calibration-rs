@@ -13,6 +13,7 @@ import {
   ToolbarSelect,
   ViewerToolbar,
 } from "../../components/ViewerToolbar";
+import { useReadOnly } from "../../session/jobs";
 import { useStore } from "../../store";
 import { DepthStage } from "./DepthStage";
 import { loadDisparityView, type DisparityView } from "./depthView";
@@ -75,6 +76,8 @@ export function DepthWorkspace() {
   // another matching size is not carried over.
   const [stageViews, setStageViews] = useState<Record<string, StageView | null>>({});
   const requestSeqRef = useRef(0);
+  // Matching is a job: none runs without a back end (the demo, a lost one).
+  const readOnly = useReadOnly();
 
   const frameA = useMemo(
     () => frames.find((f) => f.pose === selectedPose && f.camera === cameraA) ?? null,
@@ -132,7 +135,8 @@ export function DepthWorkspace() {
     );
   }
 
-  const canCompute = frameA != null && frameB != null && cameraA !== cameraB && !loading;
+  const canCompute =
+    frameA != null && frameB != null && cameraA !== cameraB && !loading && !readOnly;
 
   const compute = async () => {
     const named = useStore.getState().run;

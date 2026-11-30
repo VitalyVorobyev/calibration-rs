@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:demo": "tsc -b && vite build --mode demo",
+    "record:demo": "playwright test -c playwright.demo.config.ts",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",

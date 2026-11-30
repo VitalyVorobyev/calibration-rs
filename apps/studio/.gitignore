@@ -17,3 +17,6 @@ test-results
 e2e/.screens
 # Sample projects (run.rs `write_viewer_sample_runs`), for `bun run serve`.
 .tmp-runs
+# The read-only demo's build (`bun run build:demo`); its data, `demo-data/`,
+# is committed.
+dist-demo
