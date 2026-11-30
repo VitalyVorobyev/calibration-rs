@@ -706,6 +706,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   they were short by up to 2.5× (Brown-Conrady) and 15× (Kannala-Brandt).
   The estimates are essentially unchanged (their RMS error moves by 0–5 %,
   never up). Set `joint_optimize.fix` to hold terms in the joint stage.
+- The final stage of the rig hand-eye calibration (`rig_handeye`) refines
+  the camera extrinsics by default (`handeye_optimize.refine_cam_se3_rig`
+  is now `true`), holding only the reference camera's, which defines the
+  rig frame. It used to hold them at the rig stage's estimate, so the
+  export's covariance left their error out: the extrinsics had no stated
+  σ, and the σ of the hand-eye, the focal lengths and the principal points
+  read short. On a synthetic two-camera rig with 0.5 px noise (200 noise
+  redraws), the ratio of the error to the stated σ moves from 1.47 to 1.02
+  (hand-eye rotation), 1.30 to 0.93 (focal lengths) and 1.33 to 0.99
+  (principal points) for a pinhole camera, and from 1.38 to 1.01 (hand-eye
+  rotation) and 1.44 to 0.98 (principal points) for a fisheye; every group
+  of parameters, the extrinsics included, now has its σ within 12 % of the
+  Monte-Carlo scatter. The estimates are as accurate as before (their RMS
+  error within 4 %, eye-in-hand and eye-to-hand, with robot pose errors up
+  to 0.2° and 1 mm per axis), and on the public three-camera arm dataset
+  they move by at most 0.02σ while the stated σ of the hand-eye and the
+  intrinsics grows 1.2–2.3×. The joint rig hand-eye laser calibration
+  starts from this result. Set `refine_cam_se3_rig` to `false` for the previous behaviour.
 - Calibration Studio's version is the library's, from this release on.
 - Calibration Studio switches cameras with one click: the Inspect tabs, the
   Scene's reference camera, the Epipolar and Depth pairs, the Dataset matrix

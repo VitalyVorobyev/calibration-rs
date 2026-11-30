@@ -121,8 +121,20 @@ pub struct HandeyeOptimizeConfig {
     /// given on `rig.refine_intrinsics`: the final solve's covariance then
     /// includes the intrinsics.
     pub refine_intrinsics: bool,
-    /// Refine cam_se3_rig in hand-eye BA (default: false).
-    /// When true, rig extrinsics are further refined during hand-eye optimization.
+    /// Refine each camera's extrinsics (`cam_se3_rig`) in the hand-eye BA,
+    /// holding the reference camera's (`rig.reference_camera_idx`), which
+    /// defines the rig frame. Default: `true`. The rig stage estimates the
+    /// extrinsics from the target views alone; the final solve is the
+    /// estimate that uses every view through the robot chain, and its
+    /// covariance carries the extrinsics and their correlation with the
+    /// intrinsics and the hand-eye. Held fixed, the extrinsics keep the rig
+    /// stage's noisy values, the covariance leaves them out, and the
+    /// hand-eye and intrinsics standard deviations are conditional on them
+    /// and understate the uncertainty (by a factor of about 1.3 to 1.5 on a
+    /// synthetic two-camera rig). The robot-pose corrections
+    /// (`robot_poses`) keep robot error out of the extrinsics: freeing them
+    /// costs no accuracy over a sweep of robot errors up to 0.2° and
+    /// 1 mm per axis.
     pub refine_cam_se3_rig: bool,
     /// Refine the sensor tilt of each Scheimpflug camera in the hand-eye
     /// BA, holding its `fix.sensor` list. Default: `true`, for the reason
@@ -138,7 +150,7 @@ impl Default for HandeyeOptimizeConfig {
             reprojection_loss: RobustLoss::None,
             robot_poses: RobotPoseConfig::default(),
             refine_intrinsics: true,
-            refine_cam_se3_rig: false,
+            refine_cam_se3_rig: true,
             refine_sensor: true,
         }
     }
@@ -675,14 +687,73 @@ mod tests {
         ));
     }
 
+    /// The final stage's covariance is conditional on what it holds, so by
+    /// default it holds nothing an earlier stage estimated: for every camera
+    /// model, with the model's default fix lists and with lists a
+    /// configuration set, each camera parameter it holds is held by the
+    /// per-camera and the rig stages too, and of the extrinsics it holds only
+    /// the reference camera's, the rig frame's gauge.
     #[test]
-    fn final_handeye_optimize_defaults_refine_cameras_and_keep_rig_fixed() {
-        let config = RigHandeyeConfig::default();
-        assert!(config.rig.refine_intrinsics);
-        assert!(config.handeye_optimize.refine_intrinsics);
-        assert!(!config.handeye_optimize.refine_cam_se3_rig);
-        assert!(config.handeye_optimize.refine_sensor);
-        assert!(config.rig.refine_sensor);
+    fn final_stage_default_holds_only_what_the_earlier_stages_held() {
+        use crate::rig_family::HandeyeStages;
+        use vision_calibration_core::{
+            CameraFix, CameraModelSpec, DistortionKind, FixedParams, ProjectionKind, SensorKind,
+        };
+
+        let models = [
+            CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Identity),
+            CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Scheimpflug),
+            CameraModelSpec::pinhole(DistortionKind::Rational8, SensorKind::Identity),
+            CameraModelSpec::pinhole(DistortionKind::ThinPrism9, SensorKind::Scheimpflug),
+            CameraModelSpec::pinhole(DistortionKind::Division1, SensorKind::Identity),
+            CameraModelSpec::new(
+                ProjectionKind::Equidistant,
+                DistortionKind::KannalaBrandt4,
+                SensorKind::Identity,
+            ),
+        ];
+        let mut freed = CameraFix::default();
+        freed.distortion = Some(Vec::new());
+        let mut held = CameraFix::default();
+        held.intrinsics = Some(vec!["cx".into(), "cy".into()]);
+        let subset = |last: &FixedParams, stage: &FixedParams, what: &str| {
+            for (l, s, slot) in [
+                (&last.intrinsics, &stage.intrinsics, "intrinsics"),
+                (&last.projection, &stage.projection, "projection"),
+                (&last.distortion, &stage.distortion, "distortion"),
+                (&last.sensor, &stage.sensor, "sensor"),
+            ] {
+                assert!(
+                    l.iter().all(|i| s.contains(i)),
+                    "{what}: the final stage holds {slot} {l:?}, an earlier stage only {s:?}"
+                );
+            }
+        };
+        for model in models {
+            for fix in [CameraFix::default(), freed.clone(), held.clone()] {
+                for (n, reference) in [(1, 0), (2, 0), (3, 1)] {
+                    let mut config = RigHandeyeConfig::default();
+                    config.camera.model = model;
+                    config.camera.fix = fix.clone();
+                    config.rig.reference_camera_idx = reference;
+                    let what = format!("{model:?} with {fix:?}, {n} cameras");
+                    let opts = RigHandeyeProblem::handeye_solve_options(&config, n);
+                    let gauge: Vec<bool> = (0..n).map(|i| i == reference).collect();
+                    assert_eq!(opts.fix_extrinsics, gauge, "{what}");
+                    for (i, last) in opts.fix.iter().enumerate() {
+                        let last = last.resolve(model).unwrap();
+                        let camera = config.camera_for(i);
+                        subset(&last, &camera.fix.resolve(model).unwrap(), &what);
+                        let rig = rig_ba_fix(
+                            &camera,
+                            config.rig.refine_intrinsics,
+                            config.rig.refine_sensor,
+                        );
+                        subset(&last, &rig.resolve(model).unwrap(), &what);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -1221,15 +1221,17 @@ class HandeyeOptimizeConfig:
     ``reprojection_loss`` is the robust loss on the reprojection residuals
     (scale in pixels; default ``none``); ``robot_poses`` sets robot-pose
     refinement; ``refine_intrinsics``
-    (default) refines each camera's intrinsics, ``refine_cam_se3_rig`` the rig
-    extrinsics, and ``refine_sensor`` (default) each tilted camera's sensor
-    tilt.
+    (default) refines each camera's intrinsics, ``refine_cam_se3_rig``
+    (default) each camera's extrinsics but the reference camera's, and
+    ``refine_sensor`` (default) each tilted camera's sensor tilt. The final
+    solve's covariance covers only what it refines, so the defaults refine
+    everything the earlier stages estimated.
     """
 
     reprojection_loss: RobustLoss = field(default_factory=_loss_none)
     robot_poses: RobotPoseConfig = field(default_factory=RobotPoseConfig)
     refine_intrinsics: bool = True
-    refine_cam_se3_rig: bool = False
+    refine_cam_se3_rig: bool = True
     refine_sensor: bool = True
 
     def to_payload(self) -> dict[str, Any]:

@@ -30,8 +30,10 @@
 //!
 //! - Reference camera: index 0
 //! - Hand-eye mode: `EyeInHand`
-//! - Intrinsics: NOT re-refined in rig BA (set `refine_intrinsics: true` to enable)
-//! - Rig extrinsics: NOT re-refined in hand-eye BA (set `handeye_optimize.refine_cam_se3_rig: true` to enable)
+//! - Intrinsics: refined again in the rig BA and in the hand-eye BA
+//!   (`rig.refine_intrinsics`, `handeye_optimize.refine_intrinsics`)
+//! - Rig extrinsics: refined again in the hand-eye BA, the reference camera's
+//!   held (`handeye_optimize.refine_cam_se3_rig`)
 //! - Robot pose refinement: enabled with 0.5° rotation prior and 1mm translation prior
 //! - Single fixed target pose (not per-view)
 //! - Every camera has the model of `camera` (pinhole, Brown-Conrady, untilted

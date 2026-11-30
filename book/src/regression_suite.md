@@ -333,7 +333,7 @@ our σ:
 | `stereo_left` | opencv 4.12.0 | 8 | 0.01σ (`cy`) | 0.01σ | 1.939–1.939 | 0.2339 / 0.2339 px | — |
 | `stereo_right` | opencv 4.12.0 | 8 | 0.00σ (`cy`) | 0.00σ | 2.205–2.205 | 0.2442 / 0.2442 px | — |
 | `stereo_rig` | opencv 4.12.0 | 22 | 3.74σ (`cam1.cam_se3_rig.tz`) | 0.60σ | — | — | — |
-| `ds8` | opencv 4.12.0 | 36 | 3.75σ (`cam2.p2`) | 0.40σ | 1.720–6.631 | — | — |
+| `ds8` | opencv 4.12.0 | 48 | 8.14σ (`cam1.cam_se3_rig.rz`) | 0.50σ | 2.489–8.208 | — | — |
 | `opencv_fisheye_left` | opencv 4.12.0 | 8 | 0.01σ (`k3`) | 0.00σ | — | 0.2227 / 0.2227 px | — |
 | `opencv_fisheye_right` | opencv 4.12.0 | 8 | 0.00σ (`k2`) | 0.00σ | — | 0.2366 / 0.2366 px | — |
 | `opencv_fisheye_stereo` | opencv 4.12.0 | 22 | 0.00σ (`cam1.k3`) | 0.00σ | — | — | — |

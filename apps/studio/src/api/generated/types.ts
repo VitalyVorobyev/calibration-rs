@@ -2823,8 +2823,20 @@ export interface RigHandeyeConfig {
  */
 export interface HandeyeOptimizeConfig {
   /**
-   * Refine cam_se3_rig in hand-eye BA (default: false).
-   * When true, rig extrinsics are further refined during hand-eye optimization.
+   * Refine each camera's extrinsics (`cam_se3_rig`) in the hand-eye BA,
+   * holding the reference camera's (`rig.reference_camera_idx`), which
+   * defines the rig frame. Default: `true`. The rig stage estimates the
+   * extrinsics from the target views alone; the final solve is the
+   * estimate that uses every view through the robot chain, and its
+   * covariance carries the extrinsics and their correlation with the
+   * intrinsics and the hand-eye. Held fixed, the extrinsics keep the rig
+   * stage's noisy values, the covariance leaves them out, and the
+   * hand-eye and intrinsics standard deviations are conditional on them
+   * and understate the uncertainty (by a factor of about 1.3 to 1.5 on a
+   * synthetic two-camera rig). The robot-pose corrections
+   * (`robot_poses`) keep robot error out of the extrinsics: freeing them
+   * costs no accuracy over a sweep of robot errors up to 0.2° and
+   * 1 mm per axis.
    */
   refine_cam_se3_rig: boolean;
   /**

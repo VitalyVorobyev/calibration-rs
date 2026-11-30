@@ -48,24 +48,6 @@ Design: ADR 0026; evidence: `notes/uncertainty.md`.
   the true robot error as fixed priors), shows the hand-eye no further from
   the truth than the plain estimate's in any cell and the estimate never
   below the robot's error. Moving the default changes `kuka_1`'s reference.
-- [ ] UQ-RIG-HANDEYE-EXTRINSICS - The rig hand-eye workflow's final
-  stage holds the rig extrinsics by default
-  (`handeye_optimize.refine_cam_se3_rig = false`,
-  `rig_handeye/problem.rs`), which the rig stage estimated, so the export's
-  covariance is conditional on them, against ADR 0026's "defaults never fix
-  an observable block". Measured on `rig_handeye/pinhole/medium/n0.5/clean`
-  (100 noise redraws, an exploratory copy of the
-  `rig_handeye_laserline_sigma` harness): RMS z hand-eye rotation 1.49,
-  translation 1.15, focal 1.30, principal point 1.32, `p1`/`p2` 1.33 with
-  the default; with `refine_cam_se3_rig = true` every group within 0.90–1.13
-  and the RMS errors unchanged (within 4 %). Not changed with the joint
-  laser stage's fix because it is a stage flag with a real-data question:
-  freed extrinsics can absorb robot-pose error the rig stage keeps out.
-  Decide the default after (1) the same Monte-Carlo with 200 redraws on the
-  pinhole and fisheye scenes and an eye-to-hand one, and (2) a robot-pose
-  error sweep (the robot prior's σ ×1–5) showing the extrinsics no further
-  from the truth when freed. Moving it changes every rig hand-eye export's
-  numbers and σ (and the joint rig laser solve's warm start).
 - [ ] UQ-LASER-WEIGHT-UNITS - The joint rig laser stage's `laser_weight`
   default (1e4, `rig_handeye_laserline/problem.rs`, `JointOptimizeConfig`)
   is sized for the point-to-plane residual in metres; with

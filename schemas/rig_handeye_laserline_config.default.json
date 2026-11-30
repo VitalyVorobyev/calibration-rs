@@ -15,7 +15,7 @@
       "min_motion_angle_deg": 5.0
     },
     "handeye_optimize": {
-      "refine_cam_se3_rig": false,
+      "refine_cam_se3_rig": true,
       "refine_intrinsics": true,
       "refine_sensor": true,
       "reprojection_loss": {
