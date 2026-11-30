@@ -667,6 +667,8 @@ fn tilted(mut camera: CameraParams, params: ScheimpflugParams) -> CameraParams {
 struct Builder {
     spec: SceneSpec,
     seed: u64,
+    /// Seed of the pixel-noise streams: `seed`, or a Monte-Carlo redraw's.
+    noise_seed: u64,
     scale: ScaleSpec,
     board: Vec<Pt3>,
     extent: BoardExtent,
@@ -678,6 +680,7 @@ impl Builder {
         Self {
             spec: spec.clone(),
             seed: spec.seed(),
+            noise_seed: spec.seed(),
             scale,
             board: planar::grid_points(scale.nx, scale.ny, scale.spacing),
             extent: BoardExtent::from_grid(scale.nx, scale.ny, scale.spacing),
@@ -701,7 +704,7 @@ impl Builder {
     /// Uniform-noise stream whose per-axis standard deviation is `noise_px`.
     fn noise(&self, stream: u64) -> UniformPixelNoise {
         UniformPixelNoise {
-            seed: self.seed.wrapping_add(stream),
+            seed: self.noise_seed.wrapping_add(stream),
             max_abs_px: self.spec.noise_px * 3.0_f64.sqrt(),
         }
     }
@@ -885,7 +888,29 @@ impl Scene {
     /// Fails if the spec is not a supported combination or the synthetic
     /// geometry is not projectable.
     pub fn build(spec: &SceneSpec) -> Result<Self> {
-        let b = Builder::new(spec);
+        Self::build_from(Builder::new(spec))
+    }
+
+    /// The scene for `spec` with its pixel noise redrawn: the same geometry,
+    /// truth and configuration as [`Scene::build`], fresh noise of the same
+    /// distribution for each `draw`. Draw 0 is [`Scene::build`]'s noise. For
+    /// Monte-Carlo checks of a stated uncertainty on a scene of the matrix.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scene::build`].
+    pub fn build_with_noise_draw(spec: &SceneSpec, draw: u64) -> Result<Self> {
+        let mut b = Builder::new(spec);
+        // splitmix64 of the draw: distinct streams, and draw 0 unchanged.
+        let mut z = draw.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        b.noise_seed = b.seed ^ (z ^ (z >> 31));
+        Self::build_from(b)
+    }
+
+    fn build_from(b: Builder) -> Result<Self> {
+        let spec = &b.spec;
         let supported = match spec.camera {
             CameraKind::Pinhole | CameraKind::Fisheye => true,
             CameraKind::Scheimpflug => matches!(

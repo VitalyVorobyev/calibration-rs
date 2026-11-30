@@ -48,6 +48,52 @@ Design: ADR 0026; evidence: `notes/uncertainty.md`.
   the true robot error as fixed priors), shows the hand-eye no further from
   the truth than the plain estimate's in any cell and the estimate never
   below the robot's error. Moving the default changes `kuka_1`'s reference.
+- [ ] UQ-RIG-HANDEYE-EXTRINSICS - The rig hand-eye workflow's final
+  stage holds the rig extrinsics by default
+  (`handeye_optimize.refine_cam_se3_rig = false`,
+  `rig_handeye/problem.rs`), which the rig stage estimated, so the export's
+  covariance is conditional on them, against ADR 0026's "defaults never fix
+  an observable block". Measured on `rig_handeye/pinhole/medium/n0.5/clean`
+  (100 noise redraws, an exploratory copy of the
+  `rig_handeye_laserline_sigma` harness): RMS z hand-eye rotation 1.49,
+  translation 1.15, focal 1.30, principal point 1.32, `p1`/`p2` 1.33 with
+  the default; with `refine_cam_se3_rig = true` every group within 0.90–1.13
+  and the RMS errors unchanged (within 4 %). Not changed with the joint
+  laser stage's fix because it is a stage flag with a real-data question:
+  freed extrinsics can absorb robot-pose error the rig stage keeps out.
+  Decide the default after (1) the same Monte-Carlo with 200 redraws on the
+  pinhole and fisheye scenes and an eye-to-hand one, and (2) a robot-pose
+  error sweep (the robot prior's σ ×1–5) showing the extrinsics no further
+  from the truth when freed. Moving it changes every rig hand-eye export's
+  numbers and σ (and the joint rig laser solve's warm start).
+- [ ] UQ-LASER-WEIGHT-UNITS - The joint rig laser stage's `laser_weight`
+  default (1e4, `rig_handeye_laserline/problem.rs`, `JointOptimizeConfig`)
+  is sized for the point-to-plane residual in metres; with
+  `laser_residual_type = line_dist_normalized` (pixels) the same weight
+  over-weights the laser residuals by orders of magnitude. A Monte-Carlo
+  study (n = 180, `synth_rig_handeye_laserline`'s scene with the line
+  residual) reported a NEES of about 4.9 at the default weight and about 1
+  at weight 1 (study numbers, not yet re-run). Options: a per-residual
+  default (a weight that follows the residual type, or `Option` with a
+  documented default per type), or a typed error for the combination.
+  Moving it changes a default, so it needs the measurement on both
+  residuals and both camera kinds first. Gate: the stated σ of every
+  parameter group within ±12 % of its Monte-Carlo scatter with the line
+  residual at the new default (the `rig_handeye_laserline_sigma` harness).
+- [ ] UQ-MAD-SIGMA-UNIFORM - The reported `noise.sigma` of a residual
+  family is `1.4826 · MAD` (`family_noise`, `backend/covariance.rs`), the
+  Gaussian-consistent scale. Under uniform pixel noise (the synthetic
+  scenes') it reads about 28 % high (the MAD of a uniform of σ 1 is
+  `√3/2`, so `1.4826 · √3/2 ≈ 1.28`); the covariance itself uses the
+  variance factor and is unaffected, but the robot-prior weighting
+  (`problems/robot_poses.rs`, the `pixel_sigma` that steers
+  `estimated_priors`) consumes the MAD figure, so on such data the robot
+  poses are weighed against a pixel noise 28 % too large. Decide whether
+  the weighting should use the RMS-based `σ̂` (the variance factor's
+  root), and whether the report should say which estimator it is. Gate:
+  a robot-prior hand-eye Monte-Carlo under uniform and Gaussian noise whose
+  hand-eye σ ratio is within ±12 % in both, with no result moving on
+  Gaussian data.
 - [ ] UQ-CROSS-FRAME - Projection uncertainty across the reference-frame
   shift (the mrcal method). Needs the intrinsics–pose cross-covariance,
   which results do not carry. Done when: results carry that

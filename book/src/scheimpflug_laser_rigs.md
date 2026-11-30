@@ -172,11 +172,15 @@ pub struct RigHandeyeLaserlineConfig {
 ```
 
 `joint_optimize.fix` holds one `CameraFix` per camera, named in that camera's model.
-Left empty, every camera gets the joint stage's default: intrinsics, the
-low-order radial terms (`k1`, `k2`; the division model's `lambda`) and the
-sensor tilt refined, the higher-order distortion terms held at their
-warm-start values, because they trade off against the extrinsics and the
-laser planes. An entry's slot left out keeps the model's default, as in every
+Left empty, every camera holds in the joint stage what its warm start held:
+its `fix` in `handeye.camera` (or `handeye.camera_overrides`), the model's
+default where that leaves a slot unset (`k3` of Brown-Conrady; everything but
+the low-order radial terms under a Scheimpflug sensor). So the joint stage
+refines every camera parameter the warm start estimated, the tangential and
+higher-order distortion terms included. The joint covariance is conditional on
+what the stage holds: a term held at its warm-start value would carry that
+value's error into the estimates without it reaching their standard
+deviations. An entry's slot left out keeps the model's default, as in every
 `CameraFix`.
 
 The input is a `RigHandeyeLaserlineInput::new(views, num_cameras)`. Each `RigHandeyeLaserlineView` (exported from this module; its parts `RigLaserlineView` and `RobotPoseMeta` are in `vision_calibration::common`) carries the per-camera target observations, the laser pixels, and the robot pose (`base_se3_gripper`). There is a single entry point:

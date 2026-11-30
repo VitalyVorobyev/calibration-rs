@@ -689,6 +689,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The joint stage of the rig hand-eye laser calibration
+  (`rig_handeye_laserline`) refines by default every camera parameter its
+  warm start estimated: with `joint_optimize.fix` empty, each camera holds
+  what its `fix` in `handeye.camera` (or `handeye.camera_overrides`) holds,
+  the model's default where a slot is unset. The joint stage used to hold
+  the tangential and higher-order distortion terms (Brown-Conrady `p1`,
+  `p2`; Kannala-Brandt `k3`, `k4`; the rational and thin-prism terms) at
+  their warm-start values, so its stated σ left out their error and read
+  short. On a synthetic two-camera rig with 0.5 px noise (200 noise
+  redraws), the stated σ grows about 2× for the principal points, the
+  second camera's extrinsic rotation, the hand-eye rotation and the laser
+  plane normals of a Brown-Conrady camera, and about 10× for `k1`, `k2`
+  (1.25× for the focal lengths) of a Kannala-Brandt camera; every group of
+  parameters now has its σ within 12 % of the Monte-Carlo scatter, where
+  they were short by up to 2.5× (Brown-Conrady) and 15× (Kannala-Brandt).
+  The estimates are essentially unchanged (their RMS error moves by 0–5 %,
+  never up). Set `joint_optimize.fix` to hold terms in the joint stage.
 - Calibration Studio's version is the library's, from this release on.
 - Calibration Studio switches cameras with one click: the Inspect tabs, the
   Scene's reference camera, the Epipolar and Depth pairs, the Dataset matrix

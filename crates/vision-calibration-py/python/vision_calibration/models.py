@@ -3126,10 +3126,11 @@ class JointOptimizeConfig:
     """Final joint bundle-adjustment stage settings.
 
     ``fix`` holds one :class:`CameraFix` per camera, each named in that
-    camera's model. Empty (the default) gives every camera the stage
-    default: intrinsics and the low-order radial terms (``k1``, ``k2``; the
-    division model's ``lambda``) refined, the higher-order distortion terms
-    and the sensor tilt held. Reprojection and laser residuals carry
+    camera's model. Empty (the default) gives every camera the fix lists its
+    warm start held (its ``fix`` in ``handeye.camera`` or
+    ``handeye.camera_overrides``, the model's default where a slot is
+    unset), so the joint stage refines every camera parameter the warm start
+    estimated and its covariance covers them. Reprojection and laser residuals carry
     independent robust losses (``reprojection_loss`` / ``laser_loss``). The
     iteration budget and backend come from the config's top-level ``solver``.
     """
