@@ -2,7 +2,9 @@
  * (the Dataset screen's Target tab, the New project's target step): the kind
  * as a strip of four, a real board as each kind's starting value, lengths in
  * millimetres (the manifest stores metres), and the board's numbers on one
- * row. Paths are under `target`, the manifest's key. */
+ * row. The target is the board's geometry only; how it is detected is the
+ * detector's (`detectorUi.ts`). Paths are under `target`, the manifest's
+ * key. */
 import type { FieldUi, UiGroup } from "@vitavision/forms";
 import type { TargetSpec } from "../../api/generated/types";
 
@@ -38,21 +40,21 @@ interface Layout {
   board: string[];
   /** The markers' size and code, on one row. */
   markers?: string[];
-  /** Everything else, as property rows. */
+  /** The rest of the board's description, as property rows. */
   options?: string[];
 }
 
 const LAYOUTS: Record<string, Layout> = {
-  chessboard: { board: ["rows", "cols", "square_size_m"], options: ["measure_blur"] },
+  chessboard: { board: ["rows", "cols", "square_size_m"] },
   charuco: {
     board: ["rows", "cols", "square_size_m"],
     markers: ["marker_size_m", "dictionary"],
   },
-  puzzleboard: { board: ["layout", "cell_size_m"], options: ["measure_blur"] },
+  puzzleboard: { board: ["layout", "cell_size_m"] },
   ringgrid: {
     board: ["rows", "long_row_cols", "pitch_m"],
     markers: ["marker_outer_radius_m", "marker_inner_radius_m", "marker_ring_width_m"],
-    options: ["lattice", "coding", "center_method", "min_confidence"],
+    options: ["lattice", "coding"],
   },
 };
 
@@ -121,11 +123,6 @@ export function targetFields(kind: string): Record<string, FieldUi> {
     "target.marker_outer_radius_m": mm("Outer radius"),
     "target.marker_inner_radius_m": mm("Inner radius"),
     "target.marker_ring_width_m": mm("Ring width"),
-    "target.measure_blur": { widget: "switch" },
-    "target.center_method": {
-      label: "Centre",
-      enumLabels: { ellipse: "Ellipse", photometric: "Photometric" },
-    },
     "target.coding": {
       enumLabels: { coded: "Coded rings", plain: "Plain + origin dots" },
       hint: "Coded rings each carry a code that names their place on the board. A plain board's rings carry none: three filled origin dots near its centre fix its axes, and a view needs all three.",

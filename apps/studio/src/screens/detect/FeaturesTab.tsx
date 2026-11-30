@@ -17,7 +17,8 @@ const HIGH_DISSENT = 0.2;
 /** Tables longer than this render only the rows in view. */
 const WINDOW_ABOVE = 150;
 
-/** The detector's draft strength floor, as the histogram's rule edits it. */
+/** The detector's draft floor (corner strength or ring confidence), as the
+ * histogram's rule edits it. */
 export interface FloorDraft {
   /** The rule: where it is now, and whether it can move. */
   rule: Rule;

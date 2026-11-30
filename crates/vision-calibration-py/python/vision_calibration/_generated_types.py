@@ -1149,12 +1149,20 @@ DetectionOutcome: TypeAlias = (
 
 
 class DetectorSpec(TypedDict, total=False):
-    """Target-detector overrides. These options affect feature detection
-    only; they are hashed into the detection-cache key by the runner.
+    """Target-detector settings: how the target's features are found, where
+    `TargetSpec` is what the target is. These options affect feature
+    detection only; the runner hashes the detector they make into the
+    detection-cache key, so a setting keeps its cached detections wherever
+    the manifest spells it.
+
+    A setting for another target family than the manifest's is an error when
+    it would change anything (an all-default group is accepted for any
+    target).
 
     The manifest declares its own detector types (this one,
     `ChessCornersDetectorSpec`, `CornerStrategySpec`,
-    `CornerCovarianceSpec`, `ImageNoiseSpec`) instead of reusing the
+    `CornerCovarianceSpec`, `ImageNoiseSpec`, `RinggridDetectorSpec`,
+    `RinggridCenterSpec`) instead of reusing the
     detector crate's: the manifest crate and the detector crate do not depend
     on each other, so a manifest is read and validated without the detectors.
     The runner maps each to its detector counterpart, which has the same JSON
@@ -1166,6 +1174,22 @@ class DetectorSpec(TypedDict, total=False):
     detectors (plain chessboard and ChArUco).
     """
 
+    measure_blur: bool | None
+    """Measure the blur at each corner, for the `chessboard` and
+    `puzzleboard` targets: the covariance `Σ` (px², image axes,
+    including the pixel aperture) of the Gaussian kernel that best blurs
+    the printed pattern around the corner into the image, with the
+    covariance of that estimate, carried into each observation. A corner
+    the estimate declines has none. Corner positions are the same with or
+    without it.
+
+    `None` (the default) is off: the measurement costs a few
+    milliseconds per corner, single-threaded (a 476-corner board adds
+    about 1–2 s per image), and a calibration does not need it. `true`
+    for another target is an error: the ChArUco and ring-grid detectors
+    do not measure blur.
+    """
+
     min_features_per_view: int | None
     """Minimum detected features for a view (or a camera's slot in a rig
     view) to be kept, in every topology. `None` keeps the runner default
@@ -1174,6 +1198,11 @@ class DetectorSpec(TypedDict, total=False):
     are noisy enough to poison a solve. A plain chessboard needs no
     floor to stay consistent: where views share one target frame the
     runner already keeps only views that span the whole board.
+    """
+
+    ringgrid: RinggridDetectorSpec | None
+    """Ring-grid detector options, for the `ringgrid` target. `None` keeps
+    the detector's defaults.
     """
 
 
@@ -5503,6 +5532,26 @@ class RinggridDetail(_RinggridDetailRequired, total=False):
     """
 
 
+class RinggridDetectorSpec(TypedDict, total=False):
+    """Ring-grid detector overrides (see `DetectorSpec::ringgrid`)."""
+
+    center_method: RinggridCenterSpec | None
+    """How each marker's centre is estimated. `None` keeps `"ellipse"`, the
+    projective centre of the fitted ellipses: fast, and accurate on sharp
+    images. `"photometric"` fits the blurred marker pattern instead, for
+    blurred or low-contrast images, at about 2.5x the detection time.
+    """
+
+    min_confidence: float | None
+    """Floor on the detector's per-marker confidence, dimensionless in
+    `[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only
+    markers too weak to fit. The confidence is a product of factors in
+    `[0, 1]`, one of them the edge sharpness `1 / (1 + (w / 3 px)²)`, so a
+    floor `c` keeps only markers whose outer edge width `w` is at most
+    `3 · √(1/c − 1)` px (0.17: 6.6 px).
+    """
+
+
 RinggridLatticeSpec: TypeAlias = Literal["hex", "rect"]
 """The ring-grid marker lattice: the manifest's own copy of the detector's
 lattice, which has the same JSON spelling.
@@ -6934,25 +6983,7 @@ class TargetSpec_Charuco(TypedDict):
     """Edge length of one square in metres."""
 
 
-class _TargetSpec_ChessboardRequired(TypedDict):
-    """The keys of `TargetSpec_Chessboard` that every payload has."""
-
-    cols: int
-    """Number of interior corners across the board (the image's
-    columns axis when the board is seen as declared).
-    """
-
-    kind: Literal["chessboard"]
-    rows: int
-    """Number of interior corners down the board (the image's rows
-    axis when the board is seen as declared).
-    """
-
-    square_size_m: float
-    """Edge length of one square in metres."""
-
-
-class TargetSpec_Chessboard(_TargetSpec_ChessboardRequired, total=False):
+class TargetSpec_Chessboard(TypedDict):
     """Standard checkerboard. Counts are interior corners
     (i.e. `9x6` ⇒ a 10×7 black-and-white square grid).
 
@@ -6969,20 +7000,26 @@ class TargetSpec_Chessboard(_TargetSpec_ChessboardRequired, total=False):
     or PuzzleBoard target to calibrate a shared frame from partial views.
     """
 
-    measure_blur: bool
-    """Measure the blur at each corner: the covariance `Σ` (px², image
-    axes, including the pixel aperture) of the Gaussian kernel that
-    best blurs the printed pattern around the corner into the image,
-    with the covariance of that estimate, carried into each
-    observation. A corner the estimate declines has none. It costs a
-    few milliseconds per corner, single-threaded (a 476-corner board
-    adds about 1–2 s per image), hence the default `false`. Corner
-    positions are the same with or without it.
+    cols: int
+    """Number of interior corners across the board (the image's
+    columns axis when the board is seen as declared).
     """
 
+    kind: Literal["chessboard"]
+    rows: int
+    """Number of interior corners down the board (the image's rows
+    axis when the board is seen as declared).
+    """
 
-class _TargetSpec_PuzzleboardRequired(TypedDict):
-    """The keys of `TargetSpec_Puzzleboard` that every payload has."""
+    square_size_m: float
+    """Edge length of one square in metres."""
+
+
+class TargetSpec_Puzzleboard(TypedDict):
+    """Puzzleboard target: a self-identifying chessboard. The layout name
+    carries the board's dimensions, so the manifest fully determines
+    detection.
+    """
 
     cell_size_m: float
     """Edge length of one cell in metres."""
@@ -6991,24 +7028,6 @@ class _TargetSpec_PuzzleboardRequired(TypedDict):
     layout: str
     """Board dimensions as `puzzle_<rows>x<cols>` (e.g.
     `"puzzle_12x12"`; the `puzzle_` prefix is optional).
-    """
-
-
-class TargetSpec_Puzzleboard(_TargetSpec_PuzzleboardRequired, total=False):
-    """Puzzleboard target: a self-identifying chessboard. The layout name
-    carries the board's dimensions, so the manifest fully determines
-    detection.
-    """
-
-    measure_blur: bool
-    """Measure the blur at each corner: the covariance `Σ` (px², image
-    axes, including the pixel aperture) of the Gaussian kernel that
-    best blurs the printed pattern around the corner into the image,
-    with the covariance of that estimate, carried into each
-    observation. A corner the estimate declines has none. It costs a
-    few milliseconds per corner, single-threaded (a 476-corner board
-    adds about 1–2 s per image), hence the default `false`. Corner
-    positions are the same with or without it.
     """
 
 
@@ -7044,12 +7063,6 @@ class TargetSpec_Ringgrid(_TargetSpec_RinggridRequired, total=False):
     layout, so the manifest fully determines detection.
     """
 
-    center_method: RinggridCenterSpec
-    """How each marker's centre is estimated. Omitted keeps the
-    ellipse-based centre; `"photometric"` fits the blurred marker
-    pattern instead, for blurred or low-contrast images.
-    """
-
     coding: RinggridCodingSpec
     """How the markers are told apart. Omitted keeps `"coded"`."""
 
@@ -7062,14 +7075,6 @@ class TargetSpec_Ringgrid(_TargetSpec_RinggridRequired, total=False):
     them.
     """
 
-    min_confidence: float | None
-    """Floor on the detector's per-marker confidence, in `[0, 1]`.
-    Omitted keeps the detector's floor of 0.03. The confidence is a
-    product of factors in `[0, 1]`, one of them the edge sharpness
-    `1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose
-    outer edge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px).
-    """
-
 
 TargetSpec: TypeAlias = (
     TargetSpec_Chessboard
@@ -7077,7 +7082,13 @@ TargetSpec: TypeAlias = (
     | TargetSpec_Puzzleboard
     | TargetSpec_Ringgrid
 )
-"""Calibration-target metadata. Tagged on `kind`."""
+"""Calibration-target metadata: the board's geometry, tagged on `kind`.
+How its features are detected is `DetectorSpec`.
+
+An unknown key is an error; a detection setting written here
+(`center_method`, `min_confidence`, `measure_blur`) is one, with a
+message naming its place under `detector`.
+"""
 
 
 TransformConvention: TypeAlias = Literal[
@@ -7590,6 +7601,7 @@ __all__ = [
     "RinggridCodingSpec_Plain",
     "RinggridCodingSpec_Plain_plain",
     "RinggridDetail",
+    "RinggridDetectorSpec",
     "RinggridLatticeSpec",
     "RobotPoseConfig",
     "RobotPoseConfig_Exact",

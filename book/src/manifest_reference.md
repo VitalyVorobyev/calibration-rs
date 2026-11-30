@@ -60,7 +60,9 @@ Tagged on `kind`; the fields depend on the variant.
 
 ## TargetSpec
 
-Calibration-target metadata. Tagged on `kind`.
+Calibration-target metadata: the board's geometry, tagged on `kind`. How its features are detected is [`DetectorSpec`].
+
+An unknown key is an error; a detection setting written here (`center_method`, `min_confidence`, `measure_blur`) is one, with a message naming its place under `detector`.
 
 Tagged on `kind`; the fields depend on the variant.
 
@@ -73,7 +75,8 @@ A plain chessboard has no markers: each view is labelled from the detection's ow
 | `cols` | integer | yes | Number of interior corners across the board (the image's columns axis when the board is seen as declared). |
 | `rows` | integer | yes | Number of interior corners down the board (the image's rows axis when the board is seen as declared). |
 | `square_size_m` | number | yes | Edge length of one square in metres. |
-| `measure_blur` | boolean | no | Measure the blur at each corner: the covariance `Σ` (px², image axes, including the pixel aperture) of the Gaussian kernel that best blurs the printed pattern around the corner into the image, with the covariance of that estimate, carried into each observation. A corner the estimate declines has none. It costs a few milliseconds per corner, single-threaded (a 476-corner board adds about 1–2 s per image), hence the default `false`. Corner positions are the same with or without it. |
+
+Unknown fields are rejected.
 
 **`kind = "charuco"`**: ChArUco board. Marker IDs and dictionary live here so detection is fully deterministic from the manifest.
 
@@ -85,13 +88,16 @@ A plain chessboard has no markers: each view is labelled from the detection's ow
 | `rows` | integer | yes | Number of squares along the rows axis (full grid, not interior corners). |
 | `square_size_m` | number | yes | Edge length of one square in metres. |
 
+Unknown fields are rejected.
+
 **`kind = "puzzleboard"`**: Puzzleboard target: a self-identifying chessboard. The layout name carries the board's dimensions, so the manifest fully determines detection.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cell_size_m` | number | yes | Edge length of one cell in metres. |
 | `layout` | string | yes | Board dimensions as `puzzle_<rows>x<cols>` (e.g. `"puzzle_12x12"`; the `puzzle_` prefix is optional). |
-| `measure_blur` | boolean | no | Measure the blur at each corner: the covariance `Σ` (px², image axes, including the pixel aperture) of the Gaussian kernel that best blurs the printed pattern around the corner into the image, with the covariance of that estimate, carried into each observation. A corner the estimate declines has none. It costs a few milliseconds per corner, single-threaded (a 476-corner board adds about 1–2 s per image), hence the default `false`. Corner positions are the same with or without it. |
+
+Unknown fields are rejected.
 
 **`kind = "ringgrid"`**: Ring-grid target (the `ringgrid` crate): ring markers on a hexagonal or rectangular lattice, either coded (self-identifying) or plain with a triad of origin dots. Its geometry mirrors the `ringgrid` target layout, so the manifest fully determines detection.
 
@@ -102,20 +108,11 @@ A plain chessboard has no markers: each view is labelled from the detection's ow
 | `marker_outer_radius_m` | number | yes | | Outer ring radius in metres. |
 | `pitch_m` | number | yes | | Center-to-center spacing between adjacent markers in metres. On a rectangular lattice it is both the row and the column step. |
 | `rows` | integer | yes | | Number of marker rows. |
-| `center_method` | [RinggridCenterSpec](#ringgridcenterspec) | no | | How each marker's centre is estimated. Omitted keeps the ellipse-based centre; `"photometric"` fits the blurred marker pattern instead, for blurred or low-contrast images. |
 | `coding` | [RinggridCodingSpec](#ringgridcodingspec) | no | | How the markers are told apart. Omitted keeps `"coded"`. |
 | `lattice` | [RinggridLatticeSpec](#ringgridlatticespec) | no | | The marker lattice. Omitted keeps `"hex"`. |
 | `marker_ring_width_m` | number | no | `0.0` | Width of each ring band in metres. Coded markers need it, greater than zero; plain markers ignore it, so it may be left out for them. |
-| `min_confidence` | number | no | | Floor on the detector's per-marker confidence, in `[0, 1]`. Omitted keeps the detector's floor of 0.03. The confidence is a product of factors in `[0, 1]`, one of them the edge sharpness `1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose outer edge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px). |
 
-## RinggridCenterSpec
-
-The ring-grid centre estimator: the manifest's own copy of the detector's centre method, which has the same JSON spelling.
-
-| Value | Description |
-|---|---|
-| `ellipse` | The projective centre recovered from the fitted inner and outer ellipses. Fast and accurate on sharp images; the default. |
-| `photometric` | A per-marker photometric fit of the blurred marker pattern. Use it on blurred or low-contrast images; it costs about 2.5x the detection time, and markers it cannot refine are dropped. |
+Unknown fields are rejected.
 
 ## RinggridCodingSpec
 
@@ -162,14 +159,18 @@ A problem kind describes the data (how many cameras, robot poses, laser images),
 
 ## DetectorSpec
 
-Target-detector overrides. These options affect feature detection only; they are hashed into the detection-cache key by the runner.
+Target-detector settings: how the target's features are found, where [`TargetSpec`] is what the target is. These options affect feature detection only; the runner hashes the detector they make into the detection-cache key, so a setting keeps its cached detections wherever the manifest spells it.
 
-The manifest declares its own detector types (this one, [`ChessCornersDetectorSpec`], [`CornerStrategySpec`], [`CornerCovarianceSpec`], [`ImageNoiseSpec`]) instead of reusing the detector crate's: the manifest crate and the detector crate do not depend on each other, so a manifest is read and validated without the detectors. The runner maps each to its detector counterpart, which has the same JSON spelling.
+A setting for another target family than the manifest's is an error when it would change anything (an all-default group is accepted for any target).
+
+The manifest declares its own detector types (this one, [`ChessCornersDetectorSpec`], [`CornerStrategySpec`], [`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`], [`RinggridCenterSpec`]) instead of reusing the detector crate's: the manifest crate and the detector crate do not depend on each other, so a manifest is read and validated without the detectors. The runner maps each to its detector counterpart, which has the same JSON spelling.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `chess_corners` | [ChessCornersDetectorSpec](#chesscornersdetectorspec) | no | ChESS corner extractor options shared by chessboard-like detectors (plain chessboard and ChArUco). |
+| `measure_blur` | boolean | no | Measure the blur at each corner, for the `chessboard` and `puzzleboard` targets: the covariance `Σ` (px², image axes, including the pixel aperture) of the Gaussian kernel that best blurs the printed pattern around the corner into the image, with the covariance of that estimate, carried into each observation. A corner the estimate declines has none. Corner positions are the same with or without it.<br><br>`None` (the default) is off: the measurement costs a few milliseconds per corner, single-threaded (a 476-corner board adds about 1–2 s per image), and a calibration does not need it. `true` for another target is an error: the ChArUco and ring-grid detectors do not measure blur. |
 | `min_features_per_view` | integer | no | Minimum detected features for a view (or a camera's slot in a rig view) to be kept, in every topology. `None` keeps the runner default (4, the homography minimum). Raise it for detectors whose sparse detections are unreliable — e.g. ring-grid decodes with < 8 markers are noisy enough to poison a solve. A plain chessboard needs no floor to stay consistent: where views share one target frame the runner already keeps only views that span the whole board. |
+| `ringgrid` | [RinggridDetectorSpec](#ringgriddetectorspec) | no | Ring-grid detector options, for the `ringgrid` target. `None` keeps the detector's defaults. |
 
 Unknown fields are rejected.
 
@@ -216,6 +217,26 @@ The corner detector a chessboard-like detector runs. The manifest's copy of the 
 |---|---|
 | `chess` | The ChESS response. Fast; the default. |
 | `radon` | The whole-image Radon response. Several times slower than ChESS, and less biased at a corner's sub-pixel position on sharp, finely sampled boards (e.g. rendered ones). |
+
+## RinggridDetectorSpec
+
+Ring-grid detector overrides (see [`DetectorSpec::ringgrid`]).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `center_method` | [RinggridCenterSpec](#ringgridcenterspec) | no | How each marker's centre is estimated. `None` keeps `"ellipse"`, the projective centre of the fitted ellipses: fast, and accurate on sharp images. `"photometric"` fits the blurred marker pattern instead, for blurred or low-contrast images, at about 2.5x the detection time. |
+| `min_confidence` | number | no | Floor on the detector's per-marker confidence, dimensionless in `[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only markers too weak to fit. The confidence is a product of factors in `[0, 1]`, one of them the edge sharpness `1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose outer edge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px). |
+
+Unknown fields are rejected.
+
+## RinggridCenterSpec
+
+The ring-grid centre estimator: the manifest's own copy of the detector's centre method, which has the same JSON spelling.
+
+| Value | Description |
+|---|---|
+| `ellipse` | The projective centre recovered from the fitted inner and outer ellipses. Fast and accurate on sharp images; the default. |
+| `photometric` | A per-marker photometric fit of the blurred marker pattern. Use it on blurred or low-contrast images; it costs about 2.5x the detection time, and markers it cannot refine are dropped. |
 
 ## LaserExtractionSpec
 

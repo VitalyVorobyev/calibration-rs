@@ -107,6 +107,12 @@ square_size_m = 0.025
 `images = { ... }` on one line and the draft's `[cameras.images]` table are
 the same TOML; either is fine.
 
+`[target]` describes the board and nothing else. How it is detected (the
+ring grid's centre estimator and confidence floor, the corner detector,
+the blur measured at each corner) is an optional `[detector]` table
+([Calibration Targets and Detection](detection.md)); without one, the
+detectors' defaults apply.
+
 ```text
 $ vcal check my_camera/dataset.toml
 my_camera/dataset.toml: planar_intrinsics

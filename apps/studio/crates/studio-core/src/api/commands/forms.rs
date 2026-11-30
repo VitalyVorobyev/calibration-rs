@@ -8,8 +8,9 @@ use calib_targets::chessboard::ChessboardParams;
 use calib_targets::core::{DetectorConfig as CornerDetectorConfig, default_chess_config};
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::{Deserialize, Serialize};
-use vision_calibration::dataset::{DatasetSpec, ProblemKind};
+use vision_calibration::dataset::{DatasetSpec, ProblemKind, RinggridCenterSpec};
 use vision_calibration::dataset_runner::{CalibrationConfig, ConfigPatch};
+use vision_calibration::detect::ChessboardConfig as ChessboardDetectorConfig;
 use vision_calibration::laserline_device::LaserlineDeviceConfig;
 use vision_calibration::planar_intrinsics::PlanarIntrinsicsConfig;
 use vision_calibration::rig_extrinsics::RigExtrinsicsConfig;
@@ -78,6 +79,12 @@ pub struct DetectorDefaults {
     pub chess: CornerDefaults,
     /// The corner stage under the Radon strategy.
     pub radon: CornerDefaults,
+    /// The ring-grid detector (`detector.ringgrid`), for a `ringgrid`
+    /// target.
+    pub ringgrid: RinggridDefaults,
+    /// `measure_blur`, for a `chessboard` or `puzzleboard` target: off, as
+    /// the detectors start.
+    pub measure_blur: bool,
     /// The fewest detected features a view (or a camera's slot in a rig
     /// view) keeps: the runner's floor, the homography minimum. A manifest
     /// value below it is raised to it.
@@ -96,6 +103,16 @@ pub struct CornerDefaults {
     /// corner's strength, on the strategy's response scale. Radon's scores
     /// are orders of magnitude above ChESS's, so it never binds under Radon.
     pub min_corner_strength: f32,
+}
+
+/// The ring-grid detector's defaults (`detector.ringgrid`).
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RinggridDefaults {
+    /// `ringgrid.center_method`: how a marker's centre is estimated.
+    pub center_method: RinggridCenterSpec,
+    /// `ringgrid.min_confidence`: the detector's floor on a marker's
+    /// confidence, dimensionless in `[0, 1]`.
+    pub min_confidence: f64,
 }
 
 /// The runner's per-view feature floor. The pipeline keeps it private
@@ -119,9 +136,26 @@ impl DetectorDefaults {
                 threshold_value: CornerDetectorConfig::radon().threshold,
                 min_corner_strength,
             },
+            ringgrid: RinggridDefaults {
+                center_method: RinggridCenterSpec::default(),
+                // The floor the `ringgrid` detector starts from; the
+                // wrapper raises it only when the manifest sets one.
+                min_confidence: decimal(ringgrid::DetectConfig::default().min_confidence),
+            },
+            // The chessboard detector's (and the PuzzleBoard detector's)
+            // starting value.
+            measure_blur: ChessboardDetectorConfig::new(1, 1, 1.0).measure_blur,
             min_features_per_view: MIN_FEATURES_PER_VIEW,
         }
     }
+}
+
+/// `value` as the `f64` its shortest decimal spells (`0.03`, not the
+/// `0.029999999329447746` a widening makes): the number a person typed into
+/// a manifest, which the detector narrows back to `value`.
+fn decimal(value: f32) -> f64 {
+    // An `f32`'s `Display` is its shortest round-trip decimal, a valid `f64`.
+    value.to_string().parse().unwrap_or(f64::from(value))
 }
 
 pub fn dataset_form(_: &Ctx, _: DatasetFormArgs) -> Result<DatasetForm, StudioError> {
@@ -248,11 +282,12 @@ mod tests {
     use serde_json::json;
     use vision_calibration::control::RunControl;
     use vision_calibration::dataset::DatasetSpec;
+    use vision_calibration::dataset::RinggridCenterSpec;
     use vision_calibration::dataset_runner::{Detection, RejectReason, build_planar_input};
     use vision_calibration::detect::{
         CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig,
         CornerStrategy, DetectError, DetectionCache, DetectorConfig, Feature, FsDetectionCache,
-        GrayImageView,
+        GrayImageView, PuzzleboardConfig, RinggridCenterMethod, RinggridConfig,
     };
 
     use super::{DetectorDefaults, MIN_FEATURES_PER_VIEW};
@@ -428,6 +463,54 @@ mod tests {
                 "{strategy:?}"
             );
         }
+    }
+
+    /// The served ring-grid and blur defaults are the detectors': the floor
+    /// the `ringgrid` detector starts from for a board, the centre the
+    /// wrapper starts from, and blur measurement off; stating the served
+    /// floor detects what leaving it out does.
+    #[test]
+    fn the_served_ringgrid_and_blur_defaults_are_the_detectors() {
+        let defaults = DetectorDefaults::linked();
+        // A coded hexagonal board: 8 mm pitch, 4.8 / 3.2 mm radii.
+        let (pitch, rows, cols, outer, inner, ring) = (8.0, 7, 6, 4.8, 3.2, 1.152);
+        let layout =
+            ringgrid::TargetLayout::coded_hex(pitch, rows, cols, outer, inner, ring).unwrap();
+        let floor = ringgrid::DetectConfig::from_target(layout.clone()).min_confidence;
+        // Served as the decimal a manifest spells, which narrows back to it.
+        assert_eq!(defaults.ringgrid.min_confidence as f32, floor);
+        assert_eq!(
+            serde_json::to_value(&defaults).unwrap()["ringgrid"]["min_confidence"],
+            json!(floor.to_string().parse::<f64>().unwrap())
+        );
+        assert_eq!(defaults.ringgrid.center_method, RinggridCenterSpec::Ellipse);
+        let left_out = RinggridConfig::new(
+            f64::from(pitch) / 1e3,
+            rows as u32,
+            cols as u32,
+            f64::from(outer) / 1e3,
+            f64::from(inner) / 1e3,
+            f64::from(ring) / 1e3,
+        );
+        assert_eq!(left_out.center_method, RinggridCenterMethod::Ellipse);
+        assert_eq!(left_out.min_confidence, None);
+        assert!(!defaults.measure_blur);
+        assert!(!ChessboardConfig::new(6, 8, 0.02).measure_blur);
+        assert!(!PuzzleboardConfig::new(12, 12, 0.015).measure_blur);
+
+        let options = ringgrid::TargetRenderOptions {
+            include_scale_bar: false,
+            png_dpi: 200.0,
+            ..Default::default()
+        };
+        let board = layout.render_target_png(&options).unwrap();
+        let image = GrayImageView::new(board.width(), board.height(), board.as_raw()).unwrap();
+        let mut stated = left_out;
+        stated.min_confidence = Some(defaults.ringgrid.min_confidence);
+        let plain = DetectorConfig::Ringgrid(left_out).detect(image).unwrap();
+        assert!(!plain.is_empty(), "the board is detected");
+        let floor = DetectorConfig::Ringgrid(stated).detect(image).unwrap();
+        assert_eq!(format!("{floor:?}"), format!("{plain:?}"));
     }
 
     /// The runner keeps a view with `MIN_FEATURES_PER_VIEW` features and

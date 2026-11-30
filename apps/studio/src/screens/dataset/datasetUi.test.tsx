@@ -1,15 +1,30 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@vitavision/ui";
-import type { JsonSchema } from "@vitavision/forms";
+import type { ReactNode } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DatasetSpec } from "../../api/generated/types";
 import schema from "../../../../../schemas/dataset_spec.json";
+import { useInspectorTab } from "../detect/inspectorTab";
 import { DatasetForm } from "./DatasetForm";
-import { usesPairing } from "./datasetModel";
+import { usesPairing, type DraftMessage } from "./datasetModel";
 import { datasetTabs, datasetUi, tabOfPath, tabProblems } from "./datasetUi";
 
 afterEach(cleanup);
+
+/** `ui` on the Dataset screen's address, the Detect screen one link away. */
+function routed(ui: ReactNode) {
+  const router = createMemoryRouter(
+    [
+      { path: "/dataset", element: <TooltipProvider>{ui}</TooltipProvider> },
+      { path: "/detect", element: <p>Detect screen</p> },
+    ],
+    { initialEntries: ["/dataset?project=%2Fw%2Fcell"] },
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
 
 const chessboard = {
   version: 1,
@@ -20,19 +35,13 @@ const chessboard = {
 
 describe("the form's tabs", () => {
   it("offers Poses only to robot workflows and Laser only to laser ones", () => {
-    expect(datasetTabs("planar_intrinsics")).toEqual(["cameras", "target", "detector"]);
-    expect(datasetTabs("single_cam_handeye")).toEqual([
-      "cameras",
-      "target",
-      "poses",
-      "detector",
-    ]);
+    expect(datasetTabs("planar_intrinsics")).toEqual(["cameras", "target"]);
+    expect(datasetTabs("single_cam_handeye")).toEqual(["cameras", "target", "poses"]);
     expect(datasetTabs("rig_handeye_laserline")).toEqual([
       "cameras",
       "target",
       "poses",
       "laser",
-      "detector",
     ]);
     expect(datasetTabs("rig_laserline_device")).toContain("laser");
     expect(datasetTabs("rig_laserline_device")).not.toContain("poses");
@@ -43,6 +52,8 @@ describe("the form's tabs", () => {
     expect(target["cameras"]).toEqual({ hidden: true });
     expect(target["topology"]).toEqual({ hidden: true });
     expect(target["target"]?.hidden).toBeUndefined();
+    // The detector's settings are the Detect screen's, on no tab.
+    expect(target["detector"]).toEqual({ hidden: true });
     const cameras = datasetUi("rig_extrinsics", 2, "cameras").fields!;
     expect(cameras["target"]).toEqual({ hidden: true });
     expect(cameras["pose_pairing"]?.hidden).toBeUndefined();
@@ -53,20 +64,22 @@ describe("the form's tabs", () => {
     expect(usesPairing("planar_intrinsics", 2)).toBe(true);
   });
 
-  it("puts the Board row first and Measure blur last, per kind of target", () => {
+  it("lays out the board's geometry only, the Board row first, per kind of target", () => {
     const chess = datasetUi("planar_intrinsics", 1, "target", "chessboard").groups!;
-    expect(chess.map((g) => g.id)).toEqual([
-      "target-kind",
-      "target-board",
-      "target-options",
-    ]);
+    expect(chess.map((g) => g.id)).toEqual(["target-kind", "target-board"]);
     expect(chess[1]!.inline).toBe(true);
     expect(chess[1]!.fields).toEqual([
       "target.rows",
       "target.cols",
       "target.square_size_m",
     ]);
-    expect(chess[chess.length - 1]!.fields).toEqual(["target.measure_blur"]);
+    const puzzle = datasetUi("planar_intrinsics", 1, "target", "puzzleboard").groups!;
+    expect(puzzle.map((g) => g.id)).toEqual(["target-kind", "target-board"]);
+    const rings = datasetUi("planar_intrinsics", 1, "target", "ringgrid").groups!;
+    expect(rings.find((g) => g.id === "target-options")?.fields).toEqual([
+      "target.lattice",
+      "target.coding",
+    ]);
     const charuco = datasetUi("planar_intrinsics", 1, "target", "charuco").groups!;
     expect(charuco.map((g) => g.id)).toEqual([
       "target-kind",
@@ -85,12 +98,15 @@ describe("the form's tabs", () => {
     expect(tabOfPath("target.rows")).toBe("target");
     expect(tabOfPath("laser.sigma")).toBe("laser");
     expect(tabOfPath("topology")).toBeNull();
+    // The detector's problems count on the Target tab, which lists them.
+    expect(tabOfPath("detector.ringgrid.min_confidence")).toBe("target");
     const count = tabProblems([
       { path: "target.rows", severity: "error", text: "a", suggestions: [] },
       { path: "target", severity: "warning", text: "b", suggestions: [] },
+      { path: "detector", severity: "error", text: "d", suggestions: [] },
       { path: null, severity: "error", text: "c", suggestions: [] },
     ]);
-    expect(count.get("target")).toBe(2);
+    expect(count.get("target")).toBe(3);
     expect(count.size).toBe(1);
   });
 });
@@ -115,45 +131,45 @@ describe("the ring grid's coding", () => {
       coded: "Coded rings",
       plain: "Plain + origin dots",
     });
-    render(
-      <TooltipProvider>
-        <DatasetForm
-          schema={schema as unknown as JsonSchema}
-          detectorDefaults={null}
-          manifest={ringgrid}
-          baseline={ringgrid}
-          onChange={() => {}}
-          messages={[]}
-          views={null}
-          dataRoot="/d"
-          disabled={false}
-        />
-      </TooltipProvider>,
+    routed(
+      <DatasetForm
+        schema={schema}
+        manifest={ringgrid}
+        baseline={ringgrid}
+        onChange={() => {}}
+        messages={[]}
+        views={null}
+        dataRoot="/d"
+        disabled={false}
+      />,
     );
     fireEvent.click(screen.getByRole("tab", { name: "Target" }));
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getAllByText("Plain + origin dots").length).toBeGreaterThan(0);
     expect(within(panel).queryByRole("switch", { name: /origin dots/i })).toBeNull();
+    // The detection settings are not the target's.
+    expect(within(panel).queryByText("Centre")).toBeNull();
+    expect(within(panel).queryByRole("spinbutton", { name: /confidence/i })).toBeNull();
   });
 });
 
 describe("the Target tab as rendered", () => {
-  it("reads rows, cols and the square size (in mm) on one row, before Measure blur", () => {
-    render(
-      <TooltipProvider>
-        <DatasetForm
-          schema={schema as unknown as JsonSchema}
-          detectorDefaults={null}
-          manifest={chessboard}
-          baseline={chessboard}
-          onChange={() => {}}
-          messages={[]}
-          views={null}
-          dataRoot="/d"
-          disabled={false}
-        />
-      </TooltipProvider>,
-    );
+  const form = (messages: DraftMessage[] = []) => (
+    <DatasetForm
+      schema={schema}
+      manifest={chessboard}
+      baseline={chessboard}
+      onChange={() => {}}
+      messages={messages}
+      views={null}
+      dataRoot="/d"
+      disabled={false}
+    />
+  );
+
+  it("reads rows, cols and the square size (in mm) on one row, then the way to the detector", () => {
+    routed(form());
+    expect(screen.queryByRole("tab", { name: "Detector" })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Target" }));
     const panel = screen.getByRole("tabpanel");
     const rows = screen.getByRole("spinbutton", { name: /^Inner rows/ });
@@ -162,15 +178,43 @@ describe("the Target tab as rendered", () => {
     // The manifest's metres, shown as millimetres; no heading repeats the tab.
     expect(square.value).toBe("30");
     expect(within(panel).queryByRole("heading", { name: "Target" })).toBeNull();
-    const blur = within(panel).getByRole("switch", { name: /Measure blur/ });
+    // Measuring blur is the detector's, not the target's.
+    expect(within(panel).queryByRole("switch", { name: /Measure blur/ })).toBeNull();
+    const link = within(panel).getByRole("link", { name: /Detection settings/ });
     const before = (a: Node, b: Node) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(before(rows, cols) && before(cols, square) && before(square, blur)).toBe(true);
+    expect(before(rows, cols) && before(cols, square) && before(square, link)).toBe(true);
     // The three numbers share one row, which holds nothing else.
     let row: HTMLElement = rows;
     while (!row.contains(square) && row.parentElement) row = row.parentElement;
     expect(row.contains(cols)).toBe(true);
-    expect(row.contains(blur)).toBe(false);
+    expect(row.contains(link)).toBe(false);
     expect(within(row).getAllByRole("spinbutton")).toHaveLength(3);
+  });
+
+  it("counts and lists the detector's problems, and leads to the Detect screen's Detector tab", async () => {
+    useInspectorTab.setState({ tab: "features" });
+    const router = routed(
+      form([
+        {
+          path: "detector",
+          severity: "error",
+          text: "detector.measure_blur applies to chessboard and puzzleboard targets",
+          suggestions: [],
+        },
+      ]),
+    );
+    const tab = screen.getByRole("tab", { name: /Target/ });
+    expect(tab.textContent).toContain("1");
+    fireEvent.click(tab);
+    const problems = screen.getByRole("list", {
+      name: "Problems with the detector settings",
+    });
+    expect(problems.textContent).toContain("detector.measure_blur applies");
+    fireEvent.click(screen.getByRole("link", { name: /Detection settings/ }));
+    expect(await screen.findByText("Detect screen")).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/detect");
+    expect(router.state.location.search).toContain("project=");
+    expect(useInspectorTab.getState().tab).toBe("detector");
   });
 });

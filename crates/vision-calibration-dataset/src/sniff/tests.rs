@@ -720,7 +720,6 @@ fn confirmed(spec: &DatasetSpec) -> DatasetSpec {
         rows: 6,
         cols: 9,
         square_size_m: 0.025,
-        measure_blur: false,
     };
     spec
 }

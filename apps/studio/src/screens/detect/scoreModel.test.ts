@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DETECTOR_DEFAULTS } from "../../test/projectFixtures";
 import {
   charucoDetail,
   chessboardDetail,
@@ -14,7 +15,7 @@ import {
   samplesInBin,
   scoreData,
   scoreDomain,
-  withMinStrength,
+  withFloor,
 } from "./scoreModel";
 
 describe("scoreData", () => {
@@ -46,32 +47,50 @@ describe("scoreData", () => {
 });
 
 describe("ruleOf", () => {
+  const defaults = DETECTOR_DEFAULTS;
+
   it("is the detector's default floor until the project sets one", () => {
-    expect(ruleOf("chessboard", {})).toEqual({
+    expect(ruleOf("chessboard", {}, defaults)).toEqual({
       kind: "editable",
       value: DEFAULT_MIN_STRENGTH,
     });
-    expect(ruleOf("charuco", { chess_corners: { min_corner_strength: 60 } })).toEqual({
+    expect(
+      ruleOf("charuco", { chess_corners: { min_corner_strength: 60 } }, defaults),
+    ).toEqual({
       kind: "editable",
       value: 60,
     });
   });
 
-  it("has none for the targets the floor does not gate", () => {
-    expect(ruleOf("ringgrid", {})).toEqual({ kind: "none" });
-    expect(ruleOf("puzzleboard", {})).toEqual({ kind: "none" });
+  it("is a ring grid's confidence floor, the detector's until the project sets one", () => {
+    expect(ruleOf("ringgrid", {}, defaults)).toEqual({ kind: "editable", value: 0.03 });
+    expect(ruleOf("ringgrid", { ringgrid: { min_confidence: 0.17 } }, defaults)).toEqual({
+      kind: "editable",
+      value: 0.17,
+    });
+    // The corner floor is not the rings'.
+    expect(
+      ruleOf("ringgrid", { chess_corners: { min_corner_strength: 60 } }, defaults),
+    ).toEqual({ kind: "editable", value: 0.03 });
+    // No default to draw while the detector's values load.
+    expect(ruleOf("ringgrid", {}, null)).toEqual({ kind: "none" });
+  });
+
+  it("has none for the targets no floor gates", () => {
+    expect(ruleOf("puzzleboard", {}, defaults)).toEqual({ kind: "none" });
   });
 
   it("is frozen, with the reason, under the Radon detector", () => {
-    const rule = ruleOf("chessboard", { chess_corners: { strategy: "radon" } });
+    const rule = ruleOf("chessboard", { chess_corners: { strategy: "radon" } }, defaults);
     expect(rule).toMatchObject({ kind: "locked", value: DEFAULT_MIN_STRENGTH });
     expect("reason" in rule && rule.reason).toMatch(/Radon/);
   });
 });
 
-describe("withMinStrength", () => {
-  it("writes the floor into the draft and keeps the other settings", () => {
-    const spec = withMinStrength(
+describe("withFloor", () => {
+  it("writes the strength floor into the draft and keeps the other settings", () => {
+    const spec = withFloor(
+      "chessboard",
       { min_features_per_view: 8, chess_corners: { strategy: "chess" } },
       47.456,
     );
@@ -81,9 +100,23 @@ describe("withMinStrength", () => {
     });
   });
 
+  it("writes a ring grid's confidence floor beside its centre method", () => {
+    const spec = withFloor(
+      "ringgrid",
+      { min_features_per_view: 8, ringgrid: { center_method: "photometric" } },
+      0.1749,
+    );
+    expect(spec).toEqual({
+      min_features_per_view: 8,
+      ringgrid: { center_method: "photometric", min_confidence: 0.17 },
+    });
+  });
+
   it("round-trips through ruleOf", () => {
-    const rule = ruleOf("chessboard", withMinStrength({}, 12.5));
+    const rule = ruleOf("chessboard", withFloor("chessboard", {}, 12.5), null);
     expect(rule).toEqual({ kind: "editable", value: 12.5 });
+    const ring = ruleOf("ringgrid", withFloor("ringgrid", {}, 0.25), null);
+    expect(ring).toEqual({ kind: "editable", value: 0.25 });
   });
 });
 

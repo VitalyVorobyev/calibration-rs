@@ -582,7 +582,7 @@ def fit_focus(
     ----------
     input:
         The views of the planar target, their points carrying blur
-        (chessboard and PuzzleBoard corners measure it with
+        (chessboard and PuzzleBoard corners measure it with the detector's
         ``measure_blur``).
     camera:
         The calibrated camera (a pinhole projection).

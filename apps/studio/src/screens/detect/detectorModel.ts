@@ -18,8 +18,21 @@ export function savedDetector(project: ProjectView): DetectorSpec {
   return manifest?.detector ?? {};
 }
 
+/** Whether two detector sections set the same values, whatever order their
+ * keys come in (the back end's, or the form's after an edit). */
 export function sameDetector(a: DetectorSpec, b: DetectorSpec): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+}
+
+/** `value` with every object's keys in sorted order. */
+function sorted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((k) => [k, sorted((value as Record<string, unknown>)[k])]),
+  );
 }
 
 /** The manifest's schema reduced to its `detector` section as a required,
@@ -36,9 +49,9 @@ export function detectorSchema(schema: JsonSchema | undefined): JsonSchema | nul
   };
 }
 
-/** The form's layout: the Dataset screen's detector sheet (side labels, the
- * detector's own values in place of the options left unset), for the
- * project's target. */
+/** The form's layout: the detector sheet (side labels, the detector's own
+ * values in place of the options left unset), for the project's target and
+ * the settings being edited. */
 export function detectorUi(
   targetKind: string,
   detector: DetectorSpec,
@@ -46,8 +59,8 @@ export function detectorUi(
 ): UiSchema {
   return {
     labelPlacement: "side",
-    groups: detectorGroups(targetKind),
-    fields: detectorFields(targetKind, cornerStrategy(detector), defaults),
+    groups: detectorGroups(targetKind, detector),
+    fields: detectorFields(targetKind, cornerStrategy(detector), defaults, detector),
   };
 }
 

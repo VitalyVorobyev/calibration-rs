@@ -561,10 +561,10 @@ pub mod dataset {
         CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, CornerStrategySpec,
         DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern,
         LaserExtractionSpec, LaserScanAxis, ManifestError, PoseColumnMap, PoseConvention,
-        PosePairing, ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridLatticeSpec,
-        RobotPoseFormat, RobotPoseSource, RotationFormat, SniffAlternative, SniffError,
-        SniffReport, TargetSpec, TransformConvention, TranslationUnits, ValidationError,
-        sniff_folder, sniff_folder_report, validate,
+        PosePairing, ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridDetectorSpec,
+        RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, SniffAlternative,
+        SniffError, SniffReport, TargetSpec, TransformConvention, TranslationUnits,
+        ValidationError, sniff_folder, sniff_folder_report, validate,
     };
 
     /// Sample datasets: real calibration images with a ready manifest.

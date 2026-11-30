@@ -2,7 +2,7 @@
 
 The calibration workflows consume 2D-3D correspondences: a pixel in the image and the position of the same point on the target, in metres, in the target's own frame. Turning images into those correspondences is the job of the `vision-calibration-detect` crate. It ships four target detectors behind one interface and a content-addressed cache, so repeated runs over the same images never repeat the detection.
 
-You rarely call a detector yourself. The [dataset runner](manifest.md) picks the detector from the manifest's `[target]` table, runs it over every image through the cache and assembles the problem input. This chapter is for choosing a target, understanding what each detector returns, and using the detectors or the cache directly.
+You rarely call a detector yourself. The [dataset runner](manifest.md) picks the detector from the manifest's `[target]` table, with the settings of its `[detector]` table, runs it over every image through the cache and assembles the problem input. This chapter is for choosing a target, understanding what each detector returns, and using the detectors or the cache directly.
 
 ## What a Detector Returns
 
@@ -21,14 +21,14 @@ Every detector also passes its result through `reject_ambiguous_detection`. The 
 
 ## The Four Targets
 
-The target is chosen by the manifest's `[target]` table, `kind` being one of the four names below. All lengths are in metres.
+The target is chosen by the manifest's `[target]` table, `kind` being one of the four names below. The table describes the board, and only the board: all lengths are in metres, and an unknown key is an error. How the board is detected is the `[detector]` table: the corner detector (`[detector.chess_corners]`), the ring-grid centre and confidence floor (`[detector.ringgrid]`, [below](#ring-grid)) and the [measured blur](#measured-blur).
 
 | `kind` | Fields | What it detects |
 |---|---|---|
-| `chessboard` | `rows`, `cols` (interior corners), `square_size_m`, optional `measure_blur` | Saddle corners of a plain checkerboard |
+| `chessboard` | `rows`, `cols` (interior corners), `square_size_m` | Saddle corners of a plain checkerboard |
 | `charuco` | `rows`, `cols` (squares), `square_size_m`, `marker_size_m`, `dictionary` | Chessboard corners identified by embedded ArUco markers |
-| `puzzleboard` | `layout` (`"puzzle_<R>x<C>"`), `cell_size_m`, optional `measure_blur` | Saddles of a self-identifying chessboard variant |
-| `ringgrid` | `pitch_m`, `rows`, `long_row_cols`, `marker_outer_radius_m`, `marker_inner_radius_m`, `marker_ring_width_m` (coded markers), optional `lattice`, `coding`, `center_method`, `min_confidence` | Centres of ring markers on a hexagonal or rectangular lattice, coded or plain with origin dots |
+| `puzzleboard` | `layout` (`"puzzle_<R>x<C>"`), `cell_size_m` | Saddles of a self-identifying chessboard variant |
+| `ringgrid` | `pitch_m`, `rows`, `long_row_cols`, `marker_outer_radius_m`, `marker_inner_radius_m`, `marker_ring_width_m` (coded markers), optional `lattice`, `coding` | Centres of ring markers on a hexagonal or rectangular lattice, coded or plain with origin dots |
 
 ### Chessboard
 
@@ -93,6 +93,8 @@ let json = serde_json::to_string(&target).unwrap();
 assert!(json.contains(r#""coding":{"plain":{"origin_dots":true}}"#));
 ```
 
+Two detector settings, in the manifest's `[detector.ringgrid]` table (`RinggridDetectorSpec`), choose how the markers are detected. A ring-grid setting that changes anything is rejected for another target.
+
 The optional `center_method` picks how each marker's centre is estimated. The default, `"ellipse"`, takes the projective centre of the fitted inner and outer ellipses: fast, and accurate on sharp images. On a blurred or low-contrast image the edge points of a ring carry a blur- and code-dependent bias; `"photometric"` instead fits the marker's pixels with the printed ring (and code) pattern, blurred by a fitted Gaussian, and removes that bias. It works on coded and plain markers alike. It costs roughly 2.5 times the detection time, and it returns only the markers the fit refined, so a marker that could not be fitted is dropped rather than mixed in at lower accuracy. It stays opt-in until its benefit on real calibration data is established. It does not report a per-point covariance, so the calibration stays unweighted.
 
 ```toml
@@ -104,6 +106,8 @@ long_row_cols = 14
 marker_outer_radius_m = 0.0024
 marker_inner_radius_m = 0.0012
 marker_ring_width_m = 0.0004
+
+[detector.ringgrid]
 center_method = "photometric"
 ```
 
@@ -112,22 +116,22 @@ The optional `min_confidence` (in `[0, 1]`) raises the detector's floor on the c
 A floor trades markers for centre accuracy, and the trade depends on the images: where focus varies across the field, the defocused markers have wider edges and so lower confidence, while on a sharp capture a floor of this size may remove nothing. A floor is part of the detection-cache key, and an out-of-range value is rejected before detection.
 
 ```toml
-[target]
-kind = "ringgrid"
-# ... geometry as above
+[detector.ringgrid]
 center_method = "photometric"
 min_confidence = 0.17
 ```
 
 ### Measured blur
 
-The chessboard and PuzzleBoard targets can also measure the blur at each corner: set `measure_blur = true` in the `[target]` table (`ChessboardConfig::measure_blur`, `PuzzleboardConfig::measure_blur`). Each corner then carries the blur in `Feature::blur` (a `FeatureBlur`), and every observation built from the features carries it per point (`CorrespondenceView::blur`, a `PointBlur`; in JSON the view's optional `blur` list, `null` for a point without one). It is a measurement carried with the points: no calibration reads it, and the points and their covariances are the same with or without it.
+The chessboard and PuzzleBoard detectors can also measure the blur at each corner: set `measure_blur = true` in the `[detector]` table (`ChessboardConfig::measure_blur`, `PuzzleboardConfig::measure_blur`). The ChArUco and ring-grid detectors do not measure blur, and `measure_blur = true` with those targets is an error. Each corner then carries the blur in `Feature::blur` (a `FeatureBlur`), and every observation built from the features carries it per point (`CorrespondenceView::blur`, a `PointBlur`; in JSON the view's optional `blur` list, `null` for a point without one). It is a measurement carried with the points: no calibration reads it, and the points and their covariances are the same with or without it.
 
 ```toml
 [target]
 kind = "puzzleboard"
 layout = "puzzle_130x130"
 cell_size_m = 0.002
+
+[detector]
 measure_blur = true
 ```
 

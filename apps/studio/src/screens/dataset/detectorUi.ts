@@ -1,10 +1,12 @@
-/** The manifest's detector settings as a form shows them, wherever they are
- * edited (the Dataset screen's Detector tab, the Detect screen's): every
- * option is an override whose absence means the detector's own value, so the
- * form shows those values rather than "none" and writes only what is
- * changed. Paths are under `detector`, the manifest's key. */
+/** The manifest's detector settings as a form shows them (the Detect screen's
+ * Detector tab): every option is an override whose absence means the
+ * detector's own value, so the form shows those values rather than "none"
+ * and writes only what is changed. Each target family has its own groups;
+ * another family's are hidden unless the manifest sets them (the library
+ * refuses such a setting, and it has to stay where it can be cleared). Paths
+ * are under `detector`, the manifest's key. */
 import type { FieldUi, UiGroup } from "@vitavision/forms";
-import type { DetectorDefaults } from "../../api/generated/types";
+import type { DetectorDefaults, DetectorSpec } from "../../api/generated/types";
 
 /** Whether the target's detector runs the ChESS corner stage, the one the
  * corner options tune (a plain chessboard and ChArUco). */
@@ -12,12 +14,50 @@ export function usesCorners(targetKind: string): boolean {
   return targetKind === "chessboard" || targetKind === "charuco";
 }
 
-/** The detector's groups: the corner stage (for a chessboard-like target),
- * then the views it keeps. */
-export function detectorGroups(targetKind: string): UiGroup[] {
+/** Whether the target's detector can measure the blur at each corner (a
+ * plain chessboard and PuzzleBoard). */
+export function measuresBlur(targetKind: string): boolean {
+  return targetKind === "chessboard" || targetKind === "puzzleboard";
+}
+
+/** The families of settings the form shows for a target of `targetKind`
+ * whose manifest sets `detector`: the target's own, and any other the
+ * manifest sets, so a setting the library refuses for the target can be
+ * cleared. */
+function shown(targetKind: string, detector: DetectorSpec | null | undefined) {
+  const sets = (block: object | null | undefined) =>
+    block != null && Object.keys(block).length > 0;
+  return {
+    corners: usesCorners(targetKind) || sets(detector?.chess_corners),
+    blur: measuresBlur(targetKind) || detector?.measure_blur === true,
+    rings: targetKind === "ringgrid" || sets(detector?.ringgrid),
+  };
+}
+
+/** The detector's groups for a target of `targetKind`: its family's stage
+ * (the corners of a chessboard-like target, the rings of a ring grid), then
+ * the views it keeps. Blur is the chessboard's corner stage, and a group of
+ * its own, with no heading, for PuzzleBoard. */
+export function detectorGroups(
+  targetKind: string,
+  detector?: DetectorSpec | null,
+): UiGroup[] {
+  const show = shown(targetKind, detector);
+  const blur = show.blur ? ["detector.measure_blur"] : [];
   return [
-    ...(usesCorners(targetKind)
-      ? [{ id: "detector-corners", title: "Corners", fields: ["detector.chess_corners"] }]
+    ...(show.corners
+      ? [
+          {
+            id: "detector-corners",
+            title: "Corners",
+            fields: ["detector.chess_corners", ...blur],
+          },
+        ]
+      : blur.length > 0
+        ? [{ id: "detector-blur", fields: blur }]
+        : []),
+    ...(show.rings
+      ? [{ id: "detector-rings", title: "Rings", fields: ["detector.ringgrid"] }]
       : []),
     { id: "detector-views", title: "Views", fields: ["detector.min_features_per_view"] },
   ];
@@ -25,13 +65,15 @@ export function detectorGroups(targetKind: string): UiGroup[] {
 
 /** The detector's fields. `strategy` is the corner strategy in force (the
  * thresholds' defaults and scales differ between them); `defaults` are the
- * library's values, `null` while they load. */
+ * library's values, `null` while they load; `detector` the settings shown. */
 export function detectorFields(
   targetKind: string,
   strategy: "chess" | "radon",
   defaults: DetectorDefaults | null,
+  detector?: DetectorSpec | null,
 ): Record<string, FieldUi> {
   const corner = defaults?.[strategy];
+  const show = shown(targetKind, detector);
   return {
     // Optional blocks whose absence means "the detector's defaults": shown as
     // set, created by the first edit, dropped with their last key.
@@ -39,7 +81,7 @@ export function detectorFields(
     "detector.chess_corners": {
       presence: "implicit",
       frame: false,
-      hidden: !usesCorners(targetKind),
+      hidden: !show.corners,
       // The order a person tunes them in, not the schema's alphabetical one.
       order: ["strategy", "threshold_value", "min_corner_strength", "covariance"],
     },
@@ -63,6 +105,32 @@ export function detectorFields(
     "detector.chess_corners.covariance.image_noise": {
       label: "Image noise",
       enumLabels: { estimate: "Estimate", stated: "Stated σ" },
+    },
+    // An `Option<bool>`: the form offers its two values as a strip, the
+    // detector's own one chosen while the manifest leaves it out.
+    "detector.measure_blur": {
+      label: "Measure blur",
+      enumLabels: { true: "On", false: "Off" },
+      hidden: !show.blur,
+      implied: defaults?.measure_blur,
+    },
+    "detector.ringgrid": {
+      presence: "implicit",
+      frame: false,
+      hidden: !show.rings,
+      order: ["center_method", "min_confidence"],
+    },
+    "detector.ringgrid.center_method": {
+      label: "Centre",
+      implied: defaults?.ringgrid.center_method,
+      enumLabels: { ellipse: "Ellipse", photometric: "Photometric" },
+    },
+    "detector.ringgrid.min_confidence": {
+      label: "Min confidence",
+      implied: defaults?.ringgrid.min_confidence,
+      min: 0,
+      max: 1,
+      step: 0.01,
     },
     "detector.min_features_per_view": {
       label: "Min features",

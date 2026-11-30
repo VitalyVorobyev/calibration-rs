@@ -205,10 +205,14 @@ All published crates and the PyPI package share one version.
   alternative, and waits for a major release.
 * **The rc series** — no breaking change between `1.0.0-rc.*` releases or
   from the last rc to 1.0.0; the `semver-rc` CI job checks every PR against
-  the latest `v1.0.0-rc.*` tag. Through the rc series a default may still
+  the commit it merges into, as a minor release, and a break the maintainer
+  accepts is merged with the `semver-break-accepted` label (RELEASE-RUNBOOK
+  §1.3). Through the rc series a default may still
   move numbers (the CHANGELOG says so); from 1.0.0 that waits for a major.
 * `cargo semver-checks` runs before every tag (the release workflow enforces
-  it). Items under `#[doc(hidden)]` are exempt.
+  it; against a pre-release baseline it reads every change as major, so it
+  binds from the first release after 1.0.0 and the PR job carries the rc
+  series). Items under `#[doc(hidden)]` are exempt.
 * The procedure is [`docs/RELEASE-RUNBOOK.md`](docs/RELEASE-RUNBOOK.md); read
   it before touching any version string.
 

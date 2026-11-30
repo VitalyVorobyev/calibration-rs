@@ -5304,6 +5304,7 @@ dependencies = [
  "dunce",
  "image",
  "nalgebra 0.34.2",
+ "ringgrid",
  "schemars 1.2.3",
  "serde",
  "serde_json",

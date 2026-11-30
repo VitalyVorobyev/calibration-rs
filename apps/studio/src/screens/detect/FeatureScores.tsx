@@ -19,8 +19,9 @@ export interface BinHighlight {
 
 /** The score distribution of an image: the kept features, and under them the
  * candidates the detector left out, on one set of bins, with the detector's
- * strength floor as a rule to drag (or step with the arrow keys). A bin
- * lights its features on the image; pressing it picks them. */
+ * floor (a corner's strength, a ring centre's confidence) as a rule to drag
+ * (or step with the arrow keys). A bin lights its features on the image;
+ * pressing it picks them. */
 export function FeatureScores({
   data,
   domain,
@@ -56,7 +57,7 @@ export function FeatureScores({
       ? {}
       : {
           threshold: rule.value,
-          thresholdLabel: "Strength floor",
+          thresholdLabel: data.kind === "score" ? "Strength floor" : "Confidence floor",
           onThresholdChange: rule.kind === "editable" ? onRule : () => {},
           thresholdDisabled: rule.kind === "locked" ? rule.reason : disabled,
         };
@@ -84,7 +85,7 @@ export function FeatureScores({
         <InfoHint label="About the score histogram">
           {data.kind === "score"
             ? "Corner response of each kept feature (above) and of the candidates the detector left out (below). The dashed rule is the detector's minimum corner strength: drag it, or step it with the arrow keys, to preview another floor on this image. Scores are not comparable across detectors."
-            : "The detector's confidence in each ring centre: kept rings above, rejected ones below. Ring grids have no floor on it."}
+            : "The detector's confidence in each ring centre: kept rings above, rejected ones below. The dashed rule is the detector's confidence floor: drag it, or step it with the arrow keys, to preview another floor on this image. A ring under the floor is not reported, so what a lower floor brings back shows only in the preview."}
           {" Hover a bin to light its features on the image, press it to pick them."}
         </InfoHint>
       </figcaption>

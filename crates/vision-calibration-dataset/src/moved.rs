@@ -1,0 +1,297 @@
+//! Keys that moved out of the manifest's `target` table.
+//!
+//! The target holds the board's geometry and `detector` holds how it is
+//! detected. Earlier manifests kept three detection settings under `target`;
+//! a manifest that still does is rejected with the key's new place, never
+//! read with the setting silently dropped. [`TargetSpecWire`] is the
+//! target's serde input: the target's own keys plus the moved ones, so every
+//! reader of a manifest (a manifest file, a project file that embeds one,
+//! the Python bindings) reports the move the same way.
+
+use serde::Deserialize;
+use serde::de::IgnoredAny;
+
+use crate::spec::{RinggridCodingSpec, RinggridLatticeSpec, TargetSpec};
+
+/// Each moved `target` key and its place under `detector`, as dotted paths.
+pub(crate) const MOVED_TARGET_KEYS: [(&str, &str); 3] = [
+    ("target.center_method", "detector.ringgrid.center_method"),
+    ("target.min_confidence", "detector.ringgrid.min_confidence"),
+    ("target.measure_blur", "detector.measure_blur"),
+];
+
+/// The moved key among the keys of a `target` table, with its new place.
+pub(crate) fn moved_target_key(
+    has_key: impl Fn(&str) -> bool,
+) -> Option<(&'static str, &'static str)> {
+    MOVED_TARGET_KEYS.into_iter().find(|(from, _)| {
+        let key = from.strip_prefix("target.").unwrap_or(from);
+        has_key(key)
+    })
+}
+
+/// The message of a moved key: the one wording every reader reports.
+pub(crate) fn moved_message(from: &str, to: &str) -> String {
+    format!("`{from}` moved to `{to}`")
+}
+
+/// Whether a moved key is present, with any value (`null` included).
+#[derive(Default)]
+pub(crate) struct Moved(bool);
+
+impl<'de> Deserialize<'de> for Moved {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        IgnoredAny::deserialize(deserializer).map(|_| Self(true))
+    }
+}
+
+/// [`TargetSpec`] as read: its fields, and the moved keys, which are
+/// accepted by the parser only to be refused by name.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub(crate) enum TargetSpecWire {
+    Chessboard {
+        rows: u32,
+        cols: u32,
+        square_size_m: f64,
+        #[serde(default)]
+        measure_blur: Moved,
+    },
+    Charuco {
+        rows: u32,
+        cols: u32,
+        square_size_m: f64,
+        marker_size_m: f64,
+        dictionary: String,
+    },
+    Puzzleboard {
+        layout: String,
+        cell_size_m: f64,
+        #[serde(default)]
+        measure_blur: Moved,
+    },
+    Ringgrid {
+        pitch_m: f64,
+        rows: u32,
+        long_row_cols: u32,
+        marker_outer_radius_m: f64,
+        marker_inner_radius_m: f64,
+        #[serde(default)]
+        marker_ring_width_m: f64,
+        #[serde(default)]
+        lattice: RinggridLatticeSpec,
+        #[serde(default)]
+        coding: RinggridCodingSpec,
+        #[serde(default)]
+        center_method: Moved,
+        #[serde(default)]
+        min_confidence: Moved,
+    },
+}
+
+impl TryFrom<TargetSpecWire> for TargetSpec {
+    type Error = String;
+
+    fn try_from(wire: TargetSpecWire) -> Result<Self, Self::Error> {
+        // A moved key that is present refuses the target, by name.
+        let refuse = |key: &str, moved: &Moved| match moved
+            .0
+            .then(|| moved_target_key(|k| k == key))
+            .flatten()
+        {
+            Some((from, to)) => Err(moved_message(from, to)),
+            None => Ok(()),
+        };
+        Ok(match wire {
+            TargetSpecWire::Chessboard {
+                rows,
+                cols,
+                square_size_m,
+                measure_blur,
+            } => {
+                refuse("measure_blur", &measure_blur)?;
+                TargetSpec::Chessboard {
+                    rows,
+                    cols,
+                    square_size_m,
+                }
+            }
+            TargetSpecWire::Charuco {
+                rows,
+                cols,
+                square_size_m,
+                marker_size_m,
+                dictionary,
+            } => TargetSpec::Charuco {
+                rows,
+                cols,
+                square_size_m,
+                marker_size_m,
+                dictionary,
+            },
+            TargetSpecWire::Puzzleboard {
+                layout,
+                cell_size_m,
+                measure_blur,
+            } => {
+                refuse("measure_blur", &measure_blur)?;
+                TargetSpec::Puzzleboard {
+                    layout,
+                    cell_size_m,
+                }
+            }
+            TargetSpecWire::Ringgrid {
+                pitch_m,
+                rows,
+                long_row_cols,
+                marker_outer_radius_m,
+                marker_inner_radius_m,
+                marker_ring_width_m,
+                lattice,
+                coding,
+                center_method,
+                min_confidence,
+            } => {
+                refuse("center_method", &center_method)?;
+                refuse("min_confidence", &min_confidence)?;
+                TargetSpec::Ringgrid {
+                    pitch_m,
+                    rows,
+                    long_row_cols,
+                    marker_outer_radius_m,
+                    marker_inner_radius_m,
+                    marker_ring_width_m,
+                    lattice,
+                    coding,
+                }
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DatasetSpec;
+
+    const RINGGRID: &str = r#""kind":"ringgrid","pitch_m":0.02,"rows":5,"long_row_cols":5,
+        "marker_outer_radius_m":0.006,"marker_inner_radius_m":0.003,"marker_ring_width_m":0.001"#;
+    const CHESSBOARD: &str = r#""kind":"chessboard","rows":5,"cols":7,"square_size_m":0.03"#;
+    const PUZZLEBOARD: &str = r#""kind":"puzzleboard","layout":"puzzle_12x12","cell_size_m":0.012"#;
+
+    /// Every moved key, on every target that had it, is refused by name with
+    /// its new place, whatever its value.
+    #[test]
+    fn a_moved_key_names_its_new_place() {
+        let cases = [
+            (
+                RINGGRID,
+                r#""center_method":"photometric""#,
+                "detector.ringgrid.center_method",
+            ),
+            (
+                RINGGRID,
+                r#""center_method":"ellipse""#,
+                "detector.ringgrid.center_method",
+            ),
+            (
+                RINGGRID,
+                r#""min_confidence":0.17"#,
+                "detector.ringgrid.min_confidence",
+            ),
+            (
+                RINGGRID,
+                r#""min_confidence":"bogus""#,
+                "detector.ringgrid.min_confidence",
+            ),
+            (
+                RINGGRID,
+                r#""min_confidence":null"#,
+                "detector.ringgrid.min_confidence",
+            ),
+            (
+                CHESSBOARD,
+                r#""measure_blur":true"#,
+                "detector.measure_blur",
+            ),
+            (
+                CHESSBOARD,
+                r#""measure_blur":false"#,
+                "detector.measure_blur",
+            ),
+            (
+                PUZZLEBOARD,
+                r#""measure_blur":true"#,
+                "detector.measure_blur",
+            ),
+        ];
+        for (target, extra, to) in cases {
+            let json = format!("{{{target},{extra}}}");
+            let err = serde_json::from_str::<TargetSpec>(&json)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(&format!("moved to `{to}`")), "{json}: {err}");
+        }
+    }
+
+    /// The same in a TOML manifest, where the error points at the target.
+    #[test]
+    fn a_moved_key_in_a_toml_manifest() {
+        let text = r#"
+version = 1
+topology = "planar_intrinsics"
+
+[[cameras]]
+id = "cam0"
+images = { kind = "glob", pattern = "*.png" }
+
+[target]
+kind = "ringgrid"
+pitch_m = 0.02
+rows = 5
+long_row_cols = 5
+marker_outer_radius_m = 0.006
+marker_inner_radius_m = 0.003
+marker_ring_width_m = 0.001
+min_confidence = 0.17
+"#;
+        let err = toml::from_str::<DatasetSpec>(text).unwrap_err().to_string();
+        assert!(
+            err.contains("`target.min_confidence` moved to `detector.ringgrid.min_confidence`"),
+            "{err}"
+        );
+    }
+
+    /// A key that never belonged to a target is an error too, and a key of
+    /// another target family is not taken for a moved one.
+    #[test]
+    fn an_unknown_target_key_is_an_error() {
+        for (target, extra) in [
+            (CHESSBOARD, r#""bogus":1"#),
+            (RINGGRID, r#""measure_blur":true"#),
+            (PUZZLEBOARD, r#""min_confidence":0.2"#),
+            (
+                r#""kind":"charuco","rows":5,"cols":7,"square_size_m":0.03,"marker_size_m":0.02,"dictionary":"DICT_4X4_50""#,
+                r#""measure_blur":true"#,
+            ),
+        ] {
+            let json = format!("{{{target},{extra}}}");
+            let err = serde_json::from_str::<TargetSpec>(&json)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("unknown field"), "{json}: {err}");
+        }
+    }
+
+    /// Without a moved key every target reads as before and writes back the
+    /// keys it was read with.
+    #[test]
+    fn targets_without_moved_keys_round_trip() {
+        for target in [RINGGRID, CHESSBOARD, PUZZLEBOARD] {
+            let json = format!("{{{target}}}");
+            let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let spec: TargetSpec = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&spec).unwrap(), value);
+        }
+    }
+}

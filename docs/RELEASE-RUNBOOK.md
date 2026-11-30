@@ -4,7 +4,9 @@ The procedure for cutting a `calibration-rs` release. Which number to bump
 is AGENTS.md §8, standard SemVer: a release that breaks the public API, a
 JSON schema or the meaning of a result is a major, an additive one a minor,
 a fix a patch. Breaking changes are batched into one major rather than
-spread across several; through the `1.0.0-rc.*` series there are none.
+spread across several; through the `1.0.0-rc.*` series there are none,
+save the one the maintainer took deliberately (the manifest's detection
+settings moved from `[target]` to `[detector]`, after 1.0.0-rc.1).
 
 ## 1. Procedure
 
@@ -111,11 +113,32 @@ cargo semver-checks --workspace --exclude vision-calibration-bench --exclude vis
 A crate not yet on crates.io has no baseline; exclude it here and in
 `release.yml` until its first release.
 
-From the first release candidate on, `ci.yml` runs the same check on every
-pull request against the most recent `v1.0.0-rc.*` tag
-(`--baseline-rev`), so a breaking change through the rc series fails the PR.
-Keep its excludes in step with the command above, and delete the job once
-1.0.0 is released (the release check then takes over).
+**The release check binds only from 1.0.0 on.** cargo-semver-checks takes
+as baseline the last crates.io release that is not a pre-release (the
+latest 0.x while the rc series runs), and it reads any change from a
+pre-release or across a major version as a major release, for which it runs
+none of its breaking-change lints. A `1.0.0-rc.N` release therefore passes
+this check whatever it breaks (cargo-semver-checks 0.51,
+`check_release.rs`: `classify_minimum_semver_version_change`); from 1.0.1
+on, it compares with 1.0.0 as a patch or a minor and binds.
+
+What binds through the rc series is the `semver-rc` job of `ci.yml`: on
+every pull request it runs the command above with `--baseline-rev` set to
+the commit the pull request merges into and `--release-type minor` (stated,
+because the versions would make it a major again), so a pull request that
+breaks the public API fails. To check a branch locally the same way:
+
+```bash
+cargo semver-checks --workspace --baseline-rev origin/main --release-type minor \
+  --exclude vision-calibration-bench --exclude vision-calibration-py
+```
+
+A break the maintainer has decided to take (a one-off before 1.0.0, or the
+breaks batched for a major) is merged with the `semver-break-accepted`
+label on its pull request: the job is skipped for that pull request (re-run
+the job after adding the label), and the next pull requests compare against
+a main that already contains it. Nothing else silences the job. Keep its
+excludes in step with the command above.
 
 Also confirm on crates.io, once per crate in §2, that the crate exists and has
 a Trusted Publisher entry (§4). There is no CLI for this.

@@ -243,10 +243,22 @@ pub enum LaserScanAxis {
 // Target specification
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Calibration-target metadata. Tagged on `kind`.
+/// Calibration-target metadata: the board's geometry, tagged on `kind`.
+/// How its features are detected is [`DetectorSpec`].
+///
+/// An unknown key is an error; a detection setting written here
+/// (`center_method`, `min_confidence`, `measure_blur`) is one, with a
+/// message naming its place under `detector`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
-#[serde(rename_all = "snake_case", tag = "kind")]
+#[serde(
+    rename_all = "snake_case",
+    tag = "kind",
+    deny_unknown_fields,
+    try_from = "crate::moved::TargetSpecWire"
+)]
+// The schema is the target's own; the wire type only adds the moved keys.
+#[cfg_attr(feature = "schemars", schemars(!try_from))]
 #[non_exhaustive]
 pub enum TargetSpec {
     /// Standard checkerboard. Counts are interior corners
@@ -273,16 +285,6 @@ pub enum TargetSpec {
         cols: u32,
         /// Edge length of one square in metres.
         square_size_m: f64,
-        /// Measure the blur at each corner: the covariance `Σ` (px², image
-        /// axes, including the pixel aperture) of the Gaussian kernel that
-        /// best blurs the printed pattern around the corner into the image,
-        /// with the covariance of that estimate, carried into each
-        /// observation. A corner the estimate declines has none. It costs a
-        /// few milliseconds per corner, single-threaded (a 476-corner board
-        /// adds about 1–2 s per image), hence the default `false`. Corner
-        /// positions are the same with or without it.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        measure_blur: bool,
     },
     /// ChArUco board. Marker IDs and dictionary live here so detection
     /// is fully deterministic from the manifest.
@@ -311,16 +313,6 @@ pub enum TargetSpec {
         layout: String,
         /// Edge length of one cell in metres.
         cell_size_m: f64,
-        /// Measure the blur at each corner: the covariance `Σ` (px², image
-        /// axes, including the pixel aperture) of the Gaussian kernel that
-        /// best blurs the printed pattern around the corner into the image,
-        /// with the covariance of that estimate, carried into each
-        /// observation. A corner the estimate declines has none. It costs a
-        /// few milliseconds per corner, single-threaded (a 476-corner board
-        /// adds about 1–2 s per image), hence the default `false`. Corner
-        /// positions are the same with or without it.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        measure_blur: bool,
     },
     /// Ring-grid target (the `ringgrid` crate): ring markers on a hexagonal
     /// or rectangular lattice, either coded (self-identifying) or plain with
@@ -346,24 +338,12 @@ pub enum TargetSpec {
         /// them.
         #[serde(default)]
         marker_ring_width_m: f64,
-        /// How each marker's centre is estimated. Omitted keeps the
-        /// ellipse-based centre; `"photometric"` fits the blurred marker
-        /// pattern instead, for blurred or low-contrast images.
-        #[serde(default, skip_serializing_if = "RinggridCenterSpec::is_default")]
-        center_method: RinggridCenterSpec,
         /// The marker lattice. Omitted keeps `"hex"`.
         #[serde(default, skip_serializing_if = "RinggridLatticeSpec::is_default")]
         lattice: RinggridLatticeSpec,
         /// How the markers are told apart. Omitted keeps `"coded"`.
         #[serde(default, skip_serializing_if = "RinggridCodingSpec::is_default")]
         coding: RinggridCodingSpec,
-        /// Floor on the detector's per-marker confidence, in `[0, 1]`.
-        /// Omitted keeps the detector's floor of 0.03. The confidence is a
-        /// product of factors in `[0, 1]`, one of them the edge sharpness
-        /// `1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose
-        /// outer edge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        min_confidence: Option<f64>,
     },
 }
 
@@ -375,7 +355,6 @@ impl TargetSpec {
             rows,
             cols,
             square_size_m,
-            measure_blur: false,
         }
     }
 
@@ -403,14 +382,12 @@ impl TargetSpec {
         Self::Puzzleboard {
             layout: layout.into(),
             cell_size_m,
-            measure_blur: false,
         }
     }
 
     /// A coded ring grid on a hexagonal lattice of `rows` rows,
     /// `long_row_cols` markers in the long rows and `pitch_m` spacing, with
-    /// markers of the given outer and inner radii and ring width (metres),
-    /// and the default (ellipse) centre estimator.
+    /// markers of the given outer and inner radii and ring width (metres).
     pub fn ringgrid(
         pitch_m: f64,
         rows: u32,
@@ -426,16 +403,14 @@ impl TargetSpec {
             marker_outer_radius_m,
             marker_inner_radius_m,
             marker_ring_width_m,
-            center_method: RinggridCenterSpec::default(),
             lattice: RinggridLatticeSpec::default(),
             coding: RinggridCodingSpec::default(),
-            min_confidence: None,
         }
     }
 
     /// A coded ring grid on a rectangular lattice of `rows × cols` markers at
     /// `pitch_m` spacing, with markers of the given outer and inner radii and
-    /// ring width (metres), and the default (ellipse) centre estimator.
+    /// ring width (metres).
     pub fn ringgrid_rect(
         pitch_m: f64,
         rows: u32,
@@ -451,17 +426,14 @@ impl TargetSpec {
             marker_outer_radius_m,
             marker_inner_radius_m,
             marker_ring_width_m,
-            center_method: RinggridCenterSpec::default(),
             lattice: RinggridLatticeSpec::Rect,
             coding: RinggridCodingSpec::default(),
-            min_confidence: None,
         }
     }
 
     /// A plain ring grid with origin dots on `lattice`: `rows` rows of `cols`
     /// markers (on a hexagonal lattice, `cols` in the long rows) at `pitch_m`
-    /// spacing, with rings of the given outer and inner radii (metres), and
-    /// the default (ellipse) centre estimator.
+    /// spacing, with rings of the given outer and inner radii (metres).
     pub fn ringgrid_plain(
         lattice: RinggridLatticeSpec,
         pitch_m: f64,
@@ -477,10 +449,8 @@ impl TargetSpec {
             marker_outer_radius_m,
             marker_inner_radius_m,
             marker_ring_width_m: 0.0,
-            center_method: RinggridCenterSpec::default(),
             lattice,
             coding: RinggridCodingSpec::Plain { origin_dots: true },
-            min_confidence: None,
         }
     }
 }
@@ -566,22 +536,24 @@ pub enum RinggridCenterSpec {
     Photometric,
 }
 
-impl RinggridCenterSpec {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Detector overrides
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Target-detector overrides. These options affect feature detection
-/// only; they are hashed into the detection-cache key by the runner.
+/// Target-detector settings: how the target's features are found, where
+/// [`TargetSpec`] is what the target is. These options affect feature
+/// detection only; the runner hashes the detector they make into the
+/// detection-cache key, so a setting keeps its cached detections wherever
+/// the manifest spells it.
+///
+/// A setting for another target family than the manifest's is an error when
+/// it would change anything (an all-default group is accepted for any
+/// target).
 ///
 /// The manifest declares its own detector types (this one,
 /// [`ChessCornersDetectorSpec`], [`CornerStrategySpec`],
-/// [`CornerCovarianceSpec`], [`ImageNoiseSpec`]) instead of reusing the
+/// [`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`],
+/// [`RinggridCenterSpec`]) instead of reusing the
 /// detector crate's: the manifest crate and the detector crate do not depend
 /// on each other, so a manifest is read and validated without the detectors.
 /// The runner maps each to its detector counterpart, which has the same JSON
@@ -596,6 +568,27 @@ pub struct DetectorSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chess_corners: Option<ChessCornersDetectorSpec>,
 
+    /// Ring-grid detector options, for the `ringgrid` target. `None` keeps
+    /// the detector's defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ringgrid: Option<RinggridDetectorSpec>,
+
+    /// Measure the blur at each corner, for the `chessboard` and
+    /// `puzzleboard` targets: the covariance `Σ` (px², image axes,
+    /// including the pixel aperture) of the Gaussian kernel that best blurs
+    /// the printed pattern around the corner into the image, with the
+    /// covariance of that estimate, carried into each observation. A corner
+    /// the estimate declines has none. Corner positions are the same with or
+    /// without it.
+    ///
+    /// `None` (the default) is off: the measurement costs a few
+    /// milliseconds per corner, single-threaded (a 476-corner board adds
+    /// about 1–2 s per image), and a calibration does not need it. `true`
+    /// for another target is an error: the ChArUco and ring-grid detectors
+    /// do not measure blur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure_blur: Option<bool>,
+
     /// Minimum detected features for a view (or a camera's slot in a rig
     /// view) to be kept, in every topology. `None` keeps the runner default
     /// (4, the homography minimum). Raise it for detectors whose sparse
@@ -609,6 +602,37 @@ pub struct DetectorSpec {
 
 impl DetectorSpec {
     /// Construct empty detector overrides (built-in detector defaults).
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+/// Ring-grid detector overrides (see [`DetectorSpec::ringgrid`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+#[non_exhaustive]
+pub struct RinggridDetectorSpec {
+    /// How each marker's centre is estimated. `None` keeps `"ellipse"`, the
+    /// projective centre of the fitted ellipses: fast, and accurate on sharp
+    /// images. `"photometric"` fits the blurred marker pattern instead, for
+    /// blurred or low-contrast images, at about 2.5x the detection time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center_method: Option<RinggridCenterSpec>,
+
+    /// Floor on the detector's per-marker confidence, dimensionless in
+    /// `[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only
+    /// markers too weak to fit. The confidence is a product of factors in
+    /// `[0, 1]`, one of them the edge sharpness `1 / (1 + (w / 3 px)²)`, so a
+    /// floor `c` keeps only markers whose outer edge width `w` is at most
+    /// `3 · √(1/c − 1)` px (0.17: 6.6 px).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_confidence: Option<f64>,
+}
+
+impl RinggridDetectorSpec {
+    /// Construct empty ring-grid detector overrides (built-in detector
+    /// defaults).
     pub fn new() -> Self {
         Self::default()
     }
@@ -1007,58 +1031,44 @@ mod tests {
     const RINGGRID: &str = r#"{"kind":"ringgrid","pitch_m":0.02,"rows":5,"long_row_cols":5,
         "marker_outer_radius_m":0.006,"marker_inner_radius_m":0.003,"marker_ring_width_m":0.001"#;
 
-    /// `measure_blur` on the chessboard and PuzzleBoard targets: absent reads
-    /// as `false` and is not written back; `true` round-trips.
+    /// The detection settings under `detector`: absent reads as `None` and
+    /// is not written back; set, they round-trip in JSON and TOML.
     #[test]
-    fn measure_blur_defaults_and_roundtrips() {
-        for base in [
-            r#"{"kind":"chessboard","rows":5,"cols":7,"square_size_m":0.03"#,
-            r#"{"kind":"puzzleboard","layout":"puzzle_12x12","cell_size_m":0.012"#,
-        ] {
-            let plain: TargetSpec = serde_json::from_str(&format!("{base}}}")).unwrap();
-            let json = serde_json::to_string(&plain).unwrap();
-            assert!(!json.contains("measure_blur"), "{json}");
-            let (TargetSpec::Chessboard { measure_blur, .. }
-            | TargetSpec::Puzzleboard { measure_blur, .. }) = &plain
-            else {
-                panic!("{json}");
-            };
-            assert!(!measure_blur);
+    fn detector_settings_default_and_roundtrip() {
+        let plain: DetectorSpec = serde_json::from_str("{}").unwrap();
+        assert_eq!(plain, DetectorSpec::new());
+        assert_eq!(serde_json::to_string(&plain).unwrap(), "{}");
 
-            let with: TargetSpec =
-                serde_json::from_str(&format!(r#"{base},"measure_blur":true}}"#)).unwrap();
-            let json = serde_json::to_string(&with).unwrap();
-            assert!(json.contains(r#""measure_blur":true"#), "{json}");
-            let back: TargetSpec = serde_json::from_str(&json).unwrap();
-            let (TargetSpec::Chessboard { measure_blur, .. }
-            | TargetSpec::Puzzleboard { measure_blur, .. }) = &back
-            else {
-                panic!("{json}");
-            };
-            assert!(measure_blur);
-        }
-    }
-
-    #[test]
-    fn ringgrid_center_method_defaults_and_roundtrips() {
-        let plain: TargetSpec = serde_json::from_str(&format!("{RINGGRID}}}")).unwrap();
-        let TargetSpec::Ringgrid { center_method, .. } = &plain else {
-            panic!("ringgrid target");
-        };
-        assert_eq!(*center_method, RinggridCenterSpec::Ellipse);
-        assert!(
-            !serde_json::to_string(&plain)
-                .unwrap()
-                .contains("center_method")
+        let json = r#"{"ringgrid":{"center_method":"photometric","min_confidence":0.17},"measure_blur":true}"#;
+        let spec: DetectorSpec = serde_json::from_str(json).unwrap();
+        let ringgrid = spec.ringgrid.unwrap();
+        assert_eq!(
+            ringgrid.center_method,
+            Some(RinggridCenterSpec::Photometric)
         );
+        assert_eq!(ringgrid.min_confidence, Some(0.17));
+        assert_eq!(spec.measure_blur, Some(true));
+        let back: DetectorSpec =
+            serde_json::from_str(&serde_json::to_string(&spec).unwrap()).unwrap();
+        assert_eq!(back, spec);
 
-        let photometric: TargetSpec =
-            serde_json::from_str(&format!(r#"{RINGGRID},"center_method":"photometric"}}"#))
-                .unwrap();
-        let json = serde_json::to_string(&photometric).unwrap();
-        assert!(json.contains(r#""center_method":"photometric""#), "{json}");
-        let back: TargetSpec = serde_json::from_str(&json).unwrap();
-        assert_eq!(serde_json::to_string(&back).unwrap(), json);
+        let toml_spec: DetectorSpec = toml::from_str(
+            r#"
+            measure_blur = true
+            [ringgrid]
+            center_method = "photometric"
+            min_confidence = 0.17
+            "#,
+        )
+        .unwrap();
+        assert_eq!(toml_spec, spec);
+
+        // The groups deny unknown keys, like the rest of `detector`.
+        assert!(serde_json::from_str::<DetectorSpec>(r#"{"ringgrid":{"bogus":1}}"#).is_err());
+        assert_eq!(
+            serde_json::to_string(&RinggridDetectorSpec::new()).unwrap(),
+            "{}"
+        );
     }
 
     #[test]
@@ -1077,23 +1087,6 @@ mod tests {
         assert_eq!(serde_json::to_value(&spec).unwrap(), old);
         let built = TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001);
         assert_eq!(serde_json::to_value(&built).unwrap(), old);
-    }
-
-    #[test]
-    fn ringgrid_min_confidence_roundtrips() {
-        let spec: TargetSpec =
-            serde_json::from_str(&format!(r#"{RINGGRID},"min_confidence":0.17}}"#)).unwrap();
-        let TargetSpec::Ringgrid { min_confidence, .. } = &spec else {
-            panic!("ringgrid target");
-        };
-        assert_eq!(*min_confidence, Some(0.17));
-        let json = serde_json::to_string(&spec).unwrap();
-        assert!(json.contains(r#""min_confidence":0.17"#), "{json}");
-        let plain: TargetSpec = serde_json::from_str(&format!("{RINGGRID}}}")).unwrap();
-        let TargetSpec::Ringgrid { min_confidence, .. } = &plain else {
-            panic!("ringgrid target");
-        };
-        assert_eq!(*min_confidence, None);
     }
 
     #[test]

@@ -87,6 +87,34 @@ test("edits the description, sees the library judge it, and saves", async ({
   expect(manifest.target.square_size_m).toBeCloseTo(0.025);
 });
 
+test("the target is its geometry; its detector settings are one link away, on Detect", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const root = await libraryRoot(request);
+  const dir = `${root}/planar-demo`;
+  await openLoggedIn(page);
+  await page.goto(`/#/dataset?project=${enc(dir)}`);
+  await expect(page.getByRole("listbox", { name: "Images" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Detector" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Target" }).click();
+  await expect(
+    page.getByRole("spinbutton", { name: /^Inner rows/ }).first(),
+  ).toBeVisible();
+  await expect(page.getByText("Measure blur")).toHaveCount(0);
+
+  // The link opens the Detect screen on its Detector tab, for the same project.
+  await page.getByRole("link", { name: /Detection settings/ }).click();
+  await expect(page).toHaveURL(/#\/detect\?project=/);
+  await expect(page.getByRole("tab", { name: "Detector", selected: true })).toBeVisible();
+  // A chessboard's settings: its corners and blur measurement, no ring options.
+  await expect(page.getByRole("heading", { name: "Corners" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: /Measure blur/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rings" })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("a camera is added with the next id with its pattern, a warning does not stop Save, and the draft is reverted", async ({
   page,
   request,
