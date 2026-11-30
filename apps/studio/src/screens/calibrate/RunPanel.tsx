@@ -3,7 +3,7 @@ import { Badge, Button, Callout, InfoHint, Input, Switch } from "@vitavision/ui"
 import { Play, Save } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api } from "../../api";
+import { api, isDemo } from "../../api";
 import type { ProjectView } from "../../api/generated/types";
 import { changedPaths, pathLabel, shortValue } from "../../project/configEdit";
 import { projectConfig, useRunEditor, workingConfig } from "../../project/runEditor";
@@ -51,7 +51,9 @@ export function RunPanel({
   const busy = editor.starting || editor.jobId !== null;
 
   const reason = readOnly
-    ? "The connection to the back end is lost."
+    ? isDemo()
+      ? "The read-only demo does not run calibrations."
+      : "The connection to the back end is lost."
     : project.dataset.kind !== "ok"
       ? "The dataset cannot be read."
       : blockers.length > 0

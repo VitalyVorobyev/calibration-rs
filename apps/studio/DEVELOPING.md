@@ -408,6 +408,24 @@ calibration-studio-server token [--rotate] [--state-dir DIR]
   targets and attaches them to each release as
   `calibration-studio-server-<version>-linux-<arch>.tar.gz`.
 
+## The read-only demo
+
+`bun run build:demo` (Vite's mode `demo`, relative URLs) writes
+`dist-demo/`: the app over a third transport, `src/api/transport/static.ts`,
+which answers from `demo-data/` instead of a back end, so any static host
+serves it from any sub-path (the router is the hash router). A command is
+`demo-data/cmd/<name>/<key>.json`, a resource `demo-data/r/<name>/<key>`,
+`<key>` the 64-bit FNV-1a hash of the call's arguments as canonical JSON
+(`transport/demoKey.ts`, shared with the recorder). A write, a job and any
+call nobody recorded reject with `unknown_command` and say the demo does not
+offer it; the event stream is open and silent. `isDemo()` (`src/api`) is the
+one flag: `useReadOnly` disables what writes, the shell shows
+`DemoBanner`, and the session opens the demo's project. `demo-data/` is
+committed and recorded by `bun run record:demo` (`playwright.demo.config.ts`:
+`scripts/demo-server.mjs` makes and calibrates the `opencv_stereo` sample
+through the server's own commands, then `e2e/demo/record.spec.ts` walks the
+screens and files every reply); `demo-data/README.md` says what works.
+
 ## Testing
 
 - **Vitest** (`bun run test`): `*.test.ts` pure logic, `*.test.tsx` jsdom

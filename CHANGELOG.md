@@ -79,6 +79,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A read-only demo of Calibration Studio that runs in a browser with no
+  back end: a calibration of OpenCV's stereo sample to browse (its dataset,
+  detections, every Inspect tab, the epipolar lines, the report), built with
+  `bun run build:demo` from replies recorded off the real server
+  (`bun run record:demo`). Running, editing and detecting are disabled and
+  say so.
 - The sample catalogue gives each sample an optional `title`, read through
   `dataset::samples::Sample::title` (the id when absent) and in Python as
   `samples.Sample.title`, and the five samples have one. Calibration Studio shows the Quick start samples as cards, names a

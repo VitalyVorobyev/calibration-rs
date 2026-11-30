@@ -1,4 +1,6 @@
-import { defineConfig } from "vite";
+import { cpSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -12,8 +14,35 @@ const server = process.env.CALIBRATION_STUDIO_URL ?? "http://127.0.0.1:8757";
 // localhost:1420. The clearScreen / strictPort settings match the
 // official Tauri 2 React template so `tauri dev` and `vite` agree on
 // the dev URL.
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
+// `vite build --mode demo` (`bun run build:demo`) is the read-only demo: the
+// static transport over the recorded replies of `demo-data/`, copied in
+// beside the page, with relative URLs so it runs from any sub-path of a
+// static host. The app reads the mode as `import.meta.env.MODE`.
+const DEMO_DATA = "demo-data";
+
+/** Copy `demo-data/` into the demo build. */
+function demoData(): Plugin {
+  let outDir = "";
+  return {
+    name: "studio-demo-data",
+    apply: "build",
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      if (!existsSync(DEMO_DATA)) {
+        throw new Error(
+          `${DEMO_DATA}/ is missing: record it with \`bun run record:demo\``,
+        );
+      }
+      cpSync(DEMO_DATA, join(outDir, DEMO_DATA), { recursive: true });
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), tailwindcss(), ...(mode === "demo" ? [demoData()] : [])],
+  ...(mode === "demo" ? { base: "./" } : {}),
   clearScreen: false,
   server: {
     port: 1420,
@@ -33,5 +62,6 @@ export default defineConfig({
   build: {
     target: "es2021",
     sourcemap: true,
+    ...(mode === "demo" ? { outDir: "dist-demo" } : {}),
   },
-});
+}));

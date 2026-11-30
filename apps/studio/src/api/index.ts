@@ -5,11 +5,14 @@
  *
  * The transport is the Tauri webview's IPC when the page runs in the
  * desktop app, else HTTP to the page's own origin
- * (`calibration-studio-server`, or Vite's proxy to one). A test replaces
- * it with `setTransport(createMockTransport(…))`. */
+ * (`calibration-studio-server`, or Vite's proxy to one); the read-only demo
+ * build (`bun run build:demo`) replays recorded replies instead
+ * (`transport/static.ts`). A test replaces it with
+ * `setTransport(createMockTransport(…))`. */
 import { createClient } from "./generated/client";
 import { JobHub } from "./jobs";
 import { httpTransport } from "./transport/http";
+import { DEMO_DATA, staticTransport } from "./transport/static";
 import { isTauri, tauriTransport } from "./transport/tauri";
 import { isNetworkError, StudioError, type Transport } from "./transport";
 
@@ -18,8 +21,39 @@ export type { Transport } from "./transport";
 export { asStudioError, isCancelled, isNetworkError, StudioError } from "./transport";
 export { fetchBytes, fetchPlane } from "./resources";
 
+/** Whether this page is the read-only demo (`bun run build:demo`, Vite's
+ * mode `demo`): no back end, the replies a server gave on one public
+ * sample. What writes is disabled (`useReadOnly`) and the shell says so. */
+export function isDemo(): boolean {
+  return import.meta.env.MODE === "demo";
+}
+
+/** What the demo shows, as its recorder wrote it (`demo-data/demo.json`). */
+export interface DemoInfo {
+  /** The sample, and whose images they are. */
+  sample: {
+    id: string;
+    title: string;
+    licence: string;
+    citation: string;
+    source_url: string;
+  };
+  /** The project the demo opens. */
+  project: string;
+}
+
+/** The demo's description; rejects outside the demo. */
+export async function demoInfo(): Promise<DemoInfo> {
+  if (!isDemo())
+    throw new StudioError({ kind: "unknown_command", message: "not the demo" });
+  const response = await fetch(`${DEMO_DATA}demo.json`);
+  if (!response.ok) throw new StudioError({ kind: "io", message: "no demo.json" });
+  return (await response.json()) as DemoInfo;
+}
+
 /** The transport this page has. */
 export function selectTransport(): Transport {
+  if (isDemo()) return staticTransport;
   return isTauri() ? tauriTransport : httpTransport;
 }
 

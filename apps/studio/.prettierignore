@@ -8,6 +8,11 @@ bun.lock
 playwright-report
 test-results
 .tmp-runs
+dist-demo
+
+# The read-only demo's recorded replies: written by its recorder
+# (`bun run record:demo`), byte for byte what the server answered.
+demo-data
 
 # The Rust-emitted API schema (studio-core `studio-schema`): byte-for-byte
 # owned by its emitter and drift-checked against it, so prettier must not

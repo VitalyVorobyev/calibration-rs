@@ -11,6 +11,7 @@ import { useStore } from "../store";
 import { CommandPalette } from "./CommandPalette";
 import { ConnectionStrip } from "./ConnectionStrip";
 import { ContextBar } from "./ContextBar";
+import { DemoBanner } from "./DemoBanner";
 import { JobTray } from "./JobTray";
 import { LoginPanel } from "./LoginPanel";
 import { RunList } from "./RunList";
@@ -67,6 +68,7 @@ export function Shell() {
           <>
             <ContextBar place={place} />
             <ConnectionStrip />
+            <DemoBanner />
           </>
         }
         left={withRuns ? <RunList project={project} /> : undefined}

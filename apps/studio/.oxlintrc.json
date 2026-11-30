@@ -16,7 +16,8 @@
       // The Vite/Vitest/Playwright configs run in Node, and the app's
       // tsconfig.json (`include: ["src"]`, no Node types) does not cover
       // them: syntactic rules only, as for the shared config's JS files.
-      "files": ["*.config.ts"],
+      // So does the demo's recorder, which writes files.
+      "files": ["*.config.ts", "e2e/demo/*.ts"],
       "rules": {
         "typescript/await-thenable": "off",
         "typescript/no-array-delete": "off",
