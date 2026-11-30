@@ -90,6 +90,11 @@ num-dual = "0.12.1"
 factrs = { version = "0.3", default-features = false }
 faer = "0.23"
 faer-ext = "0.7"
+# The thread pool tiny-solver linearizes on; `vision-calibration-optim` runs
+# its own parallel residual evaluations on the same pool, so a caller's pool
+# (`ThreadPool::install`, `RAYON_NUM_THREADS`) bounds both. Keep it at the
+# version tiny-solver resolves.
+rayon = "1.12"
 criterion = "0.8"
 
 # `calib-targets`' default feature set includes `cli`, which drags `clap` and

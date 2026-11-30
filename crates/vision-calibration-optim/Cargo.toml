@@ -30,6 +30,7 @@ num-dual = { workspace = true }
 factrs = { workspace = true }
 faer = { workspace = true }
 faer-ext = { workspace = true }
+rayon = { workspace = true }
 serde = { workspace = true }
 schemars = { workspace = true, optional = true }
 
