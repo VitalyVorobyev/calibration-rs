@@ -113,6 +113,10 @@ fn main() -> anyhow::Result<()> {
 `vcal init <folder>` (the `vision-calibration-cli` crate) sniffs a folder and
 writes a starting manifest; the validator flags anything it could not determine
 rather than guessing. `vcal run <manifest>` then calibrates it.
+[Writing a Dataset Manifest](https://vitalyvorobyev.github.io/calibration-rs/manifest_tutorial.html)
+walks through it for one camera, a stereo pair and a robot arm, and the
+[field reference](https://vitalyvorobyev.github.io/calibration-rs/manifest_reference.html)
+lists every field.
 
 ## Calibration Studio
 

@@ -6,6 +6,8 @@ The same manifest drives three front ends: the Rust [dataset runner](#running-a-
 
 A [project](projects.md) adds a history to a manifest: the configuration changes it is calibrated with, what to leave out and every run. Its project file references a manifest file like this one, or holds the manifest itself.
 
+This chapter is the reference, section by section; [Writing a Dataset Manifest](manifest_tutorial.md) writes manifests for a camera, a stereo pair and a robot arm step by step.
+
 ## An Example
 
 `data/kuka_1/dataset.toml` in the repository describes a single-camera hand-eye dataset: 30 chessboard images and a file with one robot pose per line.

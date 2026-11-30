@@ -163,7 +163,7 @@ print(cam.project([0.0, 0.0, 1.0]))        # the principal point
 
 A folder of photographs of a calibration board is enough to start. A *dataset manifest* describes it: where the images are, which board is on them, and the workflow to run (its `topology`, any [workflow](choose_workflow.md)). Without code, `vcal init <folder>` drafts the manifest from the file names and `vcal run` calibrates it; [The Command Line](cli.md#a-folder-of-images) walks through both.
 
-The programs below do the same from code. They draft the manifest when it is missing and stop: what the file names cannot tell, the board above all, is left as a placeholder and listed under `_unresolved`. Describe the board ([Calibration Targets and Detection](detection.md), [The Dataset Manifest](manifest.md)) and delete `_unresolved`; the calibration refuses a manifest with placeholders left. On the next run the program detects the board, calibrates and judges the result.
+The programs below do the same from code. They draft the manifest, `dataset.toml` as `vcal init` writes it, when it is missing and stop: what the file names cannot tell, the board above all, is left as a placeholder and listed under `_unresolved`. Describe the board ([Calibration Targets and Detection](detection.md), [The Dataset Manifest](manifest.md)) and delete `_unresolved`; the calibration refuses a manifest with placeholders left. [Writing a Dataset Manifest](manifest_tutorial.md) answers each kind of open field, two cameras and robot poses included. On the next run the program detects the board, calibrates and judges the result.
 
 ### Rust
 
@@ -172,6 +172,7 @@ The programs below do the same from code. They draft the manifest when it is mis
 vision-calibration = "1.0.0-rc.1"
 anyhow = "1"
 serde_json = "1"
+toml = "1"
 ```
 
 The real-image route needs no feature flags: detection, the manifest and the dataset runner are part of the default build.
@@ -193,10 +194,10 @@ fn main() -> Result<()> {
     let image_size = [1024, 576]; // width, height in pixels
 
     // 1. Draft the manifest and stop until it is filled in.
-    let manifest = dir.join("dataset.json");
+    let manifest = dir.join("dataset.toml");
     if !manifest.exists() {
         let draft = sniff_folder(&dir)?;
-        std::fs::write(&manifest, serde_json::to_string_pretty(&draft)?)?;
+        std::fs::write(&manifest, toml::to_string_pretty(&draft)?)?;
         bail!("fill in {:?} in {}, delete `_unresolved`", draft.unresolved, manifest.display());
     }
 
@@ -245,7 +246,7 @@ from pathlib import Path
 import vision_calibration as vc
 
 folder = Path("my_board_images")
-manifest = folder / "dataset.json"
+manifest = folder / "dataset.json"  # JSON or TOML; `vcal init` writes dataset.toml
 
 # 1. Draft the manifest and stop until it is filled in.
 if not manifest.exists():
@@ -357,7 +358,7 @@ use vision_calibration::detect::FsDetectionCache;
 use vision_calibration::planar_intrinsics::PlanarIntrinsicsConfig;
 # fn main() -> anyhow::Result<()> {
 # let dir = PathBuf::from("my_board_images");
-# let spec = DatasetSpec::from_path(dir.join("dataset.json"))?;
+# let spec = DatasetSpec::from_path(dir.join("dataset.toml"))?;
 # let cache = FsDetectionCache::new(dir.join(".detections"));
 
 let mut config = PlanarIntrinsicsConfig::default();

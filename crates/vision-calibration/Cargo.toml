@@ -50,6 +50,8 @@ vision-calibration = { path = ".", features = ["synthetic", "fetch"] }
 anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The book's and the `calibrate_folder` example's drafted manifest is TOML.
+toml = "1"
 calib-targets = { workspace = true }
 image = { workspace = true }
 nalgebra = { workspace = true }

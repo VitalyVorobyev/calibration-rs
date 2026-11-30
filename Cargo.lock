@@ -3417,6 +3417,7 @@ dependencies = [
  "nalgebra 0.34.2",
  "serde",
  "serde_json",
+ "toml",
  "vision-calibration",
  "vision-calibration-core",
  "vision-calibration-dataset",
