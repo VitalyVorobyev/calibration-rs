@@ -44,9 +44,9 @@ ROOT = Path(__file__).resolve().parent.parent
 Gate = tuple[str, str, tuple[str, ...], int]
 
 GATES: list[Gate] = [
-    # 100 joint rig laser solves each, on every core.
-    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("fisheye",), 740),
-    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("pinhole",), 420),
+    # 200 joint rig laser solves each, on every core.
+    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("fisheye",), 1460),
+    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("pinhole",), 830),
     # The compare_runs tests' Monte-Carlo gates, each on every core.
     ("vision-calibration-pipeline", "compare_runs_gates", ("rig_pose",), 430),
     (

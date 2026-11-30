@@ -34,14 +34,12 @@ use vision_calibration_bench::solver::scenes::{
 
 /// Noise redraws per camera kind. A group's RMS z from `n` trials of `k`
 /// independent parameters has a relative error of `1/sqrt(2nk)`. Every
-/// group pools at least two cameras or three axes, so 100 trials resolve it
-/// to 5 % or better: the ±0.12 band is 2.4 of them, and a σ 25 % off reads
-/// outside it with 99 % probability. The default joint stage before it
-/// refined the warm start's distortion terms read 2.2 (pinhole principal
-/// points, rotations, plane normals) and 14.8 (fisheye `k1`, `k2`). More
-/// trials cost CI time linearly: the fisheye case is 7 s a trial on a
-/// 4-core runner.
-const TRIALS: u64 = 100;
+/// group pools at least two cameras or three axes, so 200 trials resolve it
+/// to 3.5 % or better and the ±0.12 band is at least 3.4 of them. The
+/// default joint stage before it refined the warm start's distortion terms
+/// read 2.2 (pinhole principal points, rotations, plane normals) and 14.8
+/// (fisheye `k1`, `k2`).
+const TRIALS: u64 = 200;
 /// Allowed departure of a group's RMS z from 1.
 const TOLERANCE: f64 = 0.12;
 
