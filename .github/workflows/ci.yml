@@ -51,8 +51,21 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+      # Linux runs every test target. Windows and macOS run what can differ
+      # by platform (files, paths, threads, floating point in the solvers):
+      # the libraries', binaries' and integration tests, without the bench
+      # tool and without compiling the examples and doctests, which are
+      # platform-independent code that Linux builds and runs. That halves
+      # their build, the longest step in CI.
       - name: Cargo test
+        if: matrix.os == 'ubuntu-latest'
         run: cargo test --workspace --all-features
+
+      - name: Cargo test (libraries, binaries, integration tests)
+        if: matrix.os != 'ubuntu-latest'
+        run: >-
+          cargo test --workspace --all-features
+          --exclude vision-calibration-bench --lib --bins --tests
 
       # Both real-image detector tests use the same KUKA view.
       - name: Test detectors with the KUKA image
@@ -267,14 +280,23 @@ jobs:
   # debug test run and run here in release. `scripts/uncertainty_gates.py`
   # lists them, builds their binaries once and runs them in parallel.
   #
-  # The job takes 45-80 min, so it runs only when a change can move them: the
-  # library crates (not the Python bindings or the CLI, which no gate uses),
-  # the Cargo manifests, the data, the gate script or this file. A change to
-  # the app, the docs or another workflow passes it at once. On main the push
-  # is compared with the previous tip, so every library change runs it there.
+  # Together they take well over an hour on one 4-core runner, so they are
+  # split into shards of about equal time, each on a runner of its own: a
+  # shard takes about 15 min, its release build included. Raise the shard
+  # count with the gates' time (`--shard` balances by the script's seconds).
+  #
+  # They run only when a change can move them: the library crates (not the
+  # Python bindings or the CLI, which no gate uses), the Cargo manifests, the
+  # data, the gate script or this file. A change to the app, the docs or
+  # another workflow passes them at once. On main the push is compared with
+  # the previous tip, so every library change runs them there.
   uncertainty-gates:
-    name: Uncertainty gates
+    name: Uncertainty gates (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -314,7 +336,7 @@ jobs:
 
       - name: Release-only gates
         if: steps.scope.outputs.run == 'true'
-        run: python3 scripts/uncertainty_gates.py
+        run: python3 scripts/uncertainty_gates.py --shard ${{ matrix.shard }}/8
 
   # Exit criterion 9: the package and `vcal` work from an install, without
   # the source tree. The wheel goes into a fresh venv and the examples run

@@ -76,9 +76,10 @@ change touches locally:
   `suite compare`) and the suite images' checksums;
 * the uncertainty gates: `python3 scripts/uncertainty_gates.py` lists the
   release-only `--ignored` tests, builds them once and runs them in
-  parallel; a new Monte-Carlo test is `#[ignore]`d and added there. CI
-  runs them only when a change reaches the library crates, the manifests
-  or the data;
+  parallel; a new Monte-Carlo test is `#[ignore]`d and added there with
+  its measured time, which balances CI's equal-time shards (`--shard K/N`,
+  one runner each). CI runs them only when a change reaches the library
+  crates, the manifests or the data;
 * the install smoke test (the wheel's examples and `vcal` outside the
   checkout) and the Python runtime tests;
 * the app jobs (§12).
