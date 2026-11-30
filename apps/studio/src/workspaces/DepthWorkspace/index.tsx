@@ -3,6 +3,8 @@ import { Button, Empty, ErrorBox, SegmentedControl } from "@vitavision/ui";
 import { Network } from "lucide-react";
 import type { StageView } from "@vitavision/stage2d";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
+import { indexChoices, pairAfterPick } from "../../components/cameraChoices";
+import { CameraPicker } from "../../components/CameraPicker";
 import { NoImageList } from "../../components/NoImageList";
 import { PoseStepper } from "../../components/PoseStepper";
 import {
@@ -196,26 +198,25 @@ export function DepthWorkspace() {
             onSelectPose={(p) => setSelectedPose(p)}
           />
         </ToolbarGroup>
-        <ToolbarGroup label="Pair">
-          {(
-            [
-              ["left", cameraA, "A"],
-              ["right", cameraB, "B"],
-            ] as const
-          ).map(([name, value, which]) => (
-            <ToolbarSelect
-              key={name}
-              label={`${name[0]!.toUpperCase()}${name.slice(1)} camera`}
-              className="h-7 w-36 font-mono text-xs"
+        {(
+          [
+            ["Left camera", cameraA, "A"],
+            ["Right camera", cameraB, "B"],
+          ] as const
+        ).map(([name, value, which]) => (
+          <ToolbarGroup key={which} label={name} tip>
+            <CameraPicker
+              label={name}
+              cameras={indexChoices(cameraValues)}
               value={String(value)}
-              options={cameraValues.map((i) => ({
-                value: String(i),
-                label: `${name} · cam ${i}`,
-              }))}
-              onValueChange={(v) => setCamera(Number(v), which)}
+              onChange={(id) => {
+                const pair = pairAfterPick(Number(id), which, cameraA, cameraB);
+                setCamera(pair.a, "A");
+                setCamera(pair.b, "B");
+              }}
             />
-          ))}
-        </ToolbarGroup>
+          </ToolbarGroup>
+        ))}
         <ToolbarGroup label="Matching">
           <LayerToggles
             label="Matching options"

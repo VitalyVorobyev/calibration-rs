@@ -578,6 +578,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Calibration Studio's version is the library's, from this release on.
+- Calibration Studio switches cameras with one click: the Inspect tabs, the
+  Scene's reference camera, the Epipolar and Depth pairs, the Dataset matrix
+  (with an "All" segment), Detect and the Device trends show the cameras as
+  one strip of segments (a list from seven cameras on). In a pair, picking
+  the camera the other side holds swaps the two.
+- Calibration Studio's map viewer has no colour-map choice: a magnitude is
+  viridis (inferno over the image) and a signed quantity diverging. Its range
+  is an "Auto" checkbox beside the top value, which shows the automatic top
+  while checked and becomes editable, starting from it, when unchecked.
 - The folder sniffer reads a tabular pose file's header. A CSV header or
   the keys of a JSON file's rows that name a translation (`x, y, z`,
   `tx, ty, tz`, …), a rotation (KUKA's `a, b, c`, a quaternion
@@ -902,6 +911,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Calibration Studio's Scene draws each camera's frustum over its own image
+  size, as the run records it (or the camera's region of interest), instead
+  of 1024×768 for a camera without a region. A camera whose size the run does
+  not state is drawn as its axes, without an image outline. The active
+  camera's label gives its principal point, and the Scene says when an
+  outline leaves the distortion out because the back end could not
+  back-project the image border.
 - The folder sniffer no longer drafts `by_index` pairing for cameras that
   each miss a different view: equal image counts paired the wrong images
   with no error. It now pairs by a generated `shared_filename_token` regex

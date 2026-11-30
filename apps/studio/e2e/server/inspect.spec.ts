@@ -99,10 +99,13 @@ test("a rig run: choose the camera, then its parameters and maps", async ({
   await openLoggedIn(page);
   await page.goto(`/#/inspect/parameters?project=${enc(dir)}&run=run-001`);
 
-  // Camera 0, then camera 1: each its own parameters.
+  // Camera 0, then camera 1 with one click on its segment: each its own
+  // parameters.
   await expect(page.getByTestId("model-summary")).toBeVisible();
-  await page.getByRole("combobox", { name: "Camera" }).click();
-  await page.getByRole("option", { name: "Camera 1" }).click();
+  const cameras = page.getByRole("radiogroup", { name: "Camera" });
+  await expect(cameras.getByRole("radio", { name: "cam 0" })).toBeChecked();
+  await cameras.getByText("cam 1").click();
+  await expect(cameras.getByRole("radio", { name: "cam 1" })).toBeChecked();
   await expect(page.getByTestId("value-cam1.fx")).toContainText("±");
   await expect(page.getByTestId("value-cam0.fx")).toHaveCount(0);
   // Its pose in the rig, with a value: the baseline in millimetres.
@@ -117,6 +120,11 @@ test("a rig run: choose the camera, then its parameters and maps", async ({
   await page.getByRole("tab", { name: "Distortion" }).click();
   await expect(
     page.getByRole("application", { name: "Distortion map of camera 1" }),
+  ).toBeVisible();
+  // One click switches a map tab's camera too.
+  await page.getByRole("radiogroup", { name: "Camera" }).getByText("cam 0").click();
+  await expect(
+    page.getByRole("application", { name: "Distortion map of camera 0" }),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });

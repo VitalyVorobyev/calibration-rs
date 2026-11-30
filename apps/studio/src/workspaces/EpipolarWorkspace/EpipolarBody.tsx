@@ -2,12 +2,13 @@ import { ErrorBox } from "@vitavision/ui";
 import { Crosshair, Link2, Waypoints } from "lucide-react";
 import { api } from "../../api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { indexChoices, pairAfterPick } from "../../components/cameraChoices";
+import { CameraPicker } from "../../components/CameraPicker";
 import type { FrameCanvasHandle } from "../../components/FrameCanvas";
 import { PoseStepper } from "../../components/PoseStepper";
 import {
   LayerToggles,
   ToolbarGroup,
-  ToolbarSelect,
   ViewerToolbar,
 } from "../../components/ViewerToolbar";
 import { ZoomControls } from "../../components/ZoomControls";
@@ -223,21 +224,24 @@ export function EpipolarBody({ data }: { data: AnyExport }) {
             />
           </ToolbarGroup>
         )}
-        <ToolbarGroup label="Cameras">
-          {(["A", "B"] as const).map((which) => (
-            <ToolbarSelect
-              key={which}
+        {(["A", "B"] as const).map((which) => (
+          <ToolbarGroup
+            key={which}
+            label={`Camera ${which} (${which === "A" ? "left" : "right"} pane)`}
+            tip
+          >
+            <CameraPicker
               label={`Camera ${which}`}
-              className="h-7 w-32 font-mono text-xs"
+              cameras={indexChoices(camerasInPose)}
               value={String(which === "A" ? cameraA : cameraB)}
-              options={camerasInPose.map((i) => ({
-                value: String(i),
-                label: `${which} · cam ${i}`,
-              }))}
-              onValueChange={(v) => setCamera(Number(v), which)}
+              onChange={(id) => {
+                const pair = pairAfterPick(Number(id), which, cameraA, cameraB);
+                setCamera(pair.a, "A");
+                setCamera(pair.b, "B");
+              }}
             />
-          ))}
-        </ToolbarGroup>
+          </ToolbarGroup>
+        ))}
         <ToolbarGroup label="Zoom">
           <ZoomControls
             onFit={() => drivePane((h) => h.fit())}

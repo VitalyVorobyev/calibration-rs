@@ -9,26 +9,11 @@ import { readoutNumber } from "./mapModel";
  * `[−D, D]` on a diverging one. */
 export type MapKind = "magnitude" | "signed";
 
-export type ColormapChoice = "auto" | Exclude<ColormapName, "blueOrange">;
-
-export const SEQUENTIAL_CHOICES: readonly ColormapChoice[] = [
-  "auto",
-  "viridis",
-  "cividis",
-  "magma",
-  "inferno",
-];
-
-/** The colour map drawn: the diverging one for a signed quantity (never a
- * choice); for a magnitude the person's choice, else viridis on the canvas
- * and inferno over an image (low values go dark, the image shows through). */
-export function effectiveColormap(
-  kind: MapKind,
-  choice: ColormapChoice,
-  underlay: boolean,
-): ColormapName {
+/** The colour map drawn: the diverging one for a signed quantity; for a
+ * magnitude viridis on the canvas and inferno over an image (low values go
+ * dark, the image shows through). */
+export function colormapFor(kind: MapKind, underlay: boolean): ColormapName {
   if (kind === "signed") return "blueOrange";
-  if (choice !== "auto") return choice;
   return underlay ? UNDERLAY_COLORMAP : CANVAS_COLORMAP;
 }
 
@@ -48,6 +33,12 @@ export function chosenDomain(
     return kind === "signed" ? [-fixedMax, fixedMax] : [0, fixedMax];
   }
   return auto ?? (kind === "signed" ? [-1, 1] : [0, 1]);
+}
+
+/** The top of the automatic range: what the range input shows while the
+ * range is automatic, and where a fixed top starts. */
+export function automaticTop(kind: MapKind, auto: [number, number] | null): number {
+  return chosenDomain(kind, auto, null)[1];
 }
 
 /** The spacing of iso-lines over `domain`: 1, 2 or 5 × 10ⁿ giving about

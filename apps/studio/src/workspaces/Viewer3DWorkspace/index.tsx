@@ -1,17 +1,20 @@
-import { DensityProvider, Empty } from "@vitavision/ui";
+import { DensityProvider, Empty, Tooltip } from "@vitavision/ui";
 import { Layers, ScanLine } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { indexChoices } from "../../components/cameraChoices";
+import { CameraPicker } from "../../components/CameraPicker";
 import { PoseStepper } from "../../components/PoseStepper";
 import {
   LayerToggles,
   ToolbarGroup,
-  ToolbarSelect,
   ViewerToolbar,
 } from "../../components/ViewerToolbar";
 import { adaptSceneExport } from "../../lib/sceneExport";
+import { runSummary } from "../../project/projectModel";
+import { useProject } from "../../project/projectStore";
 import { useStore } from "../../store";
 import { exportKindLabel } from "../../store/exportKind";
-import type { FrameKey } from "../../types";
+import { cameraImageSizes } from "./cameraImageSizes";
 import {
   CameraIntrinsicsPanel,
   RelativePosePanel,
@@ -38,8 +41,31 @@ export function Viewer3DWorkspace() {
   const [showAllPoses, setShowAllPoses] = useState(false);
   const [showLaserPlanes, setShowLaserPlanes] = useState(true);
   const [referenceCamera, setReferenceCamera] = useState<number>(0);
+  // Why a camera's outline leaves its distortion out, by camera.
+  const [outlineErrors, setOutlineErrors] = useState<ReadonlyMap<number, string>>(
+    () => new Map(),
+  );
+  const onOutlineError = useCallback((camera: number, message: string | null) => {
+    setOutlineErrors((prev) => {
+      if ((prev.get(camera) ?? null) === message) return prev;
+      const next = new Map(prev);
+      if (message === null) next.delete(camera);
+      else next.set(camera, message);
+      return next;
+    });
+  }, []);
 
-  const cameraDimensions = useMemo(() => cameraDimensionsFromFrames(frames), [frames]);
+  // The shown run's record states each camera's image size.
+  const run = useStore((s) => s.run);
+  const runInfo = useProject((s) =>
+    run && s.project?.dir === run.dir
+      ? (s.project.runs.find((r) => r.id === run.id) ?? null)
+      : null,
+  );
+  const cameraDimensions = useMemo(
+    () => cameraImageSizes(runInfo ? runSummary(runInfo) : null, frames),
+    [runInfo, frames],
+  );
 
   // Rig exports render directly; a single-camera laserline export is
   // lifted into a one-camera rig at the origin so its laser plane + poses
@@ -83,6 +109,7 @@ export function Viewer3DWorkspace() {
   const numPoses = rigSe3Target.length;
   const hasLaserPlanes = (sceneData.laser_planes_rig?.length ?? 0) > 0;
   const cameraIndices = Array.from({ length: numCameras }, (_, i) => i);
+  const outlineNote = [...outlineErrors].sort(([a], [b]) => a - b);
   const poseIndices = Array.from({ length: numPoses }, (_, i) => i);
 
   // Bound the picked indices to what the export actually has so an
@@ -109,18 +136,16 @@ export function Viewer3DWorkspace() {
             />
           </ToolbarGroup>
         )}
-        <ToolbarGroup label="Reference camera">
-          <ToolbarSelect
-            label="Reference camera for the relative-pose readout"
-            className="h-7 w-20 font-mono text-xs"
-            value={String(safeRefCamera)}
-            options={cameraIndices.map((i) => ({
-              value: String(i),
-              label: `ref ${i}`,
-            }))}
-            onValueChange={(v) => setReferenceCamera(Number(v))}
-          />
-        </ToolbarGroup>
+        {numCameras > 1 && (
+          <ToolbarGroup label="Reference camera for the relative-pose readout" tip>
+            <CameraPicker
+              label="Reference camera"
+              cameras={indexChoices(cameraIndices)}
+              value={String(safeRefCamera)}
+              onChange={(id) => setReferenceCamera(Number(id))}
+            />
+          </ToolbarGroup>
+        )}
         <LayerToggles
           label="Layers"
           layers={[
@@ -150,8 +175,8 @@ export function Viewer3DWorkspace() {
             showAllPoses={showAllPoses}
             showLaserPlanes={hasLaserPlanes && showLaserPlanes}
             cameraDimensions={cameraDimensions}
-            fallbackImage={{ width: 1024, height: 768 }}
             labelPortal={labelPortal}
+            onOutlineError={onOutlineError}
           />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between border-t border-line bg-raised/80 px-3 py-1.5 font-mono text-[10px] text-fg-muted backdrop-blur-sm">
             <span>
@@ -160,6 +185,15 @@ export function Viewer3DWorkspace() {
             <span>
               cam {safeCameraA} · pose {safePose} · ref {safeRefCamera}
             </span>
+            {outlineNote.length > 0 && (
+              <Tooltip
+                content={outlineNote.map(([cam, m]) => `cam ${cam}: ${m}`).join("\n")}
+              >
+                <span className="pointer-events-auto text-defect">
+                  {`cam ${outlineNote.map(([cam]) => cam).join(", ")}: outline without distortion`}
+                </span>
+              </Tooltip>
+            )}
             <span>drag · scroll to zoom · click a frustum to select</span>
           </div>
         </div>
@@ -187,20 +221,4 @@ export function Viewer3DWorkspace() {
       </div>
     </div>
   );
-}
-
-/** Build a per-camera (width, height) map from the manifest's ROI
- * entries. For tiled rigs (puzzle 130×130: one 4320×540 PNG per pose
- * with six 720×540 ROIs) this gives every frustum its real sensor
- * dimensions; for single-image-per-camera shapes the ROI is absent and
- * the camera falls back to the workspace default. */
-function cameraDimensionsFromFrames(
-  frames: FrameKey[],
-): Map<number, { width: number; height: number }> {
-  const dims = new Map<number, { width: number; height: number }>();
-  for (const f of frames) {
-    if (dims.has(f.camera)) continue;
-    if (f.roi) dims.set(f.camera, { width: f.roi.w, height: f.roi.h });
-  }
-  return dims;
 }

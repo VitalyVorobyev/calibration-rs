@@ -1,16 +1,10 @@
-import {
-  Empty,
-  IconButton,
-  Input,
-  Select,
-  SkeletonRows,
-  Slider,
-  Tooltip,
-} from "@vitavision/ui";
+import { Empty, IconButton, Input, SkeletonRows, Slider, Tooltip } from "@vitavision/ui";
 import type { SequenceMatrixSelection } from "@vitavision/workbench";
 import { AlertTriangle, Images, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { DatasetSpec, ProjectViews } from "../../api/generated/types";
+import { cameraLabel } from "../../components/cameraChoices";
+import { CameraPicker } from "../../components/CameraPicker";
 import {
   filterViews,
   hasGap,
@@ -93,14 +87,16 @@ export function MatrixPane({
           onClick={() => setFilter({ ...filter, problemsOnly: !filter.problemsOnly })}
         />
         {(reply?.cameras.length ?? 0) > 1 && (
-          <Select
-            aria-label="Camera"
-            className="w-32"
+          <CameraPicker
+            label="Show one camera, or all"
             value={camera}
-            onValueChange={setCamera}
-            options={[
-              { value: ALL, label: "All cameras" },
-              ...(reply?.cameras ?? []).map((c) => ({ value: c, label: c })),
+            onChange={setCamera}
+            cameras={[
+              { id: ALL, label: "All" },
+              ...(reply?.cameras ?? []).map((c, i) => ({
+                id: c,
+                label: cameraLabel(c, i),
+              })),
             ]}
           />
         )}

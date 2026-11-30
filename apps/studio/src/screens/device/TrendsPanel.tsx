@@ -1,13 +1,8 @@
-import {
-  Callout,
-  Empty,
-  SegmentedControl,
-  Select,
-  Tabs,
-  toneColor,
-} from "@vitavision/ui";
+import { Callout, Empty, SegmentedControl, Tabs, toneColor } from "@vitavision/ui";
 import { useMemo, useState } from "react";
 import type { DeviceSeriesSet } from "../../api/generated/types";
+import { cameraLabel } from "../../components/cameraChoices";
+import { CameraPicker } from "../../components/CameraPicker";
 import type { XMode } from "./deviceModel";
 import {
   camerasIn,
@@ -101,16 +96,14 @@ export function TrendsPanel({
         />
         <div className="flex flex-wrap items-end gap-3">
           {cameras.length > 0 && (
-            <label className="flex flex-col gap-1 text-xs text-fg-muted">
+            <div className="flex flex-col gap-1 text-xs text-fg-muted">
               Camera
-              <Select
-                aria-label="Camera"
-                className="min-w-28"
+              <CameraPicker
+                cameras={cameras.map((id, i) => ({ id, label: cameraLabel(id, i) }))}
                 value={camera ?? ""}
-                options={cameras.map((id) => ({ value: id, label: id }))}
-                onValueChange={setCamera}
+                onChange={setCamera}
               />
-            </label>
+            </div>
           )}
           <div className="flex flex-col gap-1 text-xs text-fg-muted">
             x axis

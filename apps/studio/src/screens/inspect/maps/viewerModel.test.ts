@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  automaticTop,
   chosenDomain,
-  effectiveColormap,
+  colormapFor,
   heatOpacity,
   isoStep,
   legendClipped,
@@ -9,14 +10,13 @@ import {
 } from "./viewerModel";
 
 describe("the colour map", () => {
-  it("is diverging for a signed quantity, whatever was chosen", () => {
-    expect(effectiveColormap("signed", "magma", false)).toBe("blueOrange");
-    expect(effectiveColormap("signed", "auto", true)).toBe("blueOrange");
+  it("is diverging for a signed quantity, over an image or not", () => {
+    expect(colormapFor("signed", false)).toBe("blueOrange");
+    expect(colormapFor("signed", true)).toBe("blueOrange");
   });
-  it("is viridis on the canvas and inferno over an image, unless chosen", () => {
-    expect(effectiveColormap("magnitude", "auto", false)).toBe("viridis");
-    expect(effectiveColormap("magnitude", "auto", true)).toBe("inferno");
-    expect(effectiveColormap("magnitude", "cividis", true)).toBe("cividis");
+  it("is viridis on the canvas and inferno over an image", () => {
+    expect(colormapFor("magnitude", false)).toBe("viridis");
+    expect(colormapFor("magnitude", true)).toBe("inferno");
   });
   it("lets an image through", () => {
     expect(heatOpacity(true)).toBe(0.7);
@@ -36,6 +36,11 @@ describe("the range", () => {
   });
   it("ignores a top that is not positive", () => {
     expect(chosenDomain("magnitude", [0, 2], 0)).toEqual([0, 2]);
+  });
+  it("has the automatic top whatever is fixed, where a fixed one starts", () => {
+    expect(automaticTop("magnitude", [0, 2])).toBe(2);
+    expect(automaticTop("signed", [-3, 3])).toBe(3);
+    expect(automaticTop("magnitude", null)).toBe(1);
   });
 });
 

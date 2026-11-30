@@ -1,22 +1,22 @@
 /** What every per-camera tab of Inspect shares: the run shown, the camera
  * (the app-wide selection's, else the first the run has), and the words for
  * the two states before there is anything to show. */
-import { Empty, Select, Skeleton } from "@vitavision/ui";
+import { Empty, Skeleton } from "@vitavision/ui";
 import type { ReactNode } from "react";
+import { indexChoices } from "../../components/cameraChoices";
+import { CameraPicker } from "../../components/CameraPicker";
 import { useProject } from "../../project/projectStore";
 import { useSelection } from "../../session/selection";
 import { useStore } from "../../store";
 import { useTarget, type Target } from "./target";
 
-/** The camera chooser, in the toolbar's size. */
-export function CameraSelect({ target }: { target: Target }) {
+/** The camera chooser, in the toolbar's size: one click per camera. */
+function CameraSelect({ target }: { target: Target }) {
   return (
-    <Select
-      aria-label="Camera"
+    <CameraPicker
+      cameras={indexChoices(target.cameras)}
       value={String(target.camera)}
-      onValueChange={(v) => v && useSelection.getState().selectCamera(Number(v))}
-      options={target.cameras.map((c) => ({ value: String(c), label: `Camera ${c}` }))}
-      className="w-36"
+      onChange={(id) => useSelection.getState().selectCamera(Number(id))}
     />
   );
 }

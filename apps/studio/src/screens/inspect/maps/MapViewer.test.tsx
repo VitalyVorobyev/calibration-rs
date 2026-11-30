@@ -49,15 +49,30 @@ describe("MapViewer", () => {
     expect(screen.queryByText(/≥ 5/)).toBeNull();
   });
 
-  it("clips and says so when a fixed top is below the data", () => {
+  it("shows the automatic top until the range is fixed, then clips and says so", () => {
     renderViewer(<MapViewer {...distortion} />);
-    fireEvent.click(screen.getByRole("combobox", { name: "Range" }));
-    fireEvent.click(screen.getByRole("option", { name: "Fixed top" }));
-    const top = screen.getByRole("spinbutton", { name: "Top of the range" });
-    expect(top).toBeTruthy();
+    const auto = screen.getByRole("checkbox", { name: "Auto" });
+    const top = screen.getByRole("spinbutton", {
+      name: "Top of the range",
+    }) as HTMLInputElement;
+    // Automatic: the input shows the automatic top and cannot be edited.
+    expect(auto.getAttribute("data-state")).toBe("checked");
+    expect(top.disabled).toBe(true);
+    expect(top.value).toBe("3.7");
+    // Fixed: editable, starting from the automatic top.
+    fireEvent.click(auto);
+    expect(auto.getAttribute("data-state")).toBe("unchecked");
+    expect(top.disabled).toBe(false);
+    expect(top.value).toBe("3.7");
+    fireEvent.focus(top);
     fireEvent.change(top, { target: { value: "2" } });
     fireEvent.blur(top);
     expect(screen.getByText(/≥ 2/)).toBeTruthy();
+    // Automatic again: the automatic top, and nothing clips.
+    fireEvent.click(auto);
+    expect(top.disabled).toBe(true);
+    expect(top.value).toBe("3.7");
+    expect(screen.queryByText(/≥ 2/)).toBeNull();
   });
 
   it("states its provenance and what it says", () => {
@@ -82,18 +97,17 @@ describe("MapViewer", () => {
     expect(screen.queryByRole("button", { name: /^Fade not significant/ })).toBeNull();
   });
 
-  it("takes the diverging map for a signed quantity and does not let it be changed", () => {
+  it("offers no colour map and no select in its toolbar", () => {
     renderViewer(
       <MapViewer
         {...distortion}
         quantity={{ channel: "dx", label: "dx", kind: "signed" }}
       />,
     );
-    const select = screen.getByRole("combobox", {
-      name: "Colour map",
-    }) as HTMLButtonElement;
-    expect(select.disabled).toBe(true);
-    expect(select.textContent).toContain("Blue–orange");
+    // The colour map follows the quantity (diverging for a signed one) and
+    // the image; the range is a checkbox and a number.
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Auto" })).toBeTruthy();
   });
 
   it("offers the significance fade, and not when no node has a test", () => {
