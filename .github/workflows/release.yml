@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -28,6 +29,23 @@ jobs:
             echo "::error::apps/studio/Cargo.toml has version '$app', the tag is $GITHUB_REF_NAME"
             exit 1
           fi
+
+      # Pull requests skip the Windows and macOS tests and the long
+      # uncertainty gates; the push to main runs them (ci-full.yml). Refuse
+      # a tag on a commit where CI and Full CI have not both passed.
+      - name: CI and Full CI passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for workflow in CI "Full CI"; do
+            passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" \
+              --commit "$GITHUB_SHA" --event push --json conclusion \
+              --jq 'map(select(.conclusion == "success")) | length')
+            if [ "$passed" = 0 ]; then
+              echo "::error::$workflow has not passed on $GITHUB_SHA; tag a commit of main once both workflows are green"
+              exit 1
+            fi
+          done
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable

@@ -12,9 +12,13 @@ order; the exit status is non-zero if any gate fails.
     python3 scripts/uncertainty_gates.py --jobs 2      # at most two at a time
     python3 scripts/uncertainty_gates.py --list        # print the gates
     python3 scripts/uncertainty_gates.py --shard 2/8   # the 2nd of 8 equal-time shards
+    python3 scripts/uncertainty_gates.py --tier quick  # all but the long gates
 
 CI runs the shards on runners of their own, in parallel: on one 4-core
-runner the whole set takes well over an hour.
+runner the whole set takes well over an hour. Pull requests run the quick
+tier; the long gates (``LONG_SECONDS`` or more each) run in the Full CI
+workflow, on every push to main and on a pull request labelled
+``full-ci``.
 
 Running the binaries directly (not one ``cargo test -p …`` per gate) keeps
 the one build: cargo resolves features per invocation, and a single-package
@@ -42,6 +46,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # start last. Give a new gate its measured time; split a test target whose
 # gates take over ~10 min between filters, so no shard waits on one gate.
 Gate = tuple[str, str, tuple[str, ...], int]
+
+# A gate this long or longer is in the long tier (see the module docstring).
+LONG_SECONDS = 600
 
 GATES: list[Gate] = [
     # 200 joint rig laser solves each, on every core.
@@ -155,12 +162,18 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--list", action="store_true", help="print the gates and exit")
     parser.add_argument(
+        "--tier", choices=("quick", "long"),
+        help=f"only the gates under {LONG_SECONDS} s (quick) or the others (long)",
+    )
+    parser.add_argument(
         "--shard", metavar="K/N",
         help="run only the K-th of N shards of about equal time (CI runs each on its own runner)",
     )
     args = parser.parse_args()
 
     gates = [g for g in GATES if not args.match or any(m in label(g) for m in args.match)]
+    if args.tier:
+        gates = [g for g in gates if (g[3] >= LONG_SECONDS) == (args.tier == "long")]
     if args.shard:
         try:
             index, count = (int(x) for x in args.shard.split("/"))

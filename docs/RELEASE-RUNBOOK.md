@@ -146,6 +146,9 @@ a Trusted Publisher entry (§4). There is no CLI for this.
 ### 1.4 Tag
 
 The tag is `vX.Y.Z` and must equal the workspace and pyproject versions.
+Tag a commit of main on which both CI and Full CI (`ci-full.yml`: Windows,
+macOS and the long uncertainty gates) have passed on the push;
+`release.yml` refuses any other.
 
 ```bash
 git tag vX.Y.Z
@@ -159,7 +162,7 @@ Workflows fired by the tag push:
 
 | Workflow | Produces |
 |---|---|
-| `release.yml` | fmt / clippy / test gates, then publishes the §2 crates to crates.io in order, then a GitHub release with generated notes (a pre-release for a tag with a pre-release part, such as `-rc.N`) |
+| `release.yml` | CI and Full CI passed on the commit, fmt / clippy / test gates, then publishes the §2 crates to crates.io in order, then a GitHub release with generated notes (a pre-release for a tag with a pre-release part, such as `-rc.N`) |
 | `release-pypi.yml` | tag/version check, Python runtime tests, wheels (Linux, macOS, Windows; abi3-py310) and sdist, then PyPI upload |
 | `app-bundle.yml` | called by `release.yml` after the GitHub release exists: unsigned Calibration Studio installers for macOS arm64 (`.dmg`), Windows x64 (`.msi`, `-setup.exe`) and Linux x86_64 (`.deb`, `.rpm`, AppImage), and `calibration-studio-server` for x86_64 and aarch64 Linux, attached to the release with a `SHA256SUMS.txt`; by hand, the files stay on the run unless `tag` names an existing release |
 | `publish-docs.yml` | rebuilds and deploys the docs site |

@@ -17,12 +17,12 @@ env:
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
+  # Windows and macOS run in the Full CI workflow (`ci-full.yml`): on every
+  # push to main, before a release, and on a pull request labelled
+  # `full-ci`. Pull requests run Linux only.
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: build (ubuntu-latest)
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
@@ -33,47 +33,36 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      # Pull requests restore main's cache but do not save their own: saving
-      # costs minutes on Windows and a PR's cache is rarely reused.
+      # Pull requests restore main's cache but do not save their own: a
+      # PR's cache is rarely reused.
       - uses: Swatinem/rust-cache@v2
         with:
           # The cache key does not see Cargo profile changes; bump on one.
           prefix-key: v1-rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # Formatting, lints, generated files and docs are platform-independent,
-      # so they run on Linux only; tests run on every OS.
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
       - name: Cargo fmt
-        if: matrix.os == 'ubuntu-latest'
         run: cargo fmt --all --check
 
       - name: Cargo clippy
-        if: matrix.os == 'ubuntu-latest'
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-      # Linux runs every test target. Windows and macOS run what can differ
-      # by platform (files, paths, threads, floating point in the solvers):
-      # the libraries', binaries' and integration tests, without the bench
-      # tool and without compiling the examples and doctests, which are
-      # platform-independent code that Linux builds and runs. That halves
-      # their build, the longest step in CI.
+      # nextest runs the tests of every binary at once, where `cargo test`
+      # runs the ~80 binaries one after another; the doctests, which nextest
+      # does not run, follow.
       - name: Cargo test
-        if: matrix.os == 'ubuntu-latest'
-        run: cargo test --workspace --all-features
+        run: cargo nextest run --workspace --all-features --no-fail-fast
 
-      # On Windows, the toolchain's lld links the ~80 test binaries several
-      # times faster than the MSVC linker.
-      - name: Cargo test (libraries, binaries, integration tests)
-        if: matrix.os != 'ubuntu-latest'
-        env:
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
-        run: >-
-          cargo test --workspace --all-features
-          --exclude vision-calibration-bench --lib --bins --tests
+      - name: Doctests
+        run: cargo test --workspace --all-features --doc
 
       # Both real-image detector tests use the same KUKA view.
       - name: Test detectors with the KUKA image
-        if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           fixture=$(mktemp)
@@ -99,23 +88,19 @@ jobs:
       # published schema or a Python type loses (or keeps) a field.
       # Counterpart of the `app-src-tauri` job's wire-type schema check.
       - name: Check generated schemas and Python types are up to date
-        if: matrix.os == 'ubuntu-latest'
         run: cargo run -p xtask -- emit-schemas --check
 
       # User-facing docs (READMEs, book, CHANGELOG, published
       # rustdoc, the Python package) must not cite internal material.
       - name: Check user-facing docs
-        if: matrix.os == 'ubuntu-latest'
         run: cargo run -p xtask -- check-docs
 
       # A public type that can grow is #[non_exhaustive]; the exhaustive ones
       # are listed with their reason in xtask/api_exhaustive.toml.
       - name: Check public types are growable
-        if: matrix.os == 'ubuntu-latest'
         run: cargo run -p xtask -- check-api
 
       - name: Cargo doc
-        if: matrix.os == 'ubuntu-latest'
         env:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --no-deps --workspace --all-features
@@ -286,14 +271,15 @@ jobs:
   #
   # Together they take about 1.5 h on one 4-core runner, so they are split
   # into shards of about equal time, each on a runner of its own: a shard
-  # takes 10-14 min of gates after a 4 min release build. Raise the shard
+  # takes about 8 min of gates after a 4 min release build. Raise the shard
   # count with the gates' time (`--shard` balances by the script's seconds).
+  # This is the quick tier; the long gates (over 10 min each) run in the Full
+  # CI workflow.
   #
-  # They run only when a change can move them: the library crates (not the
-  # Python bindings or the CLI, which no gate uses), the Cargo manifests, the
-  # data, the gate script or this file. A change to the app, the docs or
-  # another workflow passes them at once. On main the push is compared with
-  # the previous tip, so every library change runs them there.
+  # They run only when a change can move them (`scripts/gates_scope.sh`): a
+  # change to the app, the docs or another workflow passes them at once. On
+  # main the push is compared with the previous tip, so every library change
+  # runs them there.
   uncertainty-gates:
     name: Uncertainty gates (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
@@ -309,23 +295,7 @@ jobs:
         id: scope
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] \
-             || ! git fetch --no-tags --depth=1 origin "$BASE"; then
-            echo "No base to compare with: the gates run."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed=$(git diff --name-only "$BASE" HEAD)
-          relevant=$(grep -E '^(crates/|Cargo\.(toml|lock)$|data/|scripts/uncertainty_gates\.py$|\.github/workflows/ci\.yml$|rust-toolchain|\.cargo/)' <<<"$changed" \
-            | grep -vE '^crates/vision-calibration-(py|cli)/' || true)
-          if [ -n "$relevant" ]; then
-            echo "The gates run for:"; echo "$relevant" | head -20
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No change reaches the gates: skipped."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: scripts/gates_scope.sh
 
       - name: Set up Rust
         if: steps.scope.outputs.run == 'true'
@@ -340,7 +310,7 @@ jobs:
 
       - name: Release-only gates
         if: steps.scope.outputs.run == 'true'
-        run: python3 scripts/uncertainty_gates.py --shard ${{ matrix.shard }}/8
+        run: python3 scripts/uncertainty_gates.py --tier quick --shard ${{ matrix.shard }}/8
 
   # Exit criterion 9: the package and `vcal` work from an install, without
   # the source tree. The wheel goes into a fresh venv and the examples run
