@@ -138,18 +138,18 @@ impl Project {
     /// read, the seed included: the project's `[seed]`, or
     /// [`ProjectRunOptions::seed`] in its place, is resolved, checked
     /// against the dataset and the configuration, and the run starts from
-    /// it as [`calibrate_dataset_with_seed`] does; the record keeps it
+    /// it as [`DatasetRun::seed`] does; the record keeps it
     /// ([`RunInputs::seed`]). Detection goes through the project's cache
     /// ([`detection_cache_dir`](Self::detection_cache_dir)). The export's
     /// image manifest is restated for the run folder: relative when the data
     /// lies inside the project, the absolute folder otherwise.
     ///
     /// `laser_extractor` is required by the laser topologies. `control`
-    /// reports and stops the run as [`calibrate_dataset`] describes; a
+    /// reports and stops the run as [`DatasetRun::control`] describes; a
     /// cancelled run writes nothing.
     ///
-    /// [`calibrate_dataset`]: crate::dataset_runner::calibrate_dataset
-    /// [`calibrate_dataset_with_seed`]: crate::dataset_runner::calibrate_dataset_with_seed
+    /// [`DatasetRun::seed`]: crate::dataset_runner::DatasetRun::seed
+    /// [`DatasetRun::control`]: crate::dataset_runner::DatasetRun::control
     ///
     /// # Errors
     ///

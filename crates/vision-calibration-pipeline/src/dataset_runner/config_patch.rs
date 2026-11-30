@@ -154,7 +154,8 @@ impl Serialize for Sorted<'_> {
 impl CalibrationConfig {
     /// The default configuration of `topology` with `patch` applied, as
     /// [`ConfigPatch`] states the rule, then checked as
-    /// [`calibrate_dataset`](super::calibrate_dataset) checks a config.
+    /// [`DatasetRun::calibrate`](super::DatasetRun::calibrate) checks a
+    /// config.
     ///
     /// # Errors
     ///

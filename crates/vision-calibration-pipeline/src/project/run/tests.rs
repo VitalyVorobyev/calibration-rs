@@ -626,14 +626,12 @@ fn a_project_run_is_the_dataset_runner_s_run() {
     let project = planar_project(tmp.path());
     let run = calibrate(&project);
     let cache = FsDetectionCache::new(tmp.path().join(DETECTIONS_DIR));
-    let direct = crate::dataset_runner::calibrate_dataset(
-        &project.dataset().unwrap(),
-        &project.data_root().unwrap(),
-        None,
-        Detection::Cached(&cache),
-        None,
-        &RunControl::default(),
+    let direct = crate::dataset_runner::DatasetRun::new(
+        project.dataset().unwrap(),
+        project.data_root().unwrap(),
     )
+    .cache(&cache)
+    .calibrate()
     .unwrap();
     let mut direct = serde_json::to_value(&direct.export).unwrap();
     direct["diagnostics"]["image_manifest"]["root"] = json!("../../data");

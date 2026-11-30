@@ -44,15 +44,13 @@ fn a_seeded_run_is_the_dataset_runner_s_seeded_run() {
         Some("the calibrated run run-001")
     );
     let cache = FsDetectionCache::new(tmp.path().join(DETECTIONS_DIR));
-    let direct = crate::dataset_runner::calibrate_dataset_with_seed(
-        &project.dataset().unwrap(),
-        &project.data_root().unwrap(),
-        None,
-        &seed,
-        Detection::Cached(&cache),
-        None,
-        &RunControl::default(),
+    let direct = crate::dataset_runner::DatasetRun::new(
+        project.dataset().unwrap(),
+        project.data_root().unwrap(),
     )
+    .seed(&seed)
+    .cache(&cache)
+    .calibrate()
     .unwrap();
     let mut direct = json_of(&direct.export);
     direct["diagnostics"]["image_manifest"]["root"] = json!("../../data");

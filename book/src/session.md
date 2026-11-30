@@ -237,14 +237,14 @@ match run_calibration(&mut session) {
 The token is checked before every solver iteration, between the steps of
 `run_calibration` and before every image, so a run stops within one
 iteration or one image of the request. A stopped call returns
-`Error::Cancelled` (`CalibrateDatasetError::Cancelled` from
-`calibrate_dataset`, `RunError::Cancelled` from a `build_*_input`
+`Error::Cancelled` (`CalibrateDatasetError::Cancelled` from a
+`DatasetRun`, `RunError::Cancelled` from a `build_*_input`
 converter), never a partial result: a stopped step stores nothing in the
 session. Progress is a side channel: a run with observers returns exactly
 what it returns without them, bit for bit, and nothing it reports enters a
 result.
 
-The same control goes to `dataset_runner::calibrate_dataset` and the
+The same control goes to `dataset_runner::DatasetRun::control`, to the
 `build_*_input` converters as their last argument, and to
 `optim::problem::solve` as `SolveOptions::control`. Observers run on the
 calibrating thread at every report, so keep them cheap; one that must

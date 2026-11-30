@@ -3,8 +3,6 @@
 //! unseeded optimum; a wrong seed converges or fails typed; and a seed that
 //! does not fit the dataset fails before any image is read.
 
-use std::path::Path;
-
 use nalgebra::{Translation3, UnitQuaternion, Vector3};
 use vision_calibration_core::synthetic::laser::{BoardExtent, laser_stripe_pixels};
 use vision_calibration_core::synthetic::noise::UniformPixelNoise;
@@ -24,8 +22,7 @@ use crate::analysis::{QualityThresholds, Verdict, assess};
 use crate::common::{CalibratedCameras, RigLaserlineView, RobotPoseMeta};
 use crate::dataset_runner::calibrate::{run_joint_seeded, solve};
 use crate::dataset_runner::{
-    CalibrateDatasetError, CalibrationConfig, CalibrationExport, Detection,
-    calibrate_dataset_with_seed,
+    CalibrateDatasetError, CalibrationConfig, CalibrationExport, DatasetRun,
 };
 use crate::device_seed::{DeviceSeed, DeviceSeedError, SeedHandeye, SeedLens};
 use crate::laserline_device::{
@@ -1431,15 +1428,12 @@ impl crate::dataset_runner::LaserPixelExtractor for NoLaser {
 
 fn seeded_error(spec: &DatasetSpec, seed: &DeviceSeed) -> DeviceSeedError {
     let laser = NoLaser;
-    match calibrate_dataset_with_seed(
-        spec,
-        Path::new("."),
-        None,
-        seed,
-        Detection::Cached(&NoDetection),
-        Some(&laser),
-        &RunControl::default(),
-    ) {
+    match DatasetRun::new(spec.clone(), ".")
+        .seed(seed)
+        .cache(&NoDetection)
+        .laser_extractor(&laser)
+        .calibrate()
+    {
         Err(CalibrateDatasetError::Seed(err)) => err,
         other => panic!("expected a seed error, got {other:?}"),
     }
@@ -1609,16 +1603,11 @@ fn a_seed_for_another_image_size_fails_before_detection() {
     .unwrap();
     let mut seed = calibrated_seed(&["cam0"]);
     seed.cameras[0].image_size = [1280, 960];
-    let err = calibrate_dataset_with_seed(
-        &spec,
-        tmp.path(),
-        None,
-        &seed,
-        Detection::Cached(&NoDetection),
-        None,
-        &RunControl::default(),
-    )
-    .unwrap_err();
+    let err = DatasetRun::new(spec, tmp.path())
+        .seed(&seed)
+        .cache(&NoDetection)
+        .calibrate()
+        .unwrap_err();
     assert!(
         matches!(
             err,
