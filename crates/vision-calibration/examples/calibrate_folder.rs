@@ -1,6 +1,6 @@
 //! Calibrate a folder of your own images.
 //!
-//! The first run drafts `dataset.json` in the folder and stops: open it, fill
+//! The first run drafts `dataset.toml` in the folder and stops: open it, fill
 //! in what it lists under `_unresolved` (at least the board), delete that
 //! list and run again. The second run detects the board, calibrates and
 //! prints the camera, its uncertainty and a quality verdict.
@@ -30,10 +30,10 @@ fn main() -> Result<()> {
 
     // 1. Draft the manifest. The sniffer reads file and folder names only and
     //    lists what it cannot know, such as the board, under `_unresolved`.
-    let manifest = dir.join("dataset.json");
+    let manifest = dir.join("dataset.toml");
     if !manifest.exists() {
         let draft = sniff_folder(&dir)?;
-        std::fs::write(&manifest, serde_json::to_string_pretty(&draft)?)?;
+        std::fs::write(&manifest, toml::to_string_pretty(&draft)?)?;
         println!("wrote {}", manifest.display());
         println!(
             "fill in {:?}, delete `_unresolved`, run again",

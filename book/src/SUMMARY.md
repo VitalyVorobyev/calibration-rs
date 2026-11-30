@@ -12,6 +12,7 @@
 - [The Command Line](cli.md)
 - [Projects](projects.md)
 - [Capturing Calibration Images](capture.md)
+- [Writing a Dataset Manifest](manifest_tutorial.md)
 - [Stereo Rig with Real Data](stereo_real_data.md)
 
 ---

@@ -882,6 +882,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The book has a new chapter, "Writing a Dataset Manifest": from a folder of
+  images to a working manifest for one camera, a stereo pair, a camera on a
+  robot arm (a matrix pose file and a CSV pose table) and cameras tiled in
+  one image, with how to choose the image pairing and the robot's pose
+  convention, and what a wrong convention does to a calibration. The README
+  links it. A test keeps every complete manifest the book shows valid.
+- "Calibrate Your Own Images" in the book's Getting Started chapter and the
+  `calibrate_folder` example draft the manifest as `dataset.toml`, the file
+  `vcal init` writes.
 - The book's sensor chapter states what an estimated Scheimpflug tilt is:
   `atan(tan τ_s / m_p)` for a sensor tilted by `τ_s` behind a lens of
   pupil magnification `m_p`, the mechanical tilt only when `m_p = 1`.

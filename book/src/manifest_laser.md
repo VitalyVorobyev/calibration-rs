@@ -42,16 +42,26 @@ translation_units = "mm"
 [pose_pairing]
 kind = "by_index"
 
+# One [[cameras]] entry per camera: here two tiles of one strip image.
 [[cameras]]
 id = "cam0"
-roi_xywh = [0, 0, 720, 540]   # one tile of a multi-camera strip image
+roi_xywh = [0, 0, 720, 540]
 [cameras.images]
 kind = "glob"
 pattern = "target_*.png"
 [cameras.laser_images]
 kind = "glob"
 pattern = "laser_*.png"
-# ... one [[cameras]] entry per camera
+
+[[cameras]]
+id = "cam1"
+roi_xywh = [720, 0, 720, 540]
+[cameras.images]
+kind = "glob"
+pattern = "target_*.png"
+[cameras.laser_images]
+kind = "glob"
+pattern = "laser_*.png"
 ```
 
 Run the hand-eye stage first (`topology = "rig_handeye"`, the same cameras and poses, no laser fields) and save its export as `rig_handeye_export.json`. In the desktop app each stage is one Run click; such a setup needs non-default configuration (Scheimpflug sensors, eye-to-hand, `point_to_plane` laser residuals), set in the config form or in a preset.

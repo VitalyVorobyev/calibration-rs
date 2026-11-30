@@ -96,6 +96,9 @@ struct Manifest;
 #[doc = include_str!("../../../book/src/manifest_laser.md")]
 struct ManifestLaser;
 
+#[doc = include_str!("../../../book/src/manifest_tutorial.md")]
+struct ManifestTutorial;
+
 #[doc = include_str!("../../../book/src/manifolds.md")]
 struct Manifolds;
 

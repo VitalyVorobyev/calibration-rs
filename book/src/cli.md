@@ -48,7 +48,9 @@ The draft lists what the file names cannot tell, the board above all, under
 stream in one folder, or two cameras), `vcal init` lists every reading and
 leaves `cameras` open; `--reading N` drafts reading `N` instead and settles
 it ([The Folder Sniffer](manifest.md#the-folder-sniffer)). Describe the board
-([The Dataset Manifest](manifest.md)) and delete the list:
+([The Dataset Manifest](manifest.md)) and delete the list;
+[Writing a Dataset Manifest](manifest_tutorial.md) answers each kind of open
+field, from the pairing of two cameras to a robot's pose convention:
 
 ```toml
 [target]
