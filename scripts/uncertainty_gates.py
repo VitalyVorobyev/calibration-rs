@@ -43,6 +43,8 @@ GATES: list[tuple[str, str, tuple[str, ...]]] = [
         "compare_runs_gates",
         ("independent_captures", "nested_runs"),
     ),  # 80 s
+    # 400 joint rig laser solves, on up to 8 threads.
+    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ()),  # 510 s
     ("vision-calibration", "rig_extrinsics_scheimpflug", ()),  # 340 s
     ("vision-calibration", "second_order_error", ()),  # 250 s
     # 36 captures on their own threads: 230 s on 12 cores.

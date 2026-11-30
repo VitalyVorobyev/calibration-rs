@@ -183,10 +183,7 @@ pub(crate) fn run_seeded(
         laser_loss: config.joint_optimize.laser_loss,
         reprojection_weight: config.joint_optimize.reprojection_weight,
         laser_weight: config.joint_optimize.laser_weight,
-        fix: joint_fix(
-            &config.joint_optimize,
-            &joint_models(&joint_initial.cameras)?,
-        )?,
+        fix: joint_fix(&config, &joint_models(&joint_initial.cameras)?)?,
         fix_extrinsics: joint_fix_extrinsics(config.handeye.rig.reference_camera_idx, n),
         fix_handeye: config.joint_optimize.fix_handeye,
         fix_target_ref: config.joint_optimize.fix_target_ref,

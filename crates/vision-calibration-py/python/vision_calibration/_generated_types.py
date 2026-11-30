@@ -2769,13 +2769,15 @@ class JointOptimizeConfig(_JointOptimizeConfigRequired, total=False):
     in camera order, each named per slot in that camera's model
     (`{"distortion": ["k3", "p1", "p2"], "sensor": ["tilt_x"]}`); a slot
     left out of an entry keeps the model's default. Empty (the default)
-    gives every camera the stage default: intrinsics, the low-order
-    radial terms (`k1`, `k2`; the division model's `lambda`) and the
-    sensor tilt refined, the higher-order distortion terms held at their
-    warm-start values — they trade off against the extrinsics and the
-    laser planes in the joint solve. The tilt is refined like the
-    intrinsics: held, the covariance would be conditional on it and
-    understate the intrinsics' standard deviations. A name the camera's
+    gives every camera the fix lists its warm start held: its `fix` in
+    `handeye.camera` (or `handeye.camera_overrides`), the model's default
+    where that leaves a slot unset (`k3` of Brown-Conrady; everything but
+    the low-order radial terms under a Scheimpflug sensor). So the joint
+    stage refines every camera parameter the warm start estimated, the
+    tangential and higher-order distortion terms included: the joint
+    covariance is conditional on what the stage holds, and a held term
+    would keep its warm-start error out of the stated standard
+    deviations of everything correlated with it. A name the camera's
     model does not have is a configuration error.
     """
 

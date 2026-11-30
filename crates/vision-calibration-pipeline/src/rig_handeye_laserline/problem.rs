@@ -150,13 +150,15 @@ pub struct JointOptimizeConfig {
     /// in camera order, each named per slot in that camera's model
     /// (`{"distortion": ["k3", "p1", "p2"], "sensor": ["tilt_x"]}`); a slot
     /// left out of an entry keeps the model's default. Empty (the default)
-    /// gives every camera the stage default: intrinsics, the low-order
-    /// radial terms (`k1`, `k2`; the division model's `lambda`) and the
-    /// sensor tilt refined, the higher-order distortion terms held at their
-    /// warm-start values — they trade off against the extrinsics and the
-    /// laser planes in the joint solve. The tilt is refined like the
-    /// intrinsics: held, the covariance would be conditional on it and
-    /// understate the intrinsics' standard deviations. A name the camera's
+    /// gives every camera the fix lists its warm start held: its `fix` in
+    /// `handeye.camera` (or `handeye.camera_overrides`), the model's default
+    /// where that leaves a slot unset (`k3` of Brown-Conrady; everything but
+    /// the low-order radial terms under a Scheimpflug sensor). So the joint
+    /// stage refines every camera parameter the warm start estimated, the
+    /// tangential and higher-order distortion terms included: the joint
+    /// covariance is conditional on what the stage holds, and a held term
+    /// would keep its warm-start error out of the stated standard
+    /// deviations of everything correlated with it. A name the camera's
     /// model does not have is a configuration error.
     #[serde(default)]
     pub fix: Vec<CameraFix>,
@@ -345,7 +347,7 @@ impl ProblemType for RigHandeyeLaserlineProblem {
                 &format!("joint_optimize.laser_residual_type (camera {i})"),
             )?;
         }
-        joint_fix(&config.joint_optimize, &models).map(|_| ())
+        joint_fix(config, &models).map(|_| ())
     }
 
     fn on_config_change() -> InvalidationPolicy {
@@ -429,45 +431,41 @@ pub(crate) fn export_joint(
 }
 
 /// The joint stage's fixed parameters of each camera of `models`: its entry
-/// of `config.fix`, or the stage default when the list is empty.
+/// of `config.joint_optimize.fix`, or, when that list is empty, the camera's
+/// own `fix` lists (`config.handeye.camera_for`), which its warm start held.
+///
+/// The joint covariance is conditional on what the stage holds, so it holds
+/// nothing the warm start estimated: a held term would keep the warm start's
+/// noisy value, and the stated σ of everything correlated with it would fall
+/// short.
 ///
 /// # Errors
 ///
-/// [`Error::InvalidInput`] when `config.fix` has neither zero nor one entry
-/// per camera, or an entry names a parameter its camera's model does not
-/// have.
+/// [`Error::InvalidInput`] when `config.joint_optimize.fix` has neither zero
+/// nor one entry per camera, or an entry names a parameter its camera's
+/// model does not have.
 pub(crate) fn joint_fix(
-    config: &JointOptimizeConfig,
+    config: &RigHandeyeLaserlineConfig,
     models: &[CameraModelSpec],
 ) -> Result<Vec<CameraFix>, Error> {
-    if config.fix.is_empty() {
-        return Ok(models.iter().map(|m| joint_stage_default_fix(*m)).collect());
+    let configured = &config.joint_optimize.fix;
+    if configured.is_empty() {
+        return Ok((0..models.len())
+            .map(|i| config.handeye.camera_for(i).fix)
+            .collect());
     }
-    if config.fix.len() != models.len() {
+    if configured.len() != models.len() {
         return Err(Error::invalid_input(format!(
             "joint_optimize.fix has {} entries; expected none or one per camera ({})",
-            config.fix.len(),
+            configured.len(),
             models.len()
         )));
     }
-    for (i, (fix, model)) in config.fix.iter().zip(models).enumerate() {
+    for (i, (fix, model)) in configured.iter().zip(models).enumerate() {
         fix.resolve(*model)
             .map_err(|e| Error::invalid_input(format!("joint_optimize.fix[{i}]: {e}")))?;
     }
-    Ok(config.fix.clone())
-}
-
-/// The joint stage's default fix of a camera of `model`: intrinsics, the
-/// low-order radial terms and the sensor tilt refined, the higher-order
-/// distortion terms held.
-fn joint_stage_default_fix(model: CameraModelSpec) -> CameraFix {
-    let names = |v: &[&str]| Some(v.iter().map(|n| n.to_string()).collect());
-    let mut fix = CameraFix::default();
-    fix.intrinsics = Some(Vec::new());
-    fix.projection = Some(Vec::new());
-    fix.distortion = names(&model.distortion.higher_order_names());
-    fix.sensor = Some(Vec::new());
-    fix
+    Ok(configured.clone())
 }
 
 /// The joint stage pins the extrinsic of the configured reference camera
@@ -496,26 +494,86 @@ mod tests {
         assert!(restored.joint_optimize.fix.is_empty());
     }
 
+    /// The joint stage holds by default nothing its warm start estimated:
+    /// for every camera model, with the model's default fix lists and with
+    /// lists a configuration set, each parameter the joint stage holds is
+    /// held by every warm-start stage that solves the camera (the
+    /// per-camera intrinsics, the rig and the hand-eye bundle adjustments).
     #[test]
-    fn joint_fix_defaults_hold_higher_order_terms_and_refine_tilt() {
-        let untilted =
-            CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Identity);
-        let tilted =
-            CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Scheimpflug);
-        let division = CameraModelSpec::pinhole(DistortionKind::Division1, SensorKind::Identity);
-        let config = JointOptimizeConfig::default();
-        let fix = joint_fix(&config, &[untilted, tilted, division]).unwrap();
-        let resolved: Vec<_> = fix
-            .iter()
-            .zip([untilted, tilted, division])
-            .map(|(f, m)| f.resolve(m).unwrap())
-            .collect();
-        assert!(resolved[0].intrinsics.is_empty());
-        assert_eq!(resolved[0].distortion, vec![2, 3, 4]);
-        assert!(resolved[0].sensor.is_empty());
-        assert_eq!(resolved[1].distortion, vec![2, 3, 4]);
-        assert!(resolved[1].sensor.is_empty());
-        assert!(resolved[2].distortion.is_empty());
+    fn joint_fix_default_holds_only_what_the_warm_start_held() {
+        use crate::rig_family::HandeyeStages;
+        use vision_calibration_core::{FixedParams, ProjectionKind};
+
+        let models = [
+            CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Identity),
+            CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Scheimpflug),
+            CameraModelSpec::pinhole(DistortionKind::Rational8, SensorKind::Identity),
+            CameraModelSpec::pinhole(DistortionKind::ThinPrism9, SensorKind::Scheimpflug),
+            CameraModelSpec::pinhole(DistortionKind::Division1, SensorKind::Identity),
+            CameraModelSpec::new(
+                ProjectionKind::Equidistant,
+                DistortionKind::KannalaBrandt4,
+                SensorKind::Identity,
+            ),
+        ];
+        let mut freed = CameraFix::default();
+        freed.distortion = Some(Vec::new());
+        let mut held = CameraFix::default();
+        held.intrinsics = Some(vec!["cx".into(), "cy".into()]);
+        let subset = |joint: &FixedParams, stage: &FixedParams, what: &str| {
+            for (j, w, slot) in [
+                (&joint.intrinsics, &stage.intrinsics, "intrinsics"),
+                (&joint.projection, &stage.projection, "projection"),
+                (&joint.distortion, &stage.distortion, "distortion"),
+                (&joint.sensor, &stage.sensor, "sensor"),
+            ] {
+                assert!(
+                    j.iter().all(|i| w.contains(i)),
+                    "{what}: the joint stage holds {slot} {j:?}, the warm start only {w:?}"
+                );
+            }
+        };
+        for model in models {
+            for fix in [CameraFix::default(), freed.clone(), held.clone()] {
+                let mut config = RigHandeyeLaserlineConfig::default();
+                config.handeye.camera.model = model;
+                config.handeye.camera.fix = fix.clone();
+                let joint = joint_fix(&config, &[model]).unwrap()[0]
+                    .resolve(model)
+                    .unwrap();
+                let what = format!("{model:?} with {fix:?}");
+                let intrinsics_stage = config.handeye.camera_for(0).fix.resolve(model).unwrap();
+                subset(&joint, &intrinsics_stage, &what);
+                let rig_stage = crate::rig_family::rig_ba_fix(
+                    &config.handeye.camera_for(0),
+                    config.handeye.rig.refine_intrinsics,
+                    config.handeye.rig.refine_sensor,
+                )
+                .resolve(model)
+                .unwrap();
+                subset(&joint, &rig_stage, &what);
+                let handeye_stage = RigHandeyeProblem::handeye_solve_options(&config.handeye, 1)
+                    .fix[0]
+                    .resolve(model)
+                    .unwrap();
+                subset(&joint, &handeye_stage, &what);
+            }
+        }
+        // Brown-Conrady's tangential terms, which the warm start estimates,
+        // are refined; its `k3`, which it holds, stays held.
+        let config = RigHandeyeLaserlineConfig::default();
+        let joint = joint_fix(&config, &[models[0]]).unwrap()[0]
+            .resolve(models[0])
+            .unwrap();
+        assert_eq!(joint.distortion, vec![2]);
+        assert!(joint.intrinsics.is_empty() && joint.sensor.is_empty());
+    }
+
+    fn joint_config(joint: &JointOptimizeConfig) -> RigHandeyeLaserlineConfig {
+        RigHandeyeLaserlineConfig {
+            joint_optimize: joint.clone(),
+            ..RigHandeyeLaserlineConfig::default()
+        }
     }
 
     #[test]
@@ -526,7 +584,7 @@ mod tests {
             fix: vec![CameraFix::default()],
             ..JointOptimizeConfig::default()
         };
-        let err = joint_fix(&config, &[untilted, untilted])
+        let err = joint_fix(&joint_config(&config), &[untilted, untilted])
             .unwrap_err()
             .to_string();
         assert!(err.contains("one per camera"), "{err}");
@@ -535,7 +593,7 @@ mod tests {
             value.sensor = Some(vec!["tilt_x".into()]);
             value
         }];
-        let err = joint_fix(&config, &[untilted, untilted])
+        let err = joint_fix(&joint_config(&config), &[untilted, untilted])
             .unwrap_err()
             .to_string();
         assert!(
