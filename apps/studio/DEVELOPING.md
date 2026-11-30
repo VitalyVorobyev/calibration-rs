@@ -216,7 +216,10 @@ time, and a folder that reads more than one way is a choice among
 (`draftStore.ts`; a change on disk under edits offers rebase, keep or
 revert). `useProjectViews` asks `project_views` for the draft 400 ms after
 the last edit; `datasetModel.placeMessages` puts the library's messages on
-the fields they name, and `⌘S` is refused while there are errors. The camera
+the fields they name, and `⌘S` is refused while there are errors. The detector settings are not
+on this screen but on Detect's Detector tab: the Target tab counts and lists
+the library's messages about `detector` and links there (`DetectorLink.tsx`,
+which opens the tab through `detect/inspectorTab.ts`). The camera
 × view matrix is `components/ViewMatrix/`, shared with Detect and New
 project (thumbnails at most six at a time, `lib/thumbQueue.ts`).
 
@@ -228,8 +231,11 @@ one `save_project` (`useExclusions.ts`, with undo; on `changed_on_disk` it
 reloads and retries once). Overlay ids: a feature is its index, a marker
 `m<n>`, an edge bit `e<n>`, a rejected candidate `r<n>`, a rejected marker
 `x<n>`. `PickSurface` is the one press target. The Detector tab edits the
-manifest's `detector` section and refuses while the Dataset draft has edits
-or the manifest is a file of its own.
+manifest's `detector` section (`dataset/detectorUi.ts`: the groups of the
+target's family) and refuses while the Dataset draft has edits or the
+manifest is a file of its own. The Features histogram's rule is the
+detector's floor (`scoreModel.ts`): the corner strength floor of a
+chessboard or ChArUco board, the centre confidence floor of a ring grid.
 
 **Calibrate** (`screens/calibrate/`): the editor (`ParameterEditor`) and
 "This run" (`RunPanel`, with `SeedRow`: the project's `[seed]`, chosen among
@@ -325,7 +331,7 @@ The package rule is AGENTS.md §12. What is the app's own:
   (`FieldUi.implied`, from `dataset_form`'s `detector_defaults`) instead of
   "none", and choosing a kind starts from a real one (`FieldUi.seeds`, e.g.
   `screens/dataset/targetUi.ts`), never zeros. A layout used on two screens is
-  one module (`targetUi.ts`, `detectorUi.ts`).
+  one module (`targetUi.ts`).
 - `components/FrameCanvas.tsx` draws overlays as batched SVG layers (one
   `<path>` per colour, never one element per feature), in the detectors'
   coordinates (the centre of pixel *i* is at *i*).

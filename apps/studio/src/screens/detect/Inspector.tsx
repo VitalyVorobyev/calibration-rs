@@ -1,17 +1,16 @@
 import { ErrorBox, SkeletonRows, Tabs } from "@vitavision/ui";
-import { useState, type ComponentProps } from "react";
+import type { ComponentProps } from "react";
 import type { Query } from "../../session/query";
 import type { DetectionDetail, ImageDetection } from "../../api/generated/types";
 import { DetectorTab } from "./DetectorTab";
 import { FeaturesTab } from "./FeaturesTab";
+import { useInspectorTab, type InspectorTab } from "./inspectorTab";
 import { RejectedTab } from "./RejectedTab";
 import type { RejectedItem } from "./overlayModel";
 
-type TabId = "features" | "rejected" | "detector";
-
 /** The right side: what the detector found in the image (Features), what it
  * left out and why (Rejected), and the detector's settings to try (Detector).
- * The tab stays when the image changes. */
+ * The tab stays when the image changes, and while the screen is left. */
 export function Inspector({
   detection,
   shown,
@@ -32,8 +31,9 @@ export function Inspector({
   onFocus: (item: RejectedItem) => void;
   detector: ComponentProps<typeof DetectorTab>;
 }) {
-  const [tab, setTab] = useState<TabId>("features");
-  const items: { id: TabId; label: string }[] = [
+  const tab = useInspectorTab((s) => s.tab);
+  const setTab = useInspectorTab((s) => s.setTab);
+  const items: { id: InspectorTab; label: string }[] = [
     { id: "features", label: "Features" },
     {
       id: "rejected",

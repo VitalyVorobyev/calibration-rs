@@ -1,8 +1,12 @@
 /** The score distribution the Features tab draws: the scores of the kept
  * features and of the candidates the detector left out, binned over one
- * stable domain, and the detector's strength floor as the rule on it.
- * Pure. */
-import type { DetectionDetail, DetectorSpec } from "../../api/generated/types";
+ * stable domain, and the detector's floor on them as the rule: a corner's
+ * strength, or a ring centre's confidence. Pure. */
+import type {
+  DetectionDetail,
+  DetectorDefaults,
+  DetectorSpec,
+} from "../../api/generated/types";
 
 /** The detector's default `min_corner_strength` (the manifest's own
  * documentation: `None` keeps 33.0). The rule starts here when the project
@@ -67,13 +71,23 @@ export type Rule =
   | { kind: "editable"; value: number }
   | { kind: "locked"; value: number; reason: string };
 
+type TargetKind = DetectionDetail["target"]["kind"];
+
 /** The rule of a detection of `kind` under the detector settings `spec`.
- * The floor gates the grid builder of the chessboard and ChArUco detectors
- * only, on the strategy's own response scale; under Radon it never binds. */
+ * The strength floor gates the grid builder of the chessboard and ChArUco
+ * detectors only, on the strategy's own response scale; under Radon it
+ * never binds. A ring grid's floor is on the centre's confidence, its
+ * default the detector's (`defaults`, none while they load). */
 export function ruleOf(
-  kind: DetectionDetail["target"]["kind"],
+  kind: TargetKind,
   spec: DetectorSpec,
+  defaults: DetectorDefaults | null,
 ): Rule {
+  if (kind === "ringgrid") {
+    const value =
+      spec.ringgrid?.min_confidence ?? defaults?.ringgrid.min_confidence ?? null;
+    return value === null ? { kind: "none" } : { kind: "editable", value };
+  }
   if (kind !== "chessboard" && kind !== "charuco") return { kind: "none" };
   const chess = spec.chess_corners ?? null;
   const value = chess?.min_corner_strength ?? DEFAULT_MIN_STRENGTH;
@@ -86,14 +100,16 @@ export function ruleOf(
   return { kind: "editable", value };
 }
 
-/** `spec` with the strength floor `x` (two decimals), every other setting kept. */
-export function withMinStrength(spec: DetectorSpec, x: number): DetectorSpec {
+/** `spec` with the floor of a detection of `kind` at `x` (two decimals):
+ * a ring grid's confidence floor, else the corner strength floor; every
+ * other setting kept. */
+export function withFloor(kind: TargetKind, spec: DetectorSpec, x: number): DetectorSpec {
+  const value = Math.round(x * 100) / 100;
+  if (kind === "ringgrid")
+    return { ...spec, ringgrid: { ...(spec.ringgrid ?? {}), min_confidence: value } };
   return {
     ...spec,
-    chess_corners: {
-      ...(spec.chess_corners ?? {}),
-      min_corner_strength: Math.round(x * 100) / 100,
-    },
+    chess_corners: { ...(spec.chess_corners ?? {}), min_corner_strength: value },
   };
 }
 

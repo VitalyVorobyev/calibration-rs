@@ -17,6 +17,7 @@ import { rejectedItems } from "./overlayModel";
 import { ruleOf } from "./scoreModel";
 import { useFeatureTable } from "./tableStore";
 import type { DetectionDetail } from "../../api/generated/types";
+import { DETECTOR_DEFAULTS } from "../../test/projectFixtures";
 
 afterEach(cleanup);
 // The table is one toggle away; most of these read it.
@@ -39,7 +40,7 @@ function features(
     onPickBin: vi.fn(),
     onHighlight: vi.fn(),
     floor: {
-      rule: ruleOf(detail.target.kind, {}),
+      rule: ruleOf(detail.target.kind, {}, DETECTOR_DEFAULTS),
       baseValue: 33,
       savedValue: null,
       applyBlocked: null,
@@ -198,13 +199,48 @@ describe("the score histogram", () => {
     expect(props.floor.onDiscard).toHaveBeenCalled();
   });
 
-  it("has no rule on a ring grid, and a frozen one under Radon", () => {
-    features(ringgridDetail(true), { expected: 2 });
+  it("puts a ring grid's rule on the centre confidence, at the detector's floor", () => {
+    const props = features(ringgridDetail(true), {
+      expected: 2,
+      floor: {
+        rule: ruleOf("ringgrid", {}, DETECTOR_DEFAULTS),
+        baseValue: 0.03,
+        savedValue: null,
+        applyBlocked: null,
+        onRule: vi.fn(),
+        onApply: vi.fn(),
+        onDiscard: vi.fn(),
+      },
+    });
     expect(screen.queryByRole("slider", { name: "Strength floor" })).toBeNull();
+    const rule = screen.getAllByRole("slider", { name: "Confidence floor" })[0]!;
+    expect(rule.getAttribute("aria-disabled")).not.toBe("true");
+    expect(screen.getByText(/floor 0\.03/)).toBeTruthy();
+    fireEvent.keyDown(rule, { key: "ArrowRight" });
+    expect(props.floor.onRule).toHaveBeenCalledWith(expect.any(Number));
+  });
+
+  it("has no rule on a PuzzleBoard, and a frozen one under Radon", () => {
+    features(puzzleboardDetail(), {
+      floor: {
+        rule: ruleOf("puzzleboard", {}, DETECTOR_DEFAULTS),
+        baseValue: null,
+        savedValue: null,
+        applyBlocked: null,
+        onRule: vi.fn(),
+        onApply: vi.fn(),
+        onDiscard: vi.fn(),
+      },
+    });
+    expect(screen.queryByRole("slider")).toBeNull();
     cleanup();
     features(chessboardDetail(), {
       floor: {
-        rule: ruleOf("chessboard", { chess_corners: { strategy: "radon" } }),
+        rule: ruleOf(
+          "chessboard",
+          { chess_corners: { strategy: "radon" } },
+          DETECTOR_DEFAULTS,
+        ),
         baseValue: 33,
         savedValue: null,
         applyBlocked: null,

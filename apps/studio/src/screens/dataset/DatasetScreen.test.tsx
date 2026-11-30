@@ -14,6 +14,7 @@ import {
   within,
 } from "@testing-library/react";
 import { TooltipProvider } from "@vitavision/ui";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DatasetSpec, ProjectView, ProjectViews } from "../../api/generated/types";
 import { useProject } from "../../project/projectStore";
@@ -82,9 +83,11 @@ function mount(
     },
   });
   return render(
-    <TooltipProvider>
-      <DatasetScreen />
-    </TooltipProvider>,
+    <MemoryRouter initialEntries={["/dataset"]}>
+      <TooltipProvider>
+        <DatasetScreen />
+      </TooltipProvider>
+    </MemoryRouter>,
   );
 }
 

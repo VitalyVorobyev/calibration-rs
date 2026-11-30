@@ -16,6 +16,7 @@ import {
   type MockTransport,
 } from "../../api/transport/mock";
 import { useFeatureTable } from "./tableStore";
+import { useInspectorTab } from "./inspectorTab";
 import { useProject } from "../../project/projectStore";
 import { startJobWatch, useJobs } from "../../session/jobs";
 import { queryCache } from "../../session/query";
@@ -136,6 +137,7 @@ export function press(key: string, init: KeyboardEventInit = {}) {
 export function resetDetect() {
   // The table is one toggle away; most tests read and press its rows.
   useFeatureTable.setState({ table: true });
+  useInspectorTab.setState({ tab: "features" });
   queryCache.clear();
   useExclusionHistory.getState().clear();
 }

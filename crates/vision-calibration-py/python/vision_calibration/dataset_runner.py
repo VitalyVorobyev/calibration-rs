@@ -762,14 +762,15 @@ def detect_target(
         The target, as a manifest's ``target`` section, e.g.
         ``{"kind": "chessboard", "rows": 17, "cols": 28, "square_size_m": 0.02}``.
     detector:
-        The manifest's optional ``detector`` section (corner-detector
-        overrides).
+        The manifest's optional ``detector`` section: how the target is
+        detected (corner-detector, ring-grid and blur settings).
 
     Returns
     -------
     The detected features; empty when the image shows no usable board. A
-    chessboard or PuzzleBoard target with ``"measure_blur": True`` also
-    reports each corner's measured blur (``blur_psf_px``, ``blur_cov``).
+    chessboard or PuzzleBoard target detected with
+    ``{"measure_blur": True}`` also reports each corner's measured blur
+    (``blur_psf_px``, ``blur_cov``).
 
     Raises
     ------

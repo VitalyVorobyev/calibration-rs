@@ -37,6 +37,7 @@
 
 mod device_spec;
 mod load;
+mod moved;
 pub mod samples;
 mod sniff;
 mod spec;
@@ -55,8 +56,9 @@ pub use spec::{
     CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, CornerStrategySpec,
     DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern,
     LaserExtractionSpec, LaserScanAxis, PoseColumnMap, PoseConvention, PosePairing, ProblemKind,
-    RinggridCenterSpec, RinggridCodingSpec, RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource,
-    RotationFormat, TargetSpec, TransformConvention, TranslationUnits,
+    RinggridCenterSpec, RinggridCodingSpec, RinggridDetectorSpec, RinggridLatticeSpec,
+    RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec, TransformConvention,
+    TranslationUnits,
 };
 #[doc(hidden)]
 pub use validator::validate_robot_pose_source;

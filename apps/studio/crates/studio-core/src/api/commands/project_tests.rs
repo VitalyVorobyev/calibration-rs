@@ -629,3 +629,59 @@ fn the_repository_s_sample_projects_open() {
         assert_eq!(view["dataset_editable"], false, "{dir}");
     }
 }
+
+/// A project whose inline manifest keeps a detection setting under
+/// `target` (where earlier manifests had it) does not open: the error names
+/// the key and its place under `detector`, so the person can move it.
+#[test]
+fn a_project_with_a_moved_target_key_names_its_new_place() {
+    let lib = library();
+    let dir = slash(&lib.project);
+    for (key, value, moved_to) in [
+        ("min_confidence", "0.17", "detector.ringgrid.min_confidence"),
+        (
+            "center_method",
+            "\"photometric\"",
+            "detector.ringgrid.center_method",
+        ),
+    ] {
+        let text = format!(
+            r#"version = 2
+
+[dataset]
+root = "."
+
+[dataset.manifest]
+version = 1
+topology = "planar_intrinsics"
+
+[dataset.manifest.target]
+kind = "ringgrid"
+pitch_m = 0.008
+rows = 15
+long_row_cols = 14
+marker_outer_radius_m = 0.0048
+marker_inner_radius_m = 0.0032
+marker_ring_width_m = 0.001152
+{key} = {value}
+
+[[dataset.manifest.cameras]]
+id = "cam0"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "*.png"
+"#
+        );
+        std::fs::write(lib.project.join("calibration-project.toml"), text).unwrap();
+        let err = lib
+            .api
+            .invoke("open_project", json!({ "dir": dir }))
+            .unwrap_err();
+        assert!(
+            err.message
+                .contains(&format!("`target.{key}` moved to `{moved_to}`")),
+            "{key}: {err:?}"
+        );
+    }
+}

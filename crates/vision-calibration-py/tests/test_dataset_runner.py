@@ -101,11 +101,15 @@ class DetectTargetTest(unittest.TestCase):
         with self.assertRaises(vc.RunError) as ctx:
             vc.detect_target(blank, no_dots)
         self.assertEqual(ctx.exception.kind, "invalid_target_config")
-        # A confidence floor is a target option, checked before detection.
-        self.assertEqual(len(vc.detect_target(blank, {**target, "min_confidence": 0.17})), 0)
+        # A confidence floor is a detector option, checked before detection.
+        floor = {"ringgrid": {"min_confidence": 0.17}}
+        self.assertEqual(len(vc.detect_target(blank, target, floor)), 0)
         with self.assertRaises(vc.RunError) as ctx:
-            vc.detect_target(blank, {**target, "min_confidence": 1.5})
+            vc.detect_target(blank, target, {"ringgrid": {"min_confidence": 1.5}})
         self.assertEqual(ctx.exception.kind, "invalid_target_config")
+        # Under the target, where it used to be, it is refused with its new place.
+        with self.assertRaisesRegex(Exception, "detector.ringgrid.min_confidence"):
+            vc.detect_target(blank, {**target, "min_confidence": 0.17})
 
     def test_features_feed_a_session(self) -> None:
         views = []
@@ -143,7 +147,7 @@ class DetectTargetTest(unittest.TestCase):
         image = np.clip(np.round(image), 0, 255).astype(np.uint8)
         plain = vc.detect_target(image, _images.TARGET)
         self.assertIsNone(plain.blur_psf_px)
-        features = vc.detect_target(image, {**_images.TARGET, "measure_blur": True})
+        features = vc.detect_target(image, _images.TARGET, {"measure_blur": True})
         np.testing.assert_array_equal(features.image_xy, plain.image_xy)
         assert features.blur_psf_px is not None and features.blur_cov is not None
         self.assertEqual(features.blur_cov.shape, (len(features), 3, 3))

@@ -7,6 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **Detection settings moved from the manifest's `[target]` to its
+  `[detector]`.** `[target]` describes the board only; how it is detected
+  is `[detector]`:
+
+  | Before | After |
+  |---|---|
+  | `target.center_method` (ring grid) | `detector.ringgrid.center_method` |
+  | `target.min_confidence` (ring grid) | `detector.ringgrid.min_confidence` |
+  | `target.measure_blur` (chessboard, PuzzleBoard) | `detector.measure_blur` |
+
+  ```toml
+  # Before
+  [target]
+  kind = "ringgrid"
+  pitch_m = 0.008
+  rows = 15
+  long_row_cols = 14
+  marker_outer_radius_m = 0.0048
+  marker_inner_radius_m = 0.0032
+  marker_ring_width_m = 0.001152
+  center_method = "photometric"
+  min_confidence = 0.17
+
+  # After
+  [target]
+  kind = "ringgrid"
+  pitch_m = 0.008
+  rows = 15
+  long_row_cols = 14
+  marker_outer_radius_m = 0.0048
+  marker_inner_radius_m = 0.0032
+  marker_ring_width_m = 0.001152
+
+  [detector.ringgrid]
+  center_method = "photometric"
+  min_confidence = 0.17
+  ```
+
+  and `measure_blur = true` moves from `[target]` to `[detector]`. A
+  manifest that still sets one of these keys under `[target]` is refused,
+  never read without the setting: `vcal check`, `vcal run`, a project file
+  that embeds the manifest, the Python bindings and Calibration Studio all
+  report its new place, e.g. `` `target.min_confidence` moved to
+  `detector.ringgrid.min_confidence` ``, and `DatasetSpec::from_path`
+  returns the typed `ManifestError::MovedKey` (its `field()` is the old
+  key). Any other unknown key under `[target]` is now an error too. A run
+  record whose manifest sets one of these keys is unreadable until the key
+  is moved the same way in its `inputs.dataset`. The manifest format
+  version stays `1`: only optional keys moved, a manifest that never set
+  them reads as before, and one that did fails loudly instead of being
+  misread. The detection cache is keyed by the detector the settings make,
+  so unchanged values keep their cached detections.
+
+  Rust: `TargetSpec::Ringgrid` loses `center_method` and `min_confidence`,
+  `TargetSpec::Chessboard` and `TargetSpec::Puzzleboard` lose
+  `measure_blur`; `DetectorSpec` gains `ringgrid`
+  (`dataset::RinggridDetectorSpec`) and `measure_blur`. `measure_blur =
+  true` with a ChArUco or ring-grid target, and ring-grid settings that
+  change anything with another target, are validation errors. The detector
+  configs of `vision_calibration::detect` are unchanged. Python:
+  `detect_target(image, target, {"ringgrid": {"min_confidence": 0.17}})`
+  and `detect_target(image, target, {"measure_blur": True})`. Calibration
+  Studio edits these settings on the Detect screen's Detector tab, grouped
+  by target family (the Dataset screen's Detector tab is gone; its Target
+  tab holds the board's geometry, lists any detector problem and links to
+  the settings), and the Features tab's histogram gains a draggable
+  confidence floor for ring grids, like the corner-strength floor.
+
 ### Added
 
 - The sample catalogue gives each sample an optional `title`, read through

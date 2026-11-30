@@ -375,6 +375,43 @@ fn check_rejects_a_camera_with_mixed_image_sizes() {
     assert_eq!(vcal(&["check", path(&dir.join("dataset.toml"))]), 1);
 }
 
+/// A detection setting under `[target]` is refused by `vcal check`, which
+/// names its place under `[detector]`; moved there, the manifest checks.
+#[test]
+fn check_names_the_new_place_of_a_moved_target_key() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write_views(dir);
+    assert_eq!(vcal(&["init", path(dir)]), 0);
+    complete_manifest(dir);
+    let manifest = dir.join("dataset.toml");
+    let mut spec: toml::Table =
+        toml::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    spec["target"]
+        .as_table_mut()
+        .unwrap()
+        .insert("measure_blur".into(), true.into());
+    std::fs::write(&manifest, toml::to_string(&spec).unwrap()).unwrap();
+    let (status, _, stderr) = vcal_output(&["check", path(&manifest)]);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(
+        stderr.contains("`target.measure_blur` moved to `detector.measure_blur`"),
+        "{stderr}"
+    );
+
+    spec["target"]
+        .as_table_mut()
+        .unwrap()
+        .remove("measure_blur");
+    spec.insert(
+        "detector".into(),
+        toml::toml! { measure_blur = true }.into(),
+    );
+    std::fs::write(&manifest, toml::to_string(&spec).unwrap()).unwrap();
+    let (status, _, stderr) = vcal_output(&["check", path(&manifest)]);
+    assert_eq!(status, 0, "{stderr}");
+}
+
 #[test]
 fn a_config_that_names_an_unknown_field_is_an_error() {
     let tmp = tempfile::tempdir().unwrap();

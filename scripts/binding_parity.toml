@@ -198,6 +198,7 @@
 "dataset::PoseConvention" = "types.PoseConvention"
 "dataset::RinggridCenterSpec" = "types.RinggridCenterSpec"
 "dataset::RinggridCodingSpec" = "types.RinggridCodingSpec"
+"dataset::RinggridDetectorSpec" = "types.RinggridDetectorSpec"
 "dataset::RinggridLatticeSpec" = "types.RinggridLatticeSpec"
 "dataset::RobotPoseFormat" = "types.RobotPoseFormat"
 "dataset::RobotPoseSource" = "types.RobotPoseSource"

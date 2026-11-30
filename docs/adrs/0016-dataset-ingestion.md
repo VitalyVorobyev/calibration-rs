@@ -22,6 +22,20 @@ the seven problem types), how images pair across cameras and with poses
 laser-extraction table and, for laser rigs, the frozen upstream
 calibration.
 
+`[target]` is the board's geometry only, `[detector]` (`DetectorSpec`) how
+it is detected: the corner detector (`chess_corners`), the ring-grid centre
+estimator and confidence floor (`ringgrid`), `measure_blur` and the per-view
+feature floor. A setting for a target family that does not read it is an
+error when it would change anything. The target denies unknown keys, and the
+three detection keys it held through 1.0.0-rc.1 (`center_method`,
+`min_confidence`, `measure_blur`) are refused by name with their new place
+(`dataset/src/moved.rs`) rather than ignored; the manifest version stayed 1
+for that move, a one-off exception the maintainer took (2026-11-30) because
+only optional keys moved and an old manifest fails loudly instead of being
+misread. The detector crate's runtime configs keep geometry and tuning
+together (one `DetectorConfig` per detection, the cache key's input), so
+the move left every detection-cache key unchanged.
+
 The problem types' `*Input` structs are internal IR, built from a manifest
 by per-problem converters in `dataset_runner` (`build_<problem>_input`, one
 per topology, each returning its own typed run result); they may change

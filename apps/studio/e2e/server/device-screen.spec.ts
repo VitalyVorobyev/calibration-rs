@@ -255,6 +255,12 @@ test("the breadcrumb's device lists open the Device screen, and Calibrate's seed
   });
   expect(undistorted.status).toBe(200);
   await page.goto(`/#/calibrate?project=${enc(field)}`);
+  // The address changes at once, the open project when the back end has
+  // answered: until then the screen still shows the previous project, whose
+  // seed row would take the clicks below.
+  await expect(page.getByRole("navigation", { name: "Project" })).toContainText(
+    "Field recheck",
+  );
   const fieldPanel = page.getByRole("complementary", { name: "This run" });
   await fieldPanel
     .getByRole("combobox", { name: "Seed from a run of this project" })

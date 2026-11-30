@@ -68,7 +68,7 @@ use vision_calibration_core::{
 use vision_calibration_dataset::{
     ChessCornersDetectorSpec, CornerCovarianceSpec, CornerStrategySpec, DatasetSpec, DetectorSpec,
     ImageNoiseSpec, ImagePattern, ProblemKind, RinggridCenterSpec, RinggridCodingSpec,
-    RinggridLatticeSpec, TargetSpec, ValidationError,
+    RinggridDetectorSpec, RinggridLatticeSpec, TargetSpec, ValidationError,
 };
 // One natural order for listing a glob's images, shared with the folder
 // sniffer, which checks a `by_index` pairing in it.
@@ -896,6 +896,27 @@ fn detector_config(
         .map(lower_chess_corners)
         .transpose()?
         .filter(|c| *c != ChessCornersConfig::default());
+    // `false` is the default: like an all-default group, it changes nothing
+    // on any target.
+    let measure_blur = detector.and_then(|d| d.measure_blur).unwrap_or(false);
+    let ringgrid = detector
+        .and_then(|d| d.ringgrid)
+        .filter(|r| *r != RinggridDetectorSpec::default());
+    let refuse_family_settings = |name: &'static str| -> Result<(), RunError> {
+        if measure_blur && !matches!(name, "chessboard" | "puzzleboard") {
+            return Err(RunError::InvalidTargetConfig {
+                message: format!(
+                    "detector.measure_blur applies to chessboard and puzzleboard targets, not {name}"
+                ),
+            });
+        }
+        if ringgrid.is_some() && name != "ringgrid" {
+            return Err(RunError::InvalidTargetConfig {
+                message: format!("detector.ringgrid applies to ringgrid targets, not {name}"),
+            });
+        }
+        Ok(())
+    };
     let refuse_chess_override = |name: &'static str| -> Result<(), RunError> {
         match chess_corners {
             Some(c) if c.covariance.is_some() => {
@@ -914,11 +935,11 @@ fn detector_config(
             rows,
             cols,
             square_size_m,
-            measure_blur,
             ..
         } => {
-            let mut config = ChessboardConfig::new(*rows, *cols, *square_size_m)
-                .with_measure_blur(*measure_blur);
+            refuse_family_settings("chessboard")?;
+            let mut config =
+                ChessboardConfig::new(*rows, *cols, *square_size_m).with_measure_blur(measure_blur);
             config.chess_corners = chess_corners;
             Ok(DetectorConfig::Chessboard(config))
         }
@@ -930,6 +951,7 @@ fn detector_config(
             dictionary,
             ..
         } => {
+            refuse_family_settings("charuco")?;
             // Fail fast before touching the filesystem on a manifest typo
             // (unknown dictionary) or an impossible board whose layout
             // needs more markers than the dictionary holds.
@@ -951,17 +973,17 @@ fn detector_config(
         TargetSpec::Puzzleboard {
             layout,
             cell_size_m,
-            measure_blur,
             ..
         } => {
             refuse_chess_override("puzzleboard")?;
+            refuse_family_settings("puzzleboard")?;
             // The manifest names a layout (`"puzzle_130x130"`); the
             // detector needs explicit dimensions. Resolve here so a typo
             // fails before any image I/O.
             let (rows, cols) = parse_puzzleboard_layout(layout)
                 .map_err(|message| RunError::InvalidTargetConfig { message })?;
             Ok(DetectorConfig::Puzzleboard(
-                PuzzleboardConfig::new(rows, cols, *cell_size_m).with_measure_blur(*measure_blur),
+                PuzzleboardConfig::new(rows, cols, *cell_size_m).with_measure_blur(measure_blur),
             ))
         }
         TargetSpec::Ringgrid {
@@ -971,26 +993,29 @@ fn detector_config(
             marker_outer_radius_m,
             marker_inner_radius_m,
             marker_ring_width_m,
-            center_method,
             lattice,
             coding,
-            min_confidence,
             ..
         } => {
             refuse_chess_override("ringgrid")?;
+            refuse_family_settings("ringgrid")?;
+            let settings = ringgrid.unwrap_or_default();
+            let min_confidence = settings.min_confidence;
             if let Some(c) = min_confidence
-                && !(c.is_finite() && (0.0..=1.0).contains(c))
+                && !(c.is_finite() && (0.0..=1.0).contains(&c))
             {
                 return Err(RunError::InvalidTargetConfig {
-                    message: format!("target.min_confidence must be finite and in [0, 1], got {c}"),
+                    message: format!(
+                        "detector.ringgrid.min_confidence must be finite and in [0, 1], got {c}"
+                    ),
                 });
             }
-            let center_method = match center_method {
+            let center_method = match settings.center_method.unwrap_or_default() {
                 RinggridCenterSpec::Ellipse => RinggridCenterMethod::Ellipse,
                 RinggridCenterSpec::Photometric => RinggridCenterMethod::Photometric,
                 other => {
                     return Err(RunError::UnsupportedOption {
-                        option: "target.center_method",
+                        option: "detector.ringgrid.center_method",
                         value: format!("{other:?}"),
                     });
                 }
@@ -1037,7 +1062,7 @@ fn detector_config(
             config.center_method = center_method;
             config.lattice = lattice;
             config.coding = coding;
-            config.min_confidence = *min_confidence;
+            config.min_confidence = min_confidence;
             Ok(DetectorConfig::Ringgrid(config))
         }
         other => Err(RunError::UnsupportedTarget {
@@ -1572,36 +1597,44 @@ mod tests {
         assert_eq!(config.marker_size_m, 0.015);
     }
 
-    /// The targets' `measure_blur` reaches the chessboard and PuzzleBoard
-    /// detector configs, and is off when left out.
+    /// `detector.measure_blur` reaches the chessboard and PuzzleBoard
+    /// detector configs and is off when left out; set for a target whose
+    /// detector does not measure blur, it is refused.
     #[test]
     fn measure_blur_maps_to_the_detector_config() {
-        let lower = |target: TargetSpec| target_to_detector_config(&spec_for_target(target));
-        let mut chessboard = TargetSpec::chessboard(5, 7, 0.03);
-        let Ok(DetectorConfig::Chessboard(config)) = lower(chessboard.clone()) else {
-            panic!("a chessboard target lowers to the chessboard detector");
+        let lower = |target: TargetSpec, measure_blur: Option<bool>| {
+            let mut spec = spec_for_target(target);
+            let mut detector = DetectorSpec::new();
+            detector.measure_blur = measure_blur;
+            spec.detector = Some(detector);
+            target_to_detector_config(&spec)
         };
-        assert!(!config.measure_blur);
-        if let TargetSpec::Chessboard { measure_blur, .. } = &mut chessboard {
-            *measure_blur = true;
+        let chessboard = TargetSpec::chessboard(5, 7, 0.03);
+        for (blur, expected) in [(None, false), (Some(false), false), (Some(true), true)] {
+            let Ok(DetectorConfig::Chessboard(config)) = lower(chessboard.clone(), blur) else {
+                panic!("a chessboard target lowers to the chessboard detector");
+            };
+            assert_eq!(config.measure_blur, expected);
         }
-        let Ok(DetectorConfig::Chessboard(config)) = lower(chessboard) else {
-            panic!("a chessboard target lowers to the chessboard detector");
-        };
-        assert!(config.measure_blur);
-
-        let mut puzzle = TargetSpec::puzzleboard("puzzle_12x12", 0.012);
-        let Ok(DetectorConfig::Puzzleboard(config)) = lower(puzzle.clone()) else {
-            panic!("a puzzleboard target lowers to the puzzleboard detector");
-        };
-        assert!(!config.measure_blur);
-        if let TargetSpec::Puzzleboard { measure_blur, .. } = &mut puzzle {
-            *measure_blur = true;
+        let puzzle = TargetSpec::puzzleboard("puzzle_12x12", 0.012);
+        for (blur, expected) in [(None, false), (Some(true), true)] {
+            let Ok(DetectorConfig::Puzzleboard(config)) = lower(puzzle.clone(), blur) else {
+                panic!("a puzzleboard target lowers to the puzzleboard detector");
+            };
+            assert_eq!(config.measure_blur, expected);
         }
-        let Ok(DetectorConfig::Puzzleboard(config)) = lower(puzzle) else {
-            panic!("a puzzleboard target lowers to the puzzleboard detector");
-        };
-        assert!(config.measure_blur);
+        for target in [
+            TargetSpec::charuco(5, 7, 0.03, 0.02, "DICT_4X4_50"),
+            TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001),
+        ] {
+            assert!(lower(target.clone(), Some(false)).is_ok());
+            match lower(target, Some(true)) {
+                Err(RunError::InvalidTargetConfig { message }) => {
+                    assert!(message.contains("detector.measure_blur"), "{message}");
+                }
+                other => panic!("expected InvalidTargetConfig, got {other:?}"),
+            }
+        }
     }
 
     /// A synthetic chessboard: `squares_x` × `squares_y` squares of `px`
@@ -1775,46 +1808,121 @@ mod tests {
         }
     }
 
+    /// The ring-grid settings under `detector` reach the ring-grid detector
+    /// config; left out, the detector keeps its defaults.
     #[test]
     fn ringgrid_target_maps_to_detector_config() {
-        let mut target = TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001);
-        if let TargetSpec::Ringgrid { center_method, .. } = &mut target {
-            *center_method = RinggridCenterSpec::Photometric;
-        }
-        let spec = spec_for_target(target);
-        let DetectorConfig::Ringgrid(config) = target_to_detector_config(&spec).unwrap() else {
+        let target = TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001);
+        let DetectorConfig::Ringgrid(config) =
+            target_to_detector_config(&spec_for_target(target.clone())).unwrap()
+        else {
             panic!("a ringgrid target lowers to the ringgrid detector");
         };
-        assert_eq!(config.center_method, RinggridCenterMethod::Photometric);
+        assert_eq!(config.center_method, RinggridCenterMethod::Ellipse);
         assert_eq!(config.long_row_cols, 5);
         assert_eq!(config.marker_outer_radius_m, 0.006);
         assert_eq!(config.lattice, RinggridLattice::Hex);
         assert_eq!(config.coding, RinggridCoding::Coded);
         assert_eq!(config.min_confidence, None);
+
+        let mut settings = RinggridDetectorSpec::new();
+        settings.center_method = Some(RinggridCenterSpec::Photometric);
+        let mut spec = spec_for_target(target);
+        let mut detector = DetectorSpec::new();
+        detector.ringgrid = Some(settings);
+        spec.detector = Some(detector);
+        let DetectorConfig::Ringgrid(config) = target_to_detector_config(&spec).unwrap() else {
+            panic!("a ringgrid target lowers to the ringgrid detector");
+        };
+        assert_eq!(config.center_method, RinggridCenterMethod::Photometric);
+        assert_eq!(config.min_confidence, None);
     }
 
-    /// The target's confidence floor reaches the detector config; one out of
-    /// `[0, 1]` is refused before any detection.
+    /// Settings moved from `[target]` to `[detector]` keep their
+    /// detection-cache key. The key hashes the detector config, and the
+    /// detector configs did not change in the move: this builds each config
+    /// as the target-held settings were lowered (the board's config with the
+    /// setting assigned) and checks that the detector-held settings lower to
+    /// the same config, so to the same key.
+    #[test]
+    fn moved_settings_keep_the_detection_cache_key() {
+        use vision_calibration_detect::CacheKey;
+        let key = |config: &DetectorConfig| CacheKey::for_detection(b"image", config, None);
+
+        let mut held = RinggridConfig::new(0.02, 5, 5, 0.006, 0.003, 0.001);
+        held.center_method = RinggridCenterMethod::Photometric;
+        held.min_confidence = Some(0.17);
+        let held = DetectorConfig::Ringgrid(held);
+        let mut settings = RinggridDetectorSpec::new();
+        settings.center_method = Some(RinggridCenterSpec::Photometric);
+        settings.min_confidence = Some(0.17);
+        let mut detector = DetectorSpec::new();
+        detector.ringgrid = Some(settings);
+        let mut spec = spec_for_target(TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001));
+        spec.detector = Some(detector);
+        let lowered = target_to_detector_config(&spec).unwrap();
+        assert_eq!(lowered, held);
+        assert_eq!(key(&lowered), key(&held));
+
+        for (target, held) in [
+            (
+                TargetSpec::chessboard(5, 7, 0.03),
+                DetectorConfig::Chessboard(
+                    ChessboardConfig::new(5, 7, 0.03).with_measure_blur(true),
+                ),
+            ),
+            (
+                TargetSpec::puzzleboard("puzzle_12x12", 0.012),
+                DetectorConfig::Puzzleboard(
+                    PuzzleboardConfig::new(12, 12, 0.012).with_measure_blur(true),
+                ),
+            ),
+        ] {
+            let mut detector = DetectorSpec::new();
+            detector.measure_blur = Some(true);
+            let mut spec = spec_for_target(target);
+            spec.detector = Some(detector);
+            let lowered = target_to_detector_config(&spec).unwrap();
+            assert_eq!(lowered, held);
+            assert_eq!(key(&lowered), key(&held));
+        }
+    }
+
+    /// The confidence floor reaches the detector config; one out of `[0, 1]`
+    /// is refused before any detection, and ring-grid settings that change
+    /// anything are refused for another target.
     #[test]
     fn ringgrid_min_confidence_maps_and_is_checked() {
-        let with = |c: f64| {
-            let mut target = TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001);
-            if let TargetSpec::Ringgrid { min_confidence, .. } = &mut target {
-                *min_confidence = Some(c);
-            }
-            target_to_detector_config(&spec_for_target(target))
+        let with = |target: TargetSpec, c: f64| {
+            let mut settings = RinggridDetectorSpec::new();
+            settings.min_confidence = Some(c);
+            let mut detector = DetectorSpec::new();
+            detector.ringgrid = Some(settings);
+            let mut spec = spec_for_target(target);
+            spec.detector = Some(detector);
+            target_to_detector_config(&spec)
         };
-        let Ok(DetectorConfig::Ringgrid(config)) = with(0.17) else {
+        let ringgrid = TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001);
+        let Ok(DetectorConfig::Ringgrid(config)) = with(ringgrid.clone(), 0.17) else {
             panic!("a ringgrid target lowers to the ringgrid detector");
         };
         assert_eq!(config.min_confidence, Some(0.17));
         for bad in [-0.5, 1.2, f64::INFINITY] {
-            match with(bad) {
+            match with(ringgrid.clone(), bad) {
                 Err(RunError::InvalidTargetConfig { message }) => {
-                    assert!(message.contains("min_confidence"), "{message}");
+                    assert!(
+                        message.contains("detector.ringgrid.min_confidence"),
+                        "{message}"
+                    );
                 }
                 other => panic!("expected InvalidTargetConfig, got {other:?}"),
             }
+        }
+        match with(TargetSpec::chessboard(5, 7, 0.03), 0.17) {
+            Err(RunError::InvalidTargetConfig { message }) => {
+                assert!(message.contains("detector.ringgrid applies"), "{message}");
+            }
+            other => panic!("expected InvalidTargetConfig, got {other:?}"),
         }
     }
 
@@ -2049,7 +2157,7 @@ mod tests {
         out
     }
 
-    /// The manifest's target and chess-corner types can grow, so their
+    /// The manifest's target and detector types can grow, so their
     /// lowering to the detector configs destructures them with `..`. A field
     /// added to the manifest must be wired through `lower_chess_corners` and
     /// `target_to_detector_config` and then listed here.
@@ -2072,7 +2180,6 @@ mod tests {
             schema_fields::<TargetSpec>(),
             set(&[
                 "cell_size_m",
-                "center_method",
                 "coding",
                 "cols",
                 "dictionary",
@@ -2084,13 +2191,32 @@ mod tests {
                 "marker_outer_radius_m",
                 "marker_ring_width_m",
                 "marker_size_m",
-                "measure_blur",
-                "min_confidence",
                 "origin_dots",
                 "pitch_m",
                 "plain",
                 "rows",
                 "square_size_m",
+            ])
+        );
+        assert_eq!(
+            schema_fields::<RinggridDetectorSpec>(),
+            set(&["center_method", "min_confidence"])
+        );
+        assert_eq!(
+            schema_fields::<DetectorSpec>(),
+            set(&[
+                "center_method",
+                "chess_corners",
+                "covariance",
+                "image_noise",
+                "measure_blur",
+                "min_confidence",
+                "min_corner_strength",
+                "min_features_per_view",
+                "ringgrid",
+                "stated",
+                "strategy",
+                "threshold_value",
             ])
         );
     }

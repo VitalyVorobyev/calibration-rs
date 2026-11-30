@@ -2,8 +2,9 @@
 //! otherwise surface as a fail-fast `AskUser` event downstream.
 
 use crate::spec::{
-    CornerStrategySpec, DATASET_SPEC_VERSION, DatasetSpec, ImageNoiseSpec, ImagePattern,
-    ProblemKind, RinggridCodingSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
+    CornerStrategySpec, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec,
+    ImagePattern, ProblemKind, RinggridCodingSpec, RinggridDetectorSpec, RobotPoseFormat,
+    RobotPoseSource, RotationFormat, TargetSpec,
 };
 use thiserror::Error;
 
@@ -374,7 +375,6 @@ fn validate_target(target: &TargetSpec) -> Result<(), ValidationError> {
             marker_inner_radius_m,
             marker_ring_width_m,
             coding,
-            min_confidence,
             ..
         } => {
             if *rows == 0 || *long_row_cols == 0 {
@@ -417,13 +417,6 @@ fn validate_target(target: &TargetSpec) -> Result<(), ValidationError> {
                 }
                 _ => {}
             }
-            if let Some(c) = min_confidence
-                && !(c.is_finite() && (0.0..=1.0).contains(c))
-            {
-                return Err(ValidationError::BadTarget(format!(
-                    "ringgrid min_confidence must be finite and in [0, 1], got {c}"
-                )));
-            }
         }
     }
     Ok(())
@@ -464,6 +457,42 @@ fn validate_detector_override(spec: &DatasetSpec) -> Result<(), ValidationError>
     {
         return Err(ValidationError::BadDetectorOverride(format!(
             "chess_corners.min_corner_strength must be finite and >= 0, got {strength}"
+        )));
+    }
+    validate_family_settings(&spec.target, detector)
+}
+
+/// The per-family detector settings: each within its range, and none that
+/// would change anything set for a target family that does not read it (an
+/// ignored setting is a fail-fast event). An all-default group is accepted
+/// for any target, as `chess_corners` is.
+fn validate_family_settings(
+    target: &TargetSpec,
+    detector: &DetectorSpec,
+) -> Result<(), ValidationError> {
+    let family = match target {
+        TargetSpec::Chessboard { .. } => "chessboard",
+        TargetSpec::Charuco { .. } => "charuco",
+        TargetSpec::Puzzleboard { .. } => "puzzleboard",
+        TargetSpec::Ringgrid { .. } => "ringgrid",
+    };
+    if let Some(ringgrid) = &detector.ringgrid {
+        if let Some(c) = ringgrid.min_confidence
+            && !(c.is_finite() && (0.0..=1.0).contains(&c))
+        {
+            return Err(ValidationError::BadDetectorOverride(format!(
+                "ringgrid.min_confidence must be finite and in [0, 1], got {c}"
+            )));
+        }
+        if family != "ringgrid" && *ringgrid != RinggridDetectorSpec::default() {
+            return Err(ValidationError::BadDetectorOverride(format!(
+                "ringgrid applies to the ringgrid target, not {family}"
+            )));
+        }
+    }
+    if detector.measure_blur == Some(true) && !matches!(family, "chessboard" | "puzzleboard") {
+        return Err(ValidationError::BadDetectorOverride(format!(
+            "measure_blur applies to the chessboard and puzzleboard targets, not {family}"
         )));
     }
     Ok(())
@@ -712,7 +741,6 @@ mod tests {
                 rows: 9,
                 cols: 6,
                 square_size_m: 0.025,
-                measure_blur: false,
             },
             detector: None,
             robot_poses: None,
@@ -978,7 +1006,7 @@ mod tests {
                 threshold_value: Some(30.0),
                 ..ChessCornersDetectorSpec::default()
             }),
-            min_features_per_view: None,
+            ..DetectorSpec::default()
         });
         validate(&spec).unwrap();
 
@@ -1056,7 +1084,7 @@ mod tests {
                     covariance: Some(CornerCovarianceSpec { image_noise: noise }),
                     ..ChessCornersDetectorSpec::default()
                 }),
-                min_features_per_view: None,
+                ..DetectorSpec::default()
             });
             spec
         };
@@ -1076,7 +1104,7 @@ mod tests {
                 threshold_value: Some(0.0),
                 ..ChessCornersDetectorSpec::default()
             }),
-            min_features_per_view: None,
+            ..DetectorSpec::default()
         });
         let err = validate(&spec).unwrap_err();
         assert!(matches!(err, ValidationError::BadDetectorOverride(_)));
@@ -1092,7 +1120,7 @@ mod tests {
                     threshold_value: Some(threshold),
                     ..ChessCornersDetectorSpec::default()
                 }),
-                min_features_per_view: None,
+                ..DetectorSpec::default()
             });
             spec
         };
@@ -1435,7 +1463,7 @@ mod tests {
                 strategy: None,
                 covariance: None,
             }),
-            min_features_per_view: None,
+            ..DetectorSpec::default()
         });
         assert!(matches!(
             validate(&nan_thresh).unwrap_err(),
@@ -1557,5 +1585,60 @@ mod tests {
             validate(&spec).unwrap_err().field().as_deref(),
             Some("cameras[cam0].roi_xywh")
         );
+    }
+
+    /// The per-family detector settings: in range, and refused for a target
+    /// family that does not read them unless they change nothing.
+    #[test]
+    fn family_detector_settings_apply_to_their_family() {
+        let ringgrid = TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001);
+        let with = |target: &TargetSpec, detector: DetectorSpec| {
+            let mut spec = planar_chessboard_minimal();
+            spec.target = target.clone();
+            spec.detector = Some(detector);
+            validate(&spec)
+        };
+        let mut floor = RinggridDetectorSpec::new();
+        floor.min_confidence = Some(0.17);
+        let rings = DetectorSpec {
+            ringgrid: Some(floor),
+            ..DetectorSpec::default()
+        };
+        with(&ringgrid, rings).unwrap();
+        let err = with(&planar_chessboard_minimal().target, rings).unwrap_err();
+        assert!(err.to_string().contains("ringgrid applies to"), "{err}");
+        // An all-default group changes nothing and is accepted anywhere.
+        let empty = DetectorSpec {
+            ringgrid: Some(RinggridDetectorSpec::new()),
+            measure_blur: Some(false),
+            ..DetectorSpec::default()
+        };
+        with(&planar_chessboard_minimal().target, empty).unwrap();
+
+        for bad in [-0.1, 1.5, f64::NAN] {
+            let mut floor = RinggridDetectorSpec::new();
+            floor.min_confidence = Some(bad);
+            let detector = DetectorSpec {
+                ringgrid: Some(floor),
+                ..DetectorSpec::default()
+            };
+            let err = with(&ringgrid, detector).unwrap_err();
+            assert!(err.to_string().contains("ringgrid.min_confidence"), "{err}");
+            assert_eq!(err.field().as_deref(), Some("detector"));
+        }
+
+        let blur = DetectorSpec {
+            measure_blur: Some(true),
+            ..DetectorSpec::default()
+        };
+        with(&planar_chessboard_minimal().target, blur).unwrap();
+        with(&TargetSpec::puzzleboard("puzzle_12x12", 0.012), blur).unwrap();
+        for target in [
+            ringgrid,
+            TargetSpec::charuco(5, 7, 0.03, 0.02, "DICT_4X4_50"),
+        ] {
+            let err = with(&target, blur).unwrap_err();
+            assert!(err.to_string().contains("measure_blur applies to"), "{err}");
+        }
     }
 }

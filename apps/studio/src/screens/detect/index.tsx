@@ -1,9 +1,11 @@
 import type { StageHandle } from "@vitavision/stage2d";
 import { DensityProvider } from "@vitavision/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../../api";
 import type { DetectorSpec, ProjectView } from "../../api/generated/types";
 import { useProject } from "../../project/projectStore";
 import { useReadOnly } from "../../session/jobs";
+import { useQuery } from "../../session/query";
 import { useSelection } from "../../session/selection";
 import { useStore } from "../../store";
 import { useViewKeys } from "../dataset/useViewKeys";
@@ -26,7 +28,7 @@ import type { BinHighlight } from "./FeatureScores";
 import { Inspector } from "./Inspector";
 import { MatrixPane } from "./MatrixPane";
 import { featureRows, rejectedItems, type RejectedItem } from "./overlayModel";
-import { ruleOf, withMinStrength } from "./scoreModel";
+import { ruleOf, withFloor, type Rule } from "./scoreModel";
 import { StageHeader } from "./StageHeader";
 import { StagePane } from "./StagePane";
 import { useApplyDetector } from "./useApplyDetector";
@@ -46,6 +48,9 @@ export function DetectScreen() {
 }
 
 const NO_EXCLUSIONS = {};
+
+/** The rule while no detection is shown. */
+const NO_RULE: Rule = { kind: "none" };
 
 /** How long the rule rests before the image is detected with its floor. */
 const PREVIEW_DELAY_MS = 250;
@@ -109,16 +114,20 @@ function DetectBody({ project }: { project: ProjectView }) {
   const shown =
     shownMode === "preview" && preview?.detail ? preview.detail : (detail.data ?? null);
 
-  // The histogram's rule is the detector's strength floor: dragging it edits
-  // the draft and previews it on this image, after a pause.
+  // The histogram's rule is the detector's floor (a corner's strength, a
+  // ring's confidence): dragging it edits the draft and previews it on this
+  // image, after a pause.
   const applier = useApplyDetector({
     project,
     working,
     onWorking,
     onApplied: setApplied,
   });
-  const savedRule = ruleOf(shown?.target.kind ?? "ringgrid", applier.base);
-  const rule = ruleOf(shown?.target.kind ?? "ringgrid", applier.value);
+  const form = useQuery("dataset_form", {}, () => api.datasetForm());
+  const defaults = form.data?.detector_defaults ?? null;
+  const targetKind = shown?.target.kind ?? null;
+  const savedRule = targetKind ? ruleOf(targetKind, applier.base, defaults) : NO_RULE;
+  const rule = targetKind ? ruleOf(targetKind, applier.value, defaults) : NO_RULE;
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelPreview = useCallback(() => {
     if (previewTimer.current !== null) clearTimeout(previewTimer.current);
@@ -130,10 +139,13 @@ function DetectBody({ project }: { project: ProjectView }) {
   const onRule = useCallback(
     (x: number) => {
       cancelPreview();
-      const next = withMinStrength(applier.value, x);
+      if (targetKind === null) return;
+      const next = withFloor(targetKind, applier.value, x);
+      const moved = ruleOf(targetKind, next, defaults);
       if (
         savedRule.kind === "editable" &&
-        next.chess_corners?.min_corner_strength === savedRule.value
+        moved.kind === "editable" &&
+        moved.value === savedRule.value
       ) {
         // Back on the saved floor: the draft ends with it.
         onWorking(null);
@@ -149,6 +161,8 @@ function DetectBody({ project }: { project: ProjectView }) {
     },
     [
       applier.value,
+      targetKind,
+      defaults,
       savedRule,
       cancelPreview,
       onWorking,

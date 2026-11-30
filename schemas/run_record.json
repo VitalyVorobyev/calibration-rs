@@ -616,7 +616,7 @@
     },
     "DetectorSpec": {
       "additionalProperties": false,
-      "description": "Target-detector overrides. These options affect feature detection\nonly; they are hashed into the detection-cache key by the runner.\n\nThe manifest declares its own detector types (this one,\n[`ChessCornersDetectorSpec`], [`CornerStrategySpec`],\n[`CornerCovarianceSpec`], [`ImageNoiseSpec`]) instead of reusing the\ndetector crate's: the manifest crate and the detector crate do not depend\non each other, so a manifest is read and validated without the detectors.\nThe runner maps each to its detector counterpart, which has the same JSON\nspelling.",
+      "description": "Target-detector settings: how the target's features are found, where\n[`TargetSpec`] is what the target is. These options affect feature\ndetection only; the runner hashes the detector they make into the\ndetection-cache key, so a setting keeps its cached detections wherever\nthe manifest spells it.\n\nA setting for another target family than the manifest's is an error when\nit would change anything (an all-default group is accepted for any\ntarget).\n\nThe manifest declares its own detector types (this one,\n[`ChessCornersDetectorSpec`], [`CornerStrategySpec`],\n[`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`],\n[`RinggridCenterSpec`]) instead of reusing the\ndetector crate's: the manifest crate and the detector crate do not depend\non each other, so a manifest is read and validated without the detectors.\nThe runner maps each to its detector counterpart, which has the same JSON\nspelling.",
       "properties": {
         "chess_corners": {
           "anyOf": [
@@ -629,6 +629,13 @@
           ],
           "description": "ChESS corner extractor options shared by chessboard-like\ndetectors (plain chessboard and ChArUco)."
         },
+        "measure_blur": {
+          "description": "Measure the blur at each corner, for the `chessboard` and\n`puzzleboard` targets: the covariance `Σ` (px², image axes,\nincluding the pixel aperture) of the Gaussian kernel that best blurs\nthe printed pattern around the corner into the image, with the\ncovariance of that estimate, carried into each observation. A corner\nthe estimate declines has none. Corner positions are the same with or\nwithout it.\n\n`None` (the default) is off: the measurement costs a few\nmilliseconds per corner, single-threaded (a 476-corner board adds\nabout 1–2 s per image), and a calibration does not need it. `true`\nfor another target is an error: the ChArUco and ring-grid detectors\ndo not measure blur.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "min_features_per_view": {
           "description": "Minimum detected features for a view (or a camera's slot in a rig\nview) to be kept, in every topology. `None` keeps the runner default\n(4, the homography minimum). Raise it for detectors whose sparse\ndetections are unreliable — e.g. ring-grid decodes with < 8 markers\nare noisy enough to poison a solve. A plain chessboard needs no\nfloor to stay consistent: where views share one target frame the\nrunner already keeps only views that span the whole board.",
           "format": "uint",
@@ -637,6 +644,17 @@
             "integer",
             "null"
           ]
+        },
+        "ringgrid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RinggridDetectorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Ring-grid detector options, for the `ringgrid` target. `None` keeps\nthe detector's defaults."
         }
       },
       "type": "object"
@@ -2298,6 +2316,32 @@
         }
       ]
     },
+    "RinggridDetectorSpec": {
+      "additionalProperties": false,
+      "description": "Ring-grid detector overrides (see [`DetectorSpec::ringgrid`]).",
+      "properties": {
+        "center_method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RinggridCenterSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How each marker's centre is estimated. `None` keeps `\"ellipse\"`, the\nprojective centre of the fitted ellipses: fast, and accurate on sharp\nimages. `\"photometric\"` fits the blurred marker pattern instead, for\nblurred or low-contrast images, at about 2.5x the detection time."
+        },
+        "min_confidence": {
+          "description": "Floor on the detector's per-marker confidence, dimensionless in\n`[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only\nmarkers too weak to fit. The confidence is a product of factors in\n`[0, 1]`, one of them the edge sharpness `1 / (1 + (w / 3 px)²)`, so a\nfloor `c` keeps only markers whose outer edge width `w` is at most\n`3 · √(1/c − 1)` px (0.17: 6.6 px).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "RinggridLatticeSpec": {
       "description": "The ring-grid marker lattice: the manifest's own copy of the detector's\nlattice, which has the same JSON spelling.",
       "oneOf": [
@@ -3109,9 +3153,10 @@
       "type": "object"
     },
     "TargetSpec": {
-      "description": "Calibration-target metadata. Tagged on `kind`.",
+      "description": "Calibration-target metadata: the board's geometry, tagged on `kind`.\nHow its features are detected is [`DetectorSpec`].\n\nAn unknown key is an error; a detection setting written here\n(`center_method`, `min_confidence`, `measure_blur`) is one, with a\nmessage naming its place under `detector`.",
       "oneOf": [
         {
+          "additionalProperties": false,
           "description": "Standard checkerboard. Counts are interior corners\n(i.e. `9x6` ⇒ a 10×7 black-and-white square grid).\n\nA plain chessboard has no markers: each view is labelled from the\ndetection's own top-left corner. Where views share one target frame\n(single-camera hand-eye and every rig topology) the runner therefore\nkeeps a view only when its corners reach every edge of the board.\nIn a rig, each camera's labels are turned to agree with the other\ncameras of the view, so a board seen turned is kept. Where the target\nis fixed through the views (hand-eye), the board must appear the same\nway up in every image of camera 0 (`cols` across and `rows` down);\na board seen turned by 90° is dropped, and one seen upside down, or a\nsquare board seen turned by 90°, cannot be told apart. Use a ChArUco\nor PuzzleBoard target to calibrate a shared frame from partial views.",
           "properties": {
             "cols": {
@@ -3123,10 +3168,6 @@
             "kind": {
               "const": "chessboard",
               "type": "string"
-            },
-            "measure_blur": {
-              "description": "Measure the blur at each corner: the covariance `Σ` (px², image\naxes, including the pixel aperture) of the Gaussian kernel that\nbest blurs the printed pattern around the corner into the image,\nwith the covariance of that estimate, carried into each\nobservation. A corner the estimate declines has none. It costs a\nfew milliseconds per corner, single-threaded (a 476-corner board\nadds about 1–2 s per image), hence the default `false`. Corner\npositions are the same with or without it.",
-              "type": "boolean"
             },
             "rows": {
               "description": "Number of interior corners down the board (the image's rows\naxis when the board is seen as declared).",
@@ -3149,6 +3190,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "ChArUco board. Marker IDs and dictionary live here so detection\nis fully deterministic from the manifest.",
           "properties": {
             "cols": {
@@ -3193,6 +3235,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Puzzleboard target: a self-identifying chessboard. The layout name\ncarries the board's dimensions, so the manifest fully determines\ndetection.",
           "properties": {
             "cell_size_m": {
@@ -3207,10 +3250,6 @@
             "layout": {
               "description": "Board dimensions as `puzzle_<rows>x<cols>` (e.g.\n`\"puzzle_12x12\"`; the `puzzle_` prefix is optional).",
               "type": "string"
-            },
-            "measure_blur": {
-              "description": "Measure the blur at each corner: the covariance `Σ` (px², image\naxes, including the pixel aperture) of the Gaussian kernel that\nbest blurs the printed pattern around the corner into the image,\nwith the covariance of that estimate, carried into each\nobservation. A corner the estimate declines has none. It costs a\nfew milliseconds per corner, single-threaded (a 476-corner board\nadds about 1–2 s per image), hence the default `false`. Corner\npositions are the same with or without it.",
-              "type": "boolean"
             }
           },
           "required": [
@@ -3221,12 +3260,9 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "Ring-grid target (the `ringgrid` crate): ring markers on a hexagonal\nor rectangular lattice, either coded (self-identifying) or plain with\na triad of origin dots. Its geometry mirrors the `ringgrid` target\nlayout, so the manifest fully determines detection.",
           "properties": {
-            "center_method": {
-              "$ref": "#/$defs/RinggridCenterSpec",
-              "description": "How each marker's centre is estimated. Omitted keeps the\nellipse-based centre; `\"photometric\"` fits the blurred marker\npattern instead, for blurred or low-contrast images."
-            },
             "coding": {
               "$ref": "#/$defs/RinggridCodingSpec",
               "description": "How the markers are told apart. Omitted keeps `\"coded\"`."
@@ -3260,14 +3296,6 @@
               "description": "Width of each ring band in metres. Coded markers need it, greater\nthan zero; plain markers ignore it, so it may be left out for\nthem.",
               "format": "double",
               "type": "number"
-            },
-            "min_confidence": {
-              "description": "Floor on the detector's per-marker confidence, in `[0, 1]`.\nOmitted keeps the detector's floor of 0.03. The confidence is a\nproduct of factors in `[0, 1]`, one of them the edge sharpness\n`1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose\nouter edge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px).",
-              "format": "double",
-              "type": [
-                "number",
-                "null"
-              ]
             },
             "pitch_m": {
               "description": "Center-to-center spacing between adjacent markers in metres. On a\nrectangular lattice it is both the row and the column step.",

@@ -1,16 +1,17 @@
 /** The Dataset form's layout: the manifest's fields split over a few tabs
- * (cameras, target, poses, laser, detector), each laid out as dense property
- * rows with side labels and descriptions behind hints. The workflow choice is
- * a header above the tabs, not a tab. Every group is ordered explicitly: the
- * back end's schema arrives with its properties sorted by name. */
+ * (cameras, target, poses, laser), each laid out as dense property rows with
+ * side labels and descriptions behind hints. The workflow choice is a header
+ * above the tabs, not a tab. The detector settings are not edited here: they
+ * are the Detect screen's, where they can be tried on an image. Every group
+ * is ordered explicitly: the back end's schema arrives with its properties
+ * sorted by name. */
 import type { FieldUi, UiSchema } from "@vitavision/forms";
-import type { DetectorDefaults, ProblemKind } from "../../api/generated/types";
+import type { ProblemKind } from "../../api/generated/types";
 import { exportKindLabel } from "../../store/exportKind";
 import { usesLaser, usesPairing, usesPoses, type DraftMessage } from "./datasetModel";
-import { detectorFields, detectorGroups } from "./detectorUi";
 import { targetFields, targetGroups } from "./targetUi";
 
-export type DatasetTab = "cameras" | "target" | "poses" | "laser" | "detector";
+export type DatasetTab = "cameras" | "target" | "poses" | "laser";
 
 /** The tabs a workflow uses, in order: poses only for robot workflows, laser
  * only for laser ones. */
@@ -20,7 +21,6 @@ export function datasetTabs(topology: ProblemKind): DatasetTab[] {
     "target",
     ...(usesPoses(topology) ? (["poses"] as const) : []),
     ...(usesLaser(topology) ? (["laser"] as const) : []),
-    "detector",
   ];
 }
 
@@ -29,11 +29,12 @@ export const TAB_LABELS: Record<DatasetTab, string> = {
   target: "Target",
   poses: "Poses",
   laser: "Laser",
-  detector: "Detector",
 };
 
 /** The tab each top-level field of the manifest is shown on (`workflow`: the
- * header's choice; `null`: bookkeeping, never shown). */
+ * header's choice; `null`: bookkeeping, never shown). `detector` is edited on
+ * the Detect screen; the Target tab counts its problems and lists them under
+ * the target, with the way there. */
 const OWNER: Record<string, DatasetTab | "workflow" | null> = {
   topology: "workflow",
   cameras: "cameras",
@@ -44,7 +45,7 @@ const OWNER: Record<string, DatasetTab | "workflow" | null> = {
   pose_convention: "poses",
   laser: "laser",
   upstream_calibration: "laser",
-  detector: "detector",
+  detector: "target",
   version: null,
   _unresolved: null,
 };
@@ -114,12 +115,10 @@ export function datasetUi(
   cameras: number,
   tab: DatasetTab,
   targetKind = "chessboard",
-  strategy: "chess" | "radon" = "chess",
-  defaults: DetectorDefaults | null = null,
 ): UiSchema {
   const fields = {
     ...hidden([
-      ...Object.keys(OWNER).filter((k) => OWNER[k] !== tab),
+      ...Object.keys(OWNER).filter((k) => OWNER[k] !== tab || k === "detector"),
       ...unused(topology, cameras),
     ]),
   };
@@ -227,12 +226,6 @@ export function datasetUi(
           },
           "laser.scan_axis": { enumLabels: { cols: "Columns", rows: "Rows" } },
         },
-      };
-    case "detector":
-      return {
-        ...base,
-        groups: detectorGroups(targetKind),
-        fields: { ...fields, ...detectorFields(targetKind, strategy, defaults) },
       };
   }
 }

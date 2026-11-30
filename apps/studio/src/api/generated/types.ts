@@ -416,6 +416,11 @@ export type ImageNoiseSpec =
  */
 export type CornerStrategySpec = "chess" | "radon";
 /**
+ * The ring-grid centre estimator: the manifest's own copy of the detector's
+ * centre method, which has the same JSON spelling.
+ */
+export type RinggridCenterSpec = "ellipse" | "photometric";
+/**
  * Laser scan direction.
  */
 export type LaserScanAxis = "cols" | "rows";
@@ -464,7 +469,12 @@ export type PosePairing =
  */
 export type RobotPoseFormat = "csv" | "json" | "jsonl" | "rowmajor4x4" | "counted4x4";
 /**
- * Calibration-target metadata. Tagged on `kind`.
+ * Calibration-target metadata: the board's geometry, tagged on `kind`.
+ * How its features are detected is [`DetectorSpec`].
+ *
+ * An unknown key is an error; a detection setting written here
+ * (`center_method`, `min_confidence`, `measure_blur`) is one, with a
+ * message naming its place under `detector`.
  */
 export type TargetSpec =
   | {
@@ -474,17 +484,6 @@ export type TargetSpec =
        */
       cols: number;
       kind: "chessboard";
-      /**
-       * Measure the blur at each corner: the covariance `Σ` (px², image
-       * axes, including the pixel aperture) of the Gaussian kernel that
-       * best blurs the printed pattern around the corner into the image,
-       * with the covariance of that estimate, carried into each
-       * observation. A corner the estimate declines has none. It costs a
-       * few milliseconds per corner, single-threaded (a 476-corner board
-       * adds about 1–2 s per image), hence the default `false`. Corner
-       * positions are the same with or without it.
-       */
-      measure_blur?: boolean;
       /**
        * Number of interior corners down the board (the image's rows
        * axis when the board is seen as declared).
@@ -531,25 +530,8 @@ export type TargetSpec =
        * `"puzzle_12x12"`; the `puzzle_` prefix is optional).
        */
       layout: string;
-      /**
-       * Measure the blur at each corner: the covariance `Σ` (px², image
-       * axes, including the pixel aperture) of the Gaussian kernel that
-       * best blurs the printed pattern around the corner into the image,
-       * with the covariance of that estimate, carried into each
-       * observation. A corner the estimate declines has none. It costs a
-       * few milliseconds per corner, single-threaded (a 476-corner board
-       * adds about 1–2 s per image), hence the default `false`. Corner
-       * positions are the same with or without it.
-       */
-      measure_blur?: boolean;
     }
   | {
-      /**
-       * How each marker's centre is estimated. Omitted keeps the
-       * ellipse-based centre; `"photometric"` fits the blurred marker
-       * pattern instead, for blurred or low-contrast images.
-       */
-      center_method?: RinggridCenterSpec;
       /**
        * How the markers are told apart. Omitted keeps `"coded"`.
        */
@@ -580,14 +562,6 @@ export type TargetSpec =
        */
       marker_ring_width_m?: number;
       /**
-       * Floor on the detector's per-marker confidence, in `[0, 1]`.
-       * Omitted keeps the detector's floor of 0.03. The confidence is a
-       * product of factors in `[0, 1]`, one of them the edge sharpness
-       * `1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose
-       * outer edge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px).
-       */
-      min_confidence?: number | null;
-      /**
        * Center-to-center spacing between adjacent markers in metres. On a
        * rectangular lattice it is both the row and the column step.
        */
@@ -597,11 +571,6 @@ export type TargetSpec =
        */
       rows: number;
     };
-/**
- * The ring-grid centre estimator: the manifest's own copy of the detector's
- * centre method, which has the same JSON spelling.
- */
-export type RinggridCenterSpec = "ellipse" | "photometric";
 /**
  * How ring-grid markers are told apart: the manifest's own copy of the
  * detector's coding, which has the same JSON spelling.
@@ -1953,7 +1922,9 @@ export interface StudioApiTypes {
   RingDetail?: RingDetail;
   RinggridCenterSpec?: RinggridCenterSpec;
   RinggridCodingSpec?: RinggridCodingSpec;
+  RinggridDefaults?: RinggridDefaults;
   RinggridDetail?: RinggridDetail;
+  RinggridDetectorSpec?: RinggridDetectorSpec;
   RinggridLatticeSpec?: RinggridLatticeSpec;
   RobotPoseConfig?: RobotPoseConfig;
   RobotPoseFormat?: RobotPoseFormat;
@@ -3189,12 +3160,20 @@ export interface CameraSource {
   roi_xywh?: [number, number, number, number] | null;
 }
 /**
- * Target-detector overrides. These options affect feature detection
- * only; they are hashed into the detection-cache key by the runner.
+ * Target-detector settings: how the target's features are found, where
+ * [`TargetSpec`] is what the target is. These options affect feature
+ * detection only; the runner hashes the detector they make into the
+ * detection-cache key, so a setting keeps its cached detections wherever
+ * the manifest spells it.
+ *
+ * A setting for another target family than the manifest's is an error when
+ * it would change anything (an all-default group is accepted for any
+ * target).
  *
  * The manifest declares its own detector types (this one,
  * [`ChessCornersDetectorSpec`], [`CornerStrategySpec`],
- * [`CornerCovarianceSpec`], [`ImageNoiseSpec`]) instead of reusing the
+ * [`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`],
+ * [`RinggridCenterSpec`]) instead of reusing the
  * detector crate's: the manifest crate and the detector crate do not depend
  * on each other, so a manifest is read and validated without the detectors.
  * The runner maps each to its detector counterpart, which has the same JSON
@@ -3207,6 +3186,22 @@ export interface DetectorSpec {
    */
   chess_corners?: ChessCornersDetectorSpec | null;
   /**
+   * Measure the blur at each corner, for the `chessboard` and
+   * `puzzleboard` targets: the covariance `Σ` (px², image axes,
+   * including the pixel aperture) of the Gaussian kernel that best blurs
+   * the printed pattern around the corner into the image, with the
+   * covariance of that estimate, carried into each observation. A corner
+   * the estimate declines has none. Corner positions are the same with or
+   * without it.
+   *
+   * `None` (the default) is off: the measurement costs a few
+   * milliseconds per corner, single-threaded (a 476-corner board adds
+   * about 1–2 s per image), and a calibration does not need it. `true`
+   * for another target is an error: the ChArUco and ring-grid detectors
+   * do not measure blur.
+   */
+  measure_blur?: boolean | null;
+  /**
    * Minimum detected features for a view (or a camera's slot in a rig
    * view) to be kept, in every topology. `None` keeps the runner default
    * (4, the homography minimum). Raise it for detectors whose sparse
@@ -3216,6 +3211,11 @@ export interface DetectorSpec {
    * runner already keeps only views that span the whole board.
    */
   min_features_per_view?: number | null;
+  /**
+   * Ring-grid detector options, for the `ringgrid` target. `None` keeps
+   * the detector's defaults.
+   */
+  ringgrid?: RinggridDetectorSpec | null;
 }
 /**
  * ChESS corner extractor overrides. The manifest's copy of the detector's
@@ -3283,6 +3283,27 @@ export interface CornerCovarianceSpec {
    * is unreliable on JPEG or demosaiced images; give `stated` for those.
    */
   image_noise?: ImageNoiseSpec & string;
+}
+/**
+ * Ring-grid detector overrides (see [`DetectorSpec::ringgrid`]).
+ */
+export interface RinggridDetectorSpec {
+  /**
+   * How each marker's centre is estimated. `None` keeps `"ellipse"`, the
+   * projective centre of the fitted ellipses: fast, and accurate on sharp
+   * images. `"photometric"` fits the blurred marker pattern instead, for
+   * blurred or low-contrast images, at about 2.5x the detection time.
+   */
+  center_method?: RinggridCenterSpec | null;
+  /**
+   * Floor on the detector's per-marker confidence, dimensionless in
+   * `[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only
+   * markers too weak to fit. The confidence is a product of factors in
+   * `[0, 1]`, one of them the edge sharpness `1 / (1 + (w / 3 px)²)`, so a
+   * floor `c` keeps only markers whose outer edge width `w` is at most
+   * `3 · √(1/c − 1)` px (0.17: 6.6 px).
+   */
+  min_confidence?: number | null;
 }
 /**
  * Laser-line extraction parameters. Consumed by the
@@ -4656,6 +4677,11 @@ export interface DetectorDefaults {
    */
   chess: CornerDefaults;
   /**
+   * `measure_blur`, for a `chessboard` or `puzzleboard` target: off, as
+   * the detectors start.
+   */
+  measure_blur: boolean;
+  /**
    * The fewest detected features a view (or a camera's slot in a rig
    * view) keeps: the runner's floor, the homography minimum. A manifest
    * value below it is raised to it.
@@ -4665,6 +4691,25 @@ export interface DetectorDefaults {
    * The corner stage under the Radon strategy.
    */
   radon: CornerDefaults;
+  /**
+   * The ring-grid detector (`detector.ringgrid`), for a `ringgrid`
+   * target.
+   */
+  ringgrid: RinggridDefaults;
+}
+/**
+ * The ring-grid detector's defaults (`detector.ringgrid`).
+ */
+export interface RinggridDefaults {
+  /**
+   * `ringgrid.center_method`: how a marker's centre is estimated.
+   */
+  center_method: RinggridCenterSpec;
+  /**
+   * `ringgrid.min_confidence`: the detector's floor on a marker's
+   * confidence, dimensionless in `[0, 1]`.
+   */
+  min_confidence: number;
 }
 /**
  * The dataset manifest form: the schema of `DatasetSpec` (its ChArUco

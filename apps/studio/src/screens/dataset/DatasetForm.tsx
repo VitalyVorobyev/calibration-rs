@@ -2,13 +2,8 @@ import type { JsonSchema, RenderField } from "@vitavision/forms";
 import { SchemaValueForm } from "@vitavision/forms";
 import { Tabs } from "@vitavision/ui";
 import { useCallback, useMemo, useState } from "react";
-import type {
-  DatasetSpec,
-  DetectorDefaults,
-  ProjectViews,
-} from "../../api/generated/types";
+import type { DatasetSpec, ProjectViews } from "../../api/generated/types";
 import { CamerasEditor } from "./CamerasEditor";
-import { cornerStrategy } from "./detectorUi";
 import { formMessages, usesLaser, type DraftMessage } from "./datasetModel";
 import {
   datasetTabs,
@@ -18,10 +13,13 @@ import {
   workflowUi,
   type DatasetTab,
 } from "./datasetUi";
+import { DetectorLink } from "./DetectorLink";
 
 /** The manifest's description: the workflow as a header row, then the
  * library's schema over a few tabs (cameras and pairing, target, robot
- * poses, laser, detector), each a dense list of property rows. Every changed
+ * poses, laser), each a dense list of property rows. The target's tab ends
+ * with the way to the detector settings (the Detect screen's) and the
+ * library's problems with them. Every changed
  * field is marked against the saved manifest with its reset (a rule and a
  * button in a slot kept for every row, so an edit moves nothing), the library's
  * messages sit under the fields they are about, and a tab that holds a
@@ -29,7 +27,6 @@ import {
  * the schema's own control for a list of structures is a JSON box. */
 export function DatasetForm({
   schema,
-  detectorDefaults,
   manifest,
   baseline,
   onChange,
@@ -39,8 +36,6 @@ export function DatasetForm({
   disabled,
 }: {
   schema: JsonSchema;
-  /** The library's detector defaults, shown in place of the options left unset. */
-  detectorDefaults: DetectorDefaults | null;
   manifest: DatasetSpec;
   baseline: DatasetSpec | null;
   onChange: (next: DatasetSpec) => void;
@@ -53,29 +48,18 @@ export function DatasetForm({
   const tabs = useMemo(() => datasetTabs(manifest.topology), [manifest.topology]);
   // A workflow that leaves the chosen tab out falls back to the first.
   const tab = tabs.includes(chosen) ? chosen : "cameras";
-  const strategy = cornerStrategy(manifest.detector);
   const ui = useMemo(
     () =>
-      datasetUi(
-        manifest.topology,
-        manifest.cameras.length,
-        tab,
-        manifest.target.kind,
-        strategy,
-        detectorDefaults,
-      ),
-    [
-      manifest.topology,
-      manifest.cameras.length,
-      tab,
-      manifest.target.kind,
-      strategy,
-      detectorDefaults,
-    ],
+      datasetUi(manifest.topology, manifest.cameras.length, tab, manifest.target.kind),
+    [manifest.topology, manifest.cameras.length, tab, manifest.target.kind],
   );
   const header = useMemo(() => workflowUi(), []);
   const fieldMessages = useMemo(() => formMessages(messages), [messages]);
   const problems = useMemo(() => tabProblems(messages), [messages]);
+  const detectorMessages = useMemo(
+    () => messages.filter((m) => m.path?.split(".")[0] === "detector"),
+    [messages],
+  );
   const laser = usesLaser(manifest.topology);
 
   const renderField = useCallback<RenderField>(
@@ -134,6 +118,7 @@ export function DatasetForm({
         className="min-h-0 flex-1 overflow-y-auto p-3"
       >
         <SchemaValueForm {...common} ui={ui} renderField={renderField} />
+        {tab === "target" && <DetectorLink messages={detectorMessages} />}
       </div>
     </div>
   );
