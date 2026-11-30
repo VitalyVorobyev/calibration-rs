@@ -36,38 +36,40 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # (package, test target or "lib", test-name filters, seconds). Each gate runs
 # that target's ignored tests, narrowed by the filters when there are any.
-# The seconds are release times on a laptop with all gates at once: they
-# balance the CI shards (`--shard`), and the pool starts the longest first so
-# they do not start last. Give a new gate its measured time.
+# The seconds are the gate's time on a 4-core CI runner (from the shards'
+# logs, scaled for the other gates sharing the shard): they balance the CI
+# shards (`--shard`), and the pool starts the longest first so they do not
+# start last. Give a new gate its measured time; split a test target whose
+# gates take over ~10 min between filters, so no shard waits on one gate.
 Gate = tuple[str, str, tuple[str, ...], int]
 
 GATES: list[Gate] = [
+    # 200 joint rig laser solves each, on every core.
+    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("pinhole",), 800),
+    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("fisheye",), 800),
     # The compare_runs tests' Monte-Carlo gates, each on every core.
-    ("vision-calibration-pipeline", "compare_runs_gates", ("sweep_over",), 400),
-    ("vision-calibration-pipeline", "compare_runs_gates", ("rig_pose",), 370),
+    ("vision-calibration-pipeline", "compare_runs_gates", ("sweep_over",), 380),
+    ("vision-calibration-pipeline", "compare_runs_gates", ("rig_pose",), 300),
     (
         "vision-calibration-pipeline",
         "compare_runs_gates",
         ("independent_captures", "nested_runs"),
-        80,
+        280,
     ),
-    # 400 joint rig laser solves, on up to 8 threads.
-    ("vision-calibration-bench", "rig_handeye_laserline_sigma", (), 510),
-    ("vision-calibration", "rig_extrinsics_scheimpflug", (), 340),
-    ("vision-calibration", "second_order_error", (), 250),
-    # 36 captures on their own threads: 230 s on 12 cores.
+    ("vision-calibration", "rig_extrinsics_scheimpflug", (), 360),
+    # 36 captures on their own threads.
     (
         "vision-calibration-pipeline",
         "lib",
         ("analysis::residual_map::tests::residual_map_sweep_over_captures",),
-        230,
+        330,
     ),
+    ("vision-calibration", "rig_laser_uncertainty", (), 320),
+    ("vision-calibration-optim", "robot_pose_priors", ("estimated_robot_sigma",), 310),
     ("vision-calibration-optim", "uncertainty", (), 200),
-    ("vision-calibration", "handeye_frame_uncertainty", (), 190),
-    ("vision-calibration", "bundle_adjust_uncertainty", (), 175),
-    ("vision-calibration-optim", "feature_covariance", (), 175),
-    ("vision-calibration", "rig_laser_uncertainty", (), 170),
-    ("vision-calibration-optim", "rig_laser_problem", (), 160),
+    ("vision-calibration-optim", "feature_covariance", (), 160),
+    ("vision-calibration", "triangulation_uncertainty", (), 160),
+    ("vision-calibration", "second_order_error", (), 150),
     (
         "vision-calibration-pipeline",
         "lib",
@@ -75,24 +77,25 @@ GATES: list[Gate] = [
             "analysis::residual_map::tests::residual_map_standard_error",
             "analysis::residual_map::tests::residual_map_finds_no_field",
         ),
-        145,
+        110,
     ),
-    ("vision-calibration", "metrology_uncertainty", (), 105),
-    ("vision-calibration", "pose_uncertainty", (), 95),
-    ("vision-calibration", "dense_cloud_uncertainty", (), 65),
-    ("vision-calibration-pipeline", "residual_map_end_to_end", (), 55),
-    ("vision-calibration", "triangulation_uncertainty", (), 60),
-    ("vision-calibration", "stereo_uncertainty", (), 55),
-    ("vision-calibration-optim", "robot_pose_priors", ("estimated_robot_sigma",), 50),
-    ("vision-calibration-bench", "split_half_honesty", (), 50),
-    ("vision-calibration", "compose_pipeline", (), 40),
-    ("vision-calibration-pipeline", "lib", ("dataset_runner::seed",), 35),
-    ("vision-calibration-pipeline", "lib", ("analysis::next_view",), 40),
-    ("vision-calibration", "quality_tilt_conditioning", (), 20),
-    ("vision-mvg", "triangulation_cov", (), 20),
-    ("vision-calibration", "custom_residual", (), 15),
+    ("vision-calibration", "handeye_frame_uncertainty", (), 95),
+    ("vision-calibration-optim", "rig_laser_problem", (), 90),
+    ("vision-calibration", "pose_uncertainty", (), 70),
+    ("vision-calibration", "bundle_adjust_uncertainty", (), 50),
+    ("vision-calibration", "compose_pipeline", (), 50),
+    ("vision-calibration", "custom_residual", (), 45),
+    ("vision-calibration", "stereo_uncertainty", (), 40),
+    ("vision-calibration", "quality_tilt_conditioning", (), 40),
+    ("vision-calibration", "dense_cloud_uncertainty", (), 35),
+    ("vision-calibration", "metrology_uncertainty", (), 35),
+    ("vision-calibration-bench", "split_half_honesty", (), 30),
+    ("vision-calibration-pipeline", "lib", ("analysis::next_view",), 30),
+    ("vision-mvg", "triangulation_cov", (), 25),
+    ("vision-calibration-pipeline", "lib", ("dataset_runner::seed",), 25),
+    ("vision-calibration-pipeline", "residual_map_end_to_end", (), 10),
     ("vision-calibration-pipeline", "lib", ("analysis::cross_validation",), 10),
-    ("vision-calibration-pipeline", "lib", ("analysis::focus",), 4),
+    ("vision-calibration-pipeline", "lib", ("analysis::focus",), 5),
 ]
 
 

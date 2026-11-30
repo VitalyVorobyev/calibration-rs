@@ -61,8 +61,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cargo test --workspace --all-features
 
+      # On Windows, the toolchain's lld links the ~80 test binaries several
+      # times faster than the MSVC linker.
       - name: Cargo test (libraries, binaries, integration tests)
         if: matrix.os != 'ubuntu-latest'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
         run: >-
           cargo test --workspace --all-features
           --exclude vision-calibration-bench --lib --bins --tests
@@ -280,9 +284,9 @@ jobs:
   # debug test run and run here in release. `scripts/uncertainty_gates.py`
   # lists them, builds their binaries once and runs them in parallel.
   #
-  # Together they take well over an hour on one 4-core runner, so they are
-  # split into shards of about equal time, each on a runner of its own: a
-  # shard takes about 15 min, its release build included. Raise the shard
+  # Together they take about 1.5 h on one 4-core runner, so they are split
+  # into shards of about equal time, each on a runner of its own: a shard
+  # takes 10-14 min of gates after a 4 min release build. Raise the shard
   # count with the gates' time (`--shard` balances by the script's seconds).
   #
   # They run only when a change can move them: the library crates (not the
