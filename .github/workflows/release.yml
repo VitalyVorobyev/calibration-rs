@@ -18,6 +18,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The app's installers carry the app workspace's version, which every
+      # release bumps with the library's (docs/RELEASE-RUNBOOK.md §1.1).
+      # Refuse the tag before anything is published if they differ.
+      - name: The app's version is the tag's
+        run: |
+          app=$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/studio/Cargo.toml | head -n 1)
+          if [ "$app" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::apps/studio/Cargo.toml has version '$app', the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -141,6 +152,19 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
         with:
+          body: |
+            Calibration Studio, the desktop app, is attached below for macOS (Apple Silicon), Windows and Linux, with the server for Linux; the installers are unsigned. How to install them: https://github.com/${{ github.repository }}#calibration-studio
           generate_release_notes: true
           # A tag with a pre-release part (`v1.0.0-rc.2`) is a GitHub pre-release.
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  # The desktop installers and the server, attached to the release the job
+  # above created.
+  app-installers:
+    name: Calibration Studio installers
+    needs: publish-crates
+    permissions:
+      contents: write
+    uses: ./.github/workflows/app-bundle.yml
+    with:
+      tag: ${{ github.ref_name }}

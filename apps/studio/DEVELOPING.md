@@ -393,7 +393,8 @@ calibration-studio-server token [--rotate] [--state-dir DIR]
   and cargo-zigbuild). `--no-default-features --features embed-dist` leaves
   the Quick Start samples (and their network access) out;
   `server_info.samples` then says so. The bundle workflow builds both Linux
-  targets as artifacts.
+  targets and attaches them to each release as
+  `calibration-studio-server-<version>-linux-<arch>.tar.gz`.
 
 ## Testing
 

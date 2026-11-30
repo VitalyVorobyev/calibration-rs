@@ -10,8 +10,8 @@ spread across several; through the `1.0.0-rc.*` series there are none.
 
 ### 1.1 Bump the version sources (one commit)
 
-All four move together — a missed one ships a mismatched PyPI wheel or breaks
-the private examples:
+All five move together — a missed one ships a mismatched PyPI wheel, breaks
+the private examples or stops the release at its first gate:
 
 1. `Cargo.toml`: `[workspace.package] version`.
 2. `Cargo.toml`: every `version = "…"` pin in `[workspace.dependencies]` that
@@ -24,6 +24,9 @@ the private examples:
    `version` and every path-dep `version = "…"` pin in it. The crate is
    outside the workspace and CI, so a stale pin breaks only the private
    examples.
+5. `apps/studio/Cargo.toml`: `[workspace.package] version`, Calibration
+   Studio's, which its installers carry. `release.yml` refuses a tag it does
+   not match.
 
 Also move the install snippets. Through the rc series they carry the full
 version: `vision-calibration = "1.0.0-rc.N"`, `pip install --pre
@@ -46,10 +49,8 @@ cargo build --workspace
 cargo build --manifest-path apps/studio/Cargo.toml --workspace   # committed app Cargo.lock
 ```
 
-The app has its own product version (`apps/studio/src-tauri/Cargo.toml`); leave it
-alone in a library release. Its `vision-calibration` path deps (in
-`crates/studio-core`) carry no `version` constraint; if one is ever added,
-bump it in step 2 too.
+The app's `vision-calibration` path deps (in `crates/studio-core`) carry no
+`version` constraint; if one is ever added, bump it in step 2 too.
 
 ### 1.2 Update the CHANGELOG
 
@@ -137,7 +138,7 @@ Workflows fired by the tag push:
 |---|---|
 | `release.yml` | fmt / clippy / test gates, then publishes the §2 crates to crates.io in order, then a GitHub release with generated notes (a pre-release for a tag with a pre-release part, such as `-rc.N`) |
 | `release-pypi.yml` | tag/version check, Python runtime tests, wheels (Linux, macOS, Windows; abi3-py310) and sdist, then PyPI upload |
-| `app-bundle.yml` | unsigned macOS (`.app`/`.dmg`) and Linux (AppImage/`.deb`) desktop bundles, and `calibration-studio-server` for x86_64 and aarch64 Linux, as workflow-run artifacts only (not attached to the release) |
+| `app-bundle.yml` | called by `release.yml` after the GitHub release exists: unsigned Calibration Studio installers for macOS arm64 (`.dmg`), Windows x64 (`.msi`, `-setup.exe`) and Linux x86_64 (`.deb`, `.rpm`, AppImage), and `calibration-studio-server` for x86_64 and aarch64 Linux, attached to the release with a `SHA256SUMS.txt`; by hand, the files stay on the run unless `tag` names an existing release |
 | `publish-docs.yml` | rebuilds and deploys the docs site |
 
 None of them push back to `main`.

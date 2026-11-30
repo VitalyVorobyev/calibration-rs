@@ -644,7 +644,7 @@ dependencies = [
 
 [[package]]
 name = "calibration-studio"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "dunce",
  "serde_json",
@@ -5297,7 +5297,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "studio-core"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "calib-targets",
  "dirs 5.0.1",
@@ -5316,7 +5316,7 @@ dependencies = [
 
 [[package]]
 name = "studio-server"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "axum",
  "base64 0.22.1",

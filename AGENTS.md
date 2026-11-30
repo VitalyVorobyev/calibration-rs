@@ -329,6 +329,9 @@ Calibration Studio, Tauri 2 + React 19 + TypeScript; the developer guide is
   `cargo fmt --all --check`, `cargo clippy --workspace --all-targets
   --all-features -- -D warnings`, `cargo test --workspace`, and `cargo run
   -p studio-core --bin studio-schema -- --check`. `bun run generate:api`
-  regenerates both stages. The bundle workflow (a release tag or by hand)
-  builds the desktop bundles and the server for x86_64 and aarch64 Linux;
-  a release build of the server needs `bun run build` first.
+  regenerates both stages. The bundle workflow (`app-bundle.yml`, called by
+  the release workflow or run by hand) builds the unsigned installers for
+  macOS, Windows and Linux and the server for x86_64 and aarch64 Linux, and
+  attaches them to the release; a release build of the server needs `bun run
+  build` first. The app's version is the library's (`[workspace.package]` in
+  `apps/studio/Cargo.toml`), and a release refuses a tag it does not match.

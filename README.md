@@ -114,13 +114,37 @@ fn main() -> anyhow::Result<()> {
 writes a starting manifest; the validator flags anything it could not determine
 rather than guessing. `vcal run <manifest>` then calibrates it.
 
-## Desktop app
+## Calibration Studio
 
-Calibration Studio (`apps/studio/`) is a Tauri 2 + React desktop application
-that runs calibrations end-to-end and — the part a terminal cannot give you —
-*diagnoses* them: residual overlays on the source images, per-pose and
-per-camera residual panels, a 3D rig viewer, epipolar sanity checks, and dense
-stereo.
+Calibration Studio is the desktop app: it runs calibrations end to end and
+*diagnoses* them, the part a terminal cannot give you. It shows residual
+overlays on the source images, per-pose and per-camera residual panels, a 3D
+rig viewer, epipolar sanity checks and dense stereo. The same app also runs in
+a browser, served by `calibration-studio-server`.
+
+### Install
+
+Every [release](https://github.com/VitalyVorobyev/calibration-rs/releases)
+carries the installers, with a `SHA256SUMS.txt`:
+
+| System | File |
+|---|---|
+| macOS (Apple Silicon) | `calibration-studio-<version>-macos-arm64.dmg` |
+| Windows (x64) | `…-windows-x64.msi`, or `…-windows-x64-setup.exe` (no administrator rights) |
+| Debian, Ubuntu 22.04+ | `…-linux-amd64.deb`: `sudo apt install ./calibration-studio-<version>-linux-amd64.deb` |
+| Fedora, openSUSE | `…-linux-x86_64.rpm` |
+| Other Linux | `…-linux-x86_64.AppImage`: `chmod +x` it and run it |
+| Linux server (browser app) | `calibration-studio-server-<version>-linux-{x86_64,aarch64}.tar.gz` |
+
+The installers are not signed, so each system asks once:
+
+- **macOS** says the app cannot be opened. Open System Settings → Privacy &
+  Security and choose **Open Anyway**, or run
+  `xattr -dr com.apple.quarantine "/Applications/Calibration Studio.app"`.
+- **Windows** SmartScreen says it protected your PC. Choose **More info** →
+  **Run anyway**.
+
+### From a checkout
 
 ```bash
 cd apps/studio

@@ -23,7 +23,11 @@ describe each workspace and the project layout.
 
 ## Running it
 
-The app is built from a local checkout with [bun](https://bun.sh) (never
+Each [release](https://github.com/VitalyVorobyev/calibration-rs/releases)
+carries unsigned installers for macOS (Apple Silicon), Windows and Linux,
+and the server for Linux; the
+[top-level README](../../README.md#calibration-studio) says how to open them
+the first time. From a local checkout, the app is built with [bun](https://bun.sh) (never
 `npm`/`pnpm`/`yarn`); the Tauri CLI is a dev-dependency, so no global install
 is needed.
 
@@ -49,7 +53,7 @@ It reads and writes only under its root folders. On `127.0.0.1` (the
 default) it needs nothing more; on any other address it needs its token,
 printed in the address it shows at start. `--help` lists the options.
 
-Signed installers and in-app detection outside the Calibrate screen are not
-provided.
+Signed installers, an in-app updater and in-app detection outside the
+Calibrate screen are not provided.
 
 Contributing to the app: [DEVELOPING.md](DEVELOPING.md).

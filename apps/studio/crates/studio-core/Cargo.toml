@@ -1,6 +1,6 @@
 [package]
 name = "studio-core"
-version = "0.1.0"
+version.workspace = true
 description = "Calibration Studio's back end: everything the desktop app and the server compute"
 authors = ["Vitaly Vorobyev <vit.vorobiev@gmail.com>"]
 license = "MIT"

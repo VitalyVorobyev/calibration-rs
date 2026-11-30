@@ -1,6 +1,6 @@
 [package]
 name = "studio-server"
-version = "0.1.0"
+version.workspace = true
 description = "calibration-studio-server: Calibration Studio in a browser, served from one binary"
 authors = ["Vitaly Vorobyev <vit.vorobiev@gmail.com>"]
 license = "MIT"
