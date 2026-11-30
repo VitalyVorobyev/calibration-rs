@@ -149,6 +149,9 @@ export function DepthWorkspace() {
       run: named,
       path_a: frameA.abs_path,
       path_b: frameB.abs_path,
+      // A camera that is a tile of a shared frame is matched from its tile.
+      roi_a: frameA.roi ?? null,
+      roi_b: frameB.roi ?? null,
       cam_a: cameraA,
       cam_b: cameraB,
       pose: selectedPose,
@@ -321,7 +324,10 @@ export function DepthWorkspace() {
                 : `${result.metrics.plane_rms.toFixed(2)} px`
             }
           />
-          <Stat label="plane inliers" value={`${result.metrics.plane_inliers}`} />
+          <Stat
+            label="inliers"
+            value={`${(result.metrics.plane_inlier_fraction * 100).toFixed(1)}% of valid`}
+          />
           <Stat label="cloud points" value={`${result.point_count}`} />
           <Stat
             label="baseline"

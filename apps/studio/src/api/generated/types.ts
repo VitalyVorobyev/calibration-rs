@@ -5599,6 +5599,15 @@ export interface DisparityArgs {
   path_a: UserPath;
   path_b: UserPath;
   pose: number;
+  /**
+   * The rectangle of `path_a` that is camera `cam_a`'s image, when the
+   * cameras are tiles of one file; the whole file when absent.
+   */
+  roi_a?: PixelRect | null;
+  /**
+   * The same for `path_b` and camera `cam_b`.
+   */
+  roi_b?: PixelRect | null;
   run: RunRef;
 }
 /**
@@ -5617,6 +5626,27 @@ export interface DisparityParams {
    * Use semi-global aggregation (fills low-texture regions) vs block matching.
    */
   semi_global: boolean;
+}
+/**
+ * Inclusive-exclusive pixel rectangle: `[x, x+w) × [y, y+h)`.
+ */
+export interface PixelRect {
+  /**
+   * Height in pixels.
+   */
+  h: number;
+  /**
+   * Width in pixels.
+   */
+  w: number;
+  /**
+   * Left edge in pixels.
+   */
+  x: number;
+  /**
+   * Top edge in pixels.
+   */
+  y: number;
 }
 /**
  * The quality of a dense match.
@@ -5638,6 +5668,12 @@ export interface DisparityMetrics {
    * Min / max recovered disparity (px).
    */
   disp_min: number;
+  /**
+   * The inliers' share of the valid pixels (`plane_inliers / valid`,
+   * 0–1; 0 with no valid pixel). Low ⇒ the map holds more than the one
+   * surface `plane_rms` describes.
+   */
+  plane_inlier_fraction: number;
   /**
    * Inlier pixel count of that planar fit.
    */
@@ -5954,27 +5990,6 @@ export interface FrameRef {
    * View index in the input dataset.
    */
   view: number;
-}
-/**
- * Inclusive-exclusive pixel rectangle: `[x, x+w) × [y, y+h)`.
- */
-export interface PixelRect {
-  /**
-   * Height in pixels.
-   */
-  h: number;
-  /**
-   * Width in pixels.
-   */
-  w: number;
-  /**
-   * Left edge in pixels.
-   */
-  x: number;
-  /**
-   * Top edge in pixels.
-   */
-  y: number;
 }
 /**
  * The covariance of a result's estimated parameters.

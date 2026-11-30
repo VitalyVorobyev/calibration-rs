@@ -3636,6 +3636,30 @@
           "minimum": 0,
           "type": "integer"
         },
+        "roi_a": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PixelRect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The rectangle of `path_a` that is camera `cam_a`'s image, when the\ncameras are tiles of one file; the whole file when absent."
+        },
+        "roi_b": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PixelRect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The same for `path_b` and camera `cam_b`."
+        },
         "run": {
           "$ref": "#/definitions/RunRef"
         }
@@ -3674,6 +3698,11 @@
           "format": "float",
           "type": "number"
         },
+        "plane_inlier_fraction": {
+          "description": "The inliers' share of the valid pixels (`plane_inliers / valid`,\n0–1; 0 with no valid pixel). Low ⇒ the map holds more than the one\nsurface `plane_rms` describes.",
+          "format": "double",
+          "type": "number"
+        },
         "plane_inliers": {
           "description": "Inlier pixel count of that planar fit.",
           "format": "uint",
@@ -3698,6 +3727,7 @@
         "disp_min",
         "disp_max",
         "plane_inliers",
+        "plane_inlier_fraction",
         "baseline_m",
         "semi_global"
       ],
