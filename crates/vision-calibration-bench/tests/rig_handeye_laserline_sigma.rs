@@ -224,16 +224,22 @@ fn components(truth: &ModelParams, export: &RigHandeyeLaserlineExport) -> Vec<Co
 
 /// The components of `trials` noise redraws of `camera`'s scene, solved in
 /// parallel; one list per trial, in trial order.
+///
+/// The trials keep every core busy, so each solves on a one-thread rayon
+/// pool: the solver's own parallel loops would only add idle spinning and
+/// oversubscription. A solve's result does not depend on its pool.
 fn monte_carlo(camera: CameraKind, trials: u64) -> Vec<Vec<Component>> {
     let spec = spec(camera);
     let next = AtomicU64::new(0);
     let results: Mutex<Vec<(u64, Vec<Component>)>> = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
-        .min(8);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
+                let pool = rayon::ThreadPoolBuilder::new()
+                    .num_threads(1)
+                    .build()
+                    .expect("a one-thread pool");
                 loop {
                     let trial = next.fetch_add(1, Ordering::Relaxed);
                     if trial >= trials {
@@ -246,7 +252,7 @@ fn monte_carlo(camera: CameraKind, trials: u64) -> Vec<Vec<Component>> {
                     let mut session = CalibrationSession::<RigHandeyeLaserlineProblem>::new();
                     session.set_config(config).unwrap();
                     session.set_input(input).unwrap();
-                    run_calibration(&mut session).unwrap();
+                    pool.install(|| run_calibration(&mut session)).unwrap();
                     let export = session.export().unwrap();
                     let c = components(&scene.truth, &export);
                     results.lock().unwrap().push((trial, c));
