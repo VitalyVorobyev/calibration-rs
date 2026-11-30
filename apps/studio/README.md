@@ -3,7 +3,7 @@
 The desktop app of `calibration-rs`: run calibrations end-to-end and diagnose
 the results without leaving a GUI. It calls the same solvers as the
 `vision-calibration` crate. For a hands-on tour, see the
-[app chapters of the book](https://vitalyvorobyev.github.io/calibration-rs/app.html).
+[app chapters of the book](https://vitalyvorobyev.github.io/calibration-rs/book/app.html).
 
 ## What it does
 
@@ -18,7 +18,7 @@ run shown and the selected pose and camera. A **project** folder
 keeps a dataset, its settings and every run calibrated from it (the library's
 projects, which `vcal` and Python read and write too), so the work can be
 closed and reopened. The
-[app chapters of the book](https://vitalyvorobyev.github.io/calibration-rs/app.html)
+[app chapters of the book](https://vitalyvorobyev.github.io/calibration-rs/book/app.html)
 describe each workspace and the project layout.
 
 ## Running it

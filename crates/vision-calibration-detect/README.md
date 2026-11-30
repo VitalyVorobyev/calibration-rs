@@ -22,5 +22,5 @@ The dataset runner in `vision-calibration-pipeline` picks the detector from a
 dataset manifest and runs it through the cache; call a detector or the cache
 directly only for custom workflows. What each detector returns, the cache key
 and the per-detector options are in the book's
-[Calibration Targets and Detection](https://vitalyvorobyev.github.io/calibration-rs/detection.html)
+[Calibration Targets and Detection](https://vitalyvorobyev.github.io/calibration-rs/book/detection.html)
 chapter.

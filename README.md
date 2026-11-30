@@ -74,7 +74,7 @@ rather than broad top-level imports: `session::CalibrationSession`,
 ## Quick start
 
 The book's
-[Getting Started](https://vitalyvorobyev.github.io/calibration-rs/getting_started.html)
+[Getting Started](https://vitalyvorobyev.github.io/calibration-rs/book/getting_started.html)
 calibrates a camera on synthetic data in Rust and in Python, then from a
 folder of images. The Python package's
 [README](crates/vision-calibration-py/README.md) shows its API. Every workflow
@@ -113,9 +113,9 @@ fn main() -> anyhow::Result<()> {
 `vcal init <folder>` (the `vision-calibration-cli` crate) sniffs a folder and
 writes a starting manifest; the validator flags anything it could not determine
 rather than guessing. `vcal run <manifest>` then calibrates it.
-[Writing a Dataset Manifest](https://vitalyvorobyev.github.io/calibration-rs/manifest_tutorial.html)
+[Writing a Dataset Manifest](https://vitalyvorobyev.github.io/calibration-rs/book/manifest_tutorial.html)
 walks through it for one camera, a stereo pair and a robot arm, and the
-[field reference](https://vitalyvorobyev.github.io/calibration-rs/manifest_reference.html)
+[field reference](https://vitalyvorobyev.github.io/calibration-rs/book/manifest_reference.html)
 lists every field.
 
 ## Calibration Studio
@@ -185,7 +185,7 @@ real-image ones need the optional extras
 
 ## Documentation
 
-- **[The book](https://vitalyvorobyev.github.io/calibration-rs/)** — the one
+- **[The book](https://vitalyvorobyev.github.io/calibration-rs/book/)** — the one
   user guide: getting started in Rust and Python, a chapter per workflow,
   target detection and the dataset manifest, parameter uncertainty, multiple-view
   geometry, the desktop app, and the camera model and solver theory. Start here.
@@ -198,7 +198,7 @@ The `vision-calibration` facade re-exports the crates.io packages
 `vision-calibration-core`, `-linear`, `-optim`, `-pipeline`, `-dataset`,
 `-detect`, `vision-geometry` and `vision-mvg`; the Python bindings ship to
 PyPI. The book's
-[architecture chapter](https://vitalyvorobyev.github.io/calibration-rs/architecture.html)
+[architecture chapter](https://vitalyvorobyev.github.io/calibration-rs/book/architecture.html)
 shows how they layer.
 
 The compatibility promise covers the `vision_calibration` facade crate and the

@@ -44,3 +44,6 @@ docs/internal/
 # codegraph daemon runtime state (machine-local)
 .codegraph/daemon.pid
 .codegraph/codegraph.lock
+
+# The assembled GitHub Pages site (scripts/assemble_site.sh).
+/_site/

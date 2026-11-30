@@ -52,7 +52,7 @@ fn main() -> anyhow::Result<()> {
 
 The crate documentation opens with a calibration on synthetic data (the
 `synthetic` feature), and the book's
-[Getting Started](https://vitalyvorobyev.github.io/calibration-rs/getting_started.html)
+[Getting Started](https://vitalyvorobyev.github.io/calibration-rs/book/getting_started.html)
 walks through both, in Rust and Python.
 
 ## Problem Types
@@ -96,6 +96,6 @@ the book's workflow chapters walk through them.
 
 ## See Also
 
-- [Book](https://vitalyvorobyev.github.io/calibration-rs)
+- [Book](https://vitalyvorobyev.github.io/calibration-rs/book/)
 - [API reference](https://vitalyvorobyev.github.io/calibration-rs/api/vision_calibration/index.html)
 - [vision-calibration-pipeline](https://crates.io/crates/vision-calibration-pipeline): pipelines and session API

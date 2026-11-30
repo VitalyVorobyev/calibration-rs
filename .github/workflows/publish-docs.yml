@@ -45,19 +45,30 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
         run: |
           cargo doc --workspace --all-features --no-deps --locked
-          echo '<meta http-equiv="refresh" content="0; url=vision_calibration/index.html">' > target/doc/index.html
           mdbook build book
 
-      - name: Assemble Pages artifact
+      # Landing page at /, the book at /book/ (with redirects from its old
+      # root URLs), rustdoc at /api/. Assembled in `_site/`, outside the
+      # cached `target/`.
+      - name: Assemble site
+        run: bash scripts/assemble_site.sh _site
+
+      # Every landing-page card and the old book URLs must resolve: fail
+      # here, not as a 404 after deploy.
+      - name: Check site entry points
         run: |
-          mkdir -p public/api
-          rsync -a target/doc/ public/api/
-          rsync -a book/book/ public/
+          for f in index.html img/vv-logo.svg book/index.html book/getting_started.html \
+                   api/index.html api/vision_calibration/index.html \
+                   getting_started.html 404.html .nojekyll; do
+            test -f "_site/$f" || { echo "::error::missing _site/$f"; exit 1; }
+          done
+          grep -q 'url=book/getting_started.html' _site/getting_started.html \
+            || { echo "::error::_site/getting_started.html does not redirect to the book"; exit 1; }
 
       - name: Upload artifact for Pages
         uses: actions/upload-pages-artifact@v5
         with:
-          path: public
+          path: _site
 
   deploy:
     environment:

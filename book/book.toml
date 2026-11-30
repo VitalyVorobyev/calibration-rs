@@ -11,3 +11,5 @@ default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/VitalyVorobyev/calibration-rs"
 mathjax-support = false
+# Where the book is served on the site: its 404 page links from here.
+site-url = "/calibration-rs/book/"

@@ -85,4 +85,4 @@ of the inliers), whatever the focal length or camera model.
 - `vision-geometry` for low-level deterministic solvers
 - `vision-calibration-linear` for calibration-specific initialization
 - `vision-calibration` for the high-level facade API
-- [Book: Multiple-View Geometry](https://vitalyvorobyev.github.io/calibration-rs/mvg.html)
+- [Book: Multiple-View Geometry](https://vitalyvorobyev.github.io/calibration-rs/book/mvg.html)

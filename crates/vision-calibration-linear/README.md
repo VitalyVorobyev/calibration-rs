@@ -76,4 +76,4 @@ fn main() -> Result<(), vision_calibration_linear::Error> {
 - [vision-calibration-core](https://crates.io/crates/vision-calibration-core): Math types, camera models, RANSAC engine
 - [vision-calibration-optim](https://crates.io/crates/vision-calibration-optim): Non-linear refinement
 - [vision-calibration-pipeline](https://crates.io/crates/vision-calibration-pipeline): High-level calibration pipelines
-- [Book: Linear Initialization](https://vitalyvorobyev.github.io/calibration-rs/linear_overview.html), with a chapter per solver
+- [Book: Linear Initialization](https://vitalyvorobyev.github.io/calibration-rs/book/linear_overview.html), with a chapter per solver

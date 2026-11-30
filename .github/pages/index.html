@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>calibration-rs</title>
+        <meta
+            name="description"
+            content="calibration-rs — end-to-end camera calibration in Rust: intrinsics and distortion, multi-camera rigs, hand-eye transforms and laser-line devices, fisheye and Scheimpflug camera models, with the uncertainty of every parameter. Python bindings and the Calibration Studio desktop app."
+        />
+        <link rel="icon" type="image/svg+xml" href="./img/vv-logo.svg" />
+        <style>
+            :root {
+                color-scheme: dark;
+                --bg: #060a14;
+                --blue: #5b9dff;
+                --amber: #f2a93d;
+                --teal: #33c6e3;
+                --green: #3ddc84;
+                --violet: #b48cff;
+                --ink: #d8e3f2;
+                --muted: #8294b0;
+                --card: #0b1426;
+                --edge: #1b2740;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            html,
+            body {
+                margin: 0;
+                min-height: 100%;
+            }
+            body {
+                background:
+                    radial-gradient(
+                        1100px 700px at 14% -10%,
+                        rgba(91, 157, 255, 0.14),
+                        transparent 60%
+                    ),
+                    radial-gradient(
+                        1000px 720px at 102% 112%,
+                        rgba(242, 169, 61, 0.1),
+                        transparent 60%
+                    ),
+                    var(--bg);
+                color: var(--ink);
+                font:
+                    16px/1.6 ui-sans-serif,
+                    system-ui,
+                    -apple-system,
+                    "Segoe UI",
+                    Roboto,
+                    sans-serif;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 6vh 24px;
+            }
+            main {
+                width: 100%;
+                max-width: 880px;
+            }
+            .brand {
+                display: flex;
+                align-items: center;
+                gap: 14px;
+                margin: 0 0 18px;
+            }
+            .brand img {
+                width: 46px;
+                height: 46px;
+                border-radius: 11px;
+            }
+            .tag {
+                letter-spacing: 0.28em;
+                text-transform: uppercase;
+                font-size: 12px;
+                color: var(--muted);
+                margin: 0;
+            }
+            h1 {
+                margin: 0 0 14px;
+                font-size: clamp(38px, 8.4vw, 70px);
+                font-weight: 700;
+                line-height: 1.02;
+                letter-spacing: -0.01em;
+                background: linear-gradient(
+                    96deg,
+                    var(--blue),
+                    #eef4fb 54%,
+                    var(--amber)
+                );
+                -webkit-background-clip: text;
+                background-clip: text;
+                color: transparent;
+            }
+            .lede {
+                margin: 0 0 38px;
+                max-width: 62ch;
+                color: var(--ink);
+            }
+            .lede b {
+                color: #eef4fb;
+                font-weight: 600;
+            }
+            .grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+                gap: 16px;
+            }
+            a.card {
+                display: block;
+                padding: 22px;
+                border: 1px solid var(--edge);
+                border-radius: 14px;
+                background: linear-gradient(180deg, var(--card), #070d18);
+                text-decoration: none;
+                color: var(--ink);
+                transition:
+                    transform 0.15s ease,
+                    border-color 0.15s ease,
+                    box-shadow 0.15s ease;
+            }
+            a.card:hover {
+                transform: translateY(-3px);
+                border-color: rgba(91, 157, 255, 0.5);
+                box-shadow: 0 12px 42px rgba(91, 157, 255, 0.13);
+            }
+            a.card .h {
+                font-size: 19px;
+                font-weight: 650;
+                margin: 0 0 6px;
+            }
+            a.card.guide .h {
+                color: var(--blue);
+            }
+            a.card.api .h {
+                color: var(--teal);
+            }
+            a.card.app .h {
+                color: var(--violet);
+            }
+            a.card.demo .h {
+                color: var(--amber);
+            }
+            a.card.perf .h {
+                color: var(--green);
+            }
+            a.card p {
+                margin: 0;
+                font-size: 14px;
+                color: var(--muted);
+            }
+            a.card code {
+                color: #c6d4e8;
+                font-size: 0.9em;
+            }
+            footer {
+                margin-top: 40px;
+                padding-top: 18px;
+                border-top: 1px solid var(--edge);
+                font-size: 13px;
+                color: var(--muted);
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px 18px;
+            }
+            footer a {
+                color: var(--blue);
+                text-decoration: none;
+            }
+            footer a:hover {
+                text-decoration: underline;
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <div class="brand">
+                <img src="./img/vv-logo.svg" alt="vitavision" />
+                <p class="tag">Rust · Python · Desktop app</p>
+            </div>
+            <h1>calibration-rs</h1>
+            <p class="lede">
+                <b>End-to-end camera calibration in Rust.</b> Describe a folder
+                of images in a manifest, and calibration-rs detects the target
+                and estimates the intrinsics and distortion of a camera, the
+                poses of a <b>multi-camera rig</b>, a robot's
+                <b>hand-eye</b> transform or the laser plane of a
+                <b>laser-line device</b>. A camera model composes projection,
+                distortion and sensor, so <b>fisheye</b> lenses and tilted
+                <b>Scheimpflug</b> sensors work in every workflow, and every
+                result carries the <b>uncertainty</b> of its parameters. The
+                same workflows run from Python, and Calibration Studio, the
+                desktop app, runs a calibration and diagnoses it.
+            </p>
+            <!-- publish-docs.yml checks that every card into this site
+                 resolves; the .demo and .perf card styles await their cards. -->
+            <nav class="grid">
+                <a class="card guide" href="./book/">
+                    <p class="h">Guide</p>
+                    <p>
+                        The book: getting started in Rust and Python, a chapter
+                        per workflow, the dataset manifest, and reading a
+                        result's uncertainty.
+                    </p>
+                </a>
+                <a class="card api" href="./api/">
+                    <p class="h">API reference</p>
+                    <p>
+                        Generated <code>cargo doc</code> for every workspace
+                        crate, from the <code>vision_calibration</code> facade
+                        down to camera models and solvers.
+                    </p>
+                </a>
+                <a
+                    class="card app"
+                    href="https://github.com/VitalyVorobyev/calibration-rs/releases"
+                >
+                    <p class="h">App</p>
+                    <p>
+                        Calibration Studio installers for macOS, Windows and
+                        Linux: run a calibration, then inspect its residuals,
+                        rig and uncertainty.
+                    </p>
+                </a>
+            </nav>
+            <footer>
+                <span
+                    >Source on
+                    <a href="https://github.com/VitalyVorobyev/calibration-rs"
+                        >GitHub</a
+                    ></span
+                >
+                <span>·</span>
+                <span
+                    ><a href="https://crates.io/crates/vision-calibration"
+                        >crates.io</a
+                    ></span
+                >
+                <span>·</span>
+                <span
+                    ><a href="https://pypi.org/project/vision-calibration/"
+                        >PyPI</a
+                    ></span
+                >
+                <span>·</span>
+                <span
+                    ><a
+                        href="https://github.com/VitalyVorobyev/calibration-rs/blob/main/CHANGELOG.md"
+                        >Changelog</a
+                    ></span
+                >
+                <span>·</span>
+                <span
+                    ><a
+                        href="https://github.com/VitalyVorobyev/calibration-rs/blob/main/LICENSE"
+                        >MIT licence</a
+                    ></span
+                >
+                <span>·</span>
+                <span><a href="https://vitavision.dev/">vitavision.dev</a></span>
+            </footer>
+        </main>
+    </body>
+</html>
