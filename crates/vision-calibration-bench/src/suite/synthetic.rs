@@ -24,11 +24,23 @@ use crate::solver::scenes::{Preset, Problem, Scene, SceneData, scene_specs};
 /// Fails when no scene of the full matrix has that id or it cannot be
 /// built.
 pub fn synthesize(scene_id: &str) -> Result<(ObservationSet, Truth)> {
+    synthesize_noise_draw(scene_id, 0)
+}
+
+/// As [`synthesize`], with the pixel noise of `draw`: the same geometry and
+/// truth, fresh noise of the same distribution
+/// ([`Scene::build_with_noise_draw`]). Draw 0 is [`synthesize`]'s. For a
+/// Monte-Carlo replicate of the entry.
+///
+/// # Errors
+///
+/// As [`synthesize`].
+pub fn synthesize_noise_draw(scene_id: &str, draw: u64) -> Result<(ObservationSet, Truth)> {
     let spec = scene_specs(Preset::Full)
         .into_iter()
         .find(|spec| spec.id() == scene_id)
         .with_context(|| format!("no benchmark scene {scene_id:?}"))?;
-    let scene = Scene::build(&spec)?;
+    let scene = Scene::build_with_noise_draw(&spec, draw)?;
     let input = match scene.data.clone() {
         SceneData::Planar { input, .. } => ProblemInput::PlanarIntrinsics(input),
         SceneData::Scheimpflug { input, .. } => ProblemInput::PlanarIntrinsics(input),

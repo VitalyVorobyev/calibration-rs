@@ -1,0 +1,3113 @@
+{
+  "meta": {
+    "version": "1.0.0-rc.1",
+    "suite_version": "2026.1",
+    "git_sha": "17722d92-dirty",
+    "generated": "2026-11-30",
+    "cpu": "Apple M4 Pro",
+    "cores": 12,
+    "os": "macOS 27.2.1",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "load_average": 28.71,
+    "repeats": 5,
+    "replicates": 40,
+    "backends": [
+      "tiny_solver",
+      "factrs"
+    ],
+    "command": "calib-bench suite pages-perf --out .github/pages/performance/data.json --images target/suite-images --overlay opencv_stereo:0:left01.jpg,right01.jpg"
+  },
+  "accuracy": [
+    {
+      "id": "synth_planar",
+      "description": "Synthetic planar intrinsics: 20 views of a 13x9 board, 0.5 px noise",
+      "fit": {
+        "problem": "planar_intrinsics",
+        "views": 20,
+        "features": 2340,
+        "mean_reproj_px": 0.6570040613127424,
+        "rms_reproj_px": 0.7016852998471406,
+        "noise_sigma_px": 0.6267633948444068,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1280,
+              960
+            ],
+            "views": 20,
+            "features": 2340,
+            "mean_reproj_px": 0.6570040613127424,
+            "rms_reproj_px": 0.7016852998471406
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "label": "fx",
+          "unit": "px",
+          "error": 1.8082184304220164,
+          "sigma": 1.562104714330448,
+          "z": 1.1575526364102025,
+          "key": true
+        },
+        {
+          "label": "fy",
+          "unit": "px",
+          "error": 1.7613216790350634,
+          "sigma": 1.504229133477763,
+          "z": 1.1709131540105893,
+          "key": true
+        },
+        {
+          "label": "cx",
+          "unit": "px",
+          "error": -0.8981541084345963,
+          "sigma": 1.6614893502870547,
+          "z": -0.5405716914643014,
+          "key": true
+        },
+        {
+          "label": "cy",
+          "unit": "px",
+          "error": -0.7035051724834034,
+          "sigma": 1.1933053770691342,
+          "z": -0.5895432854004862,
+          "key": true
+        },
+        {
+          "label": "k1",
+          "unit": "",
+          "error": 0.0025388729456467113,
+          "sigma": 0.004330307704952888,
+          "z": 0.5863031263904913,
+          "key": true
+        },
+        {
+          "label": "k2",
+          "unit": "",
+          "error": -0.0035247413162393937,
+          "sigma": 0.016212004883402124,
+          "z": -0.2174155103942776,
+          "key": true
+        },
+        {
+          "label": "p1",
+          "unit": "",
+          "error": 0.00020509931289018269,
+          "sigma": 0.0003049412462515363,
+          "z": 0.6725863274035511,
+          "key": false
+        },
+        {
+          "label": "p2",
+          "unit": "",
+          "error": -0.000228003610544256,
+          "sigma": 0.0003837566872843601,
+          "z": -0.5941358629023902,
+          "key": false
+        }
+      ],
+      "rms_z": 0.753917718557606,
+      "max_abs_z": 1.1709131540105893
+    },
+    {
+      "id": "synth_scheimpflug",
+      "description": "Synthetic planar intrinsics with a tilted (Scheimpflug) sensor: 20 views, 0.5 px noise",
+      "fit": {
+        "problem": "planar_intrinsics",
+        "views": 20,
+        "features": 2340,
+        "mean_reproj_px": 0.6568072417874468,
+        "rms_reproj_px": 0.7034629203117695,
+        "noise_sigma_px": 0.632463251110258,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5 + scheimpflug sensor",
+            "image_size": [
+              1280,
+              960
+            ],
+            "views": 20,
+            "features": 2340,
+            "mean_reproj_px": 0.6568072417874468,
+            "rms_reproj_px": 0.7034629203117695
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "label": "fx",
+          "unit": "px",
+          "error": 0.2856403670476766,
+          "sigma": 1.105579169111552,
+          "z": 0.2583626528321969,
+          "key": true
+        },
+        {
+          "label": "fy",
+          "unit": "px",
+          "error": 0.37288811523080767,
+          "sigma": 1.0890370194498997,
+          "z": 0.34240168935594395,
+          "key": true
+        },
+        {
+          "label": "cx",
+          "unit": "px",
+          "error": -0.8171603612438503,
+          "sigma": 3.4051107726141048,
+          "z": -0.23998055153328124,
+          "key": true
+        },
+        {
+          "label": "cy",
+          "unit": "px",
+          "error": -4.037398447585133,
+          "sigma": 2.640933374910202,
+          "z": -1.5287770929557867,
+          "key": true
+        },
+        {
+          "label": "k1",
+          "unit": "",
+          "error": -0.0018266356184891142,
+          "sigma": 0.003686434605882982,
+          "z": -0.4955019724408199,
+          "key": true
+        },
+        {
+          "label": "k2",
+          "unit": "",
+          "error": 0.011328409414292855,
+          "sigma": 0.017726031520150218,
+          "z": 0.6390832263507592,
+          "key": true
+        },
+        {
+          "label": "tilt_x",
+          "unit": "mrad",
+          "error": -2.637173820832797,
+          "sigma": 1.978091404853723,
+          "z": -1.3331910822532553,
+          "key": true
+        },
+        {
+          "label": "tilt_y",
+          "unit": "mrad",
+          "error": 0.744447100757873,
+          "sigma": 2.3851436361473017,
+          "z": 0.31211835189949855,
+          "key": true
+        }
+      ],
+      "rms_z": 0.7990233213586887,
+      "max_abs_z": 1.5287770929557867
+    },
+    {
+      "id": "synth_handeye",
+      "description": "Synthetic single-camera hand-eye, eye-in-hand: 20 robot stations, 0.5 px noise",
+      "fit": {
+        "problem": "single_cam_handeye",
+        "views": 20,
+        "features": 2340,
+        "mean_reproj_px": 0.6645417811610843,
+        "rms_reproj_px": 0.7082749149347051,
+        "noise_sigma_px": 0.6500470173423305,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1024,
+              768
+            ],
+            "views": 20,
+            "features": 2340,
+            "mean_reproj_px": 0.6645417811610843,
+            "rms_reproj_px": 0.7082749149347051
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "label": "fx",
+          "unit": "px",
+          "error": 0.19906879230563845,
+          "sigma": 0.9711676049953047,
+          "z": 0.20497882268900525,
+          "key": true
+        },
+        {
+          "label": "fy",
+          "unit": "px",
+          "error": 0.2716460031176666,
+          "sigma": 0.9368622059123517,
+          "z": 0.2899529956522555,
+          "key": true
+        },
+        {
+          "label": "cx",
+          "unit": "px",
+          "error": 0.26942412342566513,
+          "sigma": 0.6459928205033285,
+          "z": 0.41706984176038053,
+          "key": true
+        },
+        {
+          "label": "cy",
+          "unit": "px",
+          "error": 0.0033391157143682904,
+          "sigma": 0.7345522260470488,
+          "z": 0.00454578394287572,
+          "key": true
+        },
+        {
+          "label": "k1",
+          "unit": "",
+          "error": 0.0006940041062441923,
+          "sigma": 0.0007452954214342031,
+          "z": 0.9311798869080549,
+          "key": true
+        },
+        {
+          "label": "k2",
+          "unit": "",
+          "error": -0.0003633411694820563,
+          "sigma": 0.0005021121143383374,
+          "z": -0.7236255790419482,
+          "key": true
+        },
+        {
+          "label": "p1",
+          "unit": "",
+          "error": -0.00010395210682257034,
+          "sigma": 0.00023141065251751635,
+          "z": -0.44921055142308897,
+          "key": false
+        },
+        {
+          "label": "p2",
+          "unit": "",
+          "error": 4.568313666494916e-6,
+          "sigma": 0.00018462375920429454,
+          "z": 0.024743909918115523,
+          "key": false
+        },
+        {
+          "label": "gripper_se3_cam.rx",
+          "unit": "mrad",
+          "error": -0.14720835285408235,
+          "sigma": 0.5156479194688189,
+          "z": -0.2854822976998048,
+          "key": false
+        },
+        {
+          "label": "gripper_se3_cam.ry",
+          "unit": "mrad",
+          "error": 0.0505736517103037,
+          "sigma": 0.4431784858862705,
+          "z": 0.1141157644626324,
+          "key": false
+        },
+        {
+          "label": "gripper_se3_cam.rz",
+          "unit": "mrad",
+          "error": 0.035882813980722794,
+          "sigma": 0.08179247139590676,
+          "z": 0.43870558461348225,
+          "key": false
+        },
+        {
+          "label": "gripper_se3_cam.tx",
+          "unit": "mm",
+          "error": 0.3059014021618012,
+          "sigma": 0.448665459187574,
+          "z": 0.6818028798466358,
+          "key": true
+        },
+        {
+          "label": "gripper_se3_cam.ty",
+          "unit": "mm",
+          "error": -0.10719172695843396,
+          "sigma": 0.49322648417739906,
+          "z": -0.21732759776111343,
+          "key": true
+        },
+        {
+          "label": "gripper_se3_cam.tz",
+          "unit": "mm",
+          "error": -0.23642452243670398,
+          "sigma": 1.1211594379684968,
+          "z": -0.21087502315022855,
+          "key": true
+        },
+        {
+          "label": "base_se3_target.rx",
+          "unit": "mrad",
+          "error": -0.6256210240278955,
+          "sigma": 0.5150575494232245,
+          "z": -1.2146623706971835,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.ry",
+          "unit": "mrad",
+          "error": -0.2369289490837834,
+          "sigma": 0.4862564558519041,
+          "z": -0.4872510096934184,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.rz",
+          "unit": "mrad",
+          "error": 0.07332087811303309,
+          "sigma": 0.11328269041751439,
+          "z": 0.6472381424099468,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.tx",
+          "unit": "mm",
+          "error": 0.045392587015316566,
+          "sigma": 0.11742878395888247,
+          "z": 0.38655417764703004,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.ty",
+          "unit": "mm",
+          "error": -0.004522928940590976,
+          "sigma": 0.11650020819500209,
+          "z": -0.038823355002253215,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.tz",
+          "unit": "mm",
+          "error": 0.037961513745798925,
+          "sigma": 0.2090063289205813,
+          "z": 0.18162853700101889,
+          "key": false
+        }
+      ],
+      "rms_z": 0.5026124216238993,
+      "max_abs_z": 1.2146623706971835
+    },
+    {
+      "id": "synth_rig",
+      "description": "Synthetic two-camera rig extrinsics, intrinsics refined with the rig: 20 views, 0.5 px noise",
+      "fit": {
+        "problem": "rig_extrinsics",
+        "views": 20,
+        "features": 4680,
+        "mean_reproj_px": 0.6529185611327347,
+        "rms_reproj_px": 0.6997582977423987,
+        "noise_sigma_px": 0.6308617990182788,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1280,
+              960
+            ],
+            "views": 20,
+            "features": 2340,
+            "mean_reproj_px": 0.6548771992957902,
+            "rms_reproj_px": 0.7016445824827688
+          },
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1280,
+              960
+            ],
+            "views": 20,
+            "features": 2340,
+            "mean_reproj_px": 0.6509599229696811,
+            "rms_reproj_px": 0.697866914526876
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "label": "cam0.fx",
+          "unit": "px",
+          "error": 0.9854076414719657,
+          "sigma": 0.8814722724169528,
+          "z": 1.1179111043051047,
+          "key": true
+        },
+        {
+          "label": "cam0.fy",
+          "unit": "px",
+          "error": 1.037641024138793,
+          "sigma": 0.867407293236312,
+          "z": 1.1962558214922725,
+          "key": true
+        },
+        {
+          "label": "cam0.cx",
+          "unit": "px",
+          "error": -1.9396410197756495,
+          "sigma": 1.1577280258900033,
+          "z": -1.6753857351639654,
+          "key": true
+        },
+        {
+          "label": "cam0.cy",
+          "unit": "px",
+          "error": -0.4076384676064322,
+          "sigma": 0.8142293720317724,
+          "z": -0.5006432850601287,
+          "key": true
+        },
+        {
+          "label": "cam1.fx",
+          "unit": "px",
+          "error": 1.3684613657668478,
+          "sigma": 0.855802904629349,
+          "z": 1.5990380008812108,
+          "key": true
+        },
+        {
+          "label": "cam1.fy",
+          "unit": "px",
+          "error": 1.3333516051891365,
+          "sigma": 0.8435450000619368,
+          "z": 1.5806526090383275,
+          "key": true
+        },
+        {
+          "label": "cam1.cx",
+          "unit": "px",
+          "error": 1.1994232704997785,
+          "sigma": 1.1649091924839856,
+          "z": 1.0296281274441632,
+          "key": true
+        },
+        {
+          "label": "cam1.cy",
+          "unit": "px",
+          "error": -0.4686371752831633,
+          "sigma": 0.8096125190230979,
+          "z": -0.5788413151622638,
+          "key": true
+        },
+        {
+          "label": "cam0.k1",
+          "unit": "",
+          "error": 0.0021471298622159907,
+          "sigma": 0.004099489384076268,
+          "z": 0.5237554390447093,
+          "key": true
+        },
+        {
+          "label": "cam0.k2",
+          "unit": "",
+          "error": -0.008299971641442295,
+          "sigma": 0.019554132992347355,
+          "z": -0.42446124533828966,
+          "key": true
+        },
+        {
+          "label": "cam0.p1",
+          "unit": "",
+          "error": -0.00009105883820937571,
+          "sigma": 0.0002999375032293422,
+          "z": -0.3035927059103012,
+          "key": false
+        },
+        {
+          "label": "cam0.p2",
+          "unit": "",
+          "error": -0.000685088173543355,
+          "sigma": 0.0004111052788420149,
+          "z": -1.6664543337246465,
+          "key": false
+        },
+        {
+          "label": "cam1.k1",
+          "unit": "",
+          "error": 0.001428283780687968,
+          "sigma": 0.003796823688851477,
+          "z": 0.3761785897200873,
+          "key": true
+        },
+        {
+          "label": "cam1.k2",
+          "unit": "",
+          "error": -0.005408157230691235,
+          "sigma": 0.016883148481443632,
+          "z": -0.3203287133697469,
+          "key": true
+        },
+        {
+          "label": "cam1.p1",
+          "unit": "",
+          "error": -0.00019103611014062338,
+          "sigma": 0.0003165079834438317,
+          "z": -0.603574380848201,
+          "key": false
+        },
+        {
+          "label": "cam1.p2",
+          "unit": "",
+          "error": 0.000576170614775977,
+          "sigma": 0.0004503392309503068,
+          "z": 1.2794146616099613,
+          "key": false
+        },
+        {
+          "label": "cam1.cam_se3_rig.rx",
+          "unit": "mrad",
+          "error": -0.23722798579214197,
+          "sigma": 1.269759382546013,
+          "z": -0.18682908671757376,
+          "key": false
+        },
+        {
+          "label": "cam1.cam_se3_rig.ry",
+          "unit": "mrad",
+          "error": -3.891893220776955,
+          "sigma": 1.8900088333157365,
+          "z": -2.059193138240107,
+          "key": false
+        },
+        {
+          "label": "cam1.cam_se3_rig.rz",
+          "unit": "mrad",
+          "error": 0.05210836344542942,
+          "sigma": 0.10017321247374548,
+          "z": 0.5201826132818348,
+          "key": false
+        },
+        {
+          "label": "cam1.cam_se3_rig.tx",
+          "unit": "mm",
+          "error": 0.020871039225482668,
+          "sigma": 0.1072881943280914,
+          "z": 0.1945324866001401,
+          "key": true
+        },
+        {
+          "label": "cam1.cam_se3_rig.ty",
+          "unit": "mm",
+          "error": -0.09982796756663674,
+          "sigma": 0.10686374913329494,
+          "z": -0.934161194757614,
+          "key": true
+        },
+        {
+          "label": "cam1.cam_se3_rig.tz",
+          "unit": "mm",
+          "error": 0.2034244992212479,
+          "sigma": 0.4993627337146297,
+          "z": 0.4073682024848468,
+          "key": true
+        }
+      ],
+      "rms_z": 1.0308902058937792,
+      "max_abs_z": 2.059193138240107
+    },
+    {
+      "id": "synth_laserline",
+      "description": "Synthetic laserline device: one camera and a laser plane, 20 views, 0.5 px noise",
+      "fit": {
+        "problem": "laserline_device",
+        "views": 20,
+        "features": 2340,
+        "mean_reproj_px": 0.6644338437022567,
+        "rms_reproj_px": 0.7085974697565766,
+        "noise_sigma_px": 0.6468879203544269,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1280,
+              720
+            ],
+            "views": 20,
+            "features": 2340,
+            "mean_reproj_px": 0.6644338437022567,
+            "rms_reproj_px": 0.7085974697565766
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "label": "fx",
+          "unit": "px",
+          "error": 1.0407802280516307,
+          "sigma": 0.86290787363168,
+          "z": 1.2061313378348812,
+          "key": true
+        },
+        {
+          "label": "fy",
+          "unit": "px",
+          "error": 1.106145739647559,
+          "sigma": 0.8877819888414357,
+          "z": 1.2459655112975316,
+          "key": true
+        },
+        {
+          "label": "cx",
+          "unit": "px",
+          "error": 0.8038970858344783,
+          "sigma": 0.5188341451728002,
+          "z": 1.5494298000890756,
+          "key": true
+        },
+        {
+          "label": "cy",
+          "unit": "px",
+          "error": 0.049561360686368516,
+          "sigma": 0.3915477279299053,
+          "z": 0.1265780826986205,
+          "key": true
+        },
+        {
+          "label": "k1",
+          "unit": "",
+          "error": -0.0023150966267990705,
+          "sigma": 0.0013805160554472412,
+          "z": -1.6769791395501419,
+          "key": true
+        },
+        {
+          "label": "k2",
+          "unit": "",
+          "error": 0.007036902618908542,
+          "sigma": 0.0032419435131879875,
+          "z": 2.1705815015847563,
+          "key": true
+        },
+        {
+          "label": "p1",
+          "unit": "",
+          "error": 0.000016515279205117753,
+          "sigma": 0.0001365776792660633,
+          "z": 0.12092224215455281,
+          "key": false
+        },
+        {
+          "label": "p2",
+          "unit": "",
+          "error": 0.00021263711785184873,
+          "sigma": 0.0001814225007244961,
+          "z": 1.1720548278339211,
+          "key": false
+        },
+        {
+          "label": "plane.nx",
+          "unit": "",
+          "error": -0.0005992345076704653,
+          "sigma": 0.0005290041194217693,
+          "z": -1.132759624491132,
+          "key": false
+        },
+        {
+          "label": "plane.ny",
+          "unit": "",
+          "error": -0.000012460400184972633,
+          "sigma": 0.0003602307767789777,
+          "z": -0.0345900489025062,
+          "key": false
+        },
+        {
+          "label": "plane.nz",
+          "unit": "",
+          "error": 0.00017956599311375054,
+          "sigma": 0.00015834061863153638,
+          "z": 1.1340488288201418,
+          "key": false
+        },
+        {
+          "label": "plane.d",
+          "unit": "mm",
+          "error": -0.45381449211118197,
+          "sigma": 0.43782448317360917,
+          "z": -1.0365215047401366,
+          "key": true
+        }
+      ],
+      "rms_z": 1.2240894502913935,
+      "max_abs_z": 2.1705815015847563
+    },
+    {
+      "id": "synth_rig_handeye_laserline",
+      "description": "Synthetic two-camera rig with hand-eye and per-camera laser planes, joint solve: 20 stations, 0.5 px noise",
+      "fit": {
+        "problem": "rig_handeye_laserline",
+        "views": 20,
+        "features": 4680,
+        "mean_reproj_px": 0.6623585998793247,
+        "rms_reproj_px": 0.7079240254117966,
+        "noise_sigma_px": 0.6386472566699256,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1280,
+              960
+            ],
+            "views": 20,
+            "features": 2340,
+            "mean_reproj_px": 0.6671976779853478,
+            "rms_reproj_px": 0.7134518212395594
+          },
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1280,
+              960
+            ],
+            "views": 20,
+            "features": 2340,
+            "mean_reproj_px": 0.6575195217733011,
+            "rms_reproj_px": 0.7023527249754533
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "label": "cam0.fx",
+          "unit": "px",
+          "error": 0.9233025577691478,
+          "sigma": 1.0969046461358751,
+          "z": 0.8417345673771328,
+          "key": true
+        },
+        {
+          "label": "cam0.fy",
+          "unit": "px",
+          "error": 0.9625922679059613,
+          "sigma": 1.0694909370801218,
+          "z": 0.9000471481637697,
+          "key": true
+        },
+        {
+          "label": "cam0.cx",
+          "unit": "px",
+          "error": -0.7489709359364269,
+          "sigma": 0.3399804806675041,
+          "z": -2.2029821666994747,
+          "key": true
+        },
+        {
+          "label": "cam0.cy",
+          "unit": "px",
+          "error": -0.09751387284683233,
+          "sigma": 0.5112237915506543,
+          "z": -0.1907459599074043,
+          "key": true
+        },
+        {
+          "label": "cam1.fx",
+          "unit": "px",
+          "error": 1.3640276734081453,
+          "sigma": 1.0914425453660686,
+          "z": 1.2497475741617274,
+          "key": true
+        },
+        {
+          "label": "cam1.fy",
+          "unit": "px",
+          "error": 1.366658579147611,
+          "sigma": 1.0644973226989747,
+          "z": 1.2838534677405509,
+          "key": true
+        },
+        {
+          "label": "cam1.cx",
+          "unit": "px",
+          "error": -0.43612119993758824,
+          "sigma": 0.31848029157999713,
+          "z": -1.3693820668587324,
+          "key": true
+        },
+        {
+          "label": "cam1.cy",
+          "unit": "px",
+          "error": 0.5044536316723338,
+          "sigma": 0.4785508235152118,
+          "z": 1.0541276012584244,
+          "key": true
+        },
+        {
+          "label": "cam0.k1",
+          "unit": "",
+          "error": -0.00047517729951977034,
+          "sigma": 0.0006805992752658167,
+          "z": -0.6981748538215586,
+          "key": true
+        },
+        {
+          "label": "cam0.k2",
+          "unit": "",
+          "error": 0.0004774408254090218,
+          "sigma": 0.0005323079096084175,
+          "z": 0.8969260399685631,
+          "key": true
+        },
+        {
+          "label": "cam1.k1",
+          "unit": "",
+          "error": 0.00023954605489603237,
+          "sigma": 0.0007465595664884863,
+          "z": 0.3208666336200873,
+          "key": true
+        },
+        {
+          "label": "cam1.k2",
+          "unit": "",
+          "error": 0.00004099844829885499,
+          "sigma": 0.0005932461936989972,
+          "z": 0.06910865798096782,
+          "key": true
+        },
+        {
+          "label": "cam1.cam_se3_rig.rx",
+          "unit": "mrad",
+          "error": 0.5878470796252199,
+          "sigma": 0.414648648721646,
+          "z": 1.4176992531810764,
+          "key": false
+        },
+        {
+          "label": "cam1.cam_se3_rig.ry",
+          "unit": "mrad",
+          "error": -0.06423915748674285,
+          "sigma": 0.26844758954891673,
+          "z": -0.23929869362837822,
+          "key": false
+        },
+        {
+          "label": "cam1.cam_se3_rig.rz",
+          "unit": "mrad",
+          "error": 0.025879697933216737,
+          "sigma": 0.08299740531314248,
+          "z": 0.3118133372431913,
+          "key": false
+        },
+        {
+          "label": "cam1.cam_se3_rig.tx",
+          "unit": "mm",
+          "error": -0.25771774782958057,
+          "sigma": 0.42446181642000314,
+          "z": -0.6071635606783767,
+          "key": true
+        },
+        {
+          "label": "cam1.cam_se3_rig.ty",
+          "unit": "mm",
+          "error": -0.1392501611341801,
+          "sigma": 0.528149099487483,
+          "z": -0.26365691292346943,
+          "key": true
+        },
+        {
+          "label": "cam1.cam_se3_rig.tz",
+          "unit": "mm",
+          "error": 0.4985544585032021,
+          "sigma": 1.5457176695080954,
+          "z": 0.3225391469205761,
+          "key": true
+        },
+        {
+          "label": "gripper_se3_rig.rx",
+          "unit": "mrad",
+          "error": -0.25746701591614185,
+          "sigma": 0.3061418778872494,
+          "z": -0.8410055419172862,
+          "key": false
+        },
+        {
+          "label": "gripper_se3_rig.ry",
+          "unit": "mrad",
+          "error": -0.5211919150257094,
+          "sigma": 0.20580598152341956,
+          "z": -2.5324429891091413,
+          "key": false
+        },
+        {
+          "label": "gripper_se3_rig.rz",
+          "unit": "mrad",
+          "error": 0.05300343964434059,
+          "sigma": 0.07579903566832133,
+          "z": 0.6992627172233578,
+          "key": false
+        },
+        {
+          "label": "gripper_se3_rig.tx",
+          "unit": "mm",
+          "error": -0.47528391149111865,
+          "sigma": 0.3549389965771621,
+          "z": -1.339058024264725,
+          "key": true
+        },
+        {
+          "label": "gripper_se3_rig.ty",
+          "unit": "mm",
+          "error": -0.17073870191573748,
+          "sigma": 0.4326940428857181,
+          "z": -0.39459452868139555,
+          "key": true
+        },
+        {
+          "label": "gripper_se3_rig.tz",
+          "unit": "mm",
+          "error": -1.0602586593501244,
+          "sigma": 1.1734005024148368,
+          "z": -0.9035778126633928,
+          "key": true
+        },
+        {
+          "label": "base_se3_target.rx",
+          "unit": "mrad",
+          "error": 0.414307275774593,
+          "sigma": 0.42204325592264075,
+          "z": 0.9816701723354495,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.ry",
+          "unit": "mrad",
+          "error": 0.47909259949698346,
+          "sigma": 0.36995767048192757,
+          "z": 1.2949930160196181,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.rz",
+          "unit": "mrad",
+          "error": -0.072515290387158,
+          "sigma": 0.08223758903068043,
+          "z": -0.8817779222601562,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.tx",
+          "unit": "mm",
+          "error": -0.1740182818466135,
+          "sigma": 0.1126088661838546,
+          "z": -1.5453337534053204,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.ty",
+          "unit": "mm",
+          "error": 0.1505409259240989,
+          "sigma": 0.10784185152012775,
+          "z": 1.3959415922676526,
+          "key": false
+        },
+        {
+          "label": "base_se3_target.tz",
+          "unit": "mm",
+          "error": -0.006152799080894056,
+          "sigma": 0.16722732883936925,
+          "z": -0.036793023745563425,
+          "key": false
+        },
+        {
+          "label": "cam0.plane.nx",
+          "unit": "",
+          "error": 0.0006356052305791504,
+          "sigma": 0.00020749884500295617,
+          "z": 3.063174788130002,
+          "key": false
+        },
+        {
+          "label": "cam0.plane.ny",
+          "unit": "",
+          "error": -0.00011418086679908797,
+          "sigma": 0.000306204923300293,
+          "z": -0.3728903688694502,
+          "key": false
+        },
+        {
+          "label": "cam0.plane.nz",
+          "unit": "",
+          "error": -0.00015912929137440468,
+          "sigma": 0.00005200684693635915,
+          "z": -3.0597757939282766,
+          "key": false
+        },
+        {
+          "label": "cam0.plane.d",
+          "unit": "mm",
+          "error": -1.049997272500991,
+          "sigma": 1.1487284587582316,
+          "z": -0.9140517626211085,
+          "key": true
+        },
+        {
+          "label": "cam1.plane.nx",
+          "unit": "",
+          "error": 0.0004920338349903039,
+          "sigma": 0.0001974844186743188,
+          "z": 2.491507118856506,
+          "key": false
+        },
+        {
+          "label": "cam1.plane.ny",
+          "unit": "",
+          "error": -0.000811350428592178,
+          "sigma": 0.00030725316848515216,
+          "z": -2.6406576459158178,
+          "key": false
+        },
+        {
+          "label": "cam1.plane.nz",
+          "unit": "",
+          "error": 0.00020235245505517696,
+          "sigma": 0.00007653505467540335,
+          "z": 2.6439186058386457,
+          "key": false
+        },
+        {
+          "label": "cam1.plane.d",
+          "unit": "mm",
+          "error": -1.4730910634952465,
+          "sigma": 1.2141181096479552,
+          "z": -1.2133012857557846,
+          "key": true
+        }
+      ],
+      "rms_z": 1.4161177509743987,
+      "max_abs_z": 3.063174788130002
+    }
+  ],
+  "real": [
+    {
+      "id": "kuka_1",
+      "description": "Single-camera hand-eye, eye-in-hand: 30 views of a 17x28 chessboard (20 mm) from a KUKA arm",
+      "licence": "NOASSERTION",
+      "source_url": "https://github.com/ihtishamaliktk/RWHE-Calib/tree/610a412fdfe32850cc619359f121a2b063563a3e/Datasets/kuka_1",
+      "fit": {
+        "problem": "single_cam_handeye",
+        "views": 30,
+        "features": 14280,
+        "mean_reproj_px": 0.13465007812076235,
+        "rms_reproj_px": 0.15234836038875632,
+        "noise_sigma_px": 0.10797208255463997,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1928,
+              1208
+            ],
+            "views": 30,
+            "features": 14280,
+            "mean_reproj_px": 0.13465007812076235,
+            "rms_reproj_px": 0.15234836038875632
+          }
+        ]
+      },
+      "verdict": "pass",
+      "findings": [],
+      "checks_passed": 8,
+      "checks_not_applicable": 1,
+      "measurement": null
+    },
+    {
+      "id": "stereo_left",
+      "description": "Planar intrinsics, left camera of a stereo pair: 20 views of a 7x11 chessboard (30 mm)",
+      "licence": "NOASSERTION",
+      "source_url": "https://www.kaggle.com/datasets/danielwe14/stereocamera-chessboard-pictures",
+      "fit": {
+        "problem": "planar_intrinsics",
+        "views": 20,
+        "features": 1540,
+        "mean_reproj_px": 0.23388366259122528,
+        "rms_reproj_px": 0.26863272591612314,
+        "noise_sigma_px": 0.17695082449605012,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1024,
+              576
+            ],
+            "views": 20,
+            "features": 1540,
+            "mean_reproj_px": 0.23388366259122528,
+            "rms_reproj_px": 0.26863272591612314
+          }
+        ]
+      },
+      "verdict": "warn",
+      "findings": [
+        {
+          "kind": "projection_sigma",
+          "camera": 0,
+          "status": "warn",
+          "message": "projection σ up to 7.069 px over the 1024×576 image (centre 1.666 px, corners 7.069 px)"
+        }
+      ],
+      "checks_passed": 7,
+      "checks_not_applicable": 1,
+      "measurement": null
+    },
+    {
+      "id": "stereo_right",
+      "description": "Planar intrinsics, right camera of the same stereo pair",
+      "licence": "NOASSERTION",
+      "source_url": "https://www.kaggle.com/datasets/danielwe14/stereocamera-chessboard-pictures",
+      "fit": {
+        "problem": "planar_intrinsics",
+        "views": 20,
+        "features": 1540,
+        "mean_reproj_px": 0.24415165943602557,
+        "rms_reproj_px": 0.27701594164107174,
+        "noise_sigma_px": 0.18593965532370324,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1024,
+              576
+            ],
+            "views": 20,
+            "features": 1540,
+            "mean_reproj_px": 0.24415165943602557,
+            "rms_reproj_px": 0.27701594164107174
+          }
+        ]
+      },
+      "verdict": "warn",
+      "findings": [
+        {
+          "kind": "projection_sigma",
+          "camera": 0,
+          "status": "warn",
+          "message": "projection σ up to 8.012 px over the 1024×576 image (centre 2.058 px, corners 8.012 px)"
+        }
+      ],
+      "checks_passed": 7,
+      "checks_not_applicable": 1,
+      "measurement": null
+    },
+    {
+      "id": "stereo_rig",
+      "description": "Rig extrinsics of the stereo pair, from the same 20 synchronised views",
+      "licence": "NOASSERTION",
+      "source_url": "https://www.kaggle.com/datasets/danielwe14/stereocamera-chessboard-pictures",
+      "fit": {
+        "problem": "rig_extrinsics",
+        "views": 20,
+        "features": 3080,
+        "mean_reproj_px": 0.2461109658913768,
+        "rms_reproj_px": 0.2806468179580636,
+        "noise_sigma_px": 0.1883990615887581,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1024,
+              576
+            ],
+            "views": 20,
+            "features": 1540,
+            "mean_reproj_px": 0.2413012475656782,
+            "rms_reproj_px": 0.2767181752773113
+          },
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1024,
+              576
+            ],
+            "views": 20,
+            "features": 1540,
+            "mean_reproj_px": 0.250920684217074,
+            "rms_reproj_px": 0.2845212194743437
+          }
+        ]
+      },
+      "verdict": "warn",
+      "findings": [
+        {
+          "kind": "projection_sigma",
+          "camera": 0,
+          "status": "warn",
+          "message": "projection σ up to 4.655 px over the 1024×576 image (centre 1.436 px, corners 4.655 px)"
+        },
+        {
+          "kind": "projection_sigma",
+          "camera": 1,
+          "status": "warn",
+          "message": "projection σ up to 4.843 px over the 1024×576 image (centre 1.476 px, corners 4.843 px)"
+        }
+      ],
+      "checks_passed": 11,
+      "checks_not_applicable": 1,
+      "measurement": null
+    },
+    {
+      "id": "ds8",
+      "description": "Rig hand-eye: three cameras (two 1228x1029, one 640x480) on a Denso arm, 42 poses of a 10x14 chessboard (52 mm)",
+      "licence": "LicenseRef-US-Government-Public-Domain",
+      "source_url": "https://doi.org/10.15482/USDA.ADC/1340592",
+      "fit": {
+        "problem": "rig_handeye",
+        "views": 33,
+        "features": 13440,
+        "mean_reproj_px": 0.2581469764296941,
+        "rms_reproj_px": 0.31461743241329576,
+        "noise_sigma_px": 0.18680252644297515,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1228,
+              1029
+            ],
+            "views": 32,
+            "features": 4480,
+            "mean_reproj_px": 0.2434923017646168,
+            "rms_reproj_px": 0.3003695229115571
+          },
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              1228,
+              1029
+            ],
+            "views": 32,
+            "features": 4480,
+            "mean_reproj_px": 0.24253171390549788,
+            "rms_reproj_px": 0.31389227099761324
+          },
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              640,
+              480
+            ],
+            "views": 32,
+            "features": 4480,
+            "mean_reproj_px": 0.28841691361897204,
+            "rms_reproj_px": 0.3289409950870345
+          }
+        ]
+      },
+      "verdict": "warn",
+      "findings": [
+        {
+          "kind": "projection_sigma",
+          "camera": 0,
+          "status": "warn",
+          "message": "projection σ up to 5.690 px over the 1228×1029 image (centre 2.240 px, corners 5.690 px)"
+        },
+        {
+          "kind": "view_outliers",
+          "camera": 0,
+          "status": "warn",
+          "message": "mean residual above 3 σ̂ in 2 of 32 views (worst 4.39 σ̂, σ̂ = 0.187 px): view 16, view 32"
+        },
+        {
+          "kind": "projection_sigma",
+          "camera": 1,
+          "status": "warn",
+          "message": "projection σ up to 6.046 px over the 1228×1029 image (centre 2.227 px, corners 6.046 px)"
+        },
+        {
+          "kind": "view_outliers",
+          "camera": 1,
+          "status": "warn",
+          "message": "mean residual above 3 σ̂ in 1 of 32 views (worst 5.77 σ̂, σ̂ = 0.187 px): view 16"
+        },
+        {
+          "kind": "projection_sigma",
+          "camera": 2,
+          "status": "warn",
+          "message": "projection σ up to 3.127 px over the 640×480 image (centre 1.111 px, corners 3.127 px)"
+        },
+        {
+          "kind": "view_outliers",
+          "camera": 2,
+          "status": "warn",
+          "message": "mean residual above 3 σ̂ in 2 of 32 views (worst 3.18 σ̂, σ̂ = 0.187 px): view 15, view 24"
+        }
+      ],
+      "checks_passed": 12,
+      "checks_not_applicable": 1,
+      "measurement": null
+    },
+    {
+      "id": "opencv_stereo",
+      "description": "Rig extrinsics of OpenCV's pinhole stereo sample: 13 views of a 6x9 chessboard (squares of 1), turned by 90 degrees in most views, 640x480",
+      "licence": "Apache-2.0",
+      "source_url": "https://github.com/opencv/opencv/tree/d195a5ad7eb52aafc3585e494a9af2dc06a3b111/samples/data",
+      "fit": {
+        "problem": "rig_extrinsics",
+        "views": 13,
+        "features": 1296,
+        "mean_reproj_px": 0.20062124457094246,
+        "rms_reproj_px": 0.23522535021651902,
+        "noise_sigma_px": 0.15380328411256336,
+        "cameras": [
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              640,
+              480
+            ],
+            "views": 12,
+            "features": 648,
+            "mean_reproj_px": 0.20423753426068286,
+            "rms_reproj_px": 0.24112772665902457
+          },
+          {
+            "model": "pinhole + brown_conrady5",
+            "image_size": [
+              640,
+              480
+            ],
+            "views": 12,
+            "features": 648,
+            "mean_reproj_px": 0.19700495488120184,
+            "rms_reproj_px": 0.22917100646726438
+          }
+        ]
+      },
+      "verdict": "warn",
+      "findings": [
+        {
+          "kind": "projection_sigma",
+          "camera": 0,
+          "status": "warn",
+          "message": "projection σ up to 6.071 px over the 640×480 image (centre 1.194 px, corners 6.071 px)"
+        },
+        {
+          "kind": "projection_sigma",
+          "camera": 1,
+          "status": "warn",
+          "message": "projection σ up to 2.047 px over the 640×480 image (centre 1.177 px, corners 2.047 px)"
+        }
+      ],
+      "checks_passed": 11,
+      "checks_not_applicable": 1,
+      "measurement": {
+        "unit": "squares",
+        "square": 1.0,
+        "calibration_views": 7,
+        "measured_views": 6,
+        "calibration_mean_reproj_px": 0.198953784252777,
+        "plane_rms_median": 0.012882764735037567,
+        "plane_rms_max": 0.019018849044779965,
+        "lengths": [
+          {
+            "squares": 1,
+            "length": 1.0,
+            "pairs": 558,
+            "mean_error": -0.0008823483261533327,
+            "rms_error": 0.009632041221326956,
+            "rms_relative": 0.009632041221326956,
+            "mean_sigma": 0.010343376362336341,
+            "z_rms": 0.8467899903686467
+          },
+          {
+            "squares": 2,
+            "length": 2.0,
+            "pairs": 468,
+            "mean_error": -0.002087031468241316,
+            "rms_error": 0.011062583737364025,
+            "rms_relative": 0.005531291868682012,
+            "mean_sigma": 0.01070198671255854,
+            "z_rms": 1.0004972961229066
+          },
+          {
+            "squares": 3,
+            "length": 3.0,
+            "pairs": 378,
+            "mean_error": -0.004269218365619191,
+            "rms_error": 0.012534983822297228,
+            "rms_relative": 0.004178327940765743,
+            "mean_sigma": 0.011334556681213092,
+            "z_rms": 1.151281236920071
+          },
+          {
+            "squares": 4,
+            "length": 4.0,
+            "pairs": 288,
+            "mean_error": -0.006742015079595949,
+            "rms_error": 0.015344679046403733,
+            "rms_relative": 0.0038361697616009333,
+            "mean_sigma": 0.012179288704955576,
+            "z_rms": 1.298716496910509
+          },
+          {
+            "squares": 5,
+            "length": 5.0,
+            "pairs": 198,
+            "mean_error": -0.010049990670059896,
+            "rms_error": 0.01769667970211171,
+            "rms_relative": 0.003539335940422342,
+            "mean_sigma": 0.013260381157953645,
+            "z_rms": 1.4088167877347875
+          },
+          {
+            "squares": 6,
+            "length": 6.0,
+            "pairs": 108,
+            "mean_error": -0.01382024766623173,
+            "rms_error": 0.02033998967874881,
+            "rms_relative": 0.003389998279791468,
+            "mean_sigma": 0.01467505518755348,
+            "z_rms": 1.5146658975817981
+          },
+          {
+            "squares": 7,
+            "length": 7.0,
+            "pairs": 72,
+            "mean_error": -0.012259223427684386,
+            "rms_error": 0.02018263604708325,
+            "rms_relative": 0.002883233721011893,
+            "mean_sigma": 0.0160225698642052,
+            "z_rms": 1.401315786766724
+          }
+        ]
+      }
+    },
+    {
+      "id": "opencv_fisheye_left",
+      "description": "Fisheye (Kannala-Brandt) planar intrinsics, left camera of OpenCV's fisheye stereo test set: 34 views of an 8x6 chessboard (24.4 mm), 1280x800",
+      "licence": "NOASSERTION",
+      "source_url": "https://github.com/opencv/opencv_extra/tree/ebf9366b3845efe1e54bf2440cf238fd68905bab/testdata/cv/cameracalibration/fisheye/calib-3_stereo_from_JY",
+      "fit": {
+        "problem": "planar_intrinsics",
+        "views": 34,
+        "features": 1632,
+        "mean_reproj_px": 0.22271993367000684,
+        "rms_reproj_px": 0.263782587133362,
+        "noise_sigma_px": 0.16283895071139404,
+        "cameras": [
+          {
+            "model": "equidistant + kannala_brandt4",
+            "image_size": [
+              1280,
+              800
+            ],
+            "views": 34,
+            "features": 1632,
+            "mean_reproj_px": 0.22271993367000684,
+            "rms_reproj_px": 0.263782587133362
+          }
+        ]
+      },
+      "verdict": "warn",
+      "findings": [
+        {
+          "kind": "projection_sigma",
+          "camera": 0,
+          "status": "warn",
+          "message": "projection σ up to 31.594 px over the 1280×800 image (centre 0.824 px, corners 31.594 px)"
+        }
+      ],
+      "checks_passed": 7,
+      "checks_not_applicable": 1,
+      "measurement": null
+    },
+    {
+      "id": "opencv_fisheye_right",
+      "description": "Fisheye (Kannala-Brandt) planar intrinsics, right camera of the same set",
+      "licence": "NOASSERTION",
+      "source_url": "https://github.com/opencv/opencv_extra/tree/ebf9366b3845efe1e54bf2440cf238fd68905bab/testdata/cv/cameracalibration/fisheye/calib-3_stereo_from_JY",
+      "fit": {
+        "problem": "planar_intrinsics",
+        "views": 34,
+        "features": 1632,
+        "mean_reproj_px": 0.23663345830511776,
+        "rms_reproj_px": 0.28288012102120624,
+        "noise_sigma_px": 0.1709435241251255,
+        "cameras": [
+          {
+            "model": "equidistant + kannala_brandt4",
+            "image_size": [
+              1280,
+              800
+            ],
+            "views": 34,
+            "features": 1632,
+            "mean_reproj_px": 0.23663345830511776,
+            "rms_reproj_px": 0.28288012102120624
+          }
+        ]
+      },
+      "verdict": "warn",
+      "findings": [
+        {
+          "kind": "projection_sigma",
+          "camera": 0,
+          "status": "warn",
+          "message": "projection σ up to 25.946 px over the 1280×800 image (centre 0.883 px, corners 25.946 px)"
+        },
+        {
+          "kind": "parameter_correlation",
+          "camera": 0,
+          "status": "warn",
+          "message": "1 parameter pair(s) correlate above |ρ| = 0.99, so the data determines their trade-off rather than each: k3/k4"
+        }
+      ],
+      "checks_passed": 6,
+      "checks_not_applicable": 1,
+      "measurement": null
+    },
+    {
+      "id": "opencv_fisheye_stereo",
+      "description": "Rig extrinsics of the fisheye stereo pair, from the same 34 synchronised views",
+      "licence": "NOASSERTION",
+      "source_url": "https://github.com/opencv/opencv_extra/tree/ebf9366b3845efe1e54bf2440cf238fd68905bab/testdata/cv/cameracalibration/fisheye/calib-3_stereo_from_JY",
+      "fit": {
+        "problem": "rig_extrinsics",
+        "views": 34,
+        "features": 3264,
+        "mean_reproj_px": 0.282115023857591,
+        "rms_reproj_px": 0.3271361330321859,
+        "noise_sigma_px": 0.21839966461936855,
+        "cameras": [
+          {
+            "model": "equidistant + kannala_brandt4",
+            "image_size": [
+              1280,
+              800
+            ],
+            "views": 34,
+            "features": 1632,
+            "mean_reproj_px": 0.2715678563610153,
+            "rms_reproj_px": 0.3149944267190189
+          },
+          {
+            "model": "equidistant + kannala_brandt4",
+            "image_size": [
+              1280,
+              800
+            ],
+            "views": 34,
+            "features": 1632,
+            "mean_reproj_px": 0.29266219135416677,
+            "rms_reproj_px": 0.33884304656649017
+          }
+        ]
+      },
+      "verdict": "warn",
+      "findings": [
+        {
+          "kind": "projection_sigma",
+          "camera": 0,
+          "status": "warn",
+          "message": "projection σ up to 52.075 px over the 1280×800 image (centre 1.148 px, corners 52.075 px)"
+        },
+        {
+          "kind": "parameter_correlation",
+          "camera": 0,
+          "status": "warn",
+          "message": "1 parameter pair(s) correlate above |ρ| = 0.99, so the data determines their trade-off rather than each: cam0.k3/cam0.k4"
+        },
+        {
+          "kind": "projection_sigma",
+          "camera": 1,
+          "status": "warn",
+          "message": "projection σ up to 33.997 px over the 1280×800 image (centre 1.153 px, corners 33.997 px)"
+        },
+        {
+          "kind": "parameter_correlation",
+          "camera": 1,
+          "status": "warn",
+          "message": "1 parameter pair(s) correlate above |ρ| = 0.99, so the data determines their trade-off rather than each: cam1.k3/cam1.k4"
+        }
+      ],
+      "checks_passed": 9,
+      "checks_not_applicable": 1,
+      "measurement": {
+        "unit": "mm",
+        "square": 24.400000000000002,
+        "calibration_views": 17,
+        "measured_views": 17,
+        "calibration_mean_reproj_px": 0.2844146508494711,
+        "plane_rms_median": 0.3602297034671328,
+        "plane_rms_max": 0.6906557906161083,
+        "lengths": [
+          {
+            "squares": 1,
+            "length": 24.400000000000002,
+            "pairs": 1394,
+            "mean_error": 0.006598774702713904,
+            "rms_error": 0.19247301334578276,
+            "rms_relative": 0.007888238251876342,
+            "mean_sigma": 0.31407663196871466,
+            "z_rms": 0.7167306155900157
+          },
+          {
+            "squares": 2,
+            "length": 48.800000000000004,
+            "pairs": 1156,
+            "mean_error": -0.0030058915380794873,
+            "rms_error": 0.26054801333891975,
+            "rms_relative": 0.005339098633994257,
+            "mean_sigma": 0.3252637323079714,
+            "z_rms": 0.7809943793783038
+          },
+          {
+            "squares": 3,
+            "length": 73.2,
+            "pairs": 918,
+            "mean_error": -0.0393632996868503,
+            "rms_error": 0.34203052085785535,
+            "rms_relative": 0.004672548099151029,
+            "mean_sigma": 0.3448593423970872,
+            "z_rms": 0.8488755180487593
+          },
+          {
+            "squares": 4,
+            "length": 97.60000000000001,
+            "pairs": 680,
+            "mean_error": -0.034152363494443345,
+            "rms_error": 0.4153748600165817,
+            "rms_relative": 0.004255889959186287,
+            "mean_sigma": 0.37176021958393357,
+            "z_rms": 0.8574341405468322
+          },
+          {
+            "squares": 5,
+            "length": 122.00000000000001,
+            "pairs": 442,
+            "mean_error": -0.030573778478849033,
+            "rms_error": 0.5153598052665519,
+            "rms_relative": 0.004224260698906163,
+            "mean_sigma": 0.40555093718624685,
+            "z_rms": 0.9935929717905975
+          },
+          {
+            "squares": 6,
+            "length": 146.4,
+            "pairs": 204,
+            "mean_error": -0.08558482913862385,
+            "rms_error": 0.568541440470416,
+            "rms_relative": 0.003883479784633989,
+            "mean_sigma": 0.44995675193620577,
+            "z_rms": 0.9467066003188433
+          },
+          {
+            "squares": 7,
+            "length": 170.8,
+            "pairs": 102,
+            "mean_error": -0.2164863083059194,
+            "rms_error": 0.696246223016982,
+            "rms_relative": 0.004076383038741112,
+            "mean_sigma": 0.5156690205682716,
+            "z_rms": 0.920997746142056
+          }
+        ]
+      }
+    }
+  ],
+  "uncertainty": [
+    {
+      "id": "synth_planar",
+      "replicates": 40,
+      "failed": 0,
+      "groups": [
+        {
+          "group": "focal length, principal point",
+          "parameters": 4,
+          "values": 160,
+          "rms_z": 1.0506602988142417,
+          "within_2_sigma": 0.91875
+        },
+        {
+          "group": "distortion",
+          "parameters": 4,
+          "values": 160,
+          "rms_z": 1.1308289863100855,
+          "within_2_sigma": 0.9375
+        }
+      ]
+    },
+    {
+      "id": "synth_scheimpflug",
+      "replicates": 40,
+      "failed": 0,
+      "groups": [
+        {
+          "group": "focal length, principal point",
+          "parameters": 4,
+          "values": 160,
+          "rms_z": 1.115228357160112,
+          "within_2_sigma": 0.95
+        },
+        {
+          "group": "distortion",
+          "parameters": 2,
+          "values": 80,
+          "rms_z": 0.9568260057709476,
+          "within_2_sigma": 0.9375
+        },
+        {
+          "group": "sensor tilt",
+          "parameters": 2,
+          "values": 80,
+          "rms_z": 1.0204107310722952,
+          "within_2_sigma": 0.9625
+        }
+      ]
+    },
+    {
+      "id": "synth_handeye",
+      "replicates": 40,
+      "failed": 0,
+      "groups": [
+        {
+          "group": "focal length, principal point",
+          "parameters": 4,
+          "values": 160,
+          "rms_z": 0.9557590328556622,
+          "within_2_sigma": 0.95625
+        },
+        {
+          "group": "distortion",
+          "parameters": 4,
+          "values": 160,
+          "rms_z": 0.9213919649132604,
+          "within_2_sigma": 0.98125
+        },
+        {
+          "group": "pose rotation",
+          "parameters": 6,
+          "values": 240,
+          "rms_z": 0.9404962897407178,
+          "within_2_sigma": 0.95
+        },
+        {
+          "group": "pose translation",
+          "parameters": 6,
+          "values": 240,
+          "rms_z": 0.9297714002104698,
+          "within_2_sigma": 0.9666666666666667
+        }
+      ]
+    },
+    {
+      "id": "synth_rig",
+      "replicates": 40,
+      "failed": 0,
+      "groups": [
+        {
+          "group": "focal length, principal point",
+          "parameters": 8,
+          "values": 320,
+          "rms_z": 0.9558101750405177,
+          "within_2_sigma": 0.959375
+        },
+        {
+          "group": "distortion",
+          "parameters": 8,
+          "values": 320,
+          "rms_z": 0.9934198462080851,
+          "within_2_sigma": 0.959375
+        },
+        {
+          "group": "pose rotation",
+          "parameters": 3,
+          "values": 120,
+          "rms_z": 0.963544381260904,
+          "within_2_sigma": 0.9583333333333334
+        },
+        {
+          "group": "pose translation",
+          "parameters": 3,
+          "values": 120,
+          "rms_z": 1.1556844804979758,
+          "within_2_sigma": 0.9333333333333333
+        }
+      ]
+    },
+    {
+      "id": "synth_laserline",
+      "replicates": 40,
+      "failed": 0,
+      "groups": [
+        {
+          "group": "focal length, principal point",
+          "parameters": 4,
+          "values": 160,
+          "rms_z": 1.0001771746500356,
+          "within_2_sigma": 0.96875
+        },
+        {
+          "group": "distortion",
+          "parameters": 4,
+          "values": 160,
+          "rms_z": 1.083589921480997,
+          "within_2_sigma": 0.93125
+        },
+        {
+          "group": "laser plane",
+          "parameters": 4,
+          "values": 160,
+          "rms_z": 0.9751764535824012,
+          "within_2_sigma": 0.94375
+        }
+      ]
+    },
+    {
+      "id": "synth_rig_handeye_laserline",
+      "replicates": 40,
+      "failed": 0,
+      "groups": [
+        {
+          "group": "focal length, principal point",
+          "parameters": 8,
+          "values": 320,
+          "rms_z": 1.452078491213903,
+          "within_2_sigma": 0.834375
+        },
+        {
+          "group": "distortion",
+          "parameters": 4,
+          "values": 160,
+          "rms_z": 1.097098303131017,
+          "within_2_sigma": 0.93125
+        },
+        {
+          "group": "pose rotation",
+          "parameters": 9,
+          "values": 360,
+          "rms_z": 1.7103244167659868,
+          "within_2_sigma": 0.7861111111111111
+        },
+        {
+          "group": "pose translation",
+          "parameters": 9,
+          "values": 360,
+          "rms_z": 1.0915937549323025,
+          "within_2_sigma": 0.9388888888888889
+        },
+        {
+          "group": "laser plane",
+          "parameters": 8,
+          "values": 320,
+          "rms_z": 2.036308261780557,
+          "within_2_sigma": 0.671875
+        }
+      ]
+    }
+  ],
+  "speed": [
+    {
+      "id": "kuka_1",
+      "problem": "single_cam_handeye",
+      "views": 30,
+      "features": 14280,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 10.555112583,
+          "min_s": 5.3904135,
+          "max_s": 11.73272225
+        },
+        {
+          "backend": "factrs",
+          "median_s": 46.572102375,
+          "min_s": 39.749126708,
+          "max_s": 51.34652225
+        }
+      ],
+      "backend_max_abs_z": 6.489782518283179e-9
+    },
+    {
+      "id": "stereo_left",
+      "problem": "planar_intrinsics",
+      "views": 20,
+      "features": 1540,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.168182833,
+          "min_s": 0.075691667,
+          "max_s": 0.2144055
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.08239575,
+          "min_s": 0.070833042,
+          "max_s": 0.090618708
+        }
+      ],
+      "backend_max_abs_z": 8.771948311995433e-7
+    },
+    {
+      "id": "stereo_right",
+      "problem": "planar_intrinsics",
+      "views": 20,
+      "features": 1540,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.118663083,
+          "min_s": 0.053422167,
+          "max_s": 0.138524041
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.103140792,
+          "min_s": 0.074060708,
+          "max_s": 0.184064625
+        }
+      ],
+      "backend_max_abs_z": 0.00003668983874442135
+    },
+    {
+      "id": "stereo_rig",
+      "problem": "rig_extrinsics",
+      "views": 20,
+      "features": 3080,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.421607333,
+          "min_s": 0.311362042,
+          "max_s": 0.708491041
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.580665875,
+          "min_s": 0.451227042,
+          "max_s": 0.601866584
+        }
+      ],
+      "backend_max_abs_z": 1.1762656743039735e-6
+    },
+    {
+      "id": "ds8",
+      "problem": "rig_handeye",
+      "views": 33,
+      "features": 13440,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 3.926991542,
+          "min_s": 3.488475125,
+          "max_s": 5.66379125
+        },
+        {
+          "backend": "factrs",
+          "median_s": 17.418935125,
+          "min_s": 17.056213459,
+          "max_s": 18.856628542
+        }
+      ],
+      "backend_max_abs_z": 5.957689930834148e-8
+    },
+    {
+      "id": "opencv_stereo",
+      "problem": "rig_extrinsics",
+      "views": 13,
+      "features": 1296,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.038686916,
+          "min_s": 0.038203167,
+          "max_s": 0.041001459
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.094741917,
+          "min_s": 0.093519583,
+          "max_s": 0.095090917
+        }
+      ],
+      "backend_max_abs_z": 2.087685755787237e-8
+    },
+    {
+      "id": "opencv_fisheye_left",
+      "problem": "planar_intrinsics",
+      "views": 34,
+      "features": 1632,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.255237666,
+          "min_s": 0.254644375,
+          "max_s": 0.255941375
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.274766167,
+          "min_s": 0.273830125,
+          "max_s": 0.275434792
+        }
+      ],
+      "backend_max_abs_z": 3.336500092186392e-9
+    },
+    {
+      "id": "opencv_fisheye_right",
+      "problem": "planar_intrinsics",
+      "views": 34,
+      "features": 1632,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.325805792,
+          "min_s": 0.324353833,
+          "max_s": 0.327524125
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.344773791,
+          "min_s": 0.343829625,
+          "max_s": 0.348140583
+        }
+      ],
+      "backend_max_abs_z": 4.4404821559552423e-10
+    },
+    {
+      "id": "opencv_fisheye_stereo",
+      "problem": "rig_extrinsics",
+      "views": 34,
+      "features": 3264,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.639633125,
+          "min_s": 0.638079584,
+          "max_s": 0.654260959
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.803122166,
+          "min_s": 0.78579675,
+          "max_s": 0.821834667
+        }
+      ],
+      "backend_max_abs_z": 9.721980617221735e-10
+    },
+    {
+      "id": "synth_planar",
+      "problem": "planar_intrinsics",
+      "views": 20,
+      "features": 2340,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.019109458,
+          "min_s": 0.018824209,
+          "max_s": 0.019780625
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.044113333,
+          "min_s": 0.0439785,
+          "max_s": 0.044332084
+        }
+      ],
+      "backend_max_abs_z": 5.077383767746554e-8
+    },
+    {
+      "id": "synth_scheimpflug",
+      "problem": "planar_intrinsics",
+      "views": 20,
+      "features": 2340,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.240961417,
+          "min_s": 0.238010667,
+          "max_s": 0.270251125
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.565631042,
+          "min_s": 0.553988709,
+          "max_s": 0.63828
+        }
+      ],
+      "backend_max_abs_z": 0.00023080773300769412
+    },
+    {
+      "id": "synth_handeye",
+      "problem": "single_cam_handeye",
+      "views": 20,
+      "features": 2340,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 1.595528791,
+          "min_s": 1.471428209,
+          "max_s": 2.142477417
+        },
+        {
+          "backend": "factrs",
+          "median_s": 2.939929584,
+          "min_s": 2.302999958,
+          "max_s": 3.391893833
+        }
+      ],
+      "backend_max_abs_z": 7.967553176729218e-9
+    },
+    {
+      "id": "synth_rig",
+      "problem": "rig_extrinsics",
+      "views": 20,
+      "features": 4680,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.104119125,
+          "min_s": 0.101900208,
+          "max_s": 0.105554375
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.298603541,
+          "min_s": 0.296414292,
+          "max_s": 0.301052833
+        }
+      ],
+      "backend_max_abs_z": 3.5189036240512137e-9
+    },
+    {
+      "id": "synth_laserline",
+      "problem": "laserline_device",
+      "views": 20,
+      "features": 2340,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 0.037508208,
+          "min_s": 0.037271834,
+          "max_s": 0.037855875
+        },
+        {
+          "backend": "factrs",
+          "median_s": 0.125530459,
+          "min_s": 0.124571792,
+          "max_s": 0.126538917
+        }
+      ],
+      "backend_max_abs_z": 2.8381916575569505e-7
+    },
+    {
+      "id": "synth_rig_handeye_laserline",
+      "problem": "rig_handeye_laserline",
+      "views": 20,
+      "features": 4680,
+      "backends": [
+        {
+          "backend": "tiny_solver",
+          "median_s": 6.161602375,
+          "min_s": 3.148854209,
+          "max_s": 6.806280625
+        },
+        {
+          "backend": "factrs",
+          "median_s": 16.403545917,
+          "min_s": 10.380963,
+          "max_s": 20.674868
+        }
+      ],
+      "backend_max_abs_z": 2.3612984235126313e-8
+    }
+  ],
+  "overlays": [
+    {
+      "entry": "opencv_stereo",
+      "view": 0,
+      "licence": "Apache-2.0",
+      "citation": "OpenCV, samples/data/left01.jpg to left14.jpg and right01.jpg to right14.jpg. https://github.com/opencv/opencv",
+      "cameras": [
+        {
+          "img": "./img/opencv_stereo_left01.jpg",
+          "image_size": [
+            640,
+            480
+          ],
+          "observed": [
+            [
+              244.516,
+              94.038
+            ],
+            [
+              274.378,
+              92.176
+            ],
+            [
+              305.494,
+              90.236
+            ],
+            [
+              338.131,
+              88.771
+            ],
+            [
+              371.877,
+              87.928
+            ],
+            [
+              406.466,
+              86.739
+            ],
+            [
+              441.667,
+              86.351
+            ],
+            [
+              477.665,
+              86.26
+            ],
+            [
+              513.95,
+              86.511
+            ],
+            [
+              244.972,
+              126.079
+            ],
+            [
+              274.562,
+              124.97
+            ],
+            [
+              305.988,
+              123.908
+            ],
+            [
+              338.659,
+              122.978
+            ],
+            [
+              372.214,
+              122.326
+            ],
+            [
+              406.701,
+              122.009
+            ],
+            [
+              442.097,
+              121.951
+            ],
+            [
+              478.057,
+              122.147
+            ],
+            [
+              514.352,
+              122.785
+            ],
+            [
+              245.343,
+              158.326
+            ],
+            [
+              275.165,
+              157.927
+            ],
+            [
+              306.457,
+              157.598
+            ],
+            [
+              339.02,
+              157.394
+            ],
+            [
+              372.279,
+              157.182
+            ],
+            [
+              406.959,
+              157.559
+            ],
+            [
+              442.103,
+              157.801
+            ],
+            [
+              477.909,
+              158.435
+            ],
+            [
+              513.857,
+              159.281
+            ],
+            [
+              246.193,
+              190.412
+            ],
+            [
+              275.933,
+              190.711
+            ],
+            [
+              307.026,
+              191.041
+            ],
+            [
+              339.103,
+              191.426
+            ],
+            [
+              372.596,
+              191.937
+            ],
+            [
+              406.904,
+              192.535
+            ],
+            [
+              441.917,
+              193.553
+            ],
+            [
+              477.457,
+              194.338
+            ],
+            [
+              513.182,
+              195.543
+            ],
+            [
+              247.361,
+              222.168
+            ],
+            [
+              276.863,
+              223.306
+            ],
+            [
+              307.604,
+              224.18
+            ],
+            [
+              339.584,
+              225.145
+            ],
+            [
+              372.696,
+              226.357
+            ],
+            [
+              406.655,
+              227.665
+            ],
+            [
+              441.301,
+              228.798
+            ],
+            [
+              476.677,
+              229.904
+            ],
+            [
+              512.029,
+              231.375
+            ],
+            [
+              248.864,
+              253.566
+            ],
+            [
+              277.598,
+              255.164
+            ],
+            [
+              308.512,
+              256.577
+            ],
+            [
+              339.991,
+              258.183
+            ],
+            [
+              372.775,
+              259.873
+            ],
+            [
+              406.201,
+              261.591
+            ],
+            [
+              440.526,
+              263.162
+            ],
+            [
+              475.417,
+              264.719
+            ],
+            [
+              510.31,
+              266.248
+            ]
+          ],
+          "residual": [
+            [
+              -0.055,
+              0.05
+            ],
+            [
+              -0.024,
+              0.099
+            ],
+            [
+              -0.149,
+              -0.136
+            ],
+            [
+              -0.061,
+              -0.141
+            ],
+            [
+              -0.03,
+              0.187
+            ],
+            [
+              -0.136,
+              -0.159
+            ],
+            [
+              -0.382,
+              -0.071
+            ],
+            [
+              -0.318,
+              -0.087
+            ],
+            [
+              -0.155,
+              -0.184
+            ],
+            [
+              -0.047,
+              -0.072
+            ],
+            [
+              -0.255,
+              0.023
+            ],
+            [
+              -0.033,
+              -0.003
+            ],
+            [
+              0.126,
+              -0.096
+            ],
+            [
+              0.005,
+              -0.139
+            ],
+            [
+              -0.166,
+              -0.107
+            ],
+            [
+              -0.185,
+              -0.102
+            ],
+            [
+              -0.13,
+              -0.154
+            ],
+            [
+              0.067,
+              -0.091
+            ],
+            [
+              -0.333,
+              -0.073
+            ],
+            [
+              -0.216,
+              0.02
+            ],
+            [
+              -0.024,
+              0.05
+            ],
+            [
+              0.145,
+              0.053
+            ],
+            [
+              -0.148,
+              -0.121
+            ],
+            [
+              0.005,
+              0.103
+            ],
+            [
+              -0.133,
+              -0.014
+            ],
+            [
+              -0.099,
+              0.042
+            ],
+            [
+              -0.121,
+              0.08
+            ],
+            [
+              -0.34,
+              -0.106
+            ],
+            [
+              -0.154,
+              -0.02
+            ],
+            [
+              0.01,
+              0.002
+            ],
+            [
+              -0.117,
+              -0.028
+            ],
+            [
+              0.032,
+              -0.047
+            ],
+            [
+              0.034,
+              -0.099
+            ],
+            [
+              -0.003,
+              0.141
+            ],
+            [
+              -0.002,
+              0.016
+            ],
+            [
+              -0.016,
+              0.18
+            ],
+            [
+              -0.213,
+              -0.133
+            ],
+            [
+              -0.061,
+              0.11
+            ],
+            [
+              -0.015,
+              0.027
+            ],
+            [
+              0.022,
+              -0.026
+            ],
+            [
+              0.075,
+              0.109
+            ],
+            [
+              0.035,
+              0.282
+            ],
+            [
+              -0.048,
+              0.229
+            ],
+            [
+              0.118,
+              0.104
+            ],
+            [
+              0.06,
+              0.306
+            ],
+            [
+              0.077,
+              0.007
+            ],
+            [
+              -0.283,
+              0.059
+            ],
+            [
+              0.228,
+              -0.1
+            ],
+            [
+              0.091,
+              -0.085
+            ],
+            [
+              0.173,
+              0.008
+            ],
+            [
+              -0.016,
+              0.134
+            ],
+            [
+              -0.017,
+              0.134
+            ],
+            [
+              0.08,
+              0.155
+            ],
+            [
+              -0.017,
+              0.197
+            ]
+          ]
+        },
+        {
+          "img": "./img/opencv_stereo_right01.jpg",
+          "image_size": [
+            640,
+            480
+          ],
+          "observed": [
+            [
+              127.77,
+              110.52
+            ],
+            [
+              153.698,
+              107.699
+            ],
+            [
+              181.463,
+              105.07
+            ],
+            [
+              210.952,
+              102.405
+            ],
+            [
+              241.62,
+              100.053
+            ],
+            [
+              274.223,
+              97.842
+            ],
+            [
+              308.473,
+              95.925
+            ],
+            [
+              344.054,
+              94.169
+            ],
+            [
+              380.871,
+              93.02
+            ],
+            [
+              128.682,
+              141.788
+            ],
+            [
+              154.605,
+              139.962
+            ],
+            [
+              182.313,
+              138.196
+            ],
+            [
+              211.317,
+              136.34
+            ],
+            [
+              242.203,
+              134.85
+            ],
+            [
+              274.881,
+              133.475
+            ],
+            [
+              309.014,
+              132.244
+            ],
+            [
+              344.696,
+              131.323
+            ],
+            [
+              381.231,
+              130.526
+            ],
+            [
+              129.96,
+              173.289
+            ],
+            [
+              155.563,
+              172.153
+            ],
+            [
+              183.152,
+              171.461
+            ],
+            [
+              212.446,
+              170.405
+            ],
+            [
+              243.075,
+              169.916
+            ],
+            [
+              275.428,
+              169.118
+            ],
+            [
+              309.38,
+              168.66
+            ],
+            [
+              345.017,
+              168.288
+            ],
+            [
+              381.623,
+              168.262
+            ],
+            [
+              131.164,
+              204.24
+            ],
+            [
+              157.028,
+              204.227
+            ],
+            [
+              184.521,
+              204.295
+            ],
+            [
+              213.464,
+              204.191
+            ],
+            [
+              244.047,
+              204.328
+            ],
+            [
+              276.291,
+              204.599
+            ],
+            [
+              310.067,
+              204.93
+            ],
+            [
+              345.263,
+              205.503
+            ],
+            [
+              381.762,
+              205.954
+            ],
+            [
+              133.142,
+              235.586
+            ],
+            [
+              158.763,
+              236.097
+            ],
+            [
+              186.204,
+              237.026
+            ],
+            [
+              214.996,
+              237.974
+            ],
+            [
+              245.329,
+              238.874
+            ],
+            [
+              277.238,
+              239.905
+            ],
+            [
+              310.85,
+              240.82
+            ],
+            [
+              345.728,
+              241.981
+            ],
+            [
+              381.667,
+              243.208
+            ],
+            [
+              135.641,
+              265.944
+            ],
+            [
+              160.945,
+              267.437
+            ],
+            [
+              188.051,
+              268.974
+            ],
+            [
+              216.852,
+              270.719
+            ],
+            [
+              246.852,
+              272.221
+            ],
+            [
+              278.394,
+              274.052
+            ],
+            [
+              311.384,
+              275.908
+            ],
+            [
+              346.002,
+              277.55
+            ],
+            [
+              381.486,
+              279.284
+            ]
+          ],
+          "residual": [
+            [
+              -0.153,
+              0.113
+            ],
+            [
+              -0.064,
+              0.021
+            ],
+            [
+              0.163,
+              0.052
+            ],
+            [
+              0.39,
+              -0.065
+            ],
+            [
+              0.08,
+              -0.024
+            ],
+            [
+              0.038,
+              -0.043
+            ],
+            [
+              0.07,
+              -0.022
+            ],
+            [
+              0.001,
+              -0.148
+            ],
+            [
+              -0.063,
+              -0.026
+            ],
+            [
+              -0.005,
+              -0.013
+            ],
+            [
+              0.109,
+              0.023
+            ],
+            [
+              0.312,
+              0.051
+            ],
+            [
+              0.091,
+              -0.11
+            ],
+            [
+              0.041,
+              -0.037
+            ],
+            [
+              0.121,
+              -0.016
+            ],
+            [
+              0.086,
+              -0.056
+            ],
+            [
+              0.173,
+              -0.03
+            ],
+            [
+              -0.12,
+              -0.161
+            ],
+            [
+              0.107,
+              0.047
+            ],
+            [
+              -0.037,
+              -0.101
+            ],
+            [
+              0.121,
+              0.127
+            ],
+            [
+              0.279,
+              -0.095
+            ],
+            [
+              0.08,
+              0.141
+            ],
+            [
+              -0.042,
+              -0.065
+            ],
+            [
+              -0.119,
+              -0.087
+            ],
+            [
+              0.076,
+              -0.202
+            ],
+            [
+              0.017,
+              -0.177
+            ],
+            [
+              -0.241,
+              -0.299
+            ],
+            [
+              -0.031,
+              -0.189
+            ],
+            [
+              0.147,
+              -0.063
+            ],
+            [
+              0.096,
+              -0.183
+            ],
+            [
+              0.019,
+              -0.147
+            ],
+            [
+              -0.016,
+              -0.076
+            ],
+            [
+              -0.045,
+              -0.053
+            ],
+            [
+              -0.044,
+              0.092
+            ],
+            [
+              0.06,
+              -0.013
+            ],
+            [
+              -0.182,
+              0.082
+            ],
+            [
+              -0.089,
+              -0.125
+            ],
+            [
+              0.195,
+              0.027
+            ],
+            [
+              0.184,
+              0.137
+            ],
+            [
+              0.085,
+              0.137
+            ],
+            [
+              -0.019,
+              0.205
+            ],
+            [
+              0.09,
+              0.094
+            ],
+            [
+              0.111,
+              0.168
+            ],
+            [
+              0.021,
+              0.252
+            ],
+            [
+              0.063,
+              -0.023
+            ],
+            [
+              -0.004,
+              -0.049
+            ],
+            [
+              0.141,
+              -0.083
+            ],
+            [
+              0.378,
+              0.045
+            ],
+            [
+              0.229,
+              -0.109
+            ],
+            [
+              0.088,
+              0.037
+            ],
+            [
+              -0.051,
+              0.19
+            ],
+            [
+              0.127,
+              0.125
+            ],
+            [
+              0.038,
+              0.165
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

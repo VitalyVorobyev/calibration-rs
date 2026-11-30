@@ -13,6 +13,9 @@
 //!   with its images.
 //! - [`measure`] — an entry's held-out boards measured with a stereo
 //!   calibration of its other views (`measure_board`).
+//! - [`pages`] — the data of the project's performance page: accuracy,
+//!   real-data fit and metrology, a Monte-Carlo check of the stated σ, and
+//!   calibration time per backend.
 //! - `fetch` (feature `tier-b`) — an image entry's files, downloaded from
 //!   their publisher into a local cache and checksum-verified.
 //! - `freeze` (feature `tier-b`) — dataset manifest + images, or fetched
@@ -40,6 +43,7 @@ pub mod freeze;
 pub mod manifest;
 pub mod measure;
 pub mod observations;
+pub mod pages;
 pub mod reference;
 pub mod significance;
 pub mod synthetic;
