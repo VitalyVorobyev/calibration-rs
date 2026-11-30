@@ -38,6 +38,8 @@ export interface DemoInfo {
     citation: string;
     source_url: string;
   };
+  /** What a visitor should know to read the numbers, if anything. */
+  note?: string;
   /** The project the demo opens. */
   project: string;
 }

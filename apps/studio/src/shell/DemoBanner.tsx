@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { demoInfo, isDemo, type DemoInfo } from "../api";
 
 /** Where Calibration Studio is installed from. */
-const RELEASES = "https://github.com/VitalyVorobyev/calibration-rs/releases/latest";
+const RELEASES = "https://github.com/VitalyVorobyev/calibration-rs/releases";
 
 const LINK = "text-signal underline-offset-2 hover:underline";
 
@@ -40,6 +40,7 @@ export function DemoBanner() {
             ({sample.licence}).
           </span>
         )}
+        {info?.note && <span className="text-fg-muted">{info.note}</span>}
       </span>
     </Callout>
   );

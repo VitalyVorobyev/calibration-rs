@@ -34,6 +34,8 @@ const DEMO = {
     source_url:
       "https://github.com/opencv/opencv/tree/d195a5ad7eb52aafc3585e494a9af2dc06a3b111/samples/data",
   },
+  /** What a visitor should know to read the numbers. */
+  note: "OpenCV publishes no square size, so the board is declared with 1 m squares: lengths and distances are in board squares.",
   project: "/demo/samples/opencv_stereo",
 };
 
