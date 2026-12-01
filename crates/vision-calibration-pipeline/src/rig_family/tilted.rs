@@ -31,7 +31,7 @@ use vision_calibration_optim::{
     optimize_scheimpflug_intrinsics_staged,
 };
 
-use super::{inverse_poses, rig_distortion, rig_tilt, tilted_planar_params};
+use super::{rig_distortion, rig_tilt, tilted_planar_params};
 
 /// The model of the cameras the nominal recovery serves: Brown-Conrady
 /// distortion and a Scheimpflug sensor.
@@ -62,7 +62,7 @@ struct ScoredScheimpflugSeed {
 
 #[derive(Debug, Clone)]
 struct GoodRigContext {
-    rig_se3_cam: Vec<Iso3>,
+    cam_se3_rig: Vec<Iso3>,
     rig_se3_target: Vec<Iso3>,
 }
 
@@ -402,13 +402,13 @@ fn build_good_scheimpflug_rig_context(
             ))
         })?;
     let num_cameras = cam_se3_target[0].len();
-    let mut rig_se3_cam = vec![Iso3::identity(); num_cameras];
+    let mut cam_se3_rig = vec![Iso3::identity(); num_cameras];
     for (reduced_idx, &cam_idx) in good_indices.iter().enumerate() {
-        rig_se3_cam[cam_idx] = reduced_extrinsics.rig_se3_cam[reduced_idx];
+        cam_se3_rig[cam_idx] = reduced_extrinsics.cam_se3_rig[reduced_idx];
     }
 
     Ok(GoodRigContext {
-        rig_se3_cam,
+        cam_se3_rig,
         rig_se3_target: reduced_extrinsics.rig_se3_target,
     })
 }
@@ -608,11 +608,11 @@ fn optimize_bad_scheimpflug_camera_against_good_rig(
 
     let mut rig_cameras = cameras.to_vec();
     rig_cameras[item.cam_idx] = candidate_params.camera.clone();
-    let mut rig_se3_cam = context.rig_se3_cam.clone();
-    if rig_se3_cam.len() != cameras.len() {
+    let mut cam_se3_rig = context.cam_se3_rig.clone();
+    if cam_se3_rig.len() != cameras.len() {
         return Ok(None);
     }
-    rig_se3_cam[item.cam_idx] = initial_rig_se3_cam;
+    cam_se3_rig[item.cam_idx] = initial_rig_se3_cam.inverse();
 
     let mut fix_extrinsics = vec![true; cameras.len()];
     fix_extrinsics[item.cam_idx] = false;
@@ -623,7 +623,7 @@ fn optimize_bad_scheimpflug_camera_against_good_rig(
         .ok_or_else(|| Error::invalid_input("a rig camera has a general homography sensor"))?;
     let initial = RigExtrinsicsParams::new(
         rig_cameras,
-        inverse_poses(&rig_se3_cam),
+        cam_se3_rig,
         context.rig_se3_target.clone(),
     );
     let solve_opts = RigExtrinsicsSolveOptions {

@@ -6,7 +6,7 @@ A multi-camera rig is a set of cameras rigidly mounted on a common frame. The ex
 
 **Given**: Per-camera, per-view pose estimates $T_{C_k, T}^{(v)}$ (camera $k$, view $v$, target to camera).
 
-**Find**: Camera-to-rig transforms $\{T_{R, C_k}\}$ and rig-to-target poses $\{T_{R, T}^{(v)}\}$.
+**Find**: Each camera's extrinsics $\{T_{C_k, R}\}$ (rig frame to camera frame) and rig-to-target poses $\{T_{R, T}^{(v)}\}$. The method below works with the camera-to-rig transforms $T_{R, C_k}$ and returns their inverses, $T_{C_k, R} = T_{R, C_k}^{-1}$, the direction every calibration result states.
 
 **Assumptions**:
 - All cameras observe the same calibration target simultaneously
@@ -82,7 +82,7 @@ let extrinsic_poses = estimate_extrinsics_from_cam_target_poses(
     ref_cam_idx,        // usize: reference camera index
 )?;
 
-// extrinsic_poses.rig_se3_cam: Vec<Iso3>  (T_{R,C} for each camera)
+// extrinsic_poses.cam_se3_rig: Vec<Iso3>  (T_{C,R} for each camera)
 // extrinsic_poses.rig_se3_target: Vec<Iso3>  (T_{R,T} for each view)
 # Ok(())
 # }

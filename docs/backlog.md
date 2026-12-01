@@ -764,16 +764,6 @@ developer guide: `apps/studio/DEVELOPING.md`.
 
 ## v1.0 release
 
-- [ ] API-LINEAR-EXTRINSICS-NAME - The closed-form rig initializer
-  `init::estimate_extrinsics_from_cam_target_poses` returns
-  `ExtrinsicPoses { rig_se3_cam, rig_se3_target }`
-  (`linear/src/extrinsics.rs`), the last public result that states a
-  camera's extrinsics as `rig_se3_cam` where every session output, export
-  and seed says `cam_se3_rig` (ADR 0024, "Poses in results"). Rename it to
-  `cam_se3_rig` (the pipeline's rig init and tilted recovery invert it
-  today), or record why the initializer keeps the solver's direction. A
-  rename is a break: decide before 1.0. Done when: the field says
-  `cam_se3_rig`, or ADR 0024 names the exception with its reason.
 - [ ] D4-RELEASE - Release 1.0.0 after the `1.0.0-rc` series. `v1.0.0-rc.1`
   is out, every crate of the runbook's §2 included. The `semver-rc` CI job
   checks every PR against the commit it merges into, as a minor release.

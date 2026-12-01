@@ -8,13 +8,14 @@ use nalgebra::{Quaternion, Translation3, UnitQuaternion};
 use vision_calibration_core::{Iso3, Real, Vec3};
 
 /// Result of multi-camera extrinsics initialization:
-/// - `rig_se3_cam[cam] = T_R_C`: transform from camera frame to rig frame.
+/// - `cam_se3_rig[cam] = T_C_R`: transform from rig frame to camera frame.
 /// - `rig_se3_target[view] = T_R_T`: transform from target frame to rig frame.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ExtrinsicPoses {
-    /// Per-camera transform `T_R_C` (camera frame -> rig frame).
-    pub rig_se3_cam: Vec<Iso3>,
+    /// Per-camera transform `T_C_R` (rig frame -> camera frame), the
+    /// camera's extrinsics.
+    pub cam_se3_rig: Vec<Iso3>,
     /// Per-view transform `T_R_T` (target frame -> rig frame).
     pub rig_se3_target: Vec<Iso3>,
 }
@@ -79,7 +80,7 @@ pub fn average_isometries(poses: &[Iso3]) -> Result<Iso3, Error> {
 /// target frame into the camera frame (i.e., target pose in the camera frame).
 ///
 /// `ref_cam_idx` defines the rig frame by enforcing
-/// `rig_se3_cam[ref_cam_idx] = Identity` (rig frame = reference camera frame).
+/// `cam_se3_rig[ref_cam_idx] = Identity` (rig frame = reference camera frame).
 ///
 /// A camera need not share a view with the reference camera: the cameras are
 /// chained through their co-visibility graph (two cameras are linked when
@@ -90,7 +91,7 @@ pub fn average_isometries(poses: &[Iso3]) -> Result<Iso3, Error> {
 /// them directly. Each link's relative pose is the average over the views
 /// its two cameras share.
 ///
-/// Returns `ExtrinsicPoses { rig_se3_cam, rig_se3_target }`.
+/// Returns `ExtrinsicPoses { cam_se3_rig, rig_se3_target }`.
 ///
 /// # Errors
 ///
@@ -217,7 +218,7 @@ pub fn estimate_extrinsics_from_cam_target_poses(
     }
 
     Ok(ExtrinsicPoses {
-        rig_se3_cam,
+        cam_se3_rig: rig_se3_cam.iter().map(Iso3::inverse).collect(),
         rig_se3_target,
     })
 }
@@ -262,7 +263,7 @@ mod tests {
 
         let est = estimate_extrinsics_from_cam_target_poses(&cam_se3_target, 0).unwrap();
 
-        assert_eq!(est.rig_se3_cam.len(), num_cams);
+        assert_eq!(est.cam_se3_rig.len(), num_cams);
         assert_eq!(est.rig_se3_target.len(), num_views);
 
         // Helper: compare two Iso3 with angle + translation norms
@@ -280,12 +281,12 @@ mod tests {
         }
 
         // camera 0 should be identity (rig frame)
-        let (dt0, ang0) = pose_error(&est.rig_se3_cam[0], &cam0_to_rig_gt);
+        let (dt0, ang0) = pose_error(&est.cam_se3_rig[0].inverse(), &cam0_to_rig_gt);
         assert!(dt0 < 1e-10, "cam0 translation error {}", dt0);
         assert!(ang0 < 1e-10, "cam0 rotation error {}", ang0);
 
         // camera 1 extrinsics
-        let (dt1, ang1) = pose_error(&est.rig_se3_cam[1], &cam1_to_rig_gt);
+        let (dt1, ang1) = pose_error(&est.cam_se3_rig[1].inverse(), &cam1_to_rig_gt);
         assert!(dt1 < 1e-10, "cam1 translation error {}", dt1);
         assert!(ang1 < 1e-10, "cam1 rotation error {}", ang1);
 
@@ -345,7 +346,7 @@ mod tests {
         );
         let est = estimate_extrinsics_from_cam_target_poses(&cam_se3_target, 0).unwrap();
         for (c, gt) in rig_se3_cam_gt.iter().enumerate() {
-            let rel = gt.inverse() * est.rig_se3_cam[c];
+            let rel = gt.inverse() * est.cam_se3_rig[c].inverse();
             assert!(rel.translation.vector.norm() < 1e-10, "camera {c}: {rel:?}");
             assert!(rel.rotation.angle() < 1e-10, "camera {c}: {rel:?}");
         }
@@ -357,7 +358,7 @@ mod tests {
         // Any camera can be the reference.
         let from_2 = estimate_extrinsics_from_cam_target_poses(&cam_se3_target, 2).unwrap();
         let rel = rig_se3_cam_gt[2].inverse() * rig_se3_cam_gt[0];
-        let got = from_2.rig_se3_cam[0];
+        let got = from_2.cam_se3_rig[0].inverse();
         assert!((got.translation.vector - rel.translation.vector).norm() < 1e-10);
     }
 
@@ -408,7 +409,7 @@ mod tests {
         cam_se3_target[1][0] = None;
 
         let est = estimate_extrinsics_from_cam_target_poses(&cam_se3_target, 0).unwrap();
-        assert_eq!(est.rig_se3_cam.len(), num_cams);
+        assert_eq!(est.cam_se3_rig.len(), num_cams);
         assert_eq!(est.rig_se3_target.len(), num_views);
 
         // View 1 rig pose still should be close.

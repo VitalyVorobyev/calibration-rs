@@ -207,12 +207,11 @@ export and seed, named `<to>_se3_<from>` (ADR 0009):
   word: `joint_optimize.fix_handeye` and `joint_optimize.fix_target_pose`
   (the solution's `target_pose()`), not a solver-internal name.
 
-Two public `rig_se3_cam` remain, each by design or by record: a device
-spec's mount pose (`spec.json`), which states the drawing's direction
-(ADR 0011) and is inverted when it becomes a seed, and the closed-form
-`init::estimate_extrinsics_from_cam_target_poses` result
-(`ExtrinsicPoses.rig_se3_cam`), a lower-level tool whose rename is backlog
-API-LINEAR-EXTRINSICS-NAME.
+One public `rig_se3_cam` remains, by design: a device spec's mount pose
+(`spec.json`), which states the drawing's direction (ADR 0011) and is
+inverted when it becomes a seed. The closed-form initializer
+`init::estimate_extrinsics_from_cam_target_poses` returns
+`ExtrinsicPoses.cam_se3_rig` like every other result.
 
 ### Renames are hard
 

@@ -19,7 +19,7 @@ use vision_calibration_optim::{
 use super::tilted::TiltedRecovery;
 use super::{
     bootstrap_rig_intrinsics, camera_views, check_camera_models, guard_percam_reproj_errors,
-    inverse_poses, rig_ba_fix, views_to_planar_dataset, without_meta,
+    rig_ba_fix, views_to_planar_dataset, without_meta,
 };
 use crate::Error;
 use crate::common::config::{
@@ -516,10 +516,7 @@ pub(crate) fn init_rig<P: RigStages>(
                     .map_err(|e| {
                         Error::numerical(format!("rig extrinsics initialization failed: {e}"))
                     })?;
-            (
-                inverse_poses(&extrinsic_result.rig_se3_cam),
-                extrinsic_result.rig_se3_target,
-            )
+            (extrinsic_result.cam_se3_rig, extrinsic_result.rig_se3_target)
         }
     };
 
