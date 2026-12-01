@@ -248,8 +248,8 @@ fn walk(dir: &Path, exts: &[&str]) -> Result<Vec<PathBuf>> {
 /// workspace's current `X.Y`.
 fn check_install_versions(root: &Path, files: &[DocFile]) -> Result<Vec<String>> {
     let manifest = fs::read_to_string(root.join("Cargo.toml"))?;
-    let version = workspace_minor(&manifest).context("[workspace.package] version not found")?;
-    let snippet = install_snippet();
+    let version = workspace_version(&manifest).context("[workspace.package] version not found")?;
+    let snippets = [install_snippet(), install_command()];
 
     let mut findings = Vec::new();
     for file in files.iter().filter(|f| !f.rustdoc_only) {
@@ -258,8 +258,8 @@ fn check_install_versions(root: &Path, files: &[DocFile]) -> Result<Vec<String>>
         }
         let text = fs::read_to_string(&file.path)?;
         for (idx, line) in text.lines().enumerate() {
-            if let Some(c) = snippet.captures(line)
-                && c[2] != version
+            if let Some(c) = snippets.iter().find_map(|s| s.captures(line))
+                && !pin_is_current(&c[2], &version)
             {
                 findings.push(format!(
                     "{}:{}: [stale version] `{}` pins {}, workspace is {version}",
@@ -274,18 +274,36 @@ fn check_install_versions(root: &Path, files: &[DocFile]) -> Result<Vec<String>>
     Ok(findings)
 }
 
-/// `X.Y` of `[workspace.package] version = "X.Y.Z"`.
-fn workspace_minor(manifest: &str) -> Option<String> {
-    Regex::new(r#"(?m)^\[workspace\.package\][^\[]*?^version = "(\d+)\.(\d+)\."#)
+/// The `[workspace.package] version`, whole (`X.Y.Z` or `X.Y.Z-pre`).
+fn workspace_version(manifest: &str) -> Option<String> {
+    Regex::new(r#"(?m)^\[workspace\.package\][^\[]*?^version = "([^"]+)""#)
         .expect("static regex")
         .captures(manifest)
-        .map(|c| format!("{}.{}", &c[1], &c[2]))
+        .map(|c| c[1].to_string())
+}
+
+/// Does an install line's pin name the workspace version? A pre-release is
+/// selected only by its full version, so a pin with a pre-release part, or
+/// any pin while the workspace is a pre-release, must be the whole version;
+/// otherwise the pin is a prefix of it (`1`, `1.2`, `1.2.3`).
+fn pin_is_current(pin: &str, version: &str) -> bool {
+    if pin.contains('-') || version.contains('-') {
+        return pin == version;
+    }
+    version == pin || version.starts_with(&format!("{pin}."))
 }
 
 /// A `vision-… = "X.Y"` (or `{ version = "X.Y" … }`) install line; captures
-/// the crate name and the pinned `X.Y`.
+/// the crate name and the pin.
 fn install_snippet() -> Regex {
-    Regex::new(r#"^\s*(vision-[a-z-]+)\s*=\s*(?:\{\s*version\s*=\s*)?"(\d+\.\d+)"#)
+    Regex::new(r#"^\s*(vision-[a-z-]+)\s*=\s*(?:\{\s*version\s*=\s*)?"([0-9][^"]*)""#)
+        .expect("static regex")
+}
+
+/// A `cargo install vision-… --version X` or `cargo add vision-…@X` line;
+/// captures the package and the pin.
+fn install_command() -> Regex {
+    Regex::new(r"(vision-[a-z-]+)(?:\s+--version\s+|@)([0-9][0-9A-Za-z.\-]*)")
         .expect("static regex")
 }
 
@@ -604,7 +622,7 @@ mod tests {
     #[test]
     fn install_snippets_carry_the_workspace_minor() {
         let manifest = "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"0.9.0\"\n";
-        assert_eq!(workspace_minor(manifest).as_deref(), Some("0.9"));
+        assert_eq!(workspace_version(manifest).as_deref(), Some("0.9.0"));
 
         let snippet = install_snippet();
         let pin = |line: &str| snippet.captures(line).map(|c| c[2].to_string());
@@ -614,5 +632,24 @@ mod tests {
             Some("0.9")
         );
         assert_eq!(pin(r#"nalgebra = "0.34""#), None);
+        assert_eq!(
+            pin(r#"vision-calibration = "1.0.0-rc.1""#).as_deref(),
+            Some("1.0.0-rc.1")
+        );
+
+        let command = install_command();
+        let pin = |line: &str| command.captures(line).map(|c| c[2].to_string());
+        assert_eq!(
+            pin("cargo install vision-calibration-cli --version 1.0.0-rc.1").as_deref(),
+            Some("1.0.0-rc.1")
+        );
+        assert_eq!(pin("cargo install vision-calibration-cli"), None);
+
+        assert!(pin_is_current("0.9", "0.9.3"));
+        assert!(pin_is_current("1", "1.2.0"));
+        assert!(!pin_is_current("0.8", "0.9.3"));
+        assert!(pin_is_current("1.0.0-rc.2", "1.0.0-rc.2"));
+        assert!(!pin_is_current("1.0.0-rc.1", "1.0.0-rc.2"));
+        assert!(!pin_is_current("1.0", "1.0.0-rc.2"));
     }
 }

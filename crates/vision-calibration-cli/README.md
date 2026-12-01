@@ -12,6 +12,8 @@ vcal check <manifest>           check a manifest and its images, without detecti
 vcal run <manifest> [-o <dir>]  detect, calibrate, write calibration.json and quality.json
 vcal sample list                list the sample datasets
 vcal sample fetch <id>          download a sample dataset; prints its manifest's path
+vcal project <command>          a dataset and its recorded runs: init, runs, import, note, compare, scan
+vcal seed <command>             a device seed: from-runs, from-spec
 ```
 
 Try it on a sample dataset:

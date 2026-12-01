@@ -24,7 +24,8 @@ Phase 1b is done and the v1.0 exit criteria hold (swept 2026-11-12):
 (1) acceptance through the seeded route; (2) the public regression suite
 gates every PR; (3) every result carries its covariance, checked by
 Monte-Carlo and real split-half scatter; (4) a proof pack per algorithm
-family; (5) a frozen facade with no break through the rc series; (6) Python
+family; (5) a frozen facade, the breaks of the rc series each accepted by the
+maintainer and listed in the CHANGELOG; (6) Python
 parity; (7) measurements with σ on public real data; (8) a user residual and
 pipeline from the facade alone; (9) onboarding from a crates.io / PyPI
 install; (10) app CI green; (11) current docs; (12) only `nalgebra` in facade

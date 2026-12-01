@@ -178,13 +178,34 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   ones), and measure what moves: the hand-eye initializers and planar PnP.
   Done when: one of each remains and the change in the hand-eye
   initializers and planar PnP is measured on both backends.
+- [ ] SPLIT-LARGE-MODULES - Modules past about 1500 lines with an obvious
+  seam, none with an API effect: `bench/src/run.rs` (workflows, diagnostics,
+  profiling, laser stage, artifacts), `cli/src/lib.rs` (`project`, `seed`
+  beside the existing `compare`), `dataset_runner/mod.rs` (`RunError`,
+  detector lowering, image listing), `analysis/quality.rs` (the quantile
+  functions), `analysis/compare.rs` (types and logic),
+  `optim/backend/covariance.rs` (`estimate` is one 260-line function; the
+  second-order and view-scatter parts), `device_seed.rs` (from spec, from
+  run, to config). Done when: each is split with no public path changed
+  (`cargo xtask check-api`, the semver check and the facade doctests pass
+  unchanged).
+- [ ] PARITY-METHODS - `scripts/check_binding_parity.py` counts a
+  re-exported module (`mvg::rectification`, `mvg::dense`, `optim::problem`)
+  as one item and never compares methods (Rust `Project::view_poses` and
+  `view_laser_frames` against Python's `Project.views()`). Extend it to the
+  public items of those modules and to inherent methods of bound types.
+  Gate: a method removed from a bound Python class fails the check.
 - [ ] CI-PRIVATE-EXAMPLES - `vision-calibration-examples-private` is built
   by no CI job, because it path-depends on the sibling `vision-metrology`
   checkout; an example there stopped compiling unnoticed. Check it in CI
   with that repository checked out beside this one, or move the laser
   extraction it needs behind a feature so the rest checks alone. Done when:
   a CI job on every PR builds the crate (all of it, or all but the
-  feature-gated laser extraction).
+  feature-gated laser extraction). Three of its examples
+  (`scheimpflug_rig_calibrate`, `scheimpflug_rig_ref_rectify`,
+  `scheimpflug_rig_ref_rig`) still read robot rotations with
+  `UnitQuaternion::from_matrix`, which mis-converges at 180°; the crate's
+  `lib.rs` has the fixed conversion.
 
 ## Camera models (Phase 2)
 

@@ -18,7 +18,7 @@ pub struct CameraParams {
 The projection, distortion and sensor components are enums of supported variants (serialized with a `"type"` tag in snake_case); the intrinsics are the plain `{fx, fy, cx, cy}` struct:
 
 ```rust,ignore
-pub enum ProjectionParams { Pinhole }
+pub enum ProjectionParams { Pinhole, Equidistant }
 
 pub enum DistortionParams {
     None,
@@ -26,6 +26,7 @@ pub enum DistortionParams {
     Rational { params: RationalPolynomial<Real> },        // k1..k6, p1, p2, iters
     ThinPrism { params: ThinPrism<Real> },                // Brown-Conrady + s1..s4
     Division { lambda: Real },                            // Fitzgibbon division model
+    KannalaBrandt4 { params: KannalaBrandt4<Real> },      // k1..k4, for the equidistant projection
 }
 
 pub enum SensorParams {

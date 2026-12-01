@@ -38,7 +38,8 @@ bun run tauri build    # bundle the desktop app (installer/binary)
 ```
 
 Use `bun run tauri dev`, **not** `bun run dev`: the latter only starts Vite at
-<http://localhost:1420>, with no back end; the header says so.
+<http://localhost:1420>, which proxies `/api` to a server that must already
+be running (`bun run serve`).
 
 ## In a browser
 
@@ -53,7 +54,6 @@ It reads and writes only under its root folders. On `127.0.0.1` (the
 default) it needs nothing more; on any other address it needs its token,
 printed in the address it shows at start. `--help` lists the options.
 
-Signed installers, an in-app updater and in-app detection outside the
-Calibrate screen are not provided.
+Signed installers and an in-app updater are not provided.
 
 Contributing to the app: [DEVELOPING.md](DEVELOPING.md).
