@@ -259,18 +259,7 @@ impl ProblemType for PlanarIntrinsicsProblem {
     }
 
     fn validate_input_config(input: &Self::Input, config: &Self::Config) -> Result<(), Error> {
-        if let Some(&bad) = config
-            .optimize
-            .fix_poses
-            .iter()
-            .find(|&&i| i >= input.num_views())
-        {
-            return Err(Error::invalid_input(format!(
-                "optimize.fix_poses index {bad} out of bounds for {} views",
-                input.num_views()
-            )));
-        }
-        Ok(())
+        crate::planar_family::check_fix_poses(&config.optimize.fix_poses, input.num_views())
     }
 
     fn export(

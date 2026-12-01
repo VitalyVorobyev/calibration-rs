@@ -4,10 +4,10 @@ use crate::Error;
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::LaserPlane;
 use vision_calibration_core::{
-    CameraModel, CameraParams, DistortionParams, FxFyCxCy, Iso3, NoMeta, PlanarDataset, Real,
-    ScheimpflugParams, SensorKind, SensorParams, View,
+    CameraModel, CameraParams, DistortionParams, FxFyCxCy, Iso3, Real, ScheimpflugParams,
+    SensorKind, SensorParams,
 };
-use vision_calibration_linear::laserline::{LaserlinePlaneSolver, PlaneFitView};
+use vision_calibration_linear::laserline::PlaneFitView;
 use vision_calibration_optim::{
     LaserlineParams, LaserlineStats, PlanarIntrinsicsParams, RobustLoss, SolveTermination,
     compute_laserline_stats, optimize_laserline,
@@ -15,7 +15,7 @@ use vision_calibration_optim::{
 
 use crate::planar_family::{
     CameraSeed, Provenance, bootstrap_camera, check_camera_model, check_camera_seed,
-    optimize_camera,
+    fit_laser_plane, optimize_camera, planar_dataset_of,
 };
 use crate::session::CalibrationSession;
 
@@ -148,16 +148,6 @@ pub struct DeviceOptimizeResult {
 // Helper Functions
 // ─────────────────────────────────────────────────────────────────────────────
 
-fn planar_dataset_from_input(
-    input: &[vision_calibration_optim::LaserlineView],
-) -> Result<PlanarDataset, Error> {
-    let views: Vec<View<NoMeta>> = input
-        .iter()
-        .map(|view| View::without_meta(view.obs.clone()))
-        .collect();
-    PlanarDataset::new(views).map_err(Error::Core)
-}
-
 fn linear_plane_init(
     input: &[vision_calibration_optim::LaserlineView],
     camera: &CameraModel,
@@ -171,11 +161,7 @@ fn linear_plane_init(
             cam_se3_target: *pose,
         })
         .collect();
-
-    let estimate = LaserlinePlaneSolver::from_views(&views, camera)
-        .map_err(|e| Error::numerical(format!("laser plane init failed: {e}")))?;
-    let plane = LaserPlane::new(estimate.normal.into_inner(), estimate.distance)?;
-    Ok((plane, estimate.rmse))
+    fit_laser_plane(camera, &views, "laser plane init failed")
 }
 
 fn update_state_with_stats(
@@ -250,7 +236,7 @@ pub fn step_init_with_seed(
     provenance.note("cam_se3_target", manual.cam_se3_target.is_some());
     provenance.note("laser_plane", manual.laser_plane.is_some());
 
-    let planar_dataset = planar_dataset_from_input(&input.views)?;
+    let planar_dataset = planar_dataset_of(&input.views)?;
     let holds_tilt = session.config.holds_tilt();
     let bootstrap = if holds_tilt {
         // A held tilt is known: initialize as an untilted camera, then

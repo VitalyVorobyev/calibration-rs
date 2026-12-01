@@ -20,7 +20,8 @@ mod tilted;
 
 pub use handeye::HandeyeOptimizeResult;
 pub(crate) use handeye::{
-    HandeyePoses, HandeyeStages, handeye_solve_opts, init_handeye, optimize_handeye_stage,
+    HandeyePoses, HandeyeStages, handeye_manual_init, handeye_solve_opts, init_handeye,
+    optimize_handeye_stage,
 };
 
 pub use stages::{

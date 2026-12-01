@@ -833,6 +833,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A linear laser-plane fit that fails is `Error::Numerical` in both laser
+  workflows: the rig laser workflow reported it as `Error::InvalidInput`,
+  and the single-camera laser device reported an invalid fitted plane as a
+  core error. A rig camera with no laser pixels, or whose model does not
+  build, stays `Error::InvalidInput`.
 - The second-order check of a covariance (the residual probe behind
   `covariance_linearity`) evaluates on the rayon pool it is called from, so
   it follows `RAYON_NUM_THREADS` and `ThreadPool::install` like the rest of a
