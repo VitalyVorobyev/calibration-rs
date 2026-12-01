@@ -673,24 +673,6 @@ developer guide: `apps/studio/DEVELOPING.md`.
 - [ ] INTAKE-DEVICE-STATS - Device statistics per camera id (lens) and per
   camera set and workflow (mount, hand-eye), so per-camera projects and the
   rig project of one device do not make the statistics unavailable.
-- [ ] INTAKE-SNIFFER-ROBUST - Folder-sniffer fixes in
-  `vision-calibration-dataset`, with no wire change. Each fix needs a sniff
-  test and a family in `dataset_runner/sniff_sweep.rs` that the current code
-  fails:
-  - Pose files are found by content: every non-image file a pose format
-    reads is a candidate, and `pose` in a name only orders them. The
-    pose-count veto and the alternatives settle ties.
-  - Numeric tokens compare equal by value, so `by_index` is emitted when
-    the per-camera orders agree.
-  - Signed or decimal numbers are one skeleton field (`[+-]?\d+(\.\d+)?`).
-  - A CSV whose first line parses as numbers has no header.
-  - JSON `matrix_field` is inferred: an array of objects with exactly one
-    field holding 16 numbers, flat or 4×4.
-
-  The docs say that tiles are set by hand (`roi_xywh` per camera) and
-  list every topology, the laser rigs included. Gate: `sniff_folder_report`
-  on every dataset of `data/` and the private registry, compared before and
-  after, with the private ones reported by registry id.
 - [ ] INTAKE-PATH-TOKEN - A pairing token in a folder name
   (`PosePairing::PathToken`), for per-capture folders whose cameras miss
   different views; today the sniffer leaves that pairing unresolved.
@@ -797,7 +779,7 @@ developer guide: `apps/studio/DEVELOPING.md`.
   checks every PR against the commit it merges into, as a minor release.
   An accepted break carries the `semver-break-accepted` label; the CHANGELOG
   lists those on main since rc.1 under `### Breaking`. `v1.0.0-rc.2` is
-  next, the first release with the Studio installers, after
-  INTAKE-SNIFFER-ROBUST. 1.0.0 follows an rc that needed no break (runbook §1.1
+  next, the first release with the Studio installers. 1.0.0 follows an rc
+  that needed no break (runbook §1.1
   for the snippets and classifier). Done when: `v1.0.0` is tagged and on
   crates.io and PyPI.

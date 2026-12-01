@@ -813,6 +813,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ids would never match. A header that maps to nothing leaves
   `robot_poses.columns` and `pose_convention` open as before, with a note
   naming it.
+- The folder sniffer (`vcal init`, `sniff_folder_report`, Calibration
+  Studio's new project) reads more folders:
+  - A robot-pose file is found by its content, not only when its name
+    contains `pose`: a file of matrices or a table whose header names a
+    pose, with one pose per view, is drafted under any name, with
+    `robot_poses.path` left in `_unresolved` for you to confirm. A file
+    named `pose` still comes first. Manifests, exports, single transforms
+    and other numeric tables are not taken for poses; two files that read
+    as poses equally well leave `robot_poses.path` open with a note naming
+    both. The format comes from the content too, so a JSON array or JSON
+    lines are read whatever the file's extension.
+  - View numbers compare by value: cameras that write `image7.png` and
+    `frame_00007.png` share view 7 and pair `by_index` over a complete grid.
+  - Signed and decimal numbers in file names are one number (`-2.5`,
+    `1700000000.25`), so stage positions and time stamps with fractions
+    read as one view token. Pose rows without ids are paired by the images'
+    order only when the images list in the order of their numbers, which
+    signed numbers do not.
+  - A CSV whose first line is numbers has no header: every line is a pose,
+    and the columns are left open with a note.
+  - A JSON pose file's `matrix_field` is the one key that holds a 4×4
+    matrix (16 numbers, flat or four rows of four) in every row.
 - Calibration Studio's new-project dialog answers every open field of a
   drafted manifest in the dialog: a field that is a structure (the pose
   columns, the whole pose convention, the pairing) is a small form of its

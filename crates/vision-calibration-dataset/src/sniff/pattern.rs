@@ -48,6 +48,58 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// The end of the number `[+-]?[0-9]+(\.[0-9]+)?` that starts at
+/// `chars[i]`, when one does. A `+` or `-` right after a digit separates
+/// two numbers (`2025-01`) rather than signing the second.
+pub(super) fn number_end(chars: &[char], i: usize) -> Option<usize> {
+    let digits_from = |mut j: usize| {
+        while j < chars.len() && chars[j].is_ascii_digit() {
+            j += 1;
+        }
+        j
+    };
+    let mut start = i;
+    if matches!(chars.get(i), Some('+' | '-')) {
+        if i > 0 && chars[i - 1].is_ascii_digit() {
+            return None;
+        }
+        start += 1;
+    }
+    let end = digits_from(start);
+    if end == start {
+        return None;
+    }
+    match (chars.get(end), chars.get(end + 1)) {
+        (Some('.'), Some(c)) if c.is_ascii_digit() => Some(digits_from(end + 1)),
+        _ => Some(end),
+    }
+}
+
+/// A number's text by its value: no `+`, no leading zeros, no trailing
+/// zeros of a fraction, no sign on zero (`-007.50` reads `-7.5`, `+0.0`
+/// reads `0`, `00003` reads `3`). Two view numbers are the same view when
+/// they read the same.
+pub(super) fn by_value(text: &str) -> String {
+    let (negative, rest) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (int, frac) = rest.split_once('.').unwrap_or((rest, ""));
+    let int = int.trim_start_matches('0');
+    let int = if int.is_empty() { "0" } else { int };
+    let frac = frac.trim_end_matches('0');
+    let mut out = String::with_capacity(text.len());
+    if negative && (int != "0" || !frac.is_empty()) {
+        out.push('-');
+    }
+    out.push_str(int);
+    if !frac.is_empty() {
+        out.push('.');
+        out.push_str(frac);
+    }
+    out
+}
+
 fn take_digits(it: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
     let mut s = String::new();
     while let Some(&c) = it.peek() {
@@ -237,6 +289,29 @@ mod tests {
             ["Im_1.png", "Im_2.png", "Im_10.png", "a/9/x", "a/10/x"]
         );
         assert_eq!(natural_cmp("01", "1"), "01".cmp("1"));
+    }
+
+    #[test]
+    fn numbers_are_signed_decimals_read_by_value() {
+        let chars: Vec<char> = "a-1.50_2025-01.x+3.".chars().collect();
+        assert_eq!(number_end(&chars, 1), Some(6)); // -1.50
+        assert_eq!(number_end(&chars, 7), Some(11)); // 2025
+        assert_eq!(number_end(&chars, 11), None); // -: a separator
+        assert_eq!(number_end(&chars, 12), Some(14)); // 01
+        assert_eq!(number_end(&chars, 16), Some(18)); // +3, not +3.
+        assert_eq!(number_end(&chars, 0), None);
+        for (text, value) in [
+            ("00003", "3"),
+            ("3", "3"),
+            ("000", "0"),
+            ("-007.50", "-7.5"),
+            ("+0.0", "0"),
+            ("-0", "0"),
+            ("+2.5", "2.5"),
+            ("1700000000.00", "1700000000"),
+        ] {
+            assert_eq!(by_value(text), value, "{text}");
+        }
     }
 
     #[test]

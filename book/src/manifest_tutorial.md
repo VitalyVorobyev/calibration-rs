@@ -288,7 +288,9 @@ fill in, then delete `_unresolved`:
 ```
 
 A file whose name contains `pose` is read as the robot's poses, and its
-16 numbers per line make it `rowmajor4x4`. One camera with poses is
+16 numbers per line make it `rowmajor4x4`. (A file of poses under another
+name is found by its content too; its path is then in `_unresolved`, for
+you to confirm.) One camera with poses is
 `single_cam_handeye`, and since the 30 poses match the 30 images,
 `by_index` pairs them. The draft's convention:
 
@@ -549,7 +551,8 @@ side. Each camera is then an entry with the same images and its own
 `roi_xywh = [x, y, width, height]`, the rectangle of its tile in source
 pixels. Here the two stereo images were joined into 1280 × 480 frames,
 `frame01.png` … `frame14.png`; the sniffer sees one camera, so the
-cameras are yours to declare:
+cameras are yours to declare (in Calibration Studio, the Layout step's
+tile control writes each tile's `roi_xywh`):
 
 ```toml
 version = 1

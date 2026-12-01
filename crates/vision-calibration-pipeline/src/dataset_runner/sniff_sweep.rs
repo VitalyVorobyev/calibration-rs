@@ -29,6 +29,21 @@
 //! reading "is the truth" when the runner lists the same images per camera
 //! (target and laser frames), and its pairing, unless left open in
 //! `_unresolved`, pairs every image with the images and pose of its own view.
+//!
+//! A second sweep, of the robustness families, adds what the file names and
+//! the pose file may look like beyond that:
+//!
+//! - a pose file whose name does not say `pose` (matrices in `tcp.txt`, a
+//!   table in `robot.csv`), a CSV without a header, and a JSON array of
+//!   matrices in a text file, each beside sidecars a pose format may read
+//!   but that are no robot poses;
+//! - cameras that write the view number with different zero padding
+//!   (`cam0/img_00003.png` beside `cam1/img_3.png`);
+//! - view tokens that are signed decimals (`-2.5`) or time stamps with a
+//!   fraction of a second (`1700000000.25`).
+//!
+//! Over a complete grid these must be read, not merely flagged: the truth's
+//! reading pairs its views (`pose_pairing` set) as well.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -48,6 +63,10 @@ enum Family {
     Flat,
     MixFolderPrefix,
     MixViewSuffix,
+    /// One folder per camera, camera 0 padding its view numbers to five
+    /// digits and the others not padding them (`cam0/img_00003.png`,
+    /// `cam1/img_3.png`); the view token is always an index.
+    PaddingMix,
 }
 
 const FAMILIES: [Family; 8] = [
@@ -67,6 +86,10 @@ enum Token {
     Padded,
     Time,
     TwoDays,
+    /// A signed decimal (`-2.5`, `+0.0`): a stage position.
+    Signed,
+    /// Seconds with a fraction, four views a second (`1700000000.25`).
+    Stamp,
 }
 
 const TOKENS: [Token; 4] = [Token::Index, Token::Padded, Token::Time, Token::TwoDays];
@@ -83,9 +106,26 @@ enum PoseFile {
     CsvRows,
     /// The same CSV whose ids are the view tokens of the file names.
     CsvTokens,
+    /// The row-major matrices in `tcp.txt`: a name without `pose`.
+    MatrixUnnamed,
+    /// The CSV of `CsvRows` in `robot.csv`: a name without `pose`.
+    CsvUnnamed,
+    /// The CSV rows `x,y,z,a,b,c` without a header line.
+    CsvHeaderless,
+    /// A JSON array of objects `{"stamp": j, "T": <4×4>}` (millimetres) in
+    /// `robot_poses.txt`.
+    JsonMatrixText,
 }
 
 const POSE_FILES: [PoseFile; 3] = [PoseFile::Matrix, PoseFile::CsvRows, PoseFile::CsvTokens];
+
+/// The pose files of the robustness families.
+const ROBUST_POSE_FILES: [PoseFile; 4] = [
+    PoseFile::MatrixUnnamed,
+    PoseFile::CsvUnnamed,
+    PoseFile::CsvHeaderless,
+    PoseFile::JsonMatrixText,
+];
 
 #[derive(Debug, Clone, Copy)]
 struct Case {
@@ -98,6 +138,10 @@ struct Case {
     poses: bool,
     /// The pose file's kind, when `poses`.
     pose_file: PoseFile,
+    /// Sidecars that are no robot poses lie beside the images.
+    decoys: bool,
+    /// The truth's reading must pair its views, not leave the pairing open.
+    strict: bool,
 }
 
 /// The truth of a layout: per camera, the target image and laser frame of
@@ -114,6 +158,8 @@ fn token_text(token: Token, view: usize, views: usize) -> String {
         Token::Padded => format!("{:04}", view + 1),
         Token::Time => format!("20250101_{time}"),
         Token::TwoDays => format!("2025010{}_{time}", 1 + usize::from(2 * view >= views)),
+        Token::Signed => format!("{:+.1}", 2.5 * (view as f64 - (views / 2) as f64)),
+        Token::Stamp => format!("{}.{:02}", 1_700_000_000 + view / 4, 25 * (view % 4)),
     }
 }
 
@@ -123,7 +169,7 @@ fn view_token(token: Token, view: usize, views: usize) -> String {
     let text = token_text(token, view, views);
     match token {
         Token::Time => text.rsplit('_').next().unwrap_or(&text).to_string(),
-        Token::Index | Token::Padded | Token::TwoDays => text,
+        Token::Index | Token::Padded | Token::TwoDays | Token::Signed | Token::Stamp => text,
     }
 }
 
@@ -156,6 +202,17 @@ fn paths(case: &Case, cam: usize, view: usize) -> (String, String) {
             format!("views/{t}/{t}_cam{k}"),
             format!("views/{t}/{t}_cam{k}_laser"),
         ),
+        Family::PaddingMix => {
+            let t = if cam == 0 {
+                format!("{:05}", view + 1)
+            } else {
+                format!("{}", view + 1)
+            };
+            (
+                format!("cam{cam}/target_{t}"),
+                format!("cam{cam}/laser_{t}"),
+            )
+        }
     };
     // Without laser frames the target stream carries no kind word.
     let target = if case.laser {
@@ -213,29 +270,78 @@ fn build(case: &Case, seed: u64, root: &Path) -> Truth {
         cameras.push(views);
     }
     if case.poses {
-        // Row `j` is view `j`'s pose: a translation of `j` metres.
-        match case.pose_file {
-            PoseFile::Matrix => {
-                let rows: String = (0..case.views)
-                    .map(|j| format!("1 0 0 {j}\t0 1 0 0\t0 0 1 0\t0 0 0 1\n"))
-                    .collect();
-                std::fs::write(root.join("robot_poses.txt"), rows).unwrap();
-            }
-            PoseFile::CsvRows | PoseFile::CsvTokens => {
-                let mut text = String::from("id,x,y,z,a,b,c\n");
-                for j in 0..case.views {
-                    let id = if case.pose_file == PoseFile::CsvRows {
-                        format!("{}", j + 1)
-                    } else {
-                        view_token(case.token, j, case.views)
-                    };
-                    text.push_str(&format!("{id},{},0,500,10,-5,170\n", 1000 * j));
-                }
-                std::fs::write(root.join("poses.csv"), text).unwrap();
-            }
-        }
+        write_poses(case, root);
+    }
+    if case.decoys {
+        write_decoys(root);
     }
     Truth { cameras }
+}
+
+/// The pose file of `case`: row `j` is view `j`'s pose, a translation of
+/// `j` metres.
+fn write_poses(case: &Case, root: &Path) {
+    let matrices = || -> String {
+        (0..case.views)
+            .map(|j| format!("1 0 0 {j}\t0 1 0 0\t0 0 1 0\t0 0 0 1\n"))
+            .collect()
+    };
+    // KUKA: millimetres and degrees.
+    let kuka = |j: usize| format!("{},0,500,10,-5,170", 1000 * j);
+    let table = |token_ids: bool| -> String {
+        let mut text = String::from("id,x,y,z,a,b,c\n");
+        for j in 0..case.views {
+            let id = if token_ids {
+                view_token(case.token, j, case.views)
+            } else {
+                format!("{}", j + 1)
+            };
+            text.push_str(&format!("{id},{}\n", kuka(j)));
+        }
+        text
+    };
+    let (name, text) = match case.pose_file {
+        PoseFile::Matrix => ("robot_poses.txt", matrices()),
+        PoseFile::MatrixUnnamed => ("tcp.txt", matrices()),
+        PoseFile::CsvRows => ("poses.csv", table(false)),
+        PoseFile::CsvTokens => ("poses.csv", table(true)),
+        PoseFile::CsvUnnamed => ("robot.csv", table(false)),
+        PoseFile::CsvHeaderless => (
+            "poses.csv",
+            (0..case.views).map(|j| format!("{}\n", kuka(j))).collect(),
+        ),
+        PoseFile::JsonMatrixText => {
+            let rows: Vec<String> = (0..case.views)
+                .map(|j| {
+                    format!(
+                        r#"{{"stamp":{j},"T":[[1,0,0,{}],[0,1,0,0],[0,0,1,0],[0,0,0,1]]}}"#,
+                        1000 * j
+                    )
+                })
+                .collect();
+            ("robot_poses.txt", format!("[{}]\n", rows.join(",\n")))
+        }
+    };
+    std::fs::write(root.join(name), text).unwrap();
+}
+
+/// Sidecars that a pose format may read but that are no robot poses.
+fn write_decoys(root: &Path) {
+    let files = [
+        (
+            "dataset.toml",
+            "version = 1\n[[cameras]]\nid = \"cam0\"\nroi_xywh = [0, 0, 640, 480]\n",
+        ),
+        (
+            "export.json",
+            r#"{"schema_version": 1, "poses": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]}"#,
+        ),
+        ("T_cam_board.txt", "1 0 0 0.1 0 1 0 0 0 0 1 0.5 0 0 0 1\n"),
+        ("intrinsics.csv", "fx,fy,cx,cy\n800,800,320,240\n"),
+    ];
+    for (name, text) in files {
+        std::fs::write(root.join(name), text).unwrap();
+    }
 }
 
 fn touch(root: &Path, rel: &str) {
@@ -305,10 +411,17 @@ fn check(spec: &DatasetSpec, truth: &Truth, case: &Case, root: &Path) -> Result<
     if !open("topology") && spec.topology != truth_topology(case) {
         return Err(format!("topology {:?}", spec.topology));
     }
-    if case.poses {
+    // A CSV without a header reads only once a person names its columns.
+    let headerless = case.poses && case.pose_file == PoseFile::CsvHeaderless;
+    if headerless {
+        if !open("robot_poses.columns") {
+            return Err("a header-less CSV's columns were not left open".to_string());
+        }
+    } else if case.poses {
         // The pose file reads with the drafted columns and the pre-filled
         // convention, each pose as the translation it was written with.
-        if case.pose_file != PoseFile::Matrix && open("robot_poses.columns") {
+        let tabular = !matches!(case.pose_file, PoseFile::Matrix | PoseFile::MatrixUnnamed);
+        if tabular && open("robot_poses.columns") {
             return Err("the pose file's header was not read".to_string());
         }
         let (Some(source), Some(convention)) = (&spec.robot_poses, &spec.pose_convention) else {
@@ -322,9 +435,14 @@ fn check(spec: &DatasetSpec, truth: &Truth, case: &Case, root: &Path) -> Result<
             }
         }
     }
+    if case.poses && spec.robot_poses.is_none() {
+        return Err("no pose file found".to_string());
+    }
     if spec.pose_pairing.is_none() {
         let needed = case.cams > 1 || case.poses || case.laser;
-        return if needed && !open("pose_pairing") {
+        return if needed && case.strict {
+            Err("the pairing was left open".to_string())
+        } else if needed && !open("pose_pairing") {
             Err("no pairing, not flagged".to_string())
         } else {
             Ok(())
@@ -360,6 +478,13 @@ fn check(spec: &DatasetSpec, truth: &Truth, case: &Case, root: &Path) -> Result<
                 return Err("a laser frame pairs with another view".to_string());
             }
         }
+    }
+    if headerless {
+        // Its rows cannot be read yet; by order, view `j` is pose `j`.
+        if paired.tokens.len() != case.views {
+            return Err("the views do not pair with the pose rows".to_string());
+        }
+        return Ok(());
     }
     if let Some(poses) = list_view_poses(spec, root, &paired.tokens).map_err(|e| e.to_string())? {
         for (pose, &view) in poses.views.iter().zip(&views_seen) {
@@ -447,6 +572,8 @@ fn cases() -> Vec<Case> {
                                 poses,
                                 // Rotated across the layouts the same way.
                                 pose_file: POSE_FILES[(k / 4 + k / 12) % POSE_FILES.len()],
+                                decoys: false,
+                                strict: false,
                             });
                             k += 1;
                         }
@@ -458,9 +585,86 @@ fn cases() -> Vec<Case> {
     out
 }
 
-#[test]
-fn the_sniffer_is_never_confidently_wrong_over_the_layout_sweep() {
-    let cases = cases();
+/// The cases of the robustness families. Every layout has decoy sidecars;
+/// a layout over a complete grid is strict, unless it has signed view
+/// numbers and poses: those names do not list in the order of their numbers
+/// (`+5.0` lists before `-2.5`), so the pose rows pair only by a pose id
+/// that a filename-token regex reaches, which a token in a folder name, or
+/// laser frames named apart from the target images, do not allow.
+fn robust_cases() -> Vec<Case> {
+    let mut out = Vec::new();
+    let mut push = |family, cams, views, token, gaps, laser, poses, pose_file| {
+        out.push(Case {
+            family,
+            cams,
+            views,
+            token,
+            gaps,
+            laser,
+            poses,
+            pose_file,
+            decoys: true,
+            strict: !gaps && !(matches!(token, Token::Signed) && poses),
+        });
+    };
+    let fits = |family: Family, cams: usize| !(family == Family::Flat && cams > 1);
+    // The pose files: every family and token, over a complete grid.
+    let mut k = 0usize;
+    for family in FAMILIES {
+        for cams in (1..=3).filter(|&c| fits(family, c)) {
+            for views in [5, 12] {
+                for laser in [false, true] {
+                    for pose_file in ROBUST_POSE_FILES {
+                        let token = TOKENS[k % TOKENS.len()];
+                        push(family, cams, views, token, false, laser, true, pose_file);
+                        k += 1;
+                    }
+                }
+            }
+        }
+    }
+    // View numbers padded differently per camera.
+    for cams in 2..=4 {
+        for views in [3, 5, 12, 30] {
+            for gaps in [false, true] {
+                for laser in [false, true] {
+                    for poses in [false, true] {
+                        let pose_file = POSE_FILES[usize::from(gaps)];
+                        let (family, token) = (Family::PaddingMix, Token::Index);
+                        push(family, cams, views, token, gaps, laser, poses, pose_file);
+                    }
+                }
+            }
+        }
+    }
+    // Signed decimals and time stamps with a fraction.
+    let mut k = 0usize;
+    for family in FAMILIES {
+        for cams in (1..=3).filter(|&c| fits(family, c)) {
+            for views in [5, 12] {
+                for gaps in [false, true] {
+                    if gaps && cams == 1 {
+                        continue;
+                    }
+                    for laser in [false, true] {
+                        for poses in [false, true] {
+                            for token in [Token::Signed, Token::Stamp] {
+                                let pose_file = POSE_FILES[k % POSE_FILES.len()];
+                                push(family, cams, views, token, gaps, laser, poses, pose_file);
+                                k += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Run `cases`, print the tally under `label` and return the layouts read
+/// wrong.
+fn sweep(label: &str, cases: &[Case]) -> Vec<String> {
     // Per (laser frames, pose file): layouts, read right, ambiguous.
     let mut tally: BTreeMap<(bool, String), [usize; 3]> = BTreeMap::new();
     let mut wrong = Vec::new();
@@ -483,15 +687,28 @@ fn the_sniffer_is_never_confidently_wrong_over_the_layout_sweep() {
     }
     for ((laser, poses), [n, right, ambiguous]) in &tally {
         eprintln!(
-            "sniffer sweep, laser frames {laser}, poses {poses}: {n} layouts, {right} read \
+            "{label}, laser frames {laser}, poses {poses}: {n} layouts, {right} read \
              right, {ambiguous} ambiguous with the truth among the readings"
         );
     }
-    eprintln!(
-        "sniffer sweep: {} layouts, {} wrong",
-        cases.len(),
-        wrong.len()
+    eprintln!("{label}: {} layouts, {} wrong", cases.len(), wrong.len());
+    wrong
+}
+
+#[test]
+fn the_sniffer_is_never_confidently_wrong_over_the_layout_sweep() {
+    let wrong = sweep("sniffer sweep", &cases());
+    assert!(
+        wrong.is_empty(),
+        "{} layouts read wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
     );
+}
+
+#[test]
+fn the_sniffer_reads_the_robustness_families() {
+    let wrong = sweep("robustness sweep", &robust_cases());
     assert!(
         wrong.is_empty(),
         "{} layouts read wrong:\n{}",

@@ -3,8 +3,9 @@
 //! [`sniff_folder_report`] walks a dataset directory and reads its layout
 //! from the file and folder names alone: which images are which camera's,
 //! which are a second kind of frame (laser frames), how the images pair
-//! into views, and a robot-pose file's presence, format and (for a tabular
-//! file) the columns its header names. Everything that needs domain
+//! into views; and, from the other files' content, a robot-pose file, its
+//! format and (for a tabular file) the columns its header names. No image
+//! is read. Everything that needs domain
 //! knowledge (board geometry, target kind, frame convention, the topology
 //! when it is genuinely ambiguous) is left at a best-guess placeholder and
 //! its dotted field path is recorded in
@@ -15,15 +16,18 @@
 //!
 //! The layout is read by structure, never by a list of known layouts:
 //!
-//! - each image path is split into literal text and digit runs, and images
-//!   of one skeleton form a stream;
-//! - a digit run whose values form a grid with the other runs is a camera
+//! - each image path is split into literal text and numbers (a digit run
+//!   with an optional sign and decimal fraction, `-2.5`), and images of one
+//!   skeleton form a stream;
+//! - a number whose values form a grid with the other numbers is a camera
 //!   axis (`captures/000003/cam1.png`, `Cam1_<time>.png`, `cam1/0003.png`);
-//! - streams in different folders sharing view tokens are cameras of one
-//!   rig; streams in one folder sharing view tokens are frames of one camera
-//!   or cameras of their own, and both readings are reported;
-//! - a pose file's row count rules out every reading with another view
-//!   count;
+//! - view tokens compare by value (`0003` is view `3`); streams in different
+//!   folders sharing view tokens are cameras of one rig; streams in one
+//!   folder sharing view tokens are frames of one camera or cameras of
+//!   their own, and both readings are reported;
+//! - a pose file is any file a pose format reads (a name containing `pose`
+//!   only puts it first), and its row count rules out every reading with
+//!   another view count;
 //! - every image pattern and pairing is checked against the full file
 //!   listing before it is emitted, and `by_index` is emitted only where it
 //!   pairs every image with its own view.
@@ -205,7 +209,9 @@ pub fn sniff_folder_report(root: &Path) -> Result<SniffReport, SniffError> {
         .chain(files.hidden.iter().cloned())
         .collect();
 
-    let pose = detect_pose_file(root, &files.others);
+    let layout = Layout::new(&files.images);
+    let (mut readings, truncated) = layout.readings();
+    let (pose, pose_notes) = find_pose_file(root, &files.others, &readings);
     let facts = pose.as_ref().map(|p| PoseFacts {
         rows: p.count,
         ids: match &p.header {
@@ -216,11 +222,11 @@ pub fn sniff_folder_report(root: &Path) -> Result<SniffReport, SniffError> {
         },
     });
 
-    let layout = Layout::new(&files.images);
     let mut notes = Vec::new();
     if let Some(p) = &pose {
         notes.extend(header_note(p));
     }
+    notes.extend(pose_notes);
     if !layout.ignored.is_empty() {
         notes.push(format!(
             "left out {} image{} that fit no stream of two or more: {}",
@@ -230,7 +236,6 @@ pub fn sniff_folder_report(root: &Path) -> Result<SniffReport, SniffError> {
         ));
     }
 
-    let (mut readings, truncated) = layout.readings();
     if truncated {
         notes.push(
             "the file names allow more readings than were considered; the draft and the \
@@ -440,6 +445,9 @@ fn pose_draft(
     unresolved: &mut Vec<String>,
 ) -> (RobotPoseSource, Option<PoseConvention>) {
     let mut source = RobotPoseSource::new(p.rel.clone(), p.format);
+    if p.confirm {
+        unresolved.push("robot_poses.path".to_string());
+    }
     let open = |unresolved: &mut Vec<String>, fields: &[&str]| {
         unresolved.extend(fields.iter().map(|f| format!("pose_convention.{f}")));
     };
@@ -625,97 +633,179 @@ fn is_image_ext(ext: &str) -> bool {
     IMAGE_EXTS.contains(&lower.as_str())
 }
 
-/// A detected robot-pose file.
+/// A robot-pose file, read by its content.
 struct PoseFile {
     rel: PathBuf,
     format: RobotPoseFormat,
     count: usize,
     /// What its header (a tabular file's) says.
     header: PoseHeader,
+    /// Its path is left for a person to confirm: its name does not say
+    /// `pose`, or another file reads as robot poses as well.
+    confirm: bool,
 }
 
-/// Find and classify a robot-pose file among the non-image files. A file is
-/// a pose candidate only if its name contains `pose` (case-insensitive) —
-/// this deliberately excludes `*.json` exports, `dataset.toml` manifests,
-/// and other numeric sidecars. Candidates are tried in lexicographic order;
-/// any that is not readable UTF-8 text (e.g. a binary `pose_cache.npy`) is
-/// skipped in favor of the next, since the name match is only heuristic.
-fn detect_pose_file(root: &Path, others: &[PathBuf]) -> Option<PoseFile> {
-    let mut candidates: Vec<&PathBuf> = others
-        .iter()
-        .filter(|rel| {
-            rel.file_name()
-                .map(|n| n.to_string_lossy().to_ascii_lowercase().contains("pose"))
-                .unwrap_or(false)
-        })
-        .collect();
-    candidates.sort();
+impl PoseFile {
+    /// Whether its content alone makes it a pose file: matrices, or a table
+    /// whose columns map to a pose.
+    fn decisive(&self) -> bool {
+        !matches!(self.header, PoseHeader::Unmapped(_))
+    }
+}
 
-    for rel in candidates {
-        // Skip binary / unreadable sidecars rather than aborting the sniff.
-        let Ok(contents) = std::fs::read_to_string(root.join(rel)) else {
-            continue;
-        };
-        let nonempty: Vec<&str> = contents.lines().filter(|l| !l.trim().is_empty()).collect();
-        if nonempty.is_empty() {
+/// A file larger than this is not read for its content unless its name
+/// says `pose`: a pose file of ten thousand poses is a few megabytes.
+const CONTENT_MAX_BYTES: u64 = 16 << 20;
+
+/// Find the robot-pose file among the non-image files, by content, and the
+/// notes about the choice.
+///
+/// Every file a pose format reads is a candidate: one whose name contains
+/// `pose` (case-insensitive) whatever it reads as, any other only when its
+/// content decides it (matrices, or a header that maps to pose columns) and
+/// it has as many poses as the draft reading (the first of `readings`) has
+/// views, so a manifest, an export, a single transform or a table of other
+/// numbers is not one, and a file the name does not vouch for never picks
+/// the reading. The candidates rank by whether their count fits a reading,
+/// then by the name, then by path; a draft whose file is not named `pose`,
+/// or that has a rival of its rank, leaves `robot_poses.path` to confirm.
+/// A file that is not text is skipped.
+fn find_pose_file(
+    root: &Path,
+    others: &[PathBuf],
+    readings: &[Reading],
+) -> (Option<PoseFile>, Vec<String>) {
+    let mut paths: Vec<&PathBuf> = others.iter().collect();
+    paths.sort();
+    let mut ranked: Vec<(u8, PoseFile)> = Vec::new();
+    for rel in paths {
+        let named = rel
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("pose"));
+        let small = std::fs::metadata(root.join(rel)).is_ok_and(|m| m.len() <= CONTENT_MAX_BYTES);
+        if !named && !small {
             continue;
         }
-        let ext = rel
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .unwrap_or_default();
-
-        let format = match ext.as_str() {
-            "csv" => RobotPoseFormat::Csv,
-            "json" => RobotPoseFormat::Json,
-            "jsonl" => RobotPoseFormat::Jsonl,
-            // Headerless text: a 16-float first line is a row-major 4x4 export.
-            _ if is_rowmajor4x4_line(nonempty.first().copied().unwrap_or("")) => {
-                RobotPoseFormat::Rowmajor4x4
-            }
-            _ if counted4x4_count(&contents).is_some() => RobotPoseFormat::Counted4x4,
-            _ if nonempty[0].contains(',') => RobotPoseFormat::Csv,
-            _ => continue,
+        let Some(file) = read_pose_file(root, rel, named) else {
+            continue;
         };
-
-        // The pose count drives by-index pairing and the pose-count veto.
-        // For rowmajor4x4 each non-empty line is one pose; for CSV the
-        // header row is not a pose; for JSON count array elements when valid
-        // JSON array.
-        let (count, header) = match format {
-            RobotPoseFormat::Rowmajor4x4 => (nonempty.len(), PoseHeader::Fixed),
-            RobotPoseFormat::Counted4x4 => {
-                (counted4x4_count(&contents).unwrap_or(0), PoseHeader::Fixed)
-            }
-            RobotPoseFormat::Csv => (
-                nonempty.len().saturating_sub(1),
-                header::read_csv(&contents),
-            ),
-            RobotPoseFormat::Json => match serde_json::from_str::<serde_json::Value>(&contents) {
-                Ok(serde_json::Value::Array(arr)) => (arr.len(), header::read_json(&arr)),
-                _ => continue,
-            },
-            RobotPoseFormat::Jsonl => {
-                // A line that is not JSON ends what is read; the runner
-                // names it when it reads the file.
-                let values: Vec<serde_json::Value> = nonempty
-                    .iter()
-                    .map_while(|line| serde_json::from_str(line).ok())
-                    .collect();
-                (nonempty.len(), header::read_json(&values))
-            }
+        if !named && !file.decisive() {
+            continue;
+        }
+        let fits = if named {
+            readings.iter().any(|r| r.fits_poses(file.count))
+        } else {
+            readings.first().is_some_and(|r| r.fits_poses(file.count))
         };
-
-        return Some(PoseFile {
-            rel: rel.clone(),
-            format,
-            count,
-            header,
-        });
+        let rank = match (fits, named) {
+            (true, true) => 0,
+            (true, false) => 1,
+            (false, true) => 2,
+            (false, false) => continue,
+        };
+        ranked.push((rank, file));
     }
+    // Stable: the paths stay sorted within a rank.
+    ranked.sort_by_key(|(rank, _)| *rank);
+    let Some(&(best, _)) = ranked.first() else {
+        return (None, Vec::new());
+    };
+    let rivals: Vec<String> = ranked
+        .iter()
+        .filter(|(rank, _)| *rank == best)
+        .map(|(_, f)| rel_string(&f.rel))
+        .collect();
+    let Some((_, mut file)) = ranked.into_iter().next() else {
+        return (None, Vec::new());
+    };
+    let path = rel_string(&file.rel);
+    let mut notes = Vec::new();
+    if rivals.len() > 1 {
+        notes.push(format!(
+            "robot_poses.path: {} files read as robot poses ({}); the draft uses {path}",
+            rivals.len(),
+            rivals.join(", ")
+        ));
+    } else if best == 1 {
+        notes.push(format!(
+            "robot_poses.path: {path} is read as the robot poses by its content ({} poses, one \
+             per view), though its name does not say so; confirm it",
+            file.count
+        ));
+    }
+    file.confirm = !notes.is_empty();
+    (Some(file), notes)
+}
 
-    None
+/// The file `rel` read as a robot-pose file, when a pose format reads it.
+///
+/// The format comes from the content: a JSON array (`json`), JSON objects
+/// one per line (`jsonl`, or a `.jsonl` name), lines of 16 numbers
+/// (`rowmajor4x4`; for a file named `pose`, the first line decides), a
+/// count then that many matrices (`counted4x4`), comma-separated lines
+/// (`csv`, or a `.csv` name; its first line is a header unless it is
+/// numbers). A JSON object (an export, a manifest) is not a pose file.
+fn read_pose_file(root: &Path, rel: &Path, named: bool) -> Option<PoseFile> {
+    let contents = std::fs::read_to_string(root.join(rel)).ok()?;
+    let nonempty: Vec<&str> = contents.lines().filter(|l| !l.trim().is_empty()).collect();
+    let first = nonempty.first()?.trim_start();
+    let ext = rel
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let json = serde_json::from_str::<serde_json::Value>(&contents);
+    let one_per_line = ext == "jsonl" || (first.starts_with('{') && json.is_err());
+    let matrix_lines = if named {
+        is_rowmajor4x4_line(first)
+    } else {
+        nonempty.iter().all(|l| is_rowmajor4x4_line(l))
+    };
+
+    let (format, count, header) = if one_per_line {
+        // A line that is not JSON ends what is read; the runner names it
+        // when it reads the file.
+        let values: Vec<serde_json::Value> = nonempty
+            .iter()
+            .map_while(|line| serde_json::from_str(line).ok())
+            .collect();
+        (
+            RobotPoseFormat::Jsonl,
+            nonempty.len(),
+            header::read_json(&values),
+        )
+    } else if first.starts_with('[') || first.starts_with('{') || ext == "json" {
+        match json {
+            Ok(serde_json::Value::Array(arr)) => {
+                (RobotPoseFormat::Json, arr.len(), header::read_json(&arr))
+            }
+            _ => return None,
+        }
+    } else if matrix_lines {
+        (
+            RobotPoseFormat::Rowmajor4x4,
+            nonempty.len(),
+            PoseHeader::Fixed,
+        )
+    } else if let Some(count) = counted4x4_count(&contents) {
+        (RobotPoseFormat::Counted4x4, count, PoseHeader::Fixed)
+    } else if ext == "csv" || first.contains(',') {
+        let headed = !header::is_number_row(first);
+        (
+            RobotPoseFormat::Csv,
+            nonempty.len() - usize::from(headed),
+            header::read_csv(&contents),
+        )
+    } else {
+        return None;
+    };
+    Some(PoseFile {
+        rel: rel.to_path_buf(),
+        format,
+        count,
+        header,
+        confirm: false,
+    })
 }
 
 /// The matrix count of a `counted4x4` file: a leading integer `n` followed

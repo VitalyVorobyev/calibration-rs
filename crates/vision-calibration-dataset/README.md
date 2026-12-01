@@ -13,14 +13,22 @@ You can write a manifest by hand, or generate a skeleton with `sniff_folder`
 crate).
 
 The sniffer reads the layout from the file and folder names by structure
-(cameras, frames of another kind, image globs, robot-pose file format and
-the columns its header names, pairing), checking every pattern and pairing
-against the folder's listing.
+(cameras, frames of another kind, image globs, pairing), and finds the
+robot-pose file by its content (its format and the columns its header
+names), checking every pattern and pairing against the folder's listing.
 Everything that needs domain knowledge (board geometry, target kind, frame
 convention) is left as a placeholder and listed under `_unresolved`; the
 runner refuses the manifest until that list is cleared. A folder that reads
 more than one way leaves `cameras` there too, and `sniff_folder_report` lists
 every reading.
+
+The draft's topology is one of the seven: `planar_intrinsics`,
+`single_cam_handeye`, `rig_extrinsics`, `rig_handeye`, `laserline_device`,
+`rig_laserline_device` and `rig_handeye_laserline`, chosen by the camera
+count, the laser frames and the robot poses. One image stream is one
+camera: an image holding several cameras' tiles is split by hand, with a
+`roi_xywh` per camera, or in Calibration Studio with the Layout step's tile
+control.
 
 Per-problem-type converters (`DatasetSpec` to the pipeline `*Input` types) live
 in `vision-calibration-pipeline`.

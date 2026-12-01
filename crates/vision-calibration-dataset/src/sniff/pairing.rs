@@ -8,11 +8,18 @@
 //! the file names is paired by a generated `shared_filename_token` regex.
 //! Anything else leaves `pose_pairing` open, with the reason.
 //!
+//! View tokens are compared by value (`0003` and `3` are one view), so
+//! cameras that pad their numbers differently still pair `by_index`. A
+//! token regex compares the text, so it is generated only where every image
+//! list writes each token the same way. Pose rows without ids pair by the
+//! images' order only when the runner lists the images in the order of
+//! their view numbers (signed numbers, `+5.0` before `-2.5`, are not).
+//!
 //! A pose file's mapped id column pairs views only when its ids are the
 //! view tokens: ids that number the rows (`1, 2, 3`) beside a time token in
 //! the file names pair by order, as a file without ids does.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::layout::{Cand, Layout, Reading};
 use super::pattern::regex_escape;
@@ -95,7 +102,13 @@ pub(super) fn choose(
         c.len() == first.len() && c.tokens().iter().all(|t| first_set.contains(t.as_str()))
     });
     let aligned = complete && lists.iter().all(|c| c.tokens() == first);
-    let regex = shared_regex(layout, &lists);
+    // A token regex compares the text: `0003` and `3` are one view by
+    // value, two by text.
+    let respelled = respelled(&lists);
+    let regex = match respelled {
+        None => shared_regex(layout, &lists),
+        Some(_) => None,
+    };
     let index = lists.iter().all(|c| layout.single_view_axis(c));
     // Why the pose rows cannot pair by the view tokens, when they cannot.
     let idless = poses.and_then(|p| match p.ids {
@@ -103,14 +116,39 @@ pub(super) fn choose(
         PoseIds::Unmapped => None,
         PoseIds::Values(ids) => (!lists
             .iter()
-            .all(|c| c.tokens().iter().all(|t| ids.contains(t))))
+            .all(|c| c.text_tokens().iter().all(|t| ids.contains(t))))
         .then_some("the pose file's ids are not the file names' view tokens"),
     });
 
+    // Pose rows without ids pair by the images' order, which is the order
+    // of their view numbers only when the runner lists them so.
+    let disorder = poses
+        .and_then(|_| lists.iter().find_map(|c| c.disorder()))
+        .map(|(a, b)| {
+            format!(
+                "the images list in another order than their view numbers ({a} before {b}), so \
+                 the pose rows' order pairs no view"
+            )
+        });
+
     if aligned {
-        return match regex {
-            Some(regex) if !index && idless.is_none() => token_pairing(regex, poses),
-            _ => Pairing::Chosen(PosePairing::ByIndex, None),
+        return match (regex, &disorder) {
+            (Some(regex), _) if (!index || disorder.is_some()) && idless.is_none() => {
+                token_pairing(regex, poses)
+            }
+            (_, Some(why)) => Pairing::Open(format!(
+                "{why}; a pose_id column holding the view tokens pairs them"
+            )),
+            _ => Pairing::Chosen(
+                PosePairing::ByIndex,
+                respelled.map(|(a, b)| {
+                    format!(
+                        "pose_pairing: the cameras write the view numbers differently ({a} and \
+                         {b}); every camera has every view in the same order, so they pair by \
+                         index"
+                    )
+                }),
+            ),
         };
     }
     let why = if complete {
@@ -118,6 +156,12 @@ pub(super) fn choose(
     } else {
         missing_views(reading, ids, views)
     };
+    if let Some((a, b)) = respelled {
+        return Pairing::Open(format!(
+            "{why}, and the cameras write the view numbers differently ({a} and {b}), which \
+             a filename-token pairing compares as text; by_index would pair the wrong images"
+        ));
+    }
     match regex {
         Some(_) if idless.is_some() => Pairing::Open(format!(
             "{why}, and {}; by_index would pair the wrong images",
@@ -174,6 +218,21 @@ fn missing_views(reading: &Reading, ids: &[String], views: usize) -> String {
     )
 }
 
+/// Two spellings of one view token among `lists` (`0003` and `3`), when the
+/// image lists write a token differently.
+fn respelled(lists: &[&Cand]) -> Option<(String, String)> {
+    let mut spelling: BTreeMap<&str, &str> = BTreeMap::new();
+    for cand in lists {
+        for (token, text) in cand.tokens().iter().zip(cand.text_tokens()) {
+            let first = *spelling.entry(token).or_insert(text);
+            if first != text {
+                return Some((first.to_string(), text.clone()));
+            }
+        }
+    }
+    None
+}
+
 /// One regex that captures the view token from every image of `lists`, or
 /// `None` when their file names do not carry it the same way.
 fn shared_regex(layout: &Layout<'_>, lists: &[&Cand]) -> Option<String> {
@@ -192,5 +251,5 @@ fn shared_regex(layout: &Layout<'_>, lists: &[&Cand]) -> Option<String> {
         [one] => one.clone(),
         many => format!("(?:{})", many.join("|")),
     };
-    Some(format!(r"^(?:.*[^0-9])?{body}\.{ext}$"))
+    Some(format!(r"^{body}\.{ext}$"))
 }
