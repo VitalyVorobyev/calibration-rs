@@ -162,6 +162,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Calibration Studio splits a camera's image into equal tiles, side by side
+  or stacked, for a capture that puts several cameras in one image file:
+  in the New project dialog's Layout step and on the Dataset screen's
+  cameras. Tile `k` of camera `cam0` becomes camera `cam0_k`, reading the
+  same files with its own `roi_xywh`; the tiles cover the image exactly and
+  their regions stay editable, and one tile restores the single camera. In
+  the Layout step a split from one camera to several (or back) asks the
+  workflow again instead of guessing it, and the tiles pair by order when
+  no pairing was given.
 - A read-only demo of Calibration Studio that runs in a browser with no
   back end: a calibration of OpenCV's stereo sample to browse (its dataset,
   detections, every Inspect tab, the epipolar lines, the report), built with

@@ -700,10 +700,6 @@ developer guide: `apps/studio/DEVELOPING.md`.
 - [ ] APP-CAMERA-ID - The detection, map, residual, `undistorted_image` and
   viewer commands take a camera index, the comparison commands a camera id.
   Accept both (an untagged number or string) and move the front end to ids.
-- [ ] APP-LAYOUT-TILES - The Layout step can split each camera's image into
-  N equal tiles, horizontal or vertical, and writes each tile's
-  `roi_xywh`, which stays editable. It is built from `@vitavision/forms`
-  controls. Today a tiled camera's ROIs are typed by hand in the manifest.
 - [ ] APP-OPEN-PENDING - While `open_project` is pending, the app still
   acts on clicks in the project that is being replaced, so the result
   depends on which one finishes first. Found as a race in the end-to-end
@@ -799,10 +795,9 @@ developer guide: `apps/studio/DEVELOPING.md`.
 - [ ] D4-RELEASE - Release 1.0.0 after the `1.0.0-rc` series. `v1.0.0-rc.1`
   is out, every crate of the runbook's §2 included. The `semver-rc` CI job
   checks every PR against the commit it merges into, as a minor release.
-  An accepted break carries the `semver-break-accepted` label: three are on
-  main since rc.1, detection settings in `[detector]`, the `DatasetRun`
-  builder and the session outputs' pose vocabulary (`cam_se3_rig`,
-  `HandeyeSolution`). `v1.0.0-rc.2` is next, the first release with the Studio
-  installers, after INTAKE-SNIFFER-ROBUST and APP-LAYOUT-TILES. 1.0.0 follows an rc that needed no break (runbook §1.1
+  An accepted break carries the `semver-break-accepted` label; the CHANGELOG
+  lists those on main since rc.1 under `### Breaking`. `v1.0.0-rc.2` is
+  next, the first release with the Studio installers, after
+  INTAKE-SNIFFER-ROBUST. 1.0.0 follows an rc that needed no break (runbook §1.1
   for the snippets and classifier). Done when: `v1.0.0` is tagged and on
   crates.io and PyPI.

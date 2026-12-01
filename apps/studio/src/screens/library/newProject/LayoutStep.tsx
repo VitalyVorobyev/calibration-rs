@@ -8,6 +8,8 @@ import { ViewMatrix } from "../../../components/ViewMatrix/ViewMatrix";
 import { useProjectViews } from "../../../project/useProjectViews";
 import { useQuery } from "../../../session/query";
 import { exportKindLabel } from "../../../store/exportKind";
+import { TileSplit } from "../../dataset/TileSplit";
+import { tileGroups } from "../../dataset/tilesModel";
 import {
   answer,
   chooseReading,
@@ -17,6 +19,7 @@ import {
   openFields,
   previewSpec,
   valueAt,
+  withCameras,
 } from "./newProjectModel";
 import { FieldsQuestion } from "./FieldsQuestion";
 import { QuestionRow } from "./QuestionRow";
@@ -25,9 +28,10 @@ import type { NewProjectApi } from "./useNewProject";
 const PREVIEW_VIEWS = 12;
 
 /** Step 2: what the library inferred, as a summary and as the camera × view
- * matrix of the first views; what it could not decide, asked one question
- * a field; and what a run would refuse, in words. Answers go into the draft
- * manifest and the preview asks the library again. */
+ * matrix of the first views; a split of each camera's image into tiles (one
+ * image file holding several cameras); what it could not decide, asked one
+ * question a field; and what a run would refuse, in words. Answers go into
+ * the draft manifest and the preview asks the library again. */
 export function LayoutStep({ project }: { project: NewProjectApi }) {
   const { state, patch } = project;
   const { source, manifest, readings, notes } = state;
@@ -79,6 +83,23 @@ export function LayoutStep({ project }: { project: NewProjectApi }) {
             : []),
         ]}
       />
+
+      {editable && (
+        <section aria-label="Tiled images" className="flex flex-wrap gap-x-6 gap-y-1.5">
+          {tileGroups(manifest.cameras).map((g) => (
+            <TileSplit
+              key={manifest.cameras[g.indices[0]!]!.id}
+              cameras={manifest.cameras}
+              index={g.indices[0]!}
+              views={reply}
+              dataRoot={folder}
+              disabled={false}
+              named={manifest.cameras.length > 1}
+              onChange={(cameras) => edit(withCameras(manifest, cameras))}
+            />
+          ))}
+        </section>
+      )}
 
       <div
         className={

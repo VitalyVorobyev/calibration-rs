@@ -15,10 +15,13 @@ import {
   previewSpec,
   questionFor,
   readingQuestion,
+  reopen,
   slug,
   sniffReadings,
+  withCameras,
   type CreateDraft,
 } from "./newProjectModel";
+import { splitCameras } from "../../dataset/tilesModel";
 
 const SCHEMA = {
   type: "object",
@@ -118,6 +121,62 @@ describe("answering", () => {
       "target",
     );
     expect("_unresolved" in next).toBe(false);
+  });
+});
+
+describe("a camera split into tiles", () => {
+  const size = { width: 96, height: 72 };
+  const planar = {
+    ...close(sniffed, "pose_convention.transform"),
+    topology: "planar_intrinsics",
+  } as DatasetSpec;
+
+  it("asks the topology again and pairs the tiles by order", () => {
+    const tiled = withCameras(
+      planar,
+      splitCameras(planar.cameras, 0, size, 2, "horizontal"),
+    );
+    expect(tiled.cameras.map((c) => [c.id, c.roi_xywh])).toEqual([
+      ["cam0_0", [0, 0, 48, 72]],
+      ["cam0_1", [48, 0, 48, 72]],
+    ]);
+    // The workflow is not guessed: it stays as it was, asked again.
+    expect(tiled.topology).toBe("planar_intrinsics");
+    expect(openFields(tiled)).toEqual(["target", "topology"]);
+    expect(tiled.pose_pairing).toEqual({ kind: "by_index" });
+  });
+
+  it("keeps a pairing already given, and asks nothing for a split of a split", () => {
+    const token = {
+      kind: "shared_filename_token",
+      regex: "(?<v>\\d+)",
+      group: "v",
+    } as const;
+    const rig = { ...answer(planar, "topology", "rig_extrinsics"), pose_pairing: token };
+    const two = withCameras(rig, splitCameras(rig.cameras, 0, size, 2, "vertical"));
+    expect(two.pose_pairing).toEqual(token);
+    expect(openFields(two)).toEqual(["target", "topology"]);
+    const confirmed = answer(two, "topology", "rig_extrinsics");
+    const three = withCameras(
+      confirmed,
+      splitCameras(two.cameras, 0, size, 3, "vertical"),
+    );
+    expect(openFields(three)).toEqual(["target"]);
+  });
+
+  it("restores the single camera when undone, asking the topology again", () => {
+    const tiled = answer(
+      withCameras(planar, splitCameras(planar.cameras, 0, size, 3, "horizontal")),
+      "topology",
+      "rig_extrinsics",
+    );
+    const undone = withCameras(
+      tiled,
+      splitCameras(tiled.cameras, 1, size, 1, "horizontal"),
+    );
+    expect(undone.cameras).toEqual(planar.cameras);
+    expect(openFields(undone)).toEqual(["target", "topology"]);
+    expect(reopen(undone, "topology")).toBe(undone);
   });
 });
 

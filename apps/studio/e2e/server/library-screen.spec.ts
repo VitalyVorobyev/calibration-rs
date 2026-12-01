@@ -142,6 +142,81 @@ test("creates a project from a folder of images through the five steps", async (
   expect(errors).toEqual([]);
 });
 
+test("splits one camera's image into tiles in the Layout step", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const root = await libraryRoot(request);
+  await openLoggedIn(page);
+  await page.goto("/#/library");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+
+  // One camera's folder of 96 × 72 px images.
+  await dialog.getByRole("button", { name: /A folder of images/ }).click();
+  const picker = page.getByRole("dialog", { name: "Pick the folder of images" });
+  await picker.getByRole("option", { name: root }).dblclick();
+  await picker.getByRole("option", { name: /^captures-pair/ }).dblclick();
+  await picker.getByRole("option", { name: /^left/ }).click();
+  await picker.getByRole("button", { name: "Choose", exact: true }).click();
+  await expect(dialog.getByText(/^1 camera/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Next" }).click();
+
+  // Three tiles side by side: three cameras in the preview, and the
+  // workflow asked again rather than guessed.
+  const tiles = dialog.getByRole("group", { name: "Tiles of cam0" });
+  await expect(tiles.getByText("96 × 72 px")).toBeVisible();
+  await tiles.getByRole("spinbutton", { name: "Number of tiles of cam0" }).fill("3");
+  const matrix = dialog.getByRole("grid", { name: "First views of the new project" });
+  for (const cam of ["cam0_0", "cam0_1", "cam0_2"]) {
+    await expect(matrix.getByRole("columnheader", { name: cam })).toBeVisible();
+  }
+  await expect(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
+  // Stacked instead, and the workflow a rig.
+  await tiles.getByRole("button", { name: "Stacked" }).click();
+  await dialog.getByRole("combobox", { name: "What are you calibrating?" }).click();
+  await page.getByRole("option", { name: "rig_extrinsics" }).click();
+  await expect(dialog.getByRole("button", { name: "Next" })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Next" }).click();
+
+  await dialog.getByRole("spinbutton", { name: /rows/i }).first().fill("4");
+  await dialog.getByRole("spinbutton", { name: /cols/i }).first().fill("5");
+  await dialog
+    .getByRole("spinbutton", { name: /^Square/ })
+    .first()
+    .fill("20");
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await dialog.getByRole("button", { name: /^(Next|Set later)$/ }).click();
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // The manifest: each tile a camera reading the same files with its
+  // region, paired by order.
+  const made = await command(request, "open_project", { dir: `${root}/left` });
+  expect(made.status).toBe(200);
+  const manifest = (
+    made.body.spec as {
+      dataset: {
+        manifest: {
+          topology: string;
+          pose_pairing: unknown;
+          cameras: { id: string; images: unknown; roi_xywh?: number[] }[];
+        };
+      };
+    }
+  ).dataset.manifest;
+  expect(manifest.topology).toBe("rig_extrinsics");
+  expect(manifest.pose_pairing).toEqual({ kind: "by_index" });
+  expect(manifest.cameras.map((c) => [c.id, c.roi_xywh])).toEqual([
+    ["cam0_0", [0, 0, 96, 24]],
+    ["cam0_1", [0, 24, 96, 24]],
+    ["cam0_2", [0, 48, 96, 24]],
+  ]);
+  expect(new Set(manifest.cameras.map((c) => JSON.stringify(c.images))).size).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test("drafts a robot pose file's columns from its header and asks only to confirm the convention", async ({
   page,
   request,
