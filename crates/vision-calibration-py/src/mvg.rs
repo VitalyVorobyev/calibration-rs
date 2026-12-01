@@ -73,6 +73,15 @@ fn rig_of(result: &Bound<'_, PyAny>) -> PyResult<CalibratedRig> {
 }
 
 /// A rotation-and-translation from a 4×4 matrix row slice.
+///
+/// The upper-left 3×3 must be a rotation to within 1e-6 (`|RᵀR − I|`, with a
+/// positive determinant), and it is taken as it is, not projected onto SO(3).
+/// The pose files of a dataset are read with a 1e-3 tolerance and projected
+/// (`dataset_runner`'s robot poses): those are rounded text from a robot
+/// controller, about six digits. An API argument is a double-precision matrix
+/// the caller computed, so a defect beyond round-off is a wrong matrix (a
+/// scale, a transpose of a non-rotation, a reflection), and projecting it
+/// would silently change the pose.
 fn iso_from_rows(rows: &[f64], index: usize) -> PyResult<Iso3> {
     let at = |r: usize, c: usize| rows[4 * r + c];
     let bottom = [at(3, 0), at(3, 1), at(3, 2), at(3, 3)];
@@ -87,9 +96,11 @@ fn iso_from_rows(rows: &[f64], index: usize) -> PyResult<Iso3> {
     }
     let r = Matrix3::from_fn(&at);
     let defect = (r * r.transpose() - Matrix3::identity()).abs().max();
-    if !(defect < 1e-6 && r.determinant() > 0.0) {
+    let det = r.determinant();
+    if !(defect < 1e-6 && det > 0.0) {
         return Err(value_err(format!(
-            "pose {index}: the upper-left 3x3 block is not a rotation"
+            "pose {index}: the upper-left 3x3 block is not a rotation \
+             (|RᵀR − I| {defect:.2e}, det {det:.6}; tolerance 1e-6 with det > 0)"
         )));
     }
     let q = UnitQuaternion::from_rotation_matrix(&Rotation3::from_matrix_unchecked(r));
