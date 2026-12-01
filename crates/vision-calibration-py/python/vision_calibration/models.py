@@ -2759,9 +2759,6 @@ class RigExtrinsicsExport(_ExportResiduals):
             cam_se3_rig=[Pose.from_payload(cast(Mapping[str, Any], p)) for p in cast(list[Any], payload["cam_se3_rig"])],
             mean_reproj_error=float(payload["mean_reproj_error"]),
             per_cam_reproj_errors=[float(v) for v in cast(list[Any], payload["per_cam_reproj_errors"])],
-            laser_residual_type=cast(
-                "LaserlineResidualType | None", payload.get("laser_residual_type")
-            ),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -2885,6 +2882,9 @@ class LaserlineDeviceExport(_ExportResiduals):
             stats=LaserlineStats.from_payload(cast(Mapping[str, Any], payload["stats"])),
             mean_reproj_error=float(payload["mean_reproj_error"]),
             per_cam_reproj_errors=[float(v) for v in cast(list[Any], payload["per_cam_reproj_errors"])],
+            laser_residual_type=cast(
+                "LaserlineResidualType | None", payload.get("laser_residual_type")
+            ),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),

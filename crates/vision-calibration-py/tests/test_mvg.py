@@ -540,6 +540,8 @@ class MvgTest(unittest.TestCase):
 
     def test_laser_points_on_the_calibrated_plane(self) -> None:
         result = _laser_result()
+        # The export names the residual its laser statistics are in.
+        self.assertEqual(result.laser_residual_type, "line_dist_normalized")
         camera = vc.CameraModel(result.camera)
         plane = result.laser_plane
         normal = np.array(plane.normal_xyz)
