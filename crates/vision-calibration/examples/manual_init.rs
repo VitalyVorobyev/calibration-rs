@@ -182,12 +182,7 @@ fn summarize(
     let output = session
         .require_output()
         .map_err(|e| anyhow::anyhow!("{label}: no output: {e}"))?;
-    let cam_se3_rig: Vec<Iso3> = output
-        .params
-        .rig_se3_cam
-        .iter()
-        .map(|t| t.inverse())
-        .collect();
+    let cam_se3_rig = output.params.cam_se3_rig.clone();
 
     println!("  {label}: mean reproj = {:.4} px", mean_reproj);
     for (i, err) in per_cam_reproj.iter().enumerate() {

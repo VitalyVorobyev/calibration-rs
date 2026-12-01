@@ -31,7 +31,7 @@ use vision_calibration_optim::{
     optimize_scheimpflug_intrinsics_staged,
 };
 
-use super::{rig_distortion, rig_tilt, tilted_planar_params};
+use super::{inverse_poses, rig_distortion, rig_tilt, tilted_planar_params};
 
 /// The model of the cameras the nominal recovery serves: Brown-Conrady
 /// distortion and a Scheimpflug sensor.
@@ -621,8 +621,11 @@ fn optimize_bad_scheimpflug_camera_against_good_rig(
         .map(|c| c.spec().map(CameraFix::all))
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| Error::invalid_input("a rig camera has a general homography sensor"))?;
-    let initial =
-        RigExtrinsicsParams::new(rig_cameras, rig_se3_cam, context.rig_se3_target.clone());
+    let initial = RigExtrinsicsParams::new(
+        rig_cameras,
+        inverse_poses(&rig_se3_cam),
+        context.rig_se3_target.clone(),
+    );
     let solve_opts = RigExtrinsicsSolveOptions {
         robust_loss: item.solve_opts.robust_loss,
         fix,
@@ -650,7 +653,7 @@ fn optimize_bad_scheimpflug_camera_against_good_rig(
     }
 
     let camera = &result.params.cameras[item.cam_idx];
-    let cam_from_rig = result.params.rig_se3_cam[item.cam_idx].inverse();
+    let cam_from_rig = result.params.cam_se3_rig[item.cam_idx];
     let mut poses = Vec::with_capacity(item.valid_indices.len());
     for &global_idx in &item.valid_indices {
         if global_idx >= result.params.rig_se3_target.len() {

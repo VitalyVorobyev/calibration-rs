@@ -30,8 +30,8 @@ pub type RigExtrinsicsDataset = RigDataset<NoMeta>;
 pub struct RigExtrinsicsParams {
     /// Per-camera calibrated parameters, each in its own model.
     pub cameras: Vec<CameraParams>,
-    /// Per-camera extrinsics (`rig_se3_cam`, `T_R_C`).
-    pub rig_se3_cam: Vec<Iso3>,
+    /// Each camera's extrinsics, `cam_se3_rig` (rig frame → camera frame).
+    pub cam_se3_rig: Vec<Iso3>,
     /// Per-view target poses in the rig frame (`rig_se3_target`, `T_R_T`).
     pub rig_se3_target: Vec<Iso3>,
 }
@@ -39,12 +39,12 @@ impl RigExtrinsicsParams {
     /// A [`RigExtrinsicsParams`] with the given fields.
     pub fn new(
         cameras: Vec<CameraParams>,
-        rig_se3_cam: Vec<Iso3>,
+        cam_se3_rig: Vec<Iso3>,
         rig_se3_target: Vec<Iso3>,
     ) -> Self {
         Self {
             cameras,
-            rig_se3_cam,
+            cam_se3_rig,
             rig_se3_target,
         }
     }
@@ -200,10 +200,10 @@ fn build_rig_extrinsics_ir(
             dataset.num_cameras
         )));
     }
-    if initial.rig_se3_cam.len() != dataset.num_cameras {
+    if initial.cam_se3_rig.len() != dataset.num_cameras {
         return Err(Error::invalid_input(format!(
-            "rig_se3_cam count {} != num_cameras {}",
-            initial.rig_se3_cam.len(),
+            "cam_se3_rig count {} != num_cameras {}",
+            initial.cam_se3_rig.len(),
             dataset.num_cameras
         )));
     }
@@ -253,9 +253,9 @@ fn build_rig_extrinsics_ir(
         .map(camera_spec)
         .collect::<Result<_, _>>()?;
 
-    // 2. Per-camera extrinsics
+    // 2. Per-camera extrinsics, held as `rig_se3_cam`.
     let mut extr_ids: Vec<ParamId> = Vec::new();
-    for (cam_idx, rig_se3_cam) in initial.rig_se3_cam.iter().enumerate() {
+    for (cam_idx, cam_se3_rig) in initial.cam_se3_rig.iter().enumerate() {
         let fixed = if opts.fix_extrinsics.get(cam_idx).copied().unwrap_or(false) {
             FixedMask::all_fixed(7)
         } else {
@@ -264,7 +264,7 @@ fn build_rig_extrinsics_ir(
         let key = format!("extr/{}", cam_idx);
         let id = ir.add_param_block(&key, 7, ManifoldKind::SE3, fixed, None);
         extr_ids.push(id);
-        initial_map.insert(key, iso3_to_se3_dvec(rig_se3_cam));
+        initial_map.insert(key, iso3_to_se3_dvec(&cam_se3_rig.inverse()));
     }
 
     // 3. Per-view rig poses + residuals
@@ -364,15 +364,15 @@ fn optimize_rig_extrinsics_with_cov(
         .enumerate()
         .map(|(i, spec)| unpack_camera(&solution.params, *spec, Some(i)))
         .collect::<Result<Vec<_>, Error>>()?;
-    let rig_se3_cam = (0..dataset.num_cameras)
-        .map(|i| solved_pose(&solution.params, &format!("extr/{i}")))
+    let cam_se3_rig = (0..dataset.num_cameras)
+        .map(|i| solved_pose(&solution.params, &format!("extr/{i}")).map(|p| p.inverse()))
         .collect::<Result<Vec<_>, Error>>()?;
     let rig_se3_target = (0..dataset.num_views())
         .map(|i| solved_pose(&solution.params, &format!("rig_pose/{i}")))
         .collect::<Result<Vec<_>, Error>>()?;
 
     let (mean_reproj_error, per_cam_reproj_errors) =
-        rig_reprojection_errors(&dataset, &cameras, &rig_se3_cam, &rig_se3_target)?;
+        rig_reprojection_errors(&dataset, &cameras, &cam_se3_rig, &rig_se3_target)?;
 
     let labels = RigLabelling {
         cameras: &specs,
@@ -385,7 +385,7 @@ fn optimize_rig_extrinsics_with_cov(
     Ok(RigExtrinsicsEstimate {
         params: RigExtrinsicsParams {
             cameras,
-            rig_se3_cam,
+            cam_se3_rig,
             rig_se3_target,
         },
         uncertainty,
@@ -401,11 +401,10 @@ fn optimize_rig_extrinsics_with_cov(
 fn rig_reprojection_errors(
     dataset: &RigExtrinsicsDataset,
     cameras: &[CameraParams],
-    rig_se3_cam: &[Iso3],
+    cam_se3_rig: &[Iso3],
     rig_se3_target: &[Iso3],
 ) -> Result<(f64, Vec<f64>), Error> {
     let models = camera_models(cameras)?;
-    let cam_se3_rig: Vec<Iso3> = rig_se3_cam.iter().map(|t| t.inverse()).collect();
     let mut sums = ReprojectionSums::new(dataset.num_cameras);
     for (view_idx, view) in dataset.views.iter().enumerate() {
         for (cam_idx, cam_obs) in view.obs.cameras.iter().enumerate() {

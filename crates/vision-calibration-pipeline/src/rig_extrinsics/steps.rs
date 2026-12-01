@@ -462,12 +462,7 @@ mod tests {
         run_calibration(&mut session).unwrap();
         let output = session.require_output().unwrap().clone();
 
-        let cam_se3_rig: Vec<Iso3> = output
-            .params
-            .rig_se3_cam
-            .iter()
-            .map(|t| t.inverse())
-            .collect();
+        let cam_se3_rig = output.params.cam_se3_rig.clone();
         let models = crate::rig_family::rig_camera_models(&output.params.cameras).unwrap();
         let reproj_stats = vision_calibration_core::compute_rig_reprojection_stats(
             &models,

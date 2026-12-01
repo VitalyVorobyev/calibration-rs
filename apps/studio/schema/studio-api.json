@@ -5202,7 +5202,7 @@
       "type": "object"
     },
     "HandeyeSolution": {
-      "description": "The solution of a rig hand-eye calibration: the hand-eye of its mode and\nthe pose of the static target in the frame that mode fixes it in.\n\nEach mode holds exactly the two poses it estimates, so an export with the\nwrong pose for its mode cannot be written or read. In JSON it is\ninternally tagged by `mode`:\n\n```json\n{\"mode\": \"eye_in_hand\", \"gripper_se3_rig\": {…}, \"base_se3_target\": {…}}\n```",
+      "description": "A hand-eye calibration's solution: the hand-eye of its mode and the pose\nof the static target in the frame that mode fixes it in.\n\nEach mode holds exactly the two poses it estimates, so a value with the\nwrong pose for its mode cannot be written or read. The hand-eye\nestimates' parameters and the rig hand-eye exports carry it. In JSON it\nis internally tagged by `mode`:\n\n```json\n{\"mode\": \"eye_in_hand\", \"gripper_se3_rig\": {…}, \"base_se3_target\": {…}}\n```",
       "oneOf": [
         {
           "description": "The rig rides on the gripper; the target stands in the base frame.",
@@ -5794,8 +5794,8 @@
           "description": "Fix the hand-eye transform during the joint stage.",
           "type": "boolean"
         },
-        "fix_target_ref": {
-          "description": "Fix the target reference pose during the joint stage.",
+        "fix_target_pose": {
+          "description": "Fix the static target's pose (the hand-eye solution's target pose:\n`base_se3_target` eye-in-hand, `gripper_se3_target` eye-to-hand)\nduring the joint stage.",
           "type": "boolean"
         },
         "laser_loss": {
@@ -5848,7 +5848,7 @@
         "reprojection_weight",
         "laser_weight",
         "fix_handeye",
-        "fix_target_ref",
+        "fix_target_pose",
         "robot_poses"
       ],
       "type": "object"

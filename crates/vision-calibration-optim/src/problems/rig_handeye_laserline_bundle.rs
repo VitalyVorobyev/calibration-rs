@@ -1,8 +1,9 @@
 //! Joint rig + hand-eye + laser-plane bundle adjustment.
 //!
 //! A single-cost optimization that jointly refines per-camera camera
-//! parameters (each camera in its own model), per-camera rig extrinsics, the hand-eye transform, a single fixed target reference pose,
-//! and per-camera laser planes (in camera frame), using **both** target
+//! parameters (each camera in its own model), per-camera rig extrinsics, the
+//! hand-eye transform, the static target's pose, and per-camera laser
+//! planes (in camera frame), using **both** target
 //! corner reprojection residuals and laser-line residuals simultaneously.
 //!
 //! Conceptually this is the rig-scale version of
@@ -25,9 +26,9 @@ use crate::ir::{
 use crate::params::camera::camera_block_values;
 use crate::params::laser_plane::{distance_to_dvec, normal_to_dvec, plane_from_split_dvec};
 use crate::params::pose_se3::iso3_to_se3_dvec;
-use crate::problems::handeye::{RobotPoseMeta, apply_robot_delta};
+use crate::problems::handeye::{HandeyeSolution, RobotPoseMeta, apply_robot_delta};
 use crate::problems::handeye_chain::{
-    self, ChainInit, RobotSolve, SolvedChain, ViewChain, se3_array,
+    self, ChainInit, RobotSolve, SolvedChain, ViewChain, inverse_poses, se3_array,
 };
 use crate::problems::laserline_bundle::LaserlineResidualType;
 use crate::problems::laserline_rig_bundle::{RigLaserlineDataset, RigLaserlineView};
@@ -159,18 +160,10 @@ impl RigHandeyeLaserlineDataset {
 pub struct RigHandeyeLaserlineParams {
     /// Per-camera camera parameters, each in its own model.
     pub cameras: Vec<CameraParams>,
-    /// Per-camera extrinsics (`rig_se3_cam`, `T_R_C`).
-    pub rig_se3_cam: Vec<Iso3>,
-    /// Hand-eye transform.
-    ///
-    /// - `EyeInHand`: `gripper_se3_rig` (T_G_R).
-    /// - `EyeToHand`: `rig_se3_base` (T_R_B).
-    pub handeye: Iso3,
-    /// The fixed target reference pose, named by the mode:
-    ///
-    /// - `EyeInHand`: `base_se3_target` (`T_B_T`).
-    /// - `EyeToHand`: `gripper_se3_target` (`T_G_T`).
-    pub target_ref: Iso3,
+    /// Each camera's extrinsics, `cam_se3_rig` (rig frame → camera frame).
+    pub cam_se3_rig: Vec<Iso3>,
+    /// The hand-eye and the static target's pose, named by the mode.
+    pub handeye: HandeyeSolution,
     /// Per-camera laser plane expressed in camera frame.
     pub laser_planes_cam: Vec<LaserPlane>,
 }
@@ -178,16 +171,14 @@ impl RigHandeyeLaserlineParams {
     /// A [`RigHandeyeLaserlineParams`] with the given fields.
     pub fn new(
         cameras: Vec<CameraParams>,
-        rig_se3_cam: Vec<Iso3>,
-        handeye: Iso3,
-        target_ref: Iso3,
+        cam_se3_rig: Vec<Iso3>,
+        handeye: HandeyeSolution,
         laser_planes_cam: Vec<LaserPlane>,
     ) -> Self {
         Self {
             cameras,
-            rig_se3_cam,
+            cam_se3_rig,
             handeye,
-            target_ref,
             laser_planes_cam,
         }
     }
@@ -216,8 +207,8 @@ pub struct RigHandeyeLaserlineSolveOptions {
     pub fix_extrinsics: Vec<bool>,
     /// Fix the hand-eye transform.
     pub fix_handeye: bool,
-    /// Fix the target reference pose.
-    pub fix_target_ref: bool,
+    /// Fix the static target's pose.
+    pub fix_target_pose: bool,
     /// Per-camera laser-plane fix flag. Length must match `num_cameras`.
     pub fix_planes: Vec<bool>,
     /// Refine per-view robot pose corrections in se(3).
@@ -258,7 +249,7 @@ impl Default for RigHandeyeLaserlineSolveOptions {
             fix: Vec::new(),
             fix_extrinsics: Vec::new(),
             fix_handeye: false,
-            fix_target_ref: false,
+            fix_target_pose: false,
             fix_planes: Vec::new(),
             refine_robot_poses: false,
             robot_rot_sigma: std::f64::consts::PI / 360.0,
@@ -302,10 +293,11 @@ pub struct RigHandeyeLaserlinePerCamStats {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct RigHandeyeLaserlineEstimate {
-    /// Refined parameters.
+    /// Refined parameters; their [`HandeyeSolution`] carries the mode the
+    /// problem was solved in.
     pub params: RigHandeyeLaserlineParams,
     /// Per-camera laser plane expressed in rig frame (convenience: derived
-    /// from `params.laser_planes_cam` + `params.rig_se3_cam`).
+    /// from `params.laser_planes_cam` + `params.cam_se3_rig`).
     pub laser_planes_rig: Vec<LaserPlane>,
     /// Backend solve report.
     pub report: SolveReport,
@@ -332,8 +324,9 @@ pub struct RigHandeyeLaserlineEstimate {
 ///
 /// # Errors
 ///
-/// Returns [`Error`] if IR construction fails or the solver backend returns
-/// an error.
+/// Returns [`Error`] if IR construction fails (the initial hand-eye not in
+/// the dataset's mode among the reasons) or the solver backend returns an
+/// error.
 pub fn optimize_rig_handeye_laserline(
     dataset: RigHandeyeLaserlineDataset,
     initial: RigHandeyeLaserlineParams,
@@ -359,19 +352,20 @@ pub fn optimize_rig_handeye_laserline(
         dataset.num_views(),
         &backend_opts,
     )?;
-    let params = unpack_params(&solution.params, &specs)?;
+    let (params, rig_se3_cam) = unpack_params(&solution.params, &specs, dataset.mode)?;
     let robot_refinement = solution.robot_refinement(dataset.num_views())?;
 
     let laser_planes_rig: Vec<LaserPlane> = params
         .laser_planes_cam
         .iter()
-        .zip(params.rig_se3_cam.iter())
+        .zip(rig_se3_cam.iter())
         .map(|(plane, rig_se3_cam)| plane.transform_by(rig_se3_cam))
         .collect();
 
     let (mean_reproj_error, per_cam_stats) = compute_stats(
         &dataset,
         &params,
+        &rig_se3_cam,
         robot_refinement.as_ref().map(|r| r.deltas.as_slice()),
     )?;
 
@@ -387,11 +381,13 @@ pub fn optimize_rig_handeye_laserline(
 }
 
 /// The refined parameters read back from the solved blocks, one camera per
-/// entry of `specs`.
+/// entry of `specs`, with each camera's extrinsics as the IR holds them
+/// (`rig_se3_cam`).
 fn unpack_params(
     solution: &HashMap<String, DVector<f64>>,
     specs: &[CameraModelSpec],
-) -> Result<RigHandeyeLaserlineParams, Error> {
+    mode: HandeyeMode,
+) -> Result<(RigHandeyeLaserlineParams, Vec<Iso3>), Error> {
     let SolvedChain {
         cameras,
         rig_se3_cam,
@@ -410,13 +406,13 @@ fn unpack_params(
             plane_from_split_dvec(normal.as_view(), distance.as_view())
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    Ok(RigHandeyeLaserlineParams {
+    let params = RigHandeyeLaserlineParams {
         cameras,
-        rig_se3_cam,
-        handeye,
-        target_ref,
+        cam_se3_rig: inverse_poses(&rig_se3_cam),
+        handeye: HandeyeSolution::new(mode, handeye, target_ref),
         laser_planes_cam,
-    })
+    };
+    Ok((params, rig_se3_cam))
 }
 
 /// Evaluate joint rig + hand-eye + laser parameters on a dataset without
@@ -429,18 +425,28 @@ fn unpack_params(
 /// # Errors
 ///
 /// [`Error::InvalidInput`] when a camera has a general homography sensor,
-/// which no camera model describes.
+/// which no camera model describes, or the hand-eye is not in the dataset's
+/// mode.
 pub fn evaluate_rig_handeye_laserline(
     dataset: &RigHandeyeLaserlineDataset,
     params: &RigHandeyeLaserlineParams,
     robot_deltas: Option<&[[Real; 6]]>,
 ) -> Result<(f64, Vec<RigHandeyeLaserlinePerCamStats>), Error> {
-    compute_stats(dataset, params, robot_deltas)
+    params.handeye.check_mode(dataset.mode)?;
+    compute_stats(
+        dataset,
+        params,
+        &inverse_poses(&params.cam_se3_rig),
+        robot_deltas,
+    )
 }
 
+/// The statistics of `params`, whose extrinsics `rig_se3_cam` holds as the
+/// IR does (the inverse of `params.cam_se3_rig`).
 fn compute_stats(
     dataset: &RigHandeyeLaserlineDataset,
     params: &RigHandeyeLaserlineParams,
+    rig_se3_cam: &[Iso3],
     robot_deltas: Option<&[[Real; 6]]>,
 ) -> Result<(f64, Vec<RigHandeyeLaserlinePerCamStats>), Error> {
     use crate::factors::laserline::{laser_line_distance_residual, laser_point_to_plane_residual};
@@ -462,14 +468,16 @@ fn compute_stats(
         .map(crate::params::camera::camera_spec)
         .collect::<Result<Vec<_>, Error>>()?;
 
-    let cam_se3_rig: Vec<Iso3> = params.rig_se3_cam.iter().map(|t| t.inverse()).collect();
+    let cam_se3_rig = &params.cam_se3_rig;
+    let handeye = params.handeye.handeye_pose();
+    let target_pose = params.handeye.target_pose();
 
     // Pack params into DVectors (re-used across residual evals).
     let camera_dvecs: Vec<Vec<DVector<f64>>> =
         params.cameras.iter().map(camera_block_values).collect();
-    let extr_dvecs: Vec<DVector<f64>> = params.rig_se3_cam.iter().map(iso3_to_se3_dvec).collect();
-    let handeye_dv = iso3_to_se3_dvec(&params.handeye);
-    let target_ref_dv = iso3_to_se3_dvec(&params.target_ref);
+    let extr_dvecs: Vec<DVector<f64>> = rig_se3_cam.iter().map(iso3_to_se3_dvec).collect();
+    let handeye_dv = iso3_to_se3_dvec(handeye);
+    let target_ref_dv = iso3_to_se3_dvec(target_pose);
     let plane_n_dvecs: Vec<DVector<f64>> =
         params.laser_planes_cam.iter().map(normal_to_dvec).collect();
     let plane_d_dvecs: Vec<DVector<f64>> = params
@@ -490,8 +498,8 @@ fn compute_stats(
     let mut per_cam_laser_px_count = vec![0usize; dataset.num_cameras];
     let mut per_cam_laser_count = vec![0usize; dataset.num_cameras];
 
-    let handeye_fwd = params.handeye;
-    let handeye_inv = params.handeye.inverse();
+    let handeye_fwd = *handeye;
+    let handeye_inv = handeye.inverse();
 
     for (view_idx, view) in dataset.views.iter().enumerate() {
         let robot_pose = if let Some(deltas) = robot_deltas {
@@ -510,13 +518,13 @@ fn compute_stats(
             for (pt3, pt2) in obs.points_3d.iter().zip(obs.points_2d.iter()) {
                 let p_camera = match dataset.mode {
                     HandeyeMode::EyeInHand => {
-                        let p_base = params.target_ref.transform_point(pt3);
+                        let p_base = target_pose.transform_point(pt3);
                         let p_gripper = robot_pose.inverse_transform_point(&p_base);
                         let p_rig = handeye_inv.transform_point(&p_gripper);
                         cam_se3_rig[cam_idx].transform_point(&p_rig)
                     }
                     HandeyeMode::EyeToHand => {
-                        let p_gripper = params.target_ref.transform_point(pt3);
+                        let p_gripper = target_pose.transform_point(pt3);
                         let p_base = robot_pose.transform_point(&p_gripper);
                         let p_rig = handeye_fwd.transform_point(&p_base);
                         cam_se3_rig[cam_idx].transform_point(&p_rig)
@@ -674,9 +682,10 @@ fn build_ir(
     if initial.cameras.len() != n {
         return Err(Error::invalid_input("cameras count mismatch"));
     }
-    if initial.rig_se3_cam.len() != n {
-        return Err(Error::invalid_input("rig_se3_cam count mismatch"));
+    if initial.cam_se3_rig.len() != n {
+        return Err(Error::invalid_input("cam_se3_rig count mismatch"));
     }
+    initial.handeye.check_mode(dataset.mode)?;
     if initial.laser_planes_cam.len() != n {
         return Err(Error::invalid_input("planes_cam count mismatch"));
     }
@@ -715,14 +724,14 @@ fn build_ir(
     let blocks = ChainInit {
         cameras: &initial.cameras,
         fixed,
-        rig_se3_cam: &initial.rig_se3_cam,
+        cam_se3_rig: &initial.cam_se3_rig,
         fix_extrinsics: &opts.fix_extrinsics,
-        handeye: &initial.handeye,
+        handeye: initial.handeye.handeye_pose(),
         fix_handeye: opts.fix_handeye,
     }
     .add_blocks(&mut ir, &mut initial_map)?;
-    // 2. Target reference pose.
-    let target_ref_fixed = if opts.fix_target_ref {
+    // 2. The target pose (the IR's `target_ref` block).
+    let target_ref_fixed = if opts.fix_target_pose {
         FixedMask::all_fixed(7)
     } else {
         FixedMask::all_free()
@@ -731,7 +740,7 @@ fn build_ir(
         ir.add_param_block("target_ref", 7, ManifoldKind::SE3, target_ref_fixed, None);
     initial_map.insert(
         "target_ref".to_string(),
-        iso3_to_se3_dvec(&initial.target_ref),
+        iso3_to_se3_dvec(initial.handeye.target_pose()),
     );
     // 3. Per-camera laser planes.
     let mut plane_n_ids = Vec::with_capacity(n);
@@ -891,7 +900,7 @@ mod tests {
         );
 
         // rig_se3_cam = T_R_C (forward takes cam→rig coordinates).
-        let rig_se3_cam_gt = vec![
+        let rig_se3_cam_gt = [
             Isometry3::from_parts(
                 Translation3::new(-0.10, 0.0, 0.0),
                 UnitQuaternion::identity(),
@@ -924,17 +933,15 @@ mod tests {
             .unwrap(),
         ];
 
-        let params_gt = RigHandeyeLaserlineParams {
-            cameras: vec![cam_gt; 2],
-            rig_se3_cam: rig_se3_cam_gt.clone(),
-            handeye: handeye_gt,
-            target_ref: target_ref_gt,
-            laser_planes_cam: planes_cam_gt.clone(),
-        };
-
         // Synthesize observations using the ground-truth chain.
         let pts = target_points();
         let cam_se3_rig_gt: Vec<Iso3> = rig_se3_cam_gt.iter().map(|t| t.inverse()).collect();
+        let params_gt = RigHandeyeLaserlineParams::new(
+            vec![cam_gt; 2],
+            cam_se3_rig_gt.clone(),
+            HandeyeSolution::new(HandeyeMode::EyeToHand, handeye_gt, target_ref_gt),
+            planes_cam_gt.clone(),
+        );
         let cam_models = camera_models(&params_gt.cameras).unwrap();
 
         let mut dataset_views = Vec::new();
@@ -1064,16 +1071,17 @@ mod tests {
         )
         .unwrap();
 
-        let unpacked = unpack_params(&blocks, &specs).unwrap();
+        let (unpacked, _) = unpack_params(&blocks, &specs, dataset.mode).unwrap();
+        assert_eq!(unpacked.handeye.mode(), params.handeye.mode());
         assert!(
-            (unpacked.handeye.inverse() * params.handeye)
+            (unpacked.handeye.handeye().pose().inverse() * params.handeye.handeye().pose())
                 .translation
                 .vector
                 .norm()
                 < 1e-12
         );
         assert!(
-            (unpacked.target_ref.inverse() * params.target_ref)
+            (unpacked.handeye.target_pose().inverse() * params.handeye.target_pose())
                 .rotation
                 .angle()
                 < 1e-12
@@ -1082,7 +1090,7 @@ mod tests {
         for name in ["handeye", "target_ref", "extr/1", "plane_n/0", "plane_d/1"] {
             let mut partial = blocks.clone();
             partial.remove(name);
-            let err = unpack_params(&partial, &specs).expect_err(name);
+            let err = unpack_params(&partial, &specs, dataset.mode).expect_err(name);
             assert!(err.to_string().contains(name), "{name}: {err}");
         }
     }
@@ -1111,13 +1119,18 @@ mod tests {
         let mut s1 = tilt(&mut initial.cameras[1]);
         s1.tilt_y += 0.01;
         initial.cameras[1].sensor = SensorParams::Scheimpflug { params: s1 };
-        initial.rig_se3_cam[1] = Isometry3::from_parts(
-            initial.rig_se3_cam[1].translation * Translation3::new(0.001, 0.001, 0.0),
-            initial.rig_se3_cam[1].rotation,
+        initial.cam_se3_rig[1] = Isometry3::from_parts(
+            initial.cam_se3_rig[1].translation * Translation3::new(0.001, 0.001, 0.0),
+            initial.cam_se3_rig[1].rotation,
         );
-        initial.handeye = Isometry3::from_parts(
-            initial.handeye.translation,
-            initial.handeye.rotation * UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 0.01),
+        let handeye = *initial.handeye.handeye().pose();
+        initial.handeye = HandeyeSolution::new(
+            HandeyeMode::EyeToHand,
+            Isometry3::from_parts(
+                handeye.translation,
+                handeye.rotation * UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 0.01),
+            ),
+            *initial.handeye.target_pose(),
         );
 
         let opts = RigHandeyeLaserlineSolveOptions {
@@ -1133,7 +1146,25 @@ mod tests {
             ..Default::default()
         };
 
+        // An initial hand-eye of the other mode is refused, not misread.
+        let mut wrong_mode = initial.clone();
+        wrong_mode.handeye = HandeyeSolution::new(
+            HandeyeMode::EyeInHand,
+            *initial.handeye.handeye().pose(),
+            *initial.handeye.target_pose(),
+        );
+        let err = optimize_rig_handeye_laserline(
+            dataset.clone(),
+            wrong_mode.clone(),
+            opts.clone(),
+            backend_opts.clone(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("mode"), "{err}");
+        assert!(evaluate_rig_handeye_laserline(&dataset, &wrong_mode, None).is_err());
+
         let est = optimize_rig_handeye_laserline(dataset, initial, opts, backend_opts).unwrap();
+        assert_eq!(est.params.handeye.mode(), HandeyeMode::EyeToHand);
 
         // Rotations about one axis leave the hand-eye and target
         // translations along it undetermined.

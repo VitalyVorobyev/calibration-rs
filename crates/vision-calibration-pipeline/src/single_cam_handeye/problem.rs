@@ -422,7 +422,7 @@ impl HandeyeStages for SingleCamHandeyeProblem {
         check_camera_model(&camera, config.camera.model, "step_intrinsics_init")?;
         Ok(vec![camera])
     }
-    fn rig_se3_cam(_state: &SingleCamHandeyeState) -> Result<Vec<Iso3>, Error> {
+    fn cam_se3_rig(_state: &SingleCamHandeyeState) -> Result<Vec<Iso3>, Error> {
         Ok(vec![Iso3::identity()])
     }
     fn handeye_dataset(
@@ -474,7 +474,7 @@ impl ProblemType for SingleCamHandeyeProblem {
     }
 
     fn schema_version() -> u32 {
-        4
+        5
     }
 
     fn validate_input(input: &Self::Input) -> Result<(), Error> {
@@ -514,16 +514,13 @@ impl ProblemType for SingleCamHandeyeProblem {
             .build()
             .map_err(|e| Error::invalid_input(format!("camera model: {e}")))?;
 
-        // Target pose (single fixed target pose; interpretation depends on mode)
-        let target_pose = output
-            .params
-            .target_poses
-            .first()
-            .cloned()
-            .ok_or_else(|| Error::invalid_input("no target pose in output"))?;
-
-        let solution =
-            SingleCamHandeyeSolution::new(output.mode, output.params.handeye, target_pose);
+        // The camera is the rig: its hand-eye is the rig's.
+        let rig_solution = output.params.handeye;
+        let solution = SingleCamHandeyeSolution::new(
+            rig_solution.mode(),
+            *rig_solution.handeye_pose(),
+            *rig_solution.target_pose(),
+        );
 
         // Per-feature residuals: derive cam_se3_target per view from the
         // handeye chain (camera == observer for single-cam) and project.
@@ -533,9 +530,9 @@ impl ProblemType for SingleCamHandeyeProblem {
             .map(|v| v.meta.base_se3_gripper)
             .collect();
         let cam_se3_target = handeye_observer_se3_target(
-            output.mode,
-            &output.params.handeye,
-            &target_pose,
+            rig_solution.mode(),
+            rig_solution.handeye_pose(),
+            rig_solution.target_pose(),
             &robot_poses,
             output
                 .robot_refinement
@@ -741,6 +738,6 @@ mod tests {
     #[test]
     fn problem_name_and_version() {
         assert_eq!(SingleCamHandeyeProblem::name(), "single_cam_handeye_v2");
-        assert_eq!(SingleCamHandeyeProblem::schema_version(), 4);
+        assert_eq!(SingleCamHandeyeProblem::schema_version(), 5);
     }
 }

@@ -16,9 +16,9 @@ use vision_calibration_core::{
     View, make_pinhole_camera, pinhole_camera_params,
 };
 use vision_calibration_optim::{
-    BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolveOptions,
-    LaserlineDataset, LaserlineMeta, LaserlineParams, LaserlineSolveOptions, LaserlineView,
-    PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions, RigExtrinsicsParams,
+    BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolution,
+    HandeyeSolveOptions, LaserlineDataset, LaserlineMeta, LaserlineParams, LaserlineSolveOptions,
+    LaserlineView, PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions, RigExtrinsicsParams,
     RigExtrinsicsSolveOptions, RobotPoseMeta, RobustLoss, apply_robot_delta, optimize_handeye,
     optimize_laserline, optimize_planar_intrinsics, optimize_rig_extrinsics,
     projection_uncertainty,
@@ -477,7 +477,7 @@ fn rig_extrinsics_covariance_matches_monte_carlo() {
     let rig_se3_target = board_poses();
     let initial = RigExtrinsicsParams::new(
         cameras.iter().map(pinhole_camera_params).collect(),
-        rig_se3_cam.to_vec(),
+        rig_se3_cam.iter().map(Iso3::inverse).collect(),
         rig_se3_target.clone(),
     );
 
@@ -517,10 +517,7 @@ fn rig_extrinsics_covariance_matches_monte_carlo() {
         };
         assert!(cov.fixed.contains(&"cam0.cam_se3_rig".to_string()));
         assert_eq!(cov.views[0].labels[0], "rig_se3_target.rx");
-        let cam_se3_rig_1 = (
-            rig_se3_cam[1].inverse(),
-            est.params.rig_se3_cam[1].inverse(),
-        );
+        let cam_se3_rig_1 = (rig_se3_cam[1].inverse(), est.params.cam_se3_rig[1]);
         mc.push(cov, |label| {
             let (cam, rest) = label.split_once('.').unwrap();
             let c: usize = cam.strip_prefix("cam").unwrap().parse().unwrap();
@@ -576,8 +573,11 @@ impl EyeInHand {
         HandeyeParams::new(
             vec![pinhole_camera_params(&self.camera)],
             vec![Iso3::identity()],
-            self.gripper_se3_cam,
-            vec![self.base_se3_target],
+            HandeyeSolution::new(
+                HandeyeMode::EyeInHand,
+                self.gripper_se3_cam,
+                self.base_se3_target,
+            ),
         )
     }
 
@@ -602,10 +602,10 @@ impl EyeInHand {
     fn error(&self, est: &vision_calibration_optim::HandeyeEstimate, label: &str) -> f64 {
         match label.split_once('.') {
             Some(("gripper_se3_cam", c)) => {
-                pose_coordinate(&self.gripper_se3_cam, &est.params.handeye, c)
+                pose_coordinate(&self.gripper_se3_cam, est.params.handeye.handeye_pose(), c)
             }
             Some(("base_se3_target", c)) => {
-                pose_coordinate(&self.base_se3_target, &est.params.target_poses[0], c)
+                pose_coordinate(&self.base_se3_target, est.params.handeye.target_pose(), c)
             }
             _ => camera_error(&self.camera, &est.params.cameras[0], label),
         }

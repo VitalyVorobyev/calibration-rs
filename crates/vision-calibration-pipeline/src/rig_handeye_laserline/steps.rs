@@ -2,7 +2,6 @@
 
 use crate::Error;
 use crate::common::ProblemKind;
-use crate::rig_family::inverse_poses;
 use crate::rig_handeye::{
     RigHandeyeExport, RigHandeyeProblem, RigHandeyeSeed, run_seeded as run_rig_handeye_seeded,
 };
@@ -186,7 +185,7 @@ pub(crate) fn run_seeded(
         fix: joint_fix(&config, &joint_models(&joint_initial.cameras)?)?,
         fix_extrinsics: joint_fix_extrinsics(config.handeye.rig.reference_camera_idx, n),
         fix_handeye: config.joint_optimize.fix_handeye,
-        fix_target_ref: config.joint_optimize.fix_target_ref,
+        fix_target_pose: config.joint_optimize.fix_target_pose,
         fix_planes: vec![false; n],
         refine_robot_poses,
         robot_rot_sigma,
@@ -297,13 +296,10 @@ fn joint_initial_from_exports(
     rig_export: &RigHandeyeExport,
     laser_export: &crate::rig_laserline_device::RigLaserlineDeviceExport,
 ) -> Result<RigHandeyeLaserlineParams, Error> {
-    let handeye = *rig_export.handeye.handeye().pose();
-    let target_ref = *rig_export.handeye.target_pose();
     Ok(RigHandeyeLaserlineParams::new(
         rig_export.cameras.clone(),
-        inverse_poses(&rig_export.cam_se3_rig),
-        handeye,
-        target_ref,
+        rig_export.cam_se3_rig.clone(),
+        rig_export.handeye,
         laser_export.laser_planes_cam.clone(),
     ))
 }

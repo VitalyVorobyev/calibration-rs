@@ -162,7 +162,7 @@ fn stereo_rig_extrinsics_converges() {
 
     let initial = RigExtrinsicsParams::new(
         cameras_init,
-        vec![cam0_to_rig_init, cam1_to_rig_init],
+        vec![cam0_to_rig_init.inverse(), cam1_to_rig_init.inverse()],
         rig_se3_target_init,
     );
 
@@ -265,7 +265,7 @@ fn stereo_rig_extrinsics_converges() {
     }
 
     // Verify camera 1 extrinsics (camera 0 is fixed)
-    let cam1_extr_final = &result.params.rig_se3_cam[1];
+    let cam1_extr_final = &result.params.cam_se3_rig[1].inverse();
     let cam1_extr_gt = &cam1_to_rig_gt;
 
     let dt = (cam1_extr_final.translation.vector - cam1_extr_gt.translation.vector).norm();
@@ -385,7 +385,8 @@ fn rig_extrinsics_solves_every_distortion_kind_and_sensor() {
                     Isometry3::from_parts(
                         Translation3::new(0.115, 0.012, 0.003),
                         Rotation3::from_euler_angles(0.004, 0.046, 0.018).into(),
-                    ),
+                    )
+                    .inverse(),
                 ],
                 rig_se3_target.clone(),
             );
@@ -428,7 +429,7 @@ fn rig_extrinsics_solves_every_distortion_kind_and_sensor() {
                     "{kind:?}/{sensor:?}: camera {c} fx rel err {err}"
                 );
             }
-            let dt = (result.params.rig_se3_cam[1].translation.vector
+            let dt = (result.params.cam_se3_rig[1].inverse().translation.vector
                 - cam1_to_rig.translation.vector)
                 .norm();
             assert!(dt < 1e-3, "{kind:?}/{sensor:?}: cam1 translation err {dt}");

@@ -9,6 +9,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- **The session outputs name their poses as the exports do.** A camera's
+  extrinsics are `cam_se3_rig` (rig frame → camera frame) in every session
+  output, as in the exports and seeds, and the hand-eye with the static
+  target's pose is one mode-tagged value, `common::HandeyeSolution` (the
+  type the rig hand-eye exports already carry, its path unchanged), so an
+  output can no longer pair a pose with the wrong mode, and every hand-eye
+  output carries its mode:
+
+  | Before | After |
+  |---|---|
+  | `RigExtrinsicsParams.rig_se3_cam` (camera → rig) | `RigExtrinsicsParams.cam_se3_rig` (rig → camera, the inverse) |
+  | `HandeyeParams.rig_se3_cam` | `HandeyeParams.cam_se3_rig` (the inverse) |
+  | `HandeyeParams.handeye: Iso3` and `HandeyeParams.target_poses: Vec<Iso3>` | `HandeyeParams.handeye: HandeyeSolution` (`handeye_pose()`, `target_pose()`, `mode()`) |
+  | `HandeyeEstimate.mode` | `HandeyeEstimate.params.handeye.mode()` |
+  | `RigHandeyeLaserlineParams.rig_se3_cam` | `RigHandeyeLaserlineParams.cam_se3_rig` (the inverse) |
+  | `RigHandeyeLaserlineParams.handeye: Iso3` and `.target_ref: Iso3` | `RigHandeyeLaserlineParams.handeye: HandeyeSolution` |
+  | (no mode on `RigHandeyeLaserlineEstimate`) | `RigHandeyeLaserlineEstimate.params.handeye.mode()` |
+  | `HandeyeParams::new(cameras, rig_se3_cam, handeye, target_poses)` | `HandeyeParams::new(cameras, cam_se3_rig, HandeyeSolution::new(mode, handeye, target))` |
+  | `HandeyeEstimate::new(mode, params, …)` | `HandeyeEstimate::new(params, …)` |
+  | `RigExtrinsicsParams::new(cameras, rig_se3_cam, rig_se3_target)` | `RigExtrinsicsParams::new(cameras, cam_se3_rig, rig_se3_target)` |
+  | `RigHandeyeLaserlineParams::new(cameras, rig_se3_cam, handeye, target_ref, planes)` | `RigHandeyeLaserlineParams::new(cameras, cam_se3_rig, handeye_solution, planes)` |
+  | config `joint_optimize.fix_target_ref` (joint rig laser) | `joint_optimize.fix_target_pose` |
+
+  ```rust
+  // Before
+  let cam_se3_rig: Vec<Iso3> = output.params.rig_se3_cam.iter().map(|t| t.inverse()).collect();
+  let gripper_se3_rig = output.params.handeye; // eye-in-hand only
+  // After
+  let cam_se3_rig = &output.params.cam_se3_rig;
+  if let HandeyeSolution::EyeInHand { gripper_se3_rig, base_se3_target } = output.params.handeye {
+      // …
+  }
+  ```
+
+  `RigExtrinsicsParams::new` keeps its signature, so code that passes
+  camera-to-rig poses still compiles: invert them. A single-camera hand-eye
+  output is a rig of one camera whose frame is the rig frame
+  (`cam_se3_rig = [identity]`, `gripper_se3_rig` is the camera's
+  `gripper_se3_cam`). The exports and their schemas are unchanged, and so
+  are the numbers: the inversion that each export did now happens once
+  where the solve returns. The session files of the rig extrinsics, rig
+  hand-eye, single-camera hand-eye and joint rig laser problems change
+  shape and version (3, 4, 5 and 3), so a saved session of an earlier
+  version is refused on load; rerun it. A config or run record that sets
+  `fix_target_ref` is refused until the key is renamed. Python: the joint
+  rig laser `JointOptimizeConfig.fix_target_ref` is `fix_target_pose`.
+
 - **Detection settings moved from the manifest's `[target]` to its
   `[detector]`.** `[target]` describes the board only; how it is detected
   is `[detector]`:

@@ -80,7 +80,7 @@ pub use crate::projection::{ProjectionUncertainty, camera_parameters, projection
 
 // The results of each problem: its estimate, parameters and input types.
 pub use crate::problems::handeye::{
-    HandeyeEstimate, HandeyeParams, RobotPoseMeta, handeye_observer_se3_target,
+    HandeyeEstimate, HandeyeParams, HandeyeSolution, RobotPoseMeta, handeye_observer_se3_target,
 };
 pub use crate::problems::laserline_bundle::{
     LaserlineDataset, LaserlineEstimate, LaserlineMeta, LaserlineParams, LaserlineResidualType,

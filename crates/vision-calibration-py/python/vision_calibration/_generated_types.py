@@ -2474,12 +2474,13 @@ class HandeyeSolution_EyeToHand(TypedDict):
 
 
 HandeyeSolution: TypeAlias = HandeyeSolution_EyeInHand | HandeyeSolution_EyeToHand
-"""The solution of a rig hand-eye calibration: the hand-eye of its mode and
-the pose of the static target in the frame that mode fixes it in.
+"""A hand-eye calibration's solution: the hand-eye of its mode and the pose
+of the static target in the frame that mode fixes it in.
 
-Each mode holds exactly the two poses it estimates, so an export with the
-wrong pose for its mode cannot be written or read. In JSON it is
-internally tagged by `mode`:
+Each mode holds exactly the two poses it estimates, so a value with the
+wrong pose for its mode cannot be written or read. The hand-eye
+estimates' parameters and the rig hand-eye exports carry it. In JSON it
+is internally tagged by `mode`:
 
 ```json
 {"mode": "eye_in_hand", "gripper_se3_rig": {…}, "base_se3_target": {…}}
@@ -2741,8 +2742,11 @@ class _JointOptimizeConfigRequired(TypedDict):
     fix_handeye: bool
     """Fix the hand-eye transform during the joint stage."""
 
-    fix_target_ref: bool
-    """Fix the target reference pose during the joint stage."""
+    fix_target_pose: bool
+    """Fix the static target's pose (the hand-eye solution's target pose:
+    `base_se3_target` eye-in-hand, `gripper_se3_target` eye-to-hand)
+    during the joint stage.
+    """
 
     laser_loss: RobustLoss
     """Robust loss on the laser residuals, its scale in the residual's unit

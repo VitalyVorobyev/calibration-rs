@@ -30,8 +30,9 @@ pub(crate) struct ChainInit<'a> {
     pub cameras: &'a [CameraParams],
     /// Per-camera fixed parameters, resolved against each camera's model.
     pub fixed: &'a [FixedParams],
-    /// Per-camera `rig_se3_cam`, one per camera.
-    pub rig_se3_cam: &'a [Iso3],
+    /// Per-camera `cam_se3_rig`, one per camera. The IR holds each camera's
+    /// extrinsics as its inverse, `rig_se3_cam` (`extr/<i>`).
+    pub cam_se3_rig: &'a [Iso3],
     /// Per-camera extrinsics fix flags; a missing entry is free.
     pub fix_extrinsics: &'a [bool],
     /// The mode's hand-eye pose.
@@ -69,8 +70,8 @@ impl ChainInit<'_> {
             .collect();
         let cameras = add_camera_blocks(ir, initial_map, &inputs, true)?;
 
-        let mut extr = Vec::with_capacity(self.rig_se3_cam.len());
-        for (cam_idx, rig_se3_cam) in self.rig_se3_cam.iter().enumerate() {
+        let mut extr = Vec::with_capacity(self.cam_se3_rig.len());
+        for (cam_idx, cam_se3_rig) in self.cam_se3_rig.iter().enumerate() {
             let fixed = if self.fix_extrinsics.get(cam_idx).copied().unwrap_or(false) {
                 FixedMask::all_fixed(7)
             } else {
@@ -78,7 +79,7 @@ impl ChainInit<'_> {
             };
             let key = format!("extr/{cam_idx}");
             extr.push(ir.add_param_block(&key, 7, ManifoldKind::SE3, fixed, None));
-            initial_map.insert(key, iso3_to_se3_dvec(rig_se3_cam));
+            initial_map.insert(key, iso3_to_se3_dvec(&cam_se3_rig.inverse()));
         }
 
         let handeye_fixed = if self.fix_handeye {
@@ -274,10 +275,16 @@ impl ChainSolution {
 pub(crate) struct SolvedChain {
     /// Per-camera parameters.
     pub cameras: Vec<CameraParams>,
-    /// Per-camera `rig_se3_cam`.
+    /// Per-camera `rig_se3_cam`, as the IR holds the extrinsics; the
+    /// results report their inverse, `cam_se3_rig` ([`inverse_poses`]).
     pub rig_se3_cam: Vec<Iso3>,
     /// The mode's hand-eye pose.
     pub handeye: Iso3,
+}
+
+/// Each pose inverted: `cam_se3_rig` from the IR's `rig_se3_cam` and back.
+pub(crate) fn inverse_poses(poses: &[Iso3]) -> Vec<Iso3> {
+    poses.iter().map(Iso3::inverse).collect()
 }
 
 /// Reads the cameras, extrinsics and hand-eye pose back from the solved

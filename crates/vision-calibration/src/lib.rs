@@ -186,7 +186,9 @@ pub mod control {
 ///   view's robot pose) and [`RigLaserlineView`](common::RigLaserlineView)
 ///   (a rig view with laser pixels).
 /// - The hand-eye estimate ([`HandeyeEstimate`](common::HandeyeEstimate),
-///   [`HandeyeParams`](common::HandeyeParams)) and the robot-pose
+///   [`HandeyeParams`](common::HandeyeParams)), the mode-tagged
+///   [`HandeyeSolution`](common::HandeyeSolution) that its parameters and the
+///   rig hand-eye exports carry, and the robot-pose
 ///   correction a refining solve reports
 ///   ([`RobotRefinement`](common::RobotRefinement), with
 ///   [`RobotSigmaParts`](common::RobotSigmaParts) naming the parts of an

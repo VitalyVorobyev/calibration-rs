@@ -379,14 +379,10 @@ fn main() -> Result<()> {
             NUM_CAMERAS,
             rig_export.handeye.mode(),
         )?;
-        let handeye = *rig_export.handeye.handeye().pose();
-        let target_ref = *rig_export.handeye.target_pose();
-        let rig_se3_cam: Vec<_> = rig_export.cam_se3_rig.iter().map(|t| t.inverse()).collect();
         let joint_initial = RigHandeyeLaserlineParams::new(
             rig_export.cameras.clone(),
-            rig_se3_cam,
-            handeye,
-            target_ref,
+            rig_export.cam_se3_rig.clone(),
+            rig_export.handeye,
             laser_export.laser_planes_cam.clone(),
         );
         let initial_robot_deltas = rig_export
@@ -438,14 +434,7 @@ fn main() -> Result<()> {
             "  mean reproj after joint BA: {:.4} px",
             joint_est.mean_reproj_error
         );
-        joint_cam_se3_rig = Some(
-            joint_est
-                .params
-                .rig_se3_cam
-                .iter()
-                .map(|t| t.inverse())
-                .collect(),
-        );
+        joint_cam_se3_rig = Some(joint_est.params.cam_se3_rig.clone());
         let mut sigmas = Vec::with_capacity(NUM_CAMERAS);
         let mut reprojs = Vec::with_capacity(NUM_CAMERAS);
         for (i, s) in joint_est.per_cam_stats.iter().enumerate() {

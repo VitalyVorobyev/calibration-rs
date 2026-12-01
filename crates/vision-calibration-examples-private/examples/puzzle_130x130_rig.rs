@@ -362,16 +362,10 @@ fn main() -> Result<()> {
     let joint_dataset =
         RigHandeyeLaserlineDataset::new(joint_views, NUM_CAMERAS, rig_export.handeye.mode())?;
 
-    let handeye = *rig_export.handeye.handeye().pose();
-    let target_ref = *rig_export.handeye.target_pose();
-    // Convert cam_se3_rig to rig_se3_cam (T_rig_from_cam) for the optim block.
-    let rig_se3_cam: Vec<_> = rig_export.cam_se3_rig.iter().map(|t| t.inverse()).collect();
-
     let joint_initial = RigHandeyeLaserlineParams::new(
         rig_export.cameras.clone(),
-        rig_se3_cam,
-        handeye,
-        target_ref,
+        rig_export.cam_se3_rig.clone(),
+        rig_export.handeye,
         laser_export.laser_planes_cam.clone(),
     );
     let initial_robot_deltas = rig_export
@@ -609,8 +603,7 @@ fn print_detection_diagnostics(detected: &DetectedDatasets) {
 
 fn print_frame_table() {
     println!("  frame table:");
-    println!("    cam_se3_rig = T_C_R (exported by stage 2)");
-    println!("    rig_se3_cam  = T_R_C (joint optimizer parameter)");
+    println!("    cam_se3_rig = T_C_R (exported by stage 2, joint optimizer parameter)");
     println!("    EyeToHand   = T_C_T = T_C_R * T_R_B * T_B_G * T_G_T");
     println!("    robot delta = T_B_G_corr = T_B_G * exp(delta)");
 }
@@ -674,9 +667,9 @@ fn print_param_deltas(
         }
     }
     for (a, b) in initial
-        .rig_se3_cam
+        .cam_se3_rig
         .iter()
-        .zip(final_params.rig_se3_cam.iter())
+        .zip(final_params.cam_se3_rig.iter())
     {
         let d = a.inverse() * *b;
         max_extr_t = max_extr_t.max(d.translation.vector.norm());
@@ -695,8 +688,9 @@ fn print_param_deltas(
         max_plane_angle = max_plane_angle.max(dot.acos());
         max_plane_d = max_plane_d.max((a.distance() - b.distance()).abs());
     }
-    let handeye_delta = initial.handeye.inverse() * final_params.handeye;
-    let target_delta = initial.target_ref.inverse() * final_params.target_ref;
+    let handeye_delta =
+        initial.handeye.handeye_pose().inverse() * final_params.handeye.handeye_pose();
+    let target_delta = initial.handeye.target_pose().inverse() * final_params.handeye.target_pose();
     println!(
         "  joint parameter deltas: max_f={max_fx:.4}px max_c={max_c:.4}px max_dist={max_dist:.3e} max_tilt={:.4}rad",
         max_tilt

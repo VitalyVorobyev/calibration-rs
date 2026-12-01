@@ -11,7 +11,8 @@ use vision_calibration_core::{
 use super::*;
 use crate::backend::BackendSolveOptions;
 use crate::problems::handeye::{
-    HandeyeDataset, HandeyeParams, HandeyeSolveOptions, RobotPoseMeta, optimize_handeye,
+    HandeyeDataset, HandeyeParams, HandeyeSolution, HandeyeSolveOptions, RobotPoseMeta,
+    optimize_handeye,
 };
 
 const IMAGE: [f64; 2] = [1280.0, 960.0];
@@ -383,12 +384,11 @@ fn solve_and_rebuild(mode: HandeyeMode, refine_robot_poses: bool) -> (DMatrix<f6
     };
     let estimate = optimize_handeye(
         dataset,
-        HandeyeParams {
-            cameras: cameras.clone(),
-            rig_se3_cam: layout.iter().map(Iso3::inverse).collect(),
-            handeye,
-            target_poses: vec![target],
-        },
+        HandeyeParams::new(
+            cameras.clone(),
+            layout.clone(),
+            HandeyeSolution::new(mode, handeye, target),
+        ),
         HandeyeSolveOptions {
             fix_extrinsics: vec![true, false],
             refine_robot_poses,
@@ -415,13 +415,12 @@ fn solve_and_rebuild(mode: HandeyeMode, refine_robot_poses: bool) -> (DMatrix<f6
     };
 
     let params = &estimate.params;
-    let cam_se3_rig: Vec<Iso3> = params.rig_se3_cam.iter().map(Iso3::inverse).collect();
     let solved = RigHandeyeGeometry {
         cameras: &params.cameras,
-        cam_se3_rig: &cam_se3_rig,
+        cam_se3_rig: &params.cam_se3_rig,
         mode,
-        handeye: params.handeye,
-        target: params.target_poses[0],
+        handeye: *params.handeye.handeye().pose(),
+        target: *params.handeye.target_pose(),
     };
     let index: Vec<usize> = covariance
         .labels

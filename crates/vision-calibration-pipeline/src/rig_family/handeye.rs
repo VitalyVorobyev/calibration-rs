@@ -15,8 +15,8 @@ use vision_calibration_linear::handeye::{
     HandeyeMethod, estimate_eye_in_hand, estimate_eye_to_hand,
 };
 use vision_calibration_optim::{
-    HandeyeDataset, HandeyeEstimate, HandeyeMode, HandeyeParams, HandeyeSolveOptions, RobustLoss,
-    SolveTermination, optimize_handeye,
+    HandeyeDataset, HandeyeEstimate, HandeyeMode, HandeyeParams, HandeyeSolution,
+    HandeyeSolveOptions, RobustLoss, SolveTermination, optimize_handeye,
 };
 
 use crate::Error;
@@ -77,8 +77,8 @@ pub(crate) trait HandeyeStages: ProblemType<Output = HandeyeEstimate> {
         config: &Self::Config,
         state: &Self::State,
     ) -> Result<Vec<CameraParams>, Error>;
-    /// Each camera's `rig_se3_cam` the bundle adjustment starts from.
-    fn rig_se3_cam(state: &Self::State) -> Result<Vec<Iso3>, Error>;
+    /// Each camera's `cam_se3_rig` the bundle adjustment starts from.
+    fn cam_se3_rig(state: &Self::State) -> Result<Vec<Iso3>, Error>;
     /// The input as the bundle adjustment's dataset.
     fn handeye_dataset(input: &Self::Input, mode: HandeyeMode) -> Result<HandeyeDataset, Error>;
     /// The bundle adjustment's loss, scope and robot-pose terms.
@@ -146,8 +146,6 @@ pub(crate) fn handeye_solve_opts(
         fix,
         fix_extrinsics,
         fix_handeye: false,
-        fix_target_poses: Vec::new(),
-        relax_target_poses: false,
         refine_robot_poses,
         robot_rot_sigma,
         robot_trans_sigma,
@@ -295,7 +293,7 @@ pub(crate) fn optimize_handeye_stage<P: HandeyeStages>(
     let config = &session.config;
     let mode = P::handeye_init_config(config).handeye_mode;
     let cameras = P::handeye_cameras(config, &session.state)?;
-    let rig_se3_cam = P::rig_se3_cam(&session.state)?;
+    let cam_se3_rig = P::cam_se3_rig(&session.state)?;
     if solution.mode() != mode {
         return Err(Error::not_available(
             "initial handeye of the configured mode (call step_handeye_init again)",
@@ -304,7 +302,11 @@ pub(crate) fn optimize_handeye_stage<P: HandeyeStages>(
     let (handeye, target) = solution.poses();
 
     let solve_opts = P::handeye_solve_options(config, cameras.len());
-    let initial = HandeyeParams::new(cameras, rig_se3_cam, handeye, vec![target]);
+    let initial = HandeyeParams::new(
+        cameras,
+        cam_se3_rig,
+        HandeyeSolution::new(mode, handeye, target),
+    );
     let backend_opts = P::solver_config(config).step_backend_options(
         session.control(),
         opts.max_iters,

@@ -168,16 +168,16 @@ pub(crate) fn write_viewer_artifacts(input: ViewerExportInput<'_>) -> Result<()>
                     intrinsics,
                     distortion,
                     scheimpflug,
-                    cam_se3_rig: iso_record(&input.joint_est.params.rig_se3_cam[idx].inverse()),
-                    rig_se3_cam: iso_record(&input.joint_est.params.rig_se3_cam[idx]),
+                    cam_se3_rig: iso_record(&input.joint_est.params.cam_se3_rig[idx]),
+                    rig_se3_cam: iso_record(&input.joint_est.params.cam_se3_rig[idx].inverse()),
                     laser_plane_camera: plane_record(&input.joint_est.params.laser_planes_cam[idx]),
                     laser_plane_rig: plane_record(&input.joint_est.laser_planes_rig[idx]),
                 })
             })
             .collect::<Result<Vec<_>>>()?,
         handeye_mode: format!("{:?}", input.rig_export.handeye.mode()),
-        handeye: iso_record(&input.joint_est.params.handeye),
-        target_ref: iso_record(&input.joint_est.params.target_ref),
+        handeye: iso_record(input.joint_est.params.handeye.handeye_pose()),
+        target_ref: iso_record(input.joint_est.params.handeye.target_pose()),
         stages: vec![stage2, stage3, stage4],
     };
 
@@ -294,22 +294,23 @@ fn build_stage(input: StageBuildInput<'_>) -> Result<ViewerStage> {
 
 fn stage_geometry(params: &RigHandeyeLaserlineParams) -> Result<StageGeometry> {
     Ok(StageGeometry {
-        handeye: iso_record(&params.handeye),
-        target_ref: iso_record(&params.target_ref),
+        handeye: iso_record(params.handeye.handeye_pose()),
+        target_ref: iso_record(params.handeye.target_pose()),
         cameras: params
             .cameras
             .iter()
             .enumerate()
             .map(|(idx, camera)| {
                 let (intrinsics, distortion, scheimpflug) = camera_arrays(camera)?;
-                let plane_rig = params.laser_planes_cam[idx].transform_by(&params.rig_se3_cam[idx]);
+                let plane_rig =
+                    params.laser_planes_cam[idx].transform_by(&params.cam_se3_rig[idx].inverse());
                 Ok(StageCameraRecord {
                     index: idx,
                     intrinsics,
                     distortion,
                     scheimpflug,
-                    cam_se3_rig: iso_record(&params.rig_se3_cam[idx].inverse()),
-                    rig_se3_cam: iso_record(&params.rig_se3_cam[idx]),
+                    cam_se3_rig: iso_record(&params.cam_se3_rig[idx]),
+                    rig_se3_cam: iso_record(&params.cam_se3_rig[idx].inverse()),
                     laser_plane_camera: plane_record(&params.laser_planes_cam[idx]),
                     laser_plane_rig: plane_record(&plane_rig),
                 })
@@ -332,12 +333,12 @@ fn cam_se3_target_from_robot(
     robot_pose: Iso3,
     cam_idx: usize,
 ) -> Iso3 {
-    let cam_se3_rig = params.rig_se3_cam[cam_idx].inverse();
+    let cam_se3_rig = params.cam_se3_rig[cam_idx];
+    let handeye = *params.handeye.handeye_pose();
+    let target = *params.handeye.target_pose();
     match mode {
-        HandeyeMode::EyeToHand => cam_se3_rig * params.handeye * robot_pose * params.target_ref,
-        HandeyeMode::EyeInHand => {
-            cam_se3_rig * params.handeye.inverse() * robot_pose.inverse() * params.target_ref
-        }
+        HandeyeMode::EyeToHand => cam_se3_rig * handeye * robot_pose * target,
+        HandeyeMode::EyeInHand => cam_se3_rig * handeye.inverse() * robot_pose.inverse() * target,
     }
 }
 

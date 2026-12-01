@@ -15,8 +15,7 @@ use crate::common::{
     RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigManualInit, RigOptimizeOptions,
 };
 use crate::rig_family::{
-    self, RigSeed, init_handeye, inverse_poses, optimize_handeye_stage, rig_ba_notes,
-    seeded_rig_init,
+    self, RigSeed, init_handeye, optimize_handeye_stage, rig_ba_notes, seeded_rig_init,
 };
 use crate::session::CalibrationSession;
 
@@ -269,7 +268,7 @@ pub fn step_rig_optimize(
 ) -> Result<RigOptimizeResult, Error> {
     let output = rig_family::optimize_rig(session, opts)?;
     let notes = rig_ba_notes(&output);
-    let cam_se3_rig = inverse_poses(&output.params.rig_se3_cam);
+    let cam_se3_rig = output.params.cam_se3_rig.clone();
     let result = RigOptimizeResult {
         mean_reproj_error: output.mean_reproj_error,
         per_cam_reproj_errors: output.per_cam_reproj_errors,

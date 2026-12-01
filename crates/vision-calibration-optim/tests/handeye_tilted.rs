@@ -7,8 +7,8 @@ use vision_calibration_core::{
     Pinhole, ProjectionParams, Pt3, Real, RigView, RigViewObs, ScheimpflugParams, SensorParams,
 };
 use vision_calibration_optim::{
-    BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolveOptions,
-    RobotPoseMeta, optimize_handeye,
+    BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolution,
+    HandeyeSolveOptions, RobotPoseMeta, optimize_handeye,
 };
 
 #[test]
@@ -122,9 +122,8 @@ fn eye_in_hand_scheimpflug_converges() {
 
     let initial = HandeyeParams::new(
         cameras_init,
-        vec![rig_se3_cam_gt],
-        handeye_init,
-        vec![Isometry3::identity()],
+        vec![rig_se3_cam_gt.inverse()],
+        HandeyeSolution::new(HandeyeMode::EyeInHand, handeye_init, Isometry3::identity()),
     );
 
     // The tangential terms are solved (a tilted sensor's default fixes them).
@@ -173,7 +172,7 @@ fn eye_in_hand_scheimpflug_converges() {
     assert!(tilt_y_err < 5e-3, "tilt_y err={tilt_y_err}");
 
     // Hand-eye recovery
-    let handeye_final = &result.params.handeye;
+    let handeye_final = result.params.handeye.handeye_pose();
     let dt = (handeye_final.translation.vector - handeye_gt.translation.vector).norm();
     let r_diff = handeye_final.rotation.to_rotation_matrix().transpose()
         * handeye_gt.rotation.to_rotation_matrix();

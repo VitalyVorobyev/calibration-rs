@@ -447,7 +447,7 @@
         }
       },
       "notes": null,
-      "timestamp": 1795809127
+      "timestamp": 1796116470
     }
   ],
   "input": {
@@ -695,38 +695,52 @@
       "notes": "fx=801.0, fy=781.0, cx=512.1, cy=384.0 (auto: intrinsics, distortion, cam_se3_target)",
       "operation": "intrinsics_init",
       "success": true,
-      "timestamp": 1795809126
+      "timestamp": 1796116470
     },
     {
       "notes": "reproj_err=0.130px, cost=4.86e0",
       "operation": "intrinsics_optimize",
       "success": true,
-      "timestamp": 1795809126
+      "timestamp": 1796116470
     },
     {
       "notes": "gripper_se3_cam |t|=0.0978m (auto: gripper_se3_cam, base_se3_target)",
       "operation": "handeye_init",
       "success": true,
-      "timestamp": 1795809126
+      "timestamp": 1796116470
     },
     {
       "notes": "final_cost=5.00e0",
       "operation": "handeye_optimize",
       "success": true,
-      "timestamp": 1795809127
+      "timestamp": 1796116470
     }
   ],
   "metadata": {
-    "created_at": 1795809126,
+    "created_at": 1796116470,
     "description": null,
-    "last_modified": 1795809127,
+    "last_modified": 1796116470,
     "problem_type": "single_cam_handeye_v2",
-    "schema_version": 4
+    "schema_version": 5
   },
   "output": {
     "mean_reproj_error": 0.13209208049511484,
-    "mode": "eye_in_hand",
     "params": {
+      "cam_se3_rig": [
+        {
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
       "cameras": [
         {
           "distortion": {
@@ -753,35 +767,7 @@
         }
       ],
       "handeye": {
-        "rotation": [
-          0.05015121286934331,
-          -0.024429709007129756,
-          0.011234847570304915,
-          0.9983795988328452
-        ],
-        "translation": [
-          0.05035600971895994,
-          -0.02979593873584832,
-          0.07875490885549148
-        ]
-      },
-      "rig_se3_cam": [
-        {
-          "rotation": [
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ],
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ]
-        }
-      ],
-      "target_poses": [
-        {
+        "base_se3_target": {
           "rotation": [
             0.02504796071298777,
             -0.04019441100912206,
@@ -794,46 +780,21 @@
             0.9999349725382443
           ]
         },
-        {
+        "gripper_se3_rig": {
           "rotation": [
-            0.02504796071298777,
-            -0.04019441100912206,
-            0.0009890642042705735,
-            0.9988773852379231
+            0.05015121286934331,
+            -0.024429709007129756,
+            0.011234847570304915,
+            0.9983795988328452
           ],
           "translation": [
-            -0.10003280964097445,
-            -0.07994078118827107,
-            0.9999349725382443
+            0.05035600971895994,
+            -0.02979593873584832,
+            0.07875490885549148
           ]
         },
-        {
-          "rotation": [
-            0.02504796071298777,
-            -0.04019441100912206,
-            0.0009890642042705735,
-            0.9988773852379231
-          ],
-          "translation": [
-            -0.10003280964097445,
-            -0.07994078118827107,
-            0.9999349725382443
-          ]
-        },
-        {
-          "rotation": [
-            0.02504796071298777,
-            -0.04019441100912206,
-            0.0009890642042705735,
-            0.9988773852379231
-          ],
-          "translation": [
-            -0.10003280964097445,
-            -0.07994078118827107,
-            0.9999349725382443
-          ]
-        }
-      ]
+        "mode": "eye_in_hand"
+      }
     },
     "per_cam_reproj_errors": [
       0.13209208049511484

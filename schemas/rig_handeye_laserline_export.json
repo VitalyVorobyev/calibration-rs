@@ -496,7 +496,7 @@
       "type": "object"
     },
     "HandeyeSolution": {
-      "description": "The solution of a rig hand-eye calibration: the hand-eye of its mode and\nthe pose of the static target in the frame that mode fixes it in.\n\nEach mode holds exactly the two poses it estimates, so an export with the\nwrong pose for its mode cannot be written or read. In JSON it is\ninternally tagged by `mode`:\n\n```json\n{\"mode\": \"eye_in_hand\", \"gripper_se3_rig\": {…}, \"base_se3_target\": {…}}\n```",
+      "description": "A hand-eye calibration's solution: the hand-eye of its mode and the pose\nof the static target in the frame that mode fixes it in.\n\nEach mode holds exactly the two poses it estimates, so a value with the\nwrong pose for its mode cannot be written or read. The hand-eye\nestimates' parameters and the rig hand-eye exports carry it. In JSON it\nis internally tagged by `mode`:\n\n```json\n{\"mode\": \"eye_in_hand\", \"gripper_se3_rig\": {…}, \"base_se3_target\": {…}}\n```",
       "oneOf": [
         {
           "description": "The rig rides on the gripper; the target stands in the base frame.",
