@@ -2017,10 +2017,10 @@ pub mod tier_b {
         IntrinsicsResidualStats {
             mean: sum / count as f64,
             rms: (sum_sq / count as f64).sqrt(),
-            median: percentile_sorted(errors, 0.5),
-            p90: percentile_sorted(errors, 0.90),
-            p95: percentile_sorted(errors, 0.95),
-            p99: percentile_sorted(errors, 0.99),
+            median: vision_calibration_core::stats::percentile_linear(errors, 0.5),
+            p90: vision_calibration_core::stats::percentile_linear(errors, 0.90),
+            p95: vision_calibration_core::stats::percentile_linear(errors, 0.95),
+            p99: vision_calibration_core::stats::percentile_linear(errors, 0.99),
             max: errors[count - 1],
             count,
             count_le_0_4,
@@ -2029,18 +2029,6 @@ pub mod tier_b {
             count_gt_5,
             trimmed_mean_95,
         }
-    }
-
-    fn percentile_sorted(sorted: &[f64], q: f64) -> f64 {
-        debug_assert!(!sorted.is_empty());
-        if sorted.len() == 1 {
-            return sorted[0];
-        }
-        let rank = q * (sorted.len() as f64 - 1.0);
-        let lo = rank.floor() as usize;
-        let hi = rank.ceil() as usize;
-        let frac = rank - lo as f64;
-        sorted[lo] * (1.0 - frac) + sorted[hi] * frac
     }
 
     fn top_intrinsics_outliers(
