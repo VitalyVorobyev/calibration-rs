@@ -617,6 +617,12 @@ fn pose_from_matrix_values(
 /// orthonormal matrix and still count as one with float noise (printed
 /// poses carry about six digits). Beyond it the values are not a rotation,
 /// and normalizing them would invent one.
+///
+/// Within it a rotation is normalized (a matrix projected onto SO(3)). The
+/// Python bindings' 4×4 pose arguments are held to 1e-6 and not projected:
+/// a pose file is rounded text from a robot controller, while an API
+/// argument is a double-precision matrix whose defect beyond round-off means
+/// a wrong matrix.
 const ROTATION_TOL: f64 = 1e-3;
 
 /// `q` normalized, when its norm is 1 within [`ROTATION_TOL`].

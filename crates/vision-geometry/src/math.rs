@@ -7,7 +7,9 @@
 //! Hartley & Zisserman, *Multiple View Geometry in Computer Vision*, 2nd ed.
 
 use crate::GeometryError;
-use vision_calibration_core::Real;
+use nalgebra::allocator::Allocator;
+use nalgebra::{Const, DefaultAllocator, DimDiff, DimMin, DimSub, SMatrix, SVD, U1};
+use vision_calibration_core::{Mat3, Real};
 
 /// Check that a homogeneous DLT system has a well-defined null space.
 ///
@@ -76,9 +78,56 @@ pub(crate) fn ensure_finite<'a>(
     }
 }
 
+/// Iteration cap of the minimal solvers' decompositions (SVD and Schur).
+///
+/// nalgebra's SVD and Schur run an implicit-shift QR sweep that is
+/// unbounded by default and can fail to converge on a dense matrix, which
+/// hangs the solve. A converging 10×10 decomposition takes a few dozen
+/// sweeps; the cap only turns a non-converging one into an error, so a
+/// RANSAC loop skips that sample instead of hanging.
+pub(crate) const DECOMPOSITION_MAX_ITER: usize = 1_000;
+
+/// The convergence tolerance nalgebra's `svd()` uses, so a bounded
+/// [`bounded_svd`] that converges is bit-identical to it.
+const SVD_EPS: Real = 5.0 * Real::EPSILON;
+
+/// SVD of a small fixed-size square matrix with both singular-vector sets,
+/// capped at [`DECOMPOSITION_MAX_ITER`] sweeps; singular values descending.
+///
+/// # Errors
+///
+/// [`GeometryError::Numerical`] when the decomposition does not converge.
+pub(crate) fn bounded_svd<const N: usize>(
+    m: SMatrix<Real, N, N>,
+) -> Result<SVD<Real, Const<N>, Const<N>>, GeometryError>
+where
+    Const<N>: DimMin<Const<N>, Output = Const<N>> + DimSub<U1>,
+    DefaultAllocator: Allocator<DimDiff<Const<N>, U1>>,
+{
+    m.try_svd(true, true, SVD_EPS, DECOMPOSITION_MAX_ITER)
+        .ok_or_else(|| GeometryError::numerical("SVD did not converge"))
+}
+
+/// Row `row` of a 9-column `Vᵀ` reshaped row-major into a 3×3 matrix.
+pub(crate) fn mat3_from_row(v_t: &SMatrix<Real, 9, 9>, row: usize) -> Mat3 {
+    Mat3::from_fn(|r, c| v_t[(row, 3 * r + c)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A bounded SVD that converges is bit-identical to nalgebra's unbounded
+    /// `svd()`: same tolerance, same sweeps.
+    #[test]
+    fn bounded_svd_matches_the_unbounded_svd() {
+        let m = SMatrix::<Real, 9, 9>::from_fn(|r, c| ((r * 7 + c * 3) % 11) as Real - 5.0);
+        let bounded = bounded_svd(m).unwrap();
+        let reference = m.svd(true, true);
+        assert_eq!(bounded.singular_values, reference.singular_values);
+        assert_eq!(bounded.v_t, reference.v_t);
+        assert_eq!(bounded.u, reference.u);
+    }
 
     /// A clearly full-rank 9-column spectrum (9 unknowns, expected 1-D null
     /// space): sv[7] / sv[0] >> 1e-7 → true.

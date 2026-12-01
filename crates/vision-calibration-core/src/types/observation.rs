@@ -3,6 +3,7 @@
 //! This module provides canonical data structures for storing 2D-3D point
 //! correspondences used throughout the calibration pipeline.
 
+use crate::stats::percentile_linear;
 use crate::{Error, Pt2, Pt3};
 use serde::{Deserialize, Serialize};
 
@@ -603,22 +604,6 @@ impl ReprojectionStats {
             p95: Some(percentile_linear(&sorted, 0.95)),
         }
     }
-}
-
-/// The `q`-quantile (`q` in `[0, 1]`) of an ascending-sorted, non-empty
-/// slice, interpolated linearly between the order statistics around the
-/// fractional rank `q * (n - 1)`.
-fn percentile_linear(sorted: &[f64], q: f64) -> f64 {
-    debug_assert!(!sorted.is_empty());
-    let n = sorted.len();
-    if n == 1 {
-        return sorted[0];
-    }
-    let rank = q * (n as f64 - 1.0);
-    let lo = rank.floor() as usize;
-    let hi = rank.ceil() as usize;
-    let frac = rank - lo as f64;
-    sorted[lo] * (1.0 - frac) + sorted[hi] * frac
 }
 
 #[cfg(test)]

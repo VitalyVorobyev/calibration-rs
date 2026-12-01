@@ -1558,9 +1558,7 @@ fn reprojection_sigma(covariance: &ParameterCovariance, camera: usize) -> Option
 /// within 3 % of the exact quantile at `k = 10` and 1 % from `k = 30`; the
 /// test runs at hundreds of degrees of freedom or more).
 fn chi_square_quantile(p: f64, k: f64) -> f64 {
-    let a = 2.0 / (9.0 * k);
-    let cube_root = 1.0 - a + normal_quantile(p) * a.sqrt();
-    k * cube_root.max(0.0).powi(3)
+    vision_calibration_core::stats::chi_square_quantile(normal_quantile(p), k)
 }
 
 /// The `p`-quantile of the standard normal distribution, `p` in `(0, 1)`, by

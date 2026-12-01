@@ -6,10 +6,10 @@
 //! camera's own unprojection, so the solvers serve every camera model.
 
 use super::polynomial::build_polynomial_system;
-use crate::math::{dlt_rank_ok, ensure_finite};
+use crate::math::{DECOMPOSITION_MAX_ITER, bounded_svd, dlt_rank_ok, ensure_finite, mat3_from_row};
 use crate::{GeometryError, Result};
 use nalgebra::{DMatrix, SMatrix, linalg::Schur};
-use vision_calibration_core::linalg::{mat3_from_svd_row, mat3_from_vec, null_space};
+use vision_calibration_core::linalg::{mat3_from_vec, null_space};
 use vision_calibration_core::{Mat3, Real, Vec3};
 
 /// Row of the epipolar design matrix for one bearing pair, `b2ᵀ E b1 = 0` with
@@ -68,19 +68,16 @@ pub fn essential_5point(b1: &[Vec3], b2: &[Vec3]) -> Result<Vec<Mat3>> {
         });
     }
 
-    let mut a = DMatrix::<Real>::zeros(5, 9);
+    // The 5×9 design matrix, padded with zero rows to 9×9 for the SVD.
+    let mut a_work = SMatrix::<Real, 9, 9>::zeros();
     for (i, (q1, q2)) in pts1.iter().zip(pts2.iter()).enumerate() {
         for (c, v) in design_row(q1, q2)?.into_iter().enumerate() {
-            a[(i, c)] = v;
+            a_work[(i, c)] = v;
         }
     }
 
-    let mut a_work = DMatrix::<Real>::zeros(9, 9);
-    a_work.view_mut((0, 0), (5, 9)).copy_from(&a);
-
-    let svd = a_work.svd(true, true);
-    let sv: Vec<Real> = svd.singular_values.iter().cloned().collect();
-    if !dlt_rank_ok(&sv, 9, 4, 1e-7) {
+    let svd = bounded_svd(a_work)?;
+    if !dlt_rank_ok(svd.singular_values.as_slice(), 9, 4, 1e-7) {
         return Err(GeometryError::degenerate(
             "rank-deficient 5-point system: degenerate or duplicate bearings",
         ));
@@ -88,14 +85,11 @@ pub fn essential_5point(b1: &[Vec3], b2: &[Vec3]) -> Result<Vec<Mat3>> {
     let v_t = svd
         .v_t
         .ok_or_else(|| GeometryError::numerical("SVD failed"))?;
-    if v_t.nrows() < 4 {
-        return Err(GeometryError::numerical("SVD failed"));
-    }
 
-    let e1 = mat3_from_svd_row(&v_t, v_t.nrows() - 4);
-    let e2 = mat3_from_svd_row(&v_t, v_t.nrows() - 3);
-    let e3 = mat3_from_svd_row(&v_t, v_t.nrows() - 2);
-    let e4 = mat3_from_svd_row(&v_t, v_t.nrows() - 1);
+    let e1 = mat3_from_row(&v_t, 5);
+    let e2 = mat3_from_row(&v_t, 6);
+    let e3 = mat3_from_row(&v_t, 7);
+    let e4 = mat3_from_row(&v_t, 8);
 
     let eqs = build_polynomial_system(&e1, &e2, &e3, &e4);
 
@@ -114,7 +108,7 @@ pub fn essential_5point(b1: &[Vec3], b2: &[Vec3]) -> Result<Vec<Mat3>> {
         .solve(&(-m2))
         .ok_or_else(|| GeometryError::numerical("Polynomial solve failed"))?;
 
-    let mut action = DMatrix::<Real>::zeros(10, 10);
+    let mut action = SMatrix::<Real, 10, 10>::zeros();
     let deg3_rows = [2, 4, 5, 7, 8, 9];
     for (col, &row) in deg3_rows.iter().enumerate() {
         for r in 0..10 {
@@ -132,7 +126,8 @@ pub fn essential_5point(b1: &[Vec3], b2: &[Vec3]) -> Result<Vec<Mat3>> {
         return Err(GeometryError::numerical("Polynomial solve failed"));
     }
 
-    let schur = Schur::new(action.clone());
+    let schur = Schur::try_new(action, Real::EPSILON, DECOMPOSITION_MAX_ITER)
+        .ok_or_else(|| GeometryError::numerical("Schur decomposition did not converge"))?;
     let eigvals = schur.complex_eigenvalues();
 
     let mut real_z: Vec<Real> = eigvals
@@ -145,15 +140,19 @@ pub fn essential_5point(b1: &[Vec3], b2: &[Vec3]) -> Result<Vec<Mat3>> {
 
     let mut solutions = Vec::new();
     for z in real_z {
-        let mut a_eval = action.clone();
+        let mut a_eval = action;
         for i in 0..10 {
             a_eval[(i, i)] -= z;
         }
-        let svd = a_eval.svd(true, true);
+        // A root whose eigenvector does not converge is skipped, as one
+        // whose eigenvector fails the checks below is.
+        let Ok(svd) = bounded_svd(a_eval) else {
+            continue;
+        };
         let v_t = svd
             .v_t
             .ok_or_else(|| GeometryError::numerical("SVD failed"))?;
-        let vec = v_t.row(v_t.nrows() - 1);
+        let vec = v_t.row(9);
 
         let v9 = vec[9];
         if v9.abs() < 1e-12 {
@@ -458,6 +457,27 @@ mod tests {
             essential_linear(&pts1, &pts2).is_err(),
             "collinear ray pairs must return Err"
         );
+    }
+
+    /// Degenerate and ill-conditioned minimal sets end, with an error or
+    /// candidates, rather than hang in a decomposition: the SVDs and the
+    /// Schur decomposition of the 5-point solver are bounded.
+    #[test]
+    fn essential_5point_ends_on_degenerate_and_ill_conditioned_sets() {
+        // Five identical bearing pairs: a rank-1 design matrix.
+        let p = Vec3::new(0.1, 0.2, 1.0);
+        assert!(essential_5point(&[p; 5], &[p; 5]).is_err());
+        // Five pairs a few ulps apart, with a huge dynamic range between
+        // the components: near rank 1, ill-conditioned.
+        let b1: Vec<Vec3> = (0..5)
+            .map(|i| Vec3::new(1e-9 * i as Real, 1e9, 1.0 + 1e-15 * i as Real))
+            .collect();
+        let b2: Vec<Vec3> = (0..5)
+            .map(|i| Vec3::new(1.0, 1e-12 * (i * i) as Real, 1e-9))
+            .collect();
+        if let Ok(sols) = essential_5point(&b1, &b2) {
+            assert!(sols.iter().all(|e| e.iter().all(|v| v.is_finite())));
+        }
     }
 
     #[test]

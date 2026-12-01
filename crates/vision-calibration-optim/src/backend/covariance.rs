@@ -57,6 +57,7 @@ use crate::backend::normal_equations::NormalEquations;
 use crate::backend::s2;
 use crate::ir::{CustomNoise, FactorKind, ManifoldKind, ProblemIR, ReprojSqrtInfo};
 use vision_calibration_core::ResidualKind;
+use vision_calibration_core::stats::chi_square_quantile;
 
 /// `H` is rank-deficient when its unit-diagonal form has an eigenvalue below
 /// this fraction of the largest.
@@ -1413,12 +1414,5 @@ pub(crate) fn null_quantile(traces: [f64; 3]) -> f64 {
     let [c1, c2, c3] = traces;
     let alpha = c3 / c2;
     let dof = c2 * c2 * c2 / (c3 * c3);
-    c1 - alpha * dof + alpha * chi_square_quantile(dof)
-}
-
-/// The upper [`SCATTER_SIGNIFICANCE`] quantile of χ² with `dof` degrees
-/// of freedom (Wilson–Hilferty).
-fn chi_square_quantile(dof: f64) -> f64 {
-    let a = 2.0 / (9.0 * dof);
-    dof * (1.0 - a + SCATTER_SIGNIFICANCE * a.sqrt()).powi(3)
+    c1 - alpha * dof + alpha * chi_square_quantile(SCATTER_SIGNIFICANCE, dof)
 }

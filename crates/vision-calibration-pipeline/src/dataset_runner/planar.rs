@@ -79,7 +79,7 @@ pub(crate) fn build_planar_input_with(
     let mut usable = 0usize;
     let total = images.len();
 
-    let filter = ViewFilter::for_spec(spec);
+    let filter = ViewFilter::for_spec(spec)?;
 
     // The runner crops to the ROI before detecting; the crop is part of the
     // cache key.

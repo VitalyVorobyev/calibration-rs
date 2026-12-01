@@ -94,6 +94,18 @@ class LaserResultUncertaintyTest(unittest.TestCase):
         self.assertEqual([n.camera for n in result.uncertainty.noise], [0, 1])
         shared = vc.ParameterCovariance.from_payload(_available_payload())
         self.assertIsNone(shared.noise[0].camera)
+        # An export written without the residual type reads as None.
+        self.assertIsNone(result.laser_residual_type)
+        named = vc.RigLaserlineDeviceExport.from_payload(
+            {
+                "schema_version": 1,
+                "laser_planes_rig": [plane],
+                "laser_planes_cam": [plane],
+                "per_cam_stats": [stats],
+                "laser_residual_type": "point_to_plane",
+            }
+        )
+        self.assertEqual(named.laser_residual_type, "point_to_plane")
 
 
 class ResultUncertaintyTest(unittest.TestCase):

@@ -212,7 +212,7 @@ pub(crate) fn build_laserline_device_input_with(
     let laser_spec = spec.laser.unwrap_or_default();
     let roi = camera.roi_xywh;
     let laser_key_config = laser_key_config(&laser_spec, roi);
-    let filter = ViewFilter::for_spec(spec);
+    let filter = ViewFilter::for_spec(spec)?;
 
     let mut rejected: Vec<RejectedDetection> = Vec::new();
     let mut views: Vec<View<LaserlineMeta>> = Vec::new();

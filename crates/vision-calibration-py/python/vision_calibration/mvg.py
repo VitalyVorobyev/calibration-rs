@@ -8,8 +8,14 @@ parameters. Pixels go in; each pixel is unprojected through its camera's own
 model, so distortion, fisheye and tilted sensors need no separate step.
 
 Poses are ``4x4`` numpy matrices named ``<frame>_se3_<frame>``; the matrix
-maps the right frame into the left. Every σ and covariance is a numpy array in
-SI units (metres, radians) or pixels.
+maps the right frame into the left. Its upper-left ``3x3`` must be a rotation
+to within ``1e-6`` (``|RᵀR − I|``, with a positive determinant) and its last
+row ``[0, 0, 0, 1]``: a matrix computed in double precision meets that, and
+one that does not is refused rather than projected onto the nearest
+rotation, since the projection would silently change the pose. (A dataset's
+robot pose file, rounded text from a controller, is read with a looser
+tolerance and projected.) Every σ and covariance is a numpy array in SI units
+(metres, radians) or pixels.
 
 .. code-block:: python
 

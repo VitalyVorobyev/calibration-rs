@@ -3547,8 +3547,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tiny-solver",
  "vision-calibration-core",
- "vision-calibration-linear",
- "vision-geometry",
 ]
 
 [[package]]
@@ -3587,7 +3585,6 @@ dependencies = [
  "pythonize",
  "serde",
  "serde_json",
- "toml",
  "vision-calibration",
  "vision-calibration-cli",
 ]

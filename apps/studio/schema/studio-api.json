@@ -6230,6 +6230,17 @@
           ],
           "description": "The laser plane in the camera frame."
         },
+        "laser_residual_type": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LaserlineResidualType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The laser residual the plane was fitted with, which sets the unit of\n`stats.mean_laser_error` and `stats.per_view_laser_errors`: metres for\n`point_to_plane`, pixels for `line_dist_normalized`. Absent in exports\nwritten before this field existed."
+        },
         "mean_reproj_error": {
           "description": "Mean reprojection error (pixels).",
           "format": "double",
@@ -10475,6 +10486,17 @@
             "$ref": "#/definitions/LaserPlane"
           },
           "type": "array"
+        },
+        "laser_residual_type": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LaserlineResidualType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The laser residual the planes were fitted with, which sets the unit\nof each `per_cam_stats[i].mean_laser_error`: metres for\n`point_to_plane`, pixels for `line_dist_normalized`. Absent in exports\nwritten before this field existed."
         },
         "mean_reproj_error": {
           "default": 0.0,

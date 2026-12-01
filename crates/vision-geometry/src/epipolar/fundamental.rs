@@ -3,12 +3,12 @@
 //! Implements the normalized 8-point algorithm, the minimal 7-point solver,
 //! and RANSAC-based robust estimation for fundamental matrices.
 
-use crate::math::{dlt_rank_ok, ensure_finite};
+use crate::math::{bounded_svd, dlt_rank_ok, ensure_finite, mat3_from_row};
 
 use crate::{GeometryError, Result};
 use nalgebra::{DMatrix, SMatrix};
 use vision_calibration_core::linalg::{
-    mat3_from_svd_row, mat3_from_vec, normalize_points_2d, null_space, solve_cubic_real,
+    mat3_from_vec, normalize_points_2d, null_space, solve_cubic_real,
 };
 use vision_calibration_core::{Estimator, Mat3, Pt2, RansacOptions, Real, ransac_fit};
 
@@ -132,7 +132,8 @@ pub fn fundamental_7point(pts1: &[Pt2], pts2: &[Pt2]) -> Result<Vec<Mat3>> {
         GeometryError::degenerate("Degenerate point set (pts2): collinear or coincident")
     })?;
 
-    let mut a = DMatrix::<Real>::zeros(7, 9);
+    // The 7×9 design matrix, padded with zero rows to 9×9 for the SVD.
+    let mut a = SMatrix::<Real, 9, 9>::zeros();
     for (i, (p1, p2)) in pts1_n.iter().zip(pts2_n.iter()).enumerate() {
         let x = p1.x;
         let y = p1.y;
@@ -150,39 +151,24 @@ pub fn fundamental_7point(pts1: &[Pt2], pts2: &[Pt2]) -> Result<Vec<Mat3>> {
         a[(i, 8)] = 1.0;
     }
 
-    let mut a_work = a.clone();
-    if a_work.nrows() < a_work.ncols() {
-        let rows = a_work.nrows();
-        let cols = a_work.ncols();
-        let mut a_pad = DMatrix::<Real>::zeros(cols, cols);
-        a_pad.view_mut((0, 0), (rows, cols)).copy_from(&a_work);
-        a_work = a_pad;
-    }
-
-    let svd = a_work.svd(true, true);
-    let sv: Vec<Real> = svd.singular_values.iter().cloned().collect();
+    let svd = bounded_svd(a)?;
     let v_t = svd
         .v_t
         .ok_or_else(|| GeometryError::numerical("SVD failed"))?;
-    if v_t.nrows() < 2 {
-        return Err(GeometryError::numerical(
-            "SVD failed: not enough nullspace vectors",
-        ));
-    }
 
     // The 7-point method intentionally uses a 2-D null space (it solves a
     // cubic over two null vectors).  The 7th singular value (index 6) must
     // be meaningfully positive — if it collapses the input is degenerate
     // (e.g. all 7 points collinear) and both null vectors are arbitrary.
-    if !dlt_rank_ok(&sv, 9, 2, 1e-7) {
+    if !dlt_rank_ok(svd.singular_values.as_slice(), 9, 2, 1e-7) {
         return Err(GeometryError::degenerate(
             "rank-deficient 7-point system: points are collinear or degenerate \
              (need 7 points in general position)",
         ));
     }
 
-    let f1 = mat3_from_svd_row(&v_t, v_t.nrows() - 2);
-    let f2 = mat3_from_svd_row(&v_t, v_t.nrows() - 1);
+    let f1 = mat3_from_row(&v_t, 7);
+    let f2 = mat3_from_row(&v_t, 8);
 
     let det0 = f2.determinant();
     let det1 = (f2 + f1).determinant();
@@ -620,5 +606,26 @@ mod tests {
             fundamental_7point(&pts, &pts2).is_err(),
             "collinear 7-point input must return Err"
         );
+    }
+
+    /// Degenerate and ill-conditioned minimal sets end, with an error or
+    /// candidates, rather than hang: the solver's SVD is bounded.
+    #[test]
+    fn fundamental_7point_ends_on_degenerate_and_ill_conditioned_sets() {
+        // Seven points nearly on one line, offsets at the round-off level.
+        let pts: Vec<Pt2> = (0..7)
+            .map(|i| {
+                let x = i as Real * 40.0 + 80.0;
+                Pt2::new(x, 2.0 * x + 1e-11 * (i * i) as Real)
+            })
+            .collect();
+        let pts2: Vec<Pt2> = pts.iter().map(|p| Pt2::new(p.y, p.x + 1e-9)).collect();
+        if let Ok(sols) = fundamental_7point(&pts, &pts2) {
+            assert!(sols.iter().all(|f| f.iter().all(|v| v.is_finite())));
+        }
+        // Six coincident points and one apart: degenerate.
+        let mut same = vec![Pt2::new(100.0, 200.0); 6];
+        same.push(Pt2::new(300.0, 50.0));
+        assert!(fundamental_7point(&same, &same).is_err());
     }
 }

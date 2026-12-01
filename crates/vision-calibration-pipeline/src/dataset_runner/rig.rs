@@ -199,7 +199,7 @@ pub(super) fn build_rig_core(
     let paired = pair_views(&images, &camera_ids, pairing)?;
     let total_views = paired.paths.len();
 
-    let filter = ViewFilter::for_spec(spec);
+    let filter = ViewFilter::for_spec(spec)?;
     let mut rejected: Vec<(usize, RejectedDetection)> = Vec::new();
     // detected[view][camera]: the features of each detection the filter
     // keeps.
@@ -790,7 +790,7 @@ mod tests {
             vec!["cam1/a.png", "cam1/b.png"],
         ]);
         spec.topology = ProblemKind::RigHandeye;
-        let filter = ViewFilter::for_spec(&spec);
+        let filter = ViewFilter::for_spec(&spec).unwrap();
         let (grid, scope) = filter.rig_chessboard().unwrap();
         let mut detected: Vec<Vec<Option<Vec<Feature>>>> = vec![
             vec![Some(board_features()), Some(board_features())],

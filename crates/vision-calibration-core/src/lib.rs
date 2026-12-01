@@ -65,6 +65,10 @@ mod models;
 mod ransac;
 /// Reprojection statistics and per-feature target residuals.
 mod residuals;
+/// Statistics helpers shared by the workspace crates (χ² quantile,
+/// interpolated percentile).
+#[doc(hidden)]
+pub mod stats;
 /// Deterministic synthetic data generation helpers.
 ///
 /// This module provides small, reusable building blocks for constructing

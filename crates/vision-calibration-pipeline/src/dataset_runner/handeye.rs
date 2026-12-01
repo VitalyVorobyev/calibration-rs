@@ -114,7 +114,7 @@ pub(crate) fn build_single_cam_handeye_input_with(
     let poses = load_manifest_robot_poses(spec, base_dir)?;
 
     let roi = camera.roi_xywh;
-    let filter = ViewFilter::for_spec(spec);
+    let filter = ViewFilter::for_spec(spec)?;
 
     let mut rejected: Vec<RejectedDetection> = Vec::new();
     let mut kept_obs = Vec::new();
