@@ -573,7 +573,8 @@ fn cameras_that_stamp_their_own_times_are_never_paired_by_order_alone() {
 #[test]
 fn another_tools_sidecar_is_not_an_image_or_a_pose_file() {
     // A capture tool's own `dataset.json` beside the images: not an image,
-    // not a pose file (no `pose` in its name), no reading changes.
+    // not a pose file (a JSON object, not an array of poses), no reading
+    // changes.
     let dir = TempDir::new("sidecar");
     for view in 0..4 {
         dir.touch(&format!("cam0/{view}.png"));
@@ -996,4 +997,252 @@ fn ids_that_are_the_view_tokens_pair_by_them() {
         "{:?}",
         r.notes
     );
+}
+
+// ── Robustness: pose files by content, numbers by value ─────────────────────
+
+/// One camera, `views` images `img_<i>.png`.
+fn one_camera(tag: &str, views: usize) -> TempDir {
+    let dir = TempDir::new(tag);
+    for view in 0..views {
+        dir.touch(&format!("img_{view}.png"));
+    }
+    dir
+}
+
+/// Sidecars that a pose format may read but that are no robot poses: a
+/// manifest, an export, a one-matrix transform and a table of intrinsics.
+fn decoys(dir: &TempDir) {
+    dir.write(
+        "dataset.toml",
+        "version = 1\n[[cameras]]\nid = \"cam0\"\nroi_xywh = [0, 0, 640, 480]\n",
+    );
+    dir.write(
+        "export.json",
+        r#"{"schema_version": 1, "poses": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]}"#,
+    );
+    dir.write("T_cam_board.txt", "1 0 0 0.1 0 1 0 0 0 0 1 0.5 0 0 0 1\n");
+    dir.write("intrinsics.csv", "fx,fy,cx,cy\n800,800,320,240\n");
+}
+
+#[test]
+fn a_pose_file_is_found_by_its_content() {
+    // Numeric sidecars are not robot poses: the report is the bare one.
+    let dir = one_camera("content_decoys", 5);
+    let bare = report(&dir);
+    decoys(&dir);
+    let r = report(&dir);
+    assert_eq!(
+        serde_json::to_value(&r).unwrap(),
+        serde_json::to_value(&bare).unwrap()
+    );
+    assert!(r.spec.robot_poses.is_none());
+
+    // One matrix per view in a file whose name does not say `pose`: read,
+    // with its path left for a person to confirm.
+    let row = "1 0 0 0.1\t0 1 0 0\t0 0 1 0\t0 0 0 1\n";
+    dir.write("tcp.txt", &row.repeat(5));
+    let r = report(&dir);
+    let poses = r.spec.robot_poses.as_ref().expect("poses found by content");
+    assert_eq!(poses.path, PathBuf::from("tcp.txt"));
+    assert_eq!(poses.format, RobotPoseFormat::Rowmajor4x4);
+    assert_eq!(r.spec.topology, ProblemKind::SingleCamHandeye);
+    assert!(matches!(r.spec.pose_pairing, Some(PosePairing::ByIndex)));
+    assert!(open(&r.spec, "robot_poses.path"));
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.starts_with("robot_poses.path: tcp.txt is read")),
+        "{:?}",
+        r.notes
+    );
+
+    // A name with `pose` comes first, and settles it.
+    dir.write("robot_poses.txt", &row.repeat(5));
+    let r = report(&dir);
+    let poses = r.spec.robot_poses.as_ref().unwrap();
+    assert_eq!(poses.path, PathBuf::from("robot_poses.txt"));
+    assert!(!open(&r.spec, "robot_poses.path"));
+
+    // Two files of as many matrices as views, neither named: the first is
+    // drafted and both are named in a note.
+    let dir = one_camera("content_two", 5);
+    let counted = format!("5\n{}", "1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n".repeat(5));
+    dir.write("robot_cali.txt", &counted);
+    dir.write("tcp.txt", &row.repeat(5));
+    let r = report(&dir);
+    let poses = r.spec.robot_poses.as_ref().unwrap();
+    assert_eq!(poses.path, PathBuf::from("robot_cali.txt"));
+    assert_eq!(poses.format, RobotPoseFormat::Counted4x4);
+    assert!(open(&r.spec, "robot_poses.path"));
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.contains("robot_cali.txt") && n.contains("tcp.txt")),
+        "{:?}",
+        r.notes
+    );
+
+    // A table whose header maps, under any name.
+    let dir = one_camera("content_csv", 4);
+    let text = csv("id,x,y,z,a,b,c", 4, |i| {
+        format!("{i},{},0,500,0,0,0", 100 * i)
+    });
+    dir.write("robot.csv", &text);
+    let r = report(&dir);
+    assert_eq!(
+        r.spec.robot_poses.as_ref().unwrap().format,
+        RobotPoseFormat::Csv
+    );
+    assert_eq!(columns(&r.spec).tx, "x");
+}
+
+#[test]
+fn view_numbers_compare_by_value() {
+    // Two cameras number their images `image0`, the third `colorFrame_0_00000`.
+    let dir = TempDir::new("padding_streams");
+    for view in 0..6 {
+        dir.touch(&format!("images/camera0/image{view}.png"));
+        dir.touch(&format!("images/camera1/image{view}.png"));
+        dir.touch(&format!("images/camera2/colorFrame_0_{view:05}.png"));
+    }
+    let r = report(&dir);
+    assert!(r.alternatives.is_empty(), "{:?}", r.notes);
+    assert_eq!(ids(&r.spec), ["camera0", "camera1", "camera2"]);
+    assert!(
+        matches!(r.spec.pose_pairing, Some(PosePairing::ByIndex)),
+        "{:?}",
+        r.notes
+    );
+    assert!(!open(&r.spec, "pose_pairing"));
+
+    // One stream whose cameras pad differently.
+    let dir = TempDir::new("padding_one_stream");
+    for view in 1..=12 {
+        dir.touch(&format!("cam0/img_{view:04}.png"));
+        dir.touch(&format!("cam1/img_{view}.png"));
+    }
+    let r = report(&dir);
+    assert_eq!(ids(&r.spec), ["cam0", "cam1"]);
+    assert!(
+        matches!(r.spec.pose_pairing, Some(PosePairing::ByIndex)),
+        "{:?}",
+        r.notes
+    );
+
+    // With a view missing, the order no longer pairs them, and a token
+    // regex would compare `0003` with `3`: left open.
+    dir.touch("cam0/img_0013.png");
+    dir.touch("cam1/img_14.png");
+    let r = report(&dir);
+    assert!(r.spec.pose_pairing.is_none());
+    assert!(open(&r.spec, "pose_pairing"));
+}
+
+#[test]
+fn signed_and_decimal_numbers_are_one_field() {
+    // A stage's angles in the file names, signed, one decimal. (Were every
+    // angle of one axis met with two of the other, that axis would be a
+    // full grid too, and a reading of its own.)
+    let dir = TempDir::new("signed");
+    let stage = [
+        (-14, -14),
+        (-14, 0),
+        (-14, 14),
+        (0, -14),
+        (0, 0),
+        (0, 14),
+        (14, 0),
+        (9, 9),
+        (-9, 9),
+        (5, -5),
+    ];
+    for (rx, ry) in stage {
+        for cam in 1..=2 {
+            dir.touch(&format!(
+                "cam{cam}/Cam{cam}_{:+.1}Rx{:+.1}Ry+0.0X+0.0Y+0.0Z.png",
+                f64::from(rx),
+                f64::from(ry)
+            ));
+        }
+    }
+    let r = report(&dir);
+    assert!(r.alternatives.is_empty(), "{:?}", r.notes);
+    assert_eq!(ids(&r.spec), ["cam1", "cam2"]);
+    assert!(r.spec.pose_pairing.is_some(), "{:?}", r.notes);
+
+    // Time stamps with a fraction of a second, four per second.
+    let dir = TempDir::new("decimal");
+    for view in 0..12 {
+        dir.touch(&format!(
+            "img_{}.{:02}.png",
+            1_700_000_000 + view / 4,
+            25 * (view % 4)
+        ));
+    }
+    let r = report(&dir);
+    assert!(r.alternatives.is_empty(), "{:?}", r.notes);
+    assert_eq!(ids(&r.spec), ["cam0"]);
+}
+
+#[test]
+fn a_csv_whose_first_line_is_numbers_has_no_header() {
+    let dir = one_camera("headerless", 5);
+    let rows = csv("0,0,500,0,0,0", 4, |i| {
+        format!("{},0,500,0,0,0", 100 * (i + 1))
+    });
+    dir.write("poses.csv", &rows);
+    let r = report(&dir);
+    let poses = r.spec.robot_poses.as_ref().unwrap();
+    assert_eq!(poses.format, RobotPoseFormat::Csv);
+    // Five poses, one per view: the pairing stands, the columns are open.
+    assert!(
+        matches!(r.spec.pose_pairing, Some(PosePairing::ByIndex)),
+        "{:?}",
+        r.notes
+    );
+    assert!(open(&r.spec, "robot_poses.columns"));
+    assert!(
+        r.notes.iter().any(|n| n.contains("has no header")),
+        "{:?}",
+        r.notes
+    );
+}
+
+#[test]
+fn a_json_matrix_field_is_inferred_from_the_content() {
+    // A JSON array in a text file: one key of each object holds the matrix.
+    let rows: Vec<String> = (0..4)
+        .map(|i| {
+            format!(
+                r#"{{"stamp":{i},"T":[[1,0,0,{}],[0,1,0,0],[0,0,1,0],[0,0,0,1]]}}"#,
+                100 * i
+            )
+        })
+        .collect();
+    let dir = one_camera("jsontext", 4);
+    dir.write("robot_poses.txt", &format!("[{}]", rows.join(",\n")));
+    let r = report(&dir);
+    let poses = r.spec.robot_poses.as_ref().unwrap();
+    assert_eq!(poses.format, RobotPoseFormat::Json);
+    assert_eq!(poses.matrix_field.as_deref(), Some("T"));
+    assert!(matches!(r.spec.pose_pairing, Some(PosePairing::ByIndex)));
+
+    // The same objects one per line, under a `.json` name.
+    let dir = one_camera("jsonlines", 4);
+    dir.write("robot_poses.json", &rows.join("\n"));
+    let r = report(&dir);
+    let poses = r.spec.robot_poses.as_ref().unwrap();
+    assert_eq!(poses.format, RobotPoseFormat::Jsonl);
+    assert_eq!(poses.matrix_field.as_deref(), Some("T"));
+
+    // A key that holds a matrix in the first object only is no matrix
+    // field.
+    let mut partial = rows.clone();
+    partial[2] = r#"{"stamp":2,"T":null}"#.to_string();
+    let dir = one_camera("jsonpartial", 4);
+    dir.write("robot_poses.json", &format!("[{}]", partial.join(",")));
+    let r = report(&dir);
+    assert!(r.spec.robot_poses.as_ref().unwrap().matrix_field.is_none());
+    assert!(open(&r.spec, "robot_poses.columns"));
 }

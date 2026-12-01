@@ -1,9 +1,16 @@
 //! Reading a folder's layout from its file names; no image is read.
 //!
 //! - **Skeletons.** Each image path (relative, `/`-separated, extension
-//!   dropped) is split into literal text and runs of ASCII digits ("fields");
-//!   its skeleton keeps the text and marks each field. A field with one value
-//!   over a stream is literal text.
+//!   dropped) is split into literal text and numbers ("fields"): a run of
+//!   ASCII digits with an optional sign and decimal fraction
+//!   (`[+-]?[0-9]+(\.[0-9]+)?`, a `+` or `-` right after a digit being a
+//!   separator). Its skeleton keeps the text and marks each field. A field
+//!   with one value over a stream is literal text, and a sign that every
+//!   value of a field carries is written as literal text in globs and
+//!   regexes (`img-003` stays `img-[0-9]*`).
+//! - **View tokens by value.** A view token is its fields read by value
+//!   (`00003`, `3` and `+3` are one view), unless that would give one
+//!   camera two images of one view.
 //! - **Streams.** Images of one skeleton and extension form a stream, so
 //!   literal text that differs (`target_#` beside `laser_#`) makes different
 //!   streams. Images that fit no stream of two or more are left out (with a
@@ -40,7 +47,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use super::pattern::{Glob, natural_cmp, regex_escape};
+use super::pattern::{Glob, by_value, natural_cmp, number_end, regex_escape};
 use crate::spec::ImagePattern;
 
 /// One image file under the sniff root.
@@ -79,39 +86,85 @@ impl ImageFile {
 /// One piece of a skeleton.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Slot {
-    /// Literal text (no ASCII digit).
+    /// Literal text (no number).
     Lit(String),
-    /// A run of ASCII digits.
+    /// A number: `[+-]?[0-9]+(\.[0-9]+)?`.
     Field,
 }
 
 /// `text` as a skeleton and the text of each of its fields.
 fn split(text: &str) -> (Vec<Slot>, Vec<String>) {
+    let chars: Vec<char> = text.chars().collect();
     let mut slots = Vec::new();
     let mut values = Vec::new();
-    let mut run = String::new();
-    let mut digits = false;
-    let mut flush = |run: &mut String, digits: bool| {
-        if run.is_empty() {
-            return;
+    let mut lit = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        match number_end(&chars, i) {
+            Some(end) => {
+                if !lit.is_empty() {
+                    slots.push(Slot::Lit(std::mem::take(&mut lit)));
+                }
+                slots.push(Slot::Field);
+                values.push(chars[i..end].iter().collect());
+                i = end;
+            }
+            None => {
+                lit.push(chars[i]);
+                i += 1;
+            }
         }
-        if digits {
-            slots.push(Slot::Field);
-            values.push(std::mem::take(run));
-        } else {
-            slots.push(Slot::Lit(std::mem::take(run)));
-        }
-    };
-    for c in text.chars() {
-        let d = c.is_ascii_digit();
-        if d != digits {
-            flush(&mut run, digits);
-            digits = d;
-        }
-        run.push(c);
     }
-    flush(&mut run, digits);
+    if !lit.is_empty() {
+        slots.push(Slot::Lit(lit));
+    }
     (slots, values)
+}
+
+/// What a field's values look like over a stream: what its glob and its
+/// regex have to match.
+#[derive(Debug, Clone, Copy, Default)]
+struct Shape {
+    /// The sign every value carries: literal text before the field.
+    sign: Option<char>,
+    /// Some values carry a sign and others another or none.
+    signed: bool,
+    /// Some value has a decimal fraction.
+    decimal: bool,
+}
+
+impl Shape {
+    fn of(values: &[String]) -> Self {
+        let sign_of = |v: &String| v.chars().next().filter(|c| matches!(c, '+' | '-'));
+        let first = values.first().and_then(sign_of);
+        let constant = values.iter().all(|v| sign_of(v) == first);
+        Self {
+            sign: first.filter(|_| constant),
+            signed: !constant,
+            decimal: values.iter().any(|v| v.contains('.')),
+        }
+    }
+
+    /// `value` without the sign every value carries.
+    fn strip<'v>(&self, value: &'v str) -> &'v str {
+        match self.sign {
+            Some(sign) => value.strip_prefix(sign).unwrap_or(value),
+            None => value,
+        }
+    }
+
+    /// The regex of a value without its constant sign.
+    fn regex(&self) -> String {
+        let mut out = String::new();
+        if self.signed {
+            out.push_str("[+-]?");
+        }
+        out.push_str("[0-9]+");
+        if self.decimal {
+            out.push_str(r"(?:\.[0-9]+)?");
+        }
+        out
+    }
 }
 
 /// Fields whose values correspond one to one: one axis of a stream.
@@ -131,6 +184,8 @@ pub(super) struct Stream {
     files: Vec<usize>,
     /// `values[field][position]`: each field's text per image.
     values: Vec<Vec<String>>,
+    /// What each field's values look like.
+    shapes: Vec<Shape>,
     /// Whether each field lies in a folder name (rather than the file name).
     field_in_dir: Vec<bool>,
     /// The varying axes.
@@ -238,10 +293,12 @@ impl Stream {
             }
         }
         let name = trim_name(&name);
+        let shapes = values.iter().map(|v| Shape::of(v)).collect();
         Self {
             slots,
             files,
             values,
+            shapes,
             field_in_dir,
             dims,
             depends,
@@ -258,6 +315,7 @@ impl Stream {
             slots: Vec::new(),
             files,
             values: Vec::new(),
+            shapes: Vec::new(),
             field_in_dir: Vec::new(),
             dims: Vec::new(),
             depends: Vec::new(),
@@ -282,15 +340,33 @@ impl Stream {
     }
 
     /// The view token of the image at `pos` when `camera` is the camera
-    /// axis: the view axes' values.
+    /// axis: the view axes' values, read by value.
     fn token(&self, pos: usize, camera: Option<usize>, images: &[ImageFile]) -> String {
+        if self.unstructured {
+            return images[self.files[pos]].file_stem().to_string();
+        }
+        let parts: Vec<String> = self
+            .view_dims(camera)
+            .into_iter()
+            .map(|e| by_value(&self.leader(e)[pos]))
+            .collect();
+        parts.join("_")
+    }
+
+    /// The view token of the image at `pos` as written: the view axes'
+    /// text, without a sign every value carries (what a pairing regex
+    /// captures and a pose id is compared with).
+    fn text_token(&self, pos: usize, camera: Option<usize>, images: &[ImageFile]) -> String {
         if self.unstructured {
             return images[self.files[pos]].file_stem().to_string();
         }
         let parts: Vec<&str> = self
             .view_dims(camera)
             .into_iter()
-            .map(|e| self.leader(e)[pos].as_str())
+            .map(|e| {
+                let field = self.dims[e].fields[0];
+                self.shapes[field].strip(&self.values[field][pos])
+            })
             .collect();
         parts.join("_")
     }
@@ -318,17 +394,21 @@ impl Stream {
             let leader = self.leader(d);
             let mut per_value: BTreeMap<&str, usize> = BTreeMap::new();
             let mut per_token: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+            let mut texts: BTreeSet<String> = BTreeSet::new();
             for (pos, value) in leader.iter().enumerate() {
                 *per_value.entry(value.as_str()).or_default() += 1;
                 per_token
                     .entry(self.token(pos, Some(d), &[]))
                     .or_default()
                     .insert(value.as_str());
+                texts.insert(self.text_token(pos, Some(d), &[]));
             }
             let values = per_value.len();
             let tokens = per_token.len();
             let several_views = per_value.values().all(|&n| n >= 2);
-            if values < 2 || values > tokens || !several_views {
+            // No more cameras than views, the views counted as written too:
+            // reading `3` and `0003` as one view must not rule out an axis.
+            if values < 2 || values > tokens.max(texts.len()) || !several_views {
                 continue;
             }
             let shared = per_token.values().filter(|v| v.len() >= 2).count();
@@ -418,10 +498,25 @@ impl Stream {
         groups
             .into_iter()
             .map(|(value, positions)| {
-                let tokens = positions
+                let text: Vec<String> = positions
+                    .iter()
+                    .map(|&p| self.text_token(p, camera, images))
+                    .collect();
+                let mut tokens: Vec<String> = positions
                     .iter()
                     .map(|&p| self.token(p, camera, images))
                     .collect();
+                // `01` beside `1` in one camera: two images, two views.
+                if distinct(&tokens) < distinct(&text) {
+                    tokens.clone_from(&text);
+                }
+                let disorder = self.disorder(&positions, camera).map(|i| {
+                    let (a, b) = (positions[i], positions[i + 1]);
+                    (
+                        self.text_token(a, camera, images),
+                        self.text_token(b, camera, images),
+                    )
+                });
                 let dirs = positions
                     .iter()
                     .map(|&p| images[self.files[p]].dir().to_string())
@@ -432,11 +527,36 @@ impl Stream {
                     camera_value: camera.map(|_| format!("{prefix}{value}")),
                     positions,
                     tokens,
+                    text,
+                    disorder,
                     dirs,
                 }
             })
             .collect()
     }
+
+    /// The first of `positions` (in the runner's order) whose view numbers
+    /// are larger than the next one's, when the order is not the numbers'
+    /// (`+5.0` lists before `-2.5`, `1.5` before `1.25`).
+    fn disorder(&self, positions: &[usize], camera: Option<usize>) -> Option<usize> {
+        if self.unstructured {
+            return None;
+        }
+        let dims = self.view_dims(camera);
+        let key = |pos: usize| -> Vec<f64> {
+            dims.iter()
+                .map(|&e| self.leader(e)[pos].parse().unwrap_or(f64::NAN))
+                .collect()
+        };
+        positions
+            .windows(2)
+            .position(|w| key(w[0]).partial_cmp(&key(w[1])) == Some(std::cmp::Ordering::Greater))
+    }
+}
+
+/// The number of distinct strings of `items`.
+fn distinct(items: &[String]) -> usize {
+    items.iter().collect::<BTreeSet<_>>().len()
 }
 
 /// `a` and `b` determine each other.
@@ -475,8 +595,13 @@ pub(super) struct Cand {
     camera_value: Option<String>,
     /// Positions in the stream's `files`, in natural order.
     positions: Vec<usize>,
-    /// The view token of each image.
+    /// The view token of each image, read by value.
     tokens: Vec<String>,
+    /// The view token of each image as written.
+    text: Vec<String>,
+    /// Two adjacent images, as written, whose view numbers go down in the
+    /// runner's order, when some do.
+    disorder: Option<(String, String)>,
     /// The folders its images lie in.
     dirs: BTreeSet<String>,
 }
@@ -491,9 +616,22 @@ impl Cand {
         other.tokens.iter().any(|t| mine.contains(t.as_str()))
     }
 
-    /// The view tokens, in the order the runner lists the images.
+    /// The view tokens, read by value, in the order the runner lists the
+    /// images.
     pub(super) fn tokens(&self) -> &[String] {
         &self.tokens
+    }
+
+    /// The view tokens as written, in the same order.
+    pub(super) fn text_tokens(&self) -> &[String] {
+        &self.text
+    }
+
+    /// Two adjacent view tokens, as written, that the runner lists against
+    /// the order of their numbers, when it does: the images' order is then
+    /// no pose file's row order.
+    pub(super) fn disorder(&self) -> Option<&(String, String)> {
+        self.disorder.as_ref()
     }
 
     pub(super) fn len(&self) -> usize {
@@ -852,6 +990,9 @@ impl<'a> Layout<'a> {
                             let dim = stream.dims.iter().position(|d| d.fields.contains(&field));
                             match dim {
                                 Some(d) if view_dims.contains(&d) => {
+                                    if let Some(sign) = stream.shapes[field].sign {
+                                        g.lit(sign.encode_utf8(&mut [0; 4]));
+                                    }
                                     if digit {
                                         g.digit_star();
                                     } else {
@@ -893,16 +1034,18 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// The regex body that captures `cand`'s view token from a file name,
-    /// after an anchor-free head: the group spans the view fields of the
-    /// file name and is followed by the rest of the name up to the
-    /// extension. `None` when the token is not all in the file name, or the
-    /// camera field lies inside it.
+    /// The regex body that captures `cand`'s view token from a file name:
+    /// an optional head `(?:.*[^0-9])?` that ends before the group, the
+    /// group spanning the view fields of the file name, and the rest of the
+    /// name up to the extension. `None` when the token is not all in the
+    /// file name, or the camera field lies inside it.
     ///
-    /// A name matches the full regex `^(?:.*[^0-9])?BODY\.EXT$` only at the
-    /// start of its last `k` digit runs, `k` being the body's: the group
-    /// captures the same text as the skeleton reads, which is what makes the
-    /// regex safe to check by the skeleton.
+    /// A name matches the full regex `^BODY\.EXT$` only at the start of its
+    /// last `k` numbers, `k` being the body's: the group captures the same
+    /// text as the skeleton reads, which is what makes the regex safe to
+    /// check by the skeleton. The head stops at digits, and also at a
+    /// decimal point or a sign when the group's first number may carry one,
+    /// so it never takes part of that number.
     pub(super) fn token_regex_body(&self, cand: &Cand) -> Option<String> {
         let stream = &self.streams[cand.stream];
         if stream.unstructured {
@@ -932,22 +1075,46 @@ impl<'a> Layout<'a> {
         if (first..=last).any(|f| dim_of(f).is_some() && !is_view(f)) {
             return None;
         }
+        // The head stops before the group: never inside a number, nor at a
+        // sign or a decimal point the group's first number may start with.
+        let lead = stream.shapes[first];
+        let mut stops = String::from("0-9");
+        if lead.decimal {
+            stops.push('.');
+        }
+        if lead.signed {
+            stops.push_str(r"+\-");
+        }
         let pos0 = cand.positions[0];
-        let mut body = String::new();
+        let mut body = format!("(?:.*[^{stops}])?");
         let mut field = 0;
         let mut started = false;
+        let mut before: Option<&str> = None;
         for slot in &stream.slots {
             match slot {
                 Slot::Field => {
                     if field == first {
+                        // The head cannot end on a character it stops at.
+                        let stop = |c: char| {
+                            (lead.decimal && c == '.') || (lead.signed && matches!(c, '+' | '-'))
+                        };
+                        if before.and_then(|t| t.chars().next_back()).is_some_and(stop) {
+                            return None;
+                        }
                         body.push_str("(?P<view>");
                         started = true;
                     }
                     if started {
+                        let shape = stream.shapes[field];
                         if dim_of(field).is_some() {
-                            body.push_str("[0-9]+");
+                            // The first number's constant sign is left to the
+                            // head, as the token is read without it.
+                            if let Some(sign) = shape.sign.filter(|_| field != first) {
+                                body.push_str(&regex_escape(sign.encode_utf8(&mut [0; 4])));
+                            }
+                            body.push_str(&shape.regex());
                         } else {
-                            body.push_str(&stream.values[field][pos0]);
+                            body.push_str(&regex_escape(&stream.values[field][pos0]));
                         }
                     }
                     if field == last {
@@ -956,7 +1123,7 @@ impl<'a> Layout<'a> {
                     field += 1;
                 }
                 Slot::Lit(t) if started => body.push_str(&regex_escape(t)),
-                Slot::Lit(_) => {}
+                Slot::Lit(t) => before = Some(t),
             }
         }
         Some(body)

@@ -129,12 +129,26 @@ struct Table {
     rows: Vec<Vec<String>>,
 }
 
-/// The header of a CSV pose file: its first non-empty line.
+/// Whether a CSV line is all numbers: a pose row, not a header.
+pub(super) fn is_number_row(line: &str) -> bool {
+    line.split(',')
+        .all(|cell| cell.trim().parse::<f64>().is_ok_and(f64::is_finite))
+}
+
+/// The header of a CSV pose file: its first non-empty line, unless that
+/// line is numbers.
 pub(super) fn read_csv(contents: &str) -> PoseHeader {
     let mut lines = contents.lines().filter(|l| !l.trim().is_empty());
     let Some(header) = lines.next() else {
         return PoseHeader::Unmapped("is empty".to_string());
     };
+    if is_number_row(header) {
+        return PoseHeader::Unmapped(
+            "has no header (its first line is numbers), which the runner needs to name the \
+             columns: add one"
+                .to_string(),
+        );
+    }
     if header.contains('"') {
         return PoseHeader::Unmapped(format!(
             "has a quoted header ({}), which the runner does not read",
@@ -200,10 +214,15 @@ pub(super) fn read_json(values: &[Value]) -> PoseHeader {
         Ok(mapped) => return PoseHeader::Columns(mapped),
         Err(why) => why,
     };
-    // A row that stores the whole pose as one matrix.
+    // A row that stores the whole pose as one matrix: one key whose value
+    // is 16 numbers, flat or 4×4, in every row.
     let matrices: Vec<&String> = first
         .iter()
-        .filter(|(_, v)| matrix_values(v).is_some())
+        .filter(|(k, _)| {
+            values
+                .iter()
+                .all(|v| v.get(k.as_str()).and_then(matrix_values).is_some())
+        })
         .map(|(k, _)| k)
         .collect();
     if let [field] = matrices.as_slice() {
