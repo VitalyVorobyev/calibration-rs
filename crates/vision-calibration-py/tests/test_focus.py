@@ -51,24 +51,46 @@ class FitFocusTest(unittest.TestCase):
             blur_limit_px=1.5,
             view_jackknife=True,
         )
-        self.assertEqual(focus["status"], "fitted")
-        for got, want in zip(focus["plane_inv_m"], PLANE):
+        assert isinstance(focus, vc.FocusFitted)
+        self.assertEqual(focus.status, "fitted")
+        for got, want in zip(focus.plane_inv_m, PLANE):
             self.assertAlmostEqual(got, want, delta=1e-5)
-        self.assertAlmostEqual(focus["blur_scale_px_m"], KAPPA, delta=1e-4)
-        self.assertAlmostEqual(focus["in_focus_variance_px2"], SIGMA0_SQ, delta=1e-4)
-        self.assertTrue(focus["stated_weights"])
-        self.assertEqual(len(focus["views"]), len(self.dataset.views))
-        self.assertIsNotNone(focus["depth_of_field"])
-        self.assertEqual(focus["view_jackknife"]["status"], "estimated")
+        self.assertAlmostEqual(focus.blur_scale_px_m, KAPPA, delta=1e-4)
+        self.assertAlmostEqual(focus.in_focus_variance_px2, SIGMA0_SQ, delta=1e-4)
+        self.assertTrue(focus.stated_weights)
+        self.assertEqual(len(focus.views), len(self.dataset.views))
+        self.assertIsNotNone(focus.depth_of_field)
+        self.assertEqual(len(focus.covariance), 5)
+        self.assertIsInstance(focus.view_jackknife, vc.FocusJackknifeCovariance)
+
+    def test_the_payload_round_trips(self) -> None:
+        dataset = _with_blur(self.dataset)
+        payload = vc._vision_calibration.fit_focus(
+            dataset.to_payload(),
+            self.result.camera.to_payload(),
+            [p.to_payload() for p in self.result.cam_se3_target],
+            1.5,
+            True,
+        )
+        focus = vc.fit_focus(
+            dataset, self.result.camera, self.result.cam_se3_target, 1.5, view_jackknife=True
+        )
+        self.assertEqual(focus.to_payload(), payload)
+        for outcome, expected in [
+            (vc.FocusNoBlur(), {"status": "no_blur"}),
+            (vc.FocusTooFewPoints(need=9, got=4), {"status": "too_few_points", "need": 9, "got": 4}),
+            (vc.FocusUndetermined(), {"status": "undetermined"}),
+            (vc.FocusJackknifeTooFewViews(views=2), {"status": "too_few_views", "views": 2}),
+            (vc.FocusJackknifeUndetermined(view=3), {"status": "undetermined", "view": 3}),
+        ]:
+            self.assertEqual(outcome.to_payload(), expected)
 
     def test_reports_why_there_is_no_fit(self) -> None:
         focus = vc.fit_focus(self.dataset, self.result.camera, self.result.cam_se3_target)
-        self.assertEqual(focus["status"], "no_blur")
-        self.assertIsNone(
-            vc.fit_focus(_with_blur(self.dataset), self.result.camera, self.result.cam_se3_target).get(
-                "view_jackknife"
-            )
-        )
+        self.assertIsInstance(focus, vc.FocusNoBlur)
+        fitted = vc.fit_focus(_with_blur(self.dataset), self.result.camera, self.result.cam_se3_target)
+        assert isinstance(fitted, vc.FocusFit)
+        self.assertIsNone(fitted.view_jackknife)
 
     def test_rejects_mixed_blur_weights_and_a_pose_count_mismatch(self) -> None:
         stated = _with_blur(self.dataset)
@@ -80,9 +102,9 @@ class FitFocusTest(unittest.TestCase):
             vc.fit_focus(stated, self.result.camera, self.result.cam_se3_target[:-1])
         # All unstated: every point weighs the same.
         focus = vc.fit_focus(unstated, self.result.camera, self.result.cam_se3_target)
-        self.assertEqual(focus["status"], "fitted")
-        self.assertFalse(focus["stated_weights"])
-        self.assertTrue(math.isfinite(focus["noise_scale"]))
+        assert isinstance(focus, vc.FocusFitted)
+        self.assertFalse(focus.stated_weights)
+        self.assertTrue(math.isfinite(focus.noise_scale))
 
 
 if __name__ == "__main__":

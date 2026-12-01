@@ -214,11 +214,13 @@ On this scene the training error falls with every added coefficient (`Rational8`
 k1_only = vc.CameraConfig(fix=vc.CameraFix(distortion=["k2", "k3", "p1", "p2"]))
 rational = vc.CameraConfig(model=vc.CameraModelSpec(distortion="rational8"))
 comparison = vc.compare_camera_models(dataset, [k1_only, rational], folds=4)
-for candidate in comparison["candidates"]:
-    outcome = candidate["outcome"]
-    if outcome["status"] == "scored":
-        print(candidate["free_parameters"], outcome["held_out"]["rms"], outcome["delta_se_px"])
+for candidate in comparison.candidates:
+    outcome = candidate.outcome
+    if isinstance(outcome, vc.HeldOutScore):
+        print(candidate.free_parameters, outcome.held_out.rms, outcome.delta_se_px)
 ```
+
+The result is a `vc.ModelComparison`; each candidate's `outcome` is a `vc.HeldOutScore` or a `vc.ModelFailed`, and `to_payload()` gives the JSON form.
 
 ### Reading the Comparison
 

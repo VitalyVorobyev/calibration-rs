@@ -386,7 +386,7 @@ print(run["id"], run["state"]["summary"]["verdict"])
 for info in project.runs():
     print(info["id"], info["notes"])
 comparison = project.compare_runs(["run-001", run["id"]])
-print(comparison["differences"][0]["relation"])
+print(comparison.differences[0].relation)
 
 for device in scan_library(["~/calibrations"])["devices"]:
     print(device["device"]["id"], len(device["runs"]))

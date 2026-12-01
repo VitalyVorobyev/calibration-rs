@@ -230,18 +230,25 @@ fn main() -> anyhow::Result<()> {
 In Python:
 
 ```python
-first = {"name": "monday", "export": monday, "camera_ids": ["cam0"], "image_sizes": [(1280, 960)]}
-second = {
-    "name": "friday",
-    "export": friday,
-    "camera_ids": ["cam0"],
-    "image_sizes": [(1280, 960)],
-    "relation": {"kind": "independent"},
-}
+first = vc.ComparedRun(name="monday", export=monday, camera_ids=["cam0"], image_sizes=[(1280, 960)])
+second = vc.ComparedRun(
+    name="friday",
+    export=friday,
+    camera_ids=["cam0"],
+    image_sizes=[(1280, 960)],
+    relation=vc.IndependentRelation(),
+)
 comparison = vc.compare_runs([first, second])
-for p in comparison["differences"][0]["cameras"][0]["parameters"]["parameters"]:
-    print(p["label"], p["delta"], p["test"])
+parameters = comparison.differences[0].cameras[0].parameters
+if isinstance(parameters, vc.SameModelComparison):
+    for p in parameters.parameters:
+        if isinstance(p.test, vc.NoDifferenceTest):
+            print(p.label, p.delta, "no test:", p.test.reason)
+        else:
+            print(p.label, p.delta, "z =", p.test.z, "p =", p.test.p_value)
 
 # The camera's projection difference with its planes, or the reason it has none.
 d = vc.run_projection_difference(first, second, "cam0")
 ```
+
+The result is a `vc.RunComparison`. Each Rust enum with data is one Python class per variant: a test is a `vc.IndependentDifferenceTest`, a `vc.NestedDifferenceTest` or a `vc.NoDifferenceTest`, a relation a `vc.IndependentRelation`, a `vc.NestedRelation(smaller=...)` and so on, each with its JSON tag as `kind` (or `status`). A run can also be given as a mapping with the same keys as `vc.ComparedRun`, and every result class's `to_payload()` gives the JSON form.

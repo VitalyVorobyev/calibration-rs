@@ -9,6 +9,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- **Python: `compare_camera_models`, `fit_focus`, `compare_runs` and
+  `Project.compare_runs` return typed dataclasses instead of dicts**, as
+  `assess`, `residual_map` and `distortion_map` already do. Each class is
+  named as the Rust result it mirrors (`ModelComparison`, `RunComparison`,
+  `FocusFit`, …); a Rust enum with data is one class per variant
+  (`HeldOutScore` or `ModelFailed`, `FocusFitted` or `FocusNoBlur`,
+  `NestedDifferenceTest` or `NoDifferenceTest`, …), its JSON tag readable as
+  `status` or `kind`, and every class's `to_payload()` returns the dict the
+  functions returned before. Fixed-size vectors and matrices are tuples. A
+  run to compare can now be a `vc.ComparedRun` as well as a mapping, and its
+  `relation` a `vc.IndependentRelation()` or `vc.NestedRelation(smaller=…)`
+  as well as the dict; `run_projection_difference` takes the same runs and
+  returns as before.
+
+  ```python
+  # Before
+  comparison = vc.compare_camera_models(dataset, [rational])
+  best = comparison["candidates"][comparison["ranking"][0]]
+  # After
+  comparison = vc.compare_camera_models(dataset, [rational])
+  best = comparison.candidates[comparison.ranking[0]]
+  ```
+
+  ```python
+  # Before
+  focus = vc.fit_focus(dataset, camera, poses, blur_limit_px=1.5)
+  if focus["status"] == "fitted":
+      print(focus["plane_inv_m"], focus["depth_of_field"]["near_plane_inv_m"])
+  # After
+  focus = vc.fit_focus(dataset, camera, poses, blur_limit_px=1.5)
+  if isinstance(focus, vc.FocusFitted):
+      print(focus.plane_inv_m, focus.depth_of_field.near_plane_inv_m)
+  ```
+
+  ```python
+  # Before
+  comparison = vc.compare_runs([first, second])
+  for p in comparison["differences"][0]["cameras"][0]["parameters"]["parameters"]:
+      print(p["label"], p["delta"], p["test"]["kind"])
+  # After
+  comparison = vc.compare_runs([first, second])
+  for p in comparison.differences[0].cameras[0].parameters.parameters:
+      print(p.label, p.delta, p.test.kind)
+  # or, for the old dicts:
+  payload = comparison.to_payload()
+  ```
+
+  ```python
+  # Before and after: the runs may stay mappings
+  d = vc.run_projection_difference(first, second, "cam0")  # ProjectionDifference or a reason string
+  # New: the same runs as classes
+  first = vc.ComparedRun(name="monday", export=monday, camera_ids=["cam0"], image_sizes=[(1280, 960)])
+  second = vc.ComparedRun(name="friday", export=friday, camera_ids=["cam0"],
+                          image_sizes=[(1280, 960)], relation=vc.IndependentRelation())
+  d = vc.run_projection_difference(first, second, "cam0")
+  ```
+
 - **The session outputs name their poses as the exports do.** A camera's
   extrinsics are `cam_se3_rig` (rig frame → camera frame) in every session
   output, as in the exports and seeds, and the hand-eye with the static
