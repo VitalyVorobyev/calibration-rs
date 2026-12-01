@@ -7,6 +7,7 @@ use crate::backend::{BackendSolution, BackendSolveOptions, OptimBackend, SolveEn
 use crate::ir::{CustomFactor, FactorKind, ManifoldKind, ParamBlock, ProblemIR, RobustLoss};
 use faer::sparse::SparseColMat;
 use nalgebra::DVector;
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -183,9 +184,10 @@ const PROBE_CHUNK: usize = 256;
 /// second-order error with.
 ///
 /// It evaluates the IR's factors directly, in fixed chunks of residual
-/// blocks spread over threads, and sums each chunk's share in chunk order,
-/// so a result does not depend on the thread count. Losses and bounds do not
-/// apply: the residuals are raw, and a step is not clamped.
+/// blocks spread over the current rayon pool's threads, and sums each
+/// chunk's share in chunk order, so a result does not depend on the thread
+/// count. Losses and bounds do not apply: the residuals are raw, and a step
+/// is not clamped.
 ///
 /// tiny-solver's `Problem::compute_residuals` gives the same residuals, but
 /// per call it looks each block up by name and clones its values for every
@@ -272,35 +274,13 @@ impl<'ir> ResidualProbe<'ir> {
             .step_by(PROBE_CHUNK)
             .map(|start| start..(start + PROBE_CHUNK).min(self.ir.residuals.len()))
             .collect();
-        let threads = std::thread::available_parallelism()
-            .map_or(1, |n| n.get())
-            .min(chunks.len())
-            .max(1);
         let q = projection.nrows();
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let mut partial: Vec<Option<nalgebra::DMatrix<f64>>> = vec![None; chunks.len()];
-        std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut done = Vec::new();
-                        loop {
-                            let c = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let Some(range) = chunks.get(c) else {
-                                break;
-                            };
-                            done.push((c, self.chunk(range.clone(), &moved, projection, q)));
-                        }
-                        done
-                    })
-                })
-                .collect();
-            for worker in workers {
-                for (c, sum) in worker.join().expect("a probe thread does not panic") {
-                    partial[c] = sum;
-                }
-            }
-        });
+        // On the rayon pool tiny-solver linearizes on, so a caller's pool
+        // bounds both; `collect` keeps chunk order.
+        let partial: Vec<Option<nalgebra::DMatrix<f64>>> = chunks
+            .par_iter()
+            .map(|range| self.chunk(range.clone(), &moved, projection, q))
+            .collect();
         let mut total = nalgebra::DMatrix::zeros(q, steps.ncols());
         for sum in partial {
             total += sum?;
