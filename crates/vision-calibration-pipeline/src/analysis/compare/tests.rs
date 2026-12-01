@@ -724,6 +724,7 @@ fn laser(normal: Vector3<f64>, distance: f64, d_var: f64) -> LaserlineDeviceExpo
         cam_se3_target: Vec::new(),
         laser_plane: LaserPlane::new(normal, distance).expect("plane"),
         stats: LaserlineStats::new(0.1, 0.01, Vec::new(), Vec::new()),
+        laser_residual_type: None,
         mean_reproj_error: 0.1,
         per_cam_reproj_errors: vec![0.1],
         uncertainty: covariance(&labels(&["fx", "plane.d"]), &[1.0, d_var], None),

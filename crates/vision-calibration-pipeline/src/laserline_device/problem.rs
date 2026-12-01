@@ -250,6 +250,12 @@ pub struct LaserlineDeviceExport {
     pub laser_plane: LaserPlane,
     /// Laserline statistics payload.
     pub stats: LaserlineStats,
+    /// The laser residual the plane was fitted with, which sets the unit of
+    /// `stats.mean_laser_error` and `stats.per_view_laser_errors`: metres for
+    /// `point_to_plane`, pixels for `line_dist_normalized`. Absent in exports
+    /// written before this field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_residual_type: Option<LaserlineResidualType>,
     /// Mean reprojection error (pixels).
     pub mean_reproj_error: f64,
     /// Per-camera reprojection errors (single element for single-camera workflows).
@@ -331,7 +337,7 @@ impl ProblemType for LaserlineDeviceProblem {
     fn export(
         input: &Self::Input,
         output: &Self::Output,
-        _config: &Self::Config,
+        config: &Self::Config,
     ) -> Result<Self::Export, Error> {
         // Evaluate the target residuals in the calibrated camera's full
         // model (distortion and sensor), the model the optimizer used.
@@ -360,6 +366,7 @@ impl ProblemType for LaserlineDeviceProblem {
             cam_se3_target: output.estimate.params.cam_se3_target.clone(),
             laser_plane: output.estimate.params.laser_plane.clone(),
             stats: output.stats.clone(),
+            laser_residual_type: Some(config.optimize.laser_residual_type),
             mean_reproj_error: output.stats.mean_reproj_error,
             per_cam_reproj_errors: vec![output.stats.mean_reproj_error],
             uncertainty: output.estimate.uncertainty.clone(),
@@ -642,6 +649,29 @@ mod tests {
             err.contains("session schema version 2 does not match expected version 3"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn export_names_the_laser_residual_and_reads_without_it() {
+        let (dataset, output) = make_synthetic_scenario();
+        let mut config = LaserlineDeviceConfig::default();
+        config.optimize.laser_residual_type = LaserlineResidualType::PointToPlane;
+        let export = LaserlineDeviceProblem::export(&dataset, &output, &config).expect("export");
+        assert_eq!(
+            export.laser_residual_type,
+            Some(LaserlineResidualType::PointToPlane)
+        );
+        let mut json = serde_json::to_value(&export).unwrap();
+        assert_eq!(json["laser_residual_type"], "point_to_plane");
+        let restored: LaserlineDeviceExport = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(restored.laser_residual_type, export.laser_residual_type);
+
+        // An export written before the field existed still reads, without it.
+        json.as_object_mut().unwrap().remove("laser_residual_type");
+        let old: LaserlineDeviceExport = serde_json::from_value(json).unwrap();
+        assert_eq!(old.laser_residual_type, None);
+        let rewritten = serde_json::to_value(&old).unwrap();
+        assert!(rewritten.get("laser_residual_type").is_none());
     }
 
     #[test]

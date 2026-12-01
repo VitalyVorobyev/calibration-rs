@@ -6574,6 +6574,13 @@ export interface LaserlineDeviceExport {
    */
   laser_plane: LaserPlane;
   /**
+   * The laser residual the plane was fitted with, which sets the unit of
+   * `stats.mean_laser_error` and `stats.per_view_laser_errors`: metres for
+   * `point_to_plane`, pixels for `line_dist_normalized`. Absent in exports
+   * written before this field existed.
+   */
+  laser_residual_type?: LaserlineResidualType | null;
+  /**
    * Mean reprojection error (pixels).
    */
   mean_reproj_error: number;
@@ -7717,6 +7724,13 @@ export interface RigLaserlineDeviceExport {
    * Per-camera laser planes in rig frame.
    */
   laser_planes_rig: LaserPlane[];
+  /**
+   * The laser residual the planes were fitted with, which sets the unit
+   * of each `per_cam_stats[i].mean_laser_error`: metres for
+   * `point_to_plane`, pixels for `line_dist_normalized`. Absent in exports
+   * written before this field existed.
+   */
+  laser_residual_type?: LaserlineResidualType | null;
   /**
    * Mean target reprojection error (pixels) against the frozen
    * upstream. Diagnostic echo — this problem type does not optimize

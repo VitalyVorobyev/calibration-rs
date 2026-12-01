@@ -2759,6 +2759,9 @@ class RigExtrinsicsExport(_ExportResiduals):
             cam_se3_rig=[Pose.from_payload(cast(Mapping[str, Any], p)) for p in cast(list[Any], payload["cam_se3_rig"])],
             mean_reproj_error=float(payload["mean_reproj_error"]),
             per_cam_reproj_errors=[float(v) for v in cast(list[Any], payload["per_cam_reproj_errors"])],
+            laser_residual_type=cast(
+                "LaserlineResidualType | None", payload.get("laser_residual_type")
+            ),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -2850,6 +2853,10 @@ class LaserlineDeviceExport(_ExportResiduals):
     stats: LaserlineStats
     mean_reproj_error: float
     per_cam_reproj_errors: list[float]
+    laser_residual_type: LaserlineResidualType | None = None
+    """The laser residual the plane was fitted with, which sets the unit of
+    ``stats.mean_laser_error``: metres for ``"point_to_plane"``, pixels for
+    ``"line_dist_normalized"``. ``None`` for an export written without it."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -2861,7 +2868,7 @@ class LaserlineDeviceExport(_ExportResiduals):
 
     @property
     def mean_laser_error(self) -> float:
-        """Mean laser residual (units depend on residual type)."""
+        """Mean laser residual, in the unit :attr:`laser_residual_type` sets."""
         return self.stats.mean_laser_error
 
     @classmethod
@@ -3047,6 +3054,11 @@ class RigLaserlineDeviceExport(_ExportResiduals):
     per_cam_reproj_errors: list[float] = field(default_factory=list)
     """Per-camera mean target reprojection error (pixels) over every target
     view of the camera, in camera order."""
+    laser_residual_type: LaserlineResidualType | None = None
+    """The laser residual the planes were fitted with, which sets the unit of
+    each ``per_cam_stats[i].mean_laser_error``: metres for
+    ``"point_to_plane"``, pixels for ``"line_dist_normalized"``. ``None`` for
+    an export written without it."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -3074,6 +3086,9 @@ class RigLaserlineDeviceExport(_ExportResiduals):
             per_cam_reproj_errors=[
                 float(v) for v in cast(list[Any], payload.get("per_cam_reproj_errors", []))
             ],
+            laser_residual_type=cast(
+                "LaserlineResidualType | None", payload.get("laser_residual_type")
+            ),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),

@@ -665,6 +665,21 @@
       ],
       "type": "object"
     },
+    "LaserlineResidualType": {
+      "description": "Type of laser plane residual to use.",
+      "oneOf": [
+        {
+          "const": "point_to_plane",
+          "description": "Point-to-plane distance (original approach).\n\nUndistorts pixel, back-projects to 3D ray, intersects with target plane,\ncomputes 3D point in camera frame, measures signed distance to laser plane.\nResidual: 1D distance in meters.",
+          "type": "string"
+        },
+        {
+          "const": "line_dist_normalized",
+          "description": "Line-distance in normalized plane (alternative approach).\n\nComputes 3D intersection line of laser plane and target plane, projects\nline onto z=1 normalized camera plane, undistorts laser pixels to normalized\ncoordinates, measures perpendicular distance from pixel to projected line,\nscales by sqrt(fx*fy) for pixel-comparable residual.\nResidual: 1D distance in pixels.",
+          "type": "string"
+        }
+      ]
+    },
     "LaserlineStats": {
       "description": "Summary statistics for a laserline calibration result.",
       "properties": {
@@ -1420,6 +1435,17 @@
     "laser_plane": {
       "$ref": "#/$defs/LaserPlane",
       "description": "The laser plane in the camera frame."
+    },
+    "laser_residual_type": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LaserlineResidualType"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The laser residual the plane was fitted with, which sets the unit of\n`stats.mean_laser_error` and `stats.per_view_laser_errors`: metres for\n`point_to_plane`, pixels for `line_dist_normalized`. Absent in exports\nwritten before this field existed."
     },
     "mean_reproj_error": {
       "description": "Mean reprojection error (pixels).",

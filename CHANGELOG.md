@@ -243,6 +243,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The laser exports name the laser residual their statistics are in:
+  `laser_residual_type` on the laserline device and rig laserline device
+  exports (and `LaserlineDeviceExport.laser_residual_type`,
+  `RigLaserlineDeviceExport.laser_residual_type` in Python), as the config
+  names it. It sets the unit of `mean_laser_error` and the per-view laser
+  errors: metres for `point_to_plane`, pixels for `line_dist_normalized`.
+  The field is optional; an export written without it still reads, with
+  the field absent (`None`).
 - Calibration Studio splits a camera's image into equal tiles, side by side
   or stacked, for a capture that puts several cameras in one image file:
   in the New project dialog's Layout step and on the Dataset screen's
@@ -1237,6 +1245,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The minimal essential-matrix (5-point) and fundamental-matrix (7-point)
+  solvers can no longer hang on an ill-conditioned sample: their singular
+  value and Schur decompositions stop after a bounded number of sweeps and
+  report an error (or skip that root) instead of iterating without end. A
+  sample that converged before gives the same result, bit for bit.
+- A manifest whose topology this version has no problem type for (one a
+  newer dataset crate added) is an unsupported-topology error when run
+  without a config, from `CalibrationConfig::patched` and in detection,
+  instead of a panic.
 - Calibration Studio's Scene draws each camera's frustum over its own image
   size, as the run records it (or the camera's region of interest), instead
   of 1024×768 for a camera without a region. A camera whose size the run does

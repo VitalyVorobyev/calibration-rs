@@ -224,6 +224,12 @@ pub struct RigLaserlineDeviceExport {
     pub laser_planes_cam: Vec<LaserPlane>,
     /// Per-camera stats (reprojection + laser residuals).
     pub per_cam_stats: Vec<LaserlineStats>,
+    /// The laser residual the planes were fitted with, which sets the unit
+    /// of each `per_cam_stats[i].mean_laser_error`: metres for
+    /// `point_to_plane`, pixels for `line_dist_normalized`. Absent in exports
+    /// written before this field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_residual_type: Option<LaserlineResidualType>,
 
     /// Frozen upstream cameras, echoed so the export is self-contained for
     /// downstream viewers (3D rig scene, epipolar) — same field name as
@@ -380,7 +386,7 @@ impl ProblemType for RigLaserlineDeviceProblem {
     fn export(
         input: &Self::Input,
         output: &Self::Output,
-        _config: &Self::Config,
+        config: &Self::Config,
     ) -> Result<Self::Export, Error> {
         let n = input.dataset.num_cameras;
         let upstream = &input.upstream;
@@ -445,6 +451,7 @@ impl ProblemType for RigLaserlineDeviceProblem {
             laser_planes_rig: output.laser_planes_rig.clone(),
             laser_planes_cam: output.laser_planes_cam.clone(),
             per_cam_stats: output.per_cam_stats.clone(),
+            laser_residual_type: Some(config.optimize.laser_residual_type),
             cameras: upstream.cameras.clone(),
             cam_se3_rig: upstream.cam_se3_rig.clone(),
             rig_se3_target: upstream.rig_se3_target.clone(),
@@ -473,6 +480,7 @@ mod tests {
             laser_planes_rig: Vec::new(),
             laser_planes_cam: Vec::new(),
             per_cam_stats: Vec::new(),
+            laser_residual_type: None,
             cameras: Vec::new(),
             cam_se3_rig: Vec::new(),
             rig_se3_target: Vec::new(),
@@ -497,6 +505,25 @@ mod tests {
         );
         let restored: RigLaserlineDeviceExport = serde_json::from_str(&json).unwrap();
         assert!(restored.diagnostics.image_manifest.is_none());
+    }
+
+    #[test]
+    fn export_laser_residual_type_roundtrips_and_is_optional() {
+        let mut export = make_minimal_export();
+        export.laser_residual_type = Some(LaserlineResidualType::LineDistNormalized);
+        let json = serde_json::to_value(&export).unwrap();
+        assert_eq!(json["laser_residual_type"], "line_dist_normalized");
+        let restored: RigLaserlineDeviceExport = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            restored.laser_residual_type,
+            Some(LaserlineResidualType::LineDistNormalized)
+        );
+
+        // Absent in an export written before the field existed.
+        let json = serde_json::to_string(&make_minimal_export()).unwrap();
+        assert!(!json.contains("laser_residual_type"));
+        let restored: RigLaserlineDeviceExport = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.laser_residual_type, None);
     }
 
     #[test]

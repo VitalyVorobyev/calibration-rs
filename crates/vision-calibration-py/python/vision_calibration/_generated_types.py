@@ -3001,8 +3001,8 @@ class LaserlineDeviceConfig(_LaserlineDeviceConfigRequired, total=False):
     """
 
 
-class LaserlineDeviceExport(TypedDict):
-    """Export type for laserline device calibration."""
+class _LaserlineDeviceExportRequired(TypedDict):
+    """The keys of `LaserlineDeviceExport` that every payload has."""
 
     cam_se3_target: list[Iso3]
     """Per-view target poses (`cam_se3_target`)."""
@@ -3038,6 +3038,17 @@ class LaserlineDeviceExport(TypedDict):
     uncertainty: Uncertainty
     """Covariance of the calibrated parameters (camera and laser plane), with
     the noise level the residuals imply.
+    """
+
+
+class LaserlineDeviceExport(_LaserlineDeviceExportRequired, total=False):
+    """Export type for laserline device calibration."""
+
+    laser_residual_type: LaserlineResidualType | None
+    """The laser residual the plane was fitted with, which sets the unit of
+    `stats.mean_laser_error` and `stats.per_view_laser_errors`: metres for
+    `point_to_plane`, pixels for `line_dist_normalized`. Absent in exports
+    written before this field existed.
     """
 
 
@@ -5305,8 +5316,8 @@ class RigLaserlineDeviceConfig(TypedDict):
     """Solver engine settings."""
 
 
-class RigLaserlineDeviceExport(TypedDict):
-    """Export format for rig laserline calibration."""
+class _RigLaserlineDeviceExportRequired(TypedDict):
+    """The keys of `RigLaserlineDeviceExport` that every payload has."""
 
     cam_se3_rig: list[Iso3]
     """Frozen upstream per-camera extrinsics `T_C_R`."""
@@ -5367,6 +5378,17 @@ class RigLaserlineDeviceExport(TypedDict):
     calibration (its parameters are among `fixed`) and the planes of
     different cameras are uncorrelated. Each camera's plane is solved on
     its own, so each camera has its own noise levels.
+    """
+
+
+class RigLaserlineDeviceExport(_RigLaserlineDeviceExportRequired, total=False):
+    """Export format for rig laserline calibration."""
+
+    laser_residual_type: LaserlineResidualType | None
+    """The laser residual the planes were fitted with, which sets the unit
+    of each `per_cam_stats[i].mean_laser_error`: metres for
+    `point_to_plane`, pixels for `line_dist_normalized`. Absent in exports
+    written before this field existed.
     """
 
 
