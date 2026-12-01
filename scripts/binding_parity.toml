@@ -542,6 +542,7 @@
 "device_seed::DEVICE_SEED_VERSION" = "the version a seed payload carries; DeviceSeed writes and checks it"
 "device_seed::DEVICE_SPEC_VERSION" = "a part of the device spec; Python reads a spec file or dict whole, through DeviceSeed.from_spec"
 "device_seed::DeviceSpecError" = "a part of the device spec; Python reads a spec file or dict whole, through DeviceSeed.from_spec"
+"device_seed::InvalidDeviceSpec" = "the payload of DeviceSeedError::InvalidSpec; Python raises ValueError with its message"
 "device_seed::HandeyeMountSpec" = "a part of the device spec; Python reads a spec file or dict whole, through DeviceSeed.from_spec"
 "device_seed::LaserPlaneSpec" = "a part of the device spec; Python reads a spec file or dict whole, through DeviceSeed.from_spec"
 "device_seed::NominalPoseSpec" = "a part of the device spec; Python reads a spec file or dict whole, through DeviceSeed.from_spec"
