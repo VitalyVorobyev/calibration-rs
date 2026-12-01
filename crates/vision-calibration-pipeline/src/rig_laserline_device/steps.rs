@@ -21,7 +21,8 @@ use super::problem::RigLaserlineDeviceProblem;
 /// yet; the struct keeps `step_init` in the same shape as every other step.
 /// For a robust fit with its own policy (threshold, iterations, minimum
 /// inlier fraction, refit, seed), fit each camera's plane with
-/// [`LaserlinePlaneSolver::from_views_ransac`] and pass the planes to
+/// [`LaserlinePlaneSolver::from_views_ransac`](vision_calibration_linear::laserline::LaserlinePlaneSolver::from_views_ransac)
+/// and pass the planes to
 /// [`step_init_with_seed`] as [`PlaneManualInit::laser_planes_cam`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
