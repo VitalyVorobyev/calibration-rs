@@ -93,8 +93,24 @@ impl CalibrationConfig {
 
     /// The default configuration of the problem type that `topology`
     /// selects.
+    ///
+    /// # Panics
+    ///
+    /// When `topology` has no problem type in this version: a topology that
+    /// a newer `vision-calibration-dataset` added. Every topology of the
+    /// dataset crate this crate was built against has one. A run without a
+    /// config ([`DatasetRun::calibrate`]) returns
+    /// [`RunError::UnsupportedTopology`] instead, and [`Self::patched`]
+    /// [`Error::InvalidInput`].
     pub fn default_for(topology: ProblemKind) -> Self {
-        match topology {
+        Self::try_default_for(topology)
+            .unwrap_or_else(|| panic!("{topology:?} has no problem type in this version"))
+    }
+
+    /// [`Self::default_for`], `None` for a topology with no problem type
+    /// in this version.
+    pub(crate) fn try_default_for(topology: ProblemKind) -> Option<Self> {
+        Some(match topology {
             ProblemKind::PlanarIntrinsics => Self::PlanarIntrinsics(Default::default()),
             ProblemKind::SingleCamHandeye => Self::SingleCamHandeye(Default::default()),
             ProblemKind::LaserlineDevice => Self::LaserlineDevice(Default::default()),
@@ -102,8 +118,8 @@ impl CalibrationConfig {
             ProblemKind::RigHandeye => Self::RigHandeye(Default::default()),
             ProblemKind::RigLaserlineDevice => Self::RigLaserlineDevice(Default::default()),
             ProblemKind::RigHandeyeLaserline => Self::RigHandeyeLaserline(Default::default()),
-            other => unreachable!("{other:?} has no problem type in this version"),
-        }
+            _ => return None,
+        })
     }
 
     /// The manifest topology this configuration applies to.
@@ -641,7 +657,12 @@ pub(crate) fn calibrate_dataset_with(
     seed: Option<&DeviceSeed>,
 ) -> Result<DatasetCalibration, CalibrateDatasetError> {
     let topology = spec.topology;
-    let config = config.unwrap_or_else(|| CalibrationConfig::default_for(topology));
+    let config = match config {
+        Some(config) => config,
+        None => CalibrationConfig::try_default_for(topology).ok_or(CalibrateDatasetError::Run(
+            RunError::UnsupportedTopology { topology },
+        ))?,
+    };
     if config.topology() != topology {
         return Err(CalibrateDatasetError::ConfigTopologyMismatch {
             manifest: topology,

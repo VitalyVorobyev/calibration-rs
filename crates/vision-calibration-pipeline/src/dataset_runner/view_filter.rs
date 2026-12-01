@@ -94,31 +94,34 @@ pub(super) enum LabelScope {
 }
 
 impl LabelScope {
-    fn of(topology: ProblemKind) -> Self {
+    /// `None` for a topology this version has no converter for (one a
+    /// newer dataset crate added).
+    fn of(topology: ProblemKind) -> Option<Self> {
         match topology {
-            ProblemKind::PlanarIntrinsics | ProblemKind::LaserlineDevice => Self::Image,
-            ProblemKind::RigExtrinsics => Self::View,
+            ProblemKind::PlanarIntrinsics | ProblemKind::LaserlineDevice => Some(Self::Image),
+            ProblemKind::RigExtrinsics => Some(Self::View),
             ProblemKind::SingleCamHandeye
             | ProblemKind::RigHandeye
             | ProblemKind::RigLaserlineDevice
-            | ProblemKind::RigHandeyeLaserline => Self::Fixed,
-            other => unreachable!("{other:?} has no converter in this version"),
+            | ProblemKind::RigHandeyeLaserline => Some(Self::Fixed),
+            _ => None,
         }
     }
 }
 
 /// Whether `topology` has more than one camera per view, so that a
-/// chessboard's labels are matched across the cameras of a view.
-fn is_rig(topology: ProblemKind) -> bool {
+/// chessboard's labels are matched across the cameras of a view; `None`
+/// for a topology this version has no converter for.
+fn is_rig(topology: ProblemKind) -> Option<bool> {
     match topology {
         ProblemKind::PlanarIntrinsics
         | ProblemKind::LaserlineDevice
-        | ProblemKind::SingleCamHandeye => false,
+        | ProblemKind::SingleCamHandeye => Some(false),
         ProblemKind::RigExtrinsics
         | ProblemKind::RigHandeye
         | ProblemKind::RigLaserlineDevice
-        | ProblemKind::RigHandeyeLaserline => true,
-        other => unreachable!("{other:?} has no converter in this version"),
+        | ProblemKind::RigHandeyeLaserline => Some(true),
+        _ => None,
     }
 }
 
@@ -238,14 +241,20 @@ pub(super) struct ViewFilter {
 }
 
 impl ViewFilter {
-    pub(super) fn for_spec(spec: &DatasetSpec) -> Self {
+    /// The filter for `spec`'s topology and target;
+    /// [`RunError::UnsupportedTopology`] for a topology this version has no
+    /// converter for.
+    pub(super) fn for_spec(spec: &DatasetSpec) -> Result<Self, RunError> {
+        let unsupported = || RunError::UnsupportedTopology {
+            topology: spec.topology,
+        };
         let min_features = spec
             .detector
             .as_ref()
             .and_then(|d| d.min_features_per_view)
             .unwrap_or(4)
             .max(4);
-        let scope = LabelScope::of(spec.topology);
+        let scope = LabelScope::of(spec.topology).ok_or_else(unsupported)?;
         let whole_board = match spec.target {
             TargetSpec::Chessboard {
                 rows,
@@ -262,11 +271,11 @@ impl ViewFilter {
             )),
             _ => None,
         };
-        Self {
+        Ok(Self {
             min_features,
             whole_board,
-            rig: is_rig(spec.topology),
-        }
+            rig: is_rig(spec.topology).ok_or_else(unsupported)?,
+        })
     }
 
     /// `Ok` when the detection is kept, otherwise why it is not.
@@ -469,7 +478,7 @@ mod tests {
     fn only_topologies_that_share_labels_require_the_whole_board() {
         let partial = labels(12, 10, &[]);
         for topology in [ProblemKind::PlanarIntrinsics, ProblemKind::LaserlineDevice] {
-            let filter = ViewFilter::for_spec(&spec(topology, chessboard()));
+            let filter = ViewFilter::for_spec(&spec(topology, chessboard())).unwrap();
             assert_eq!(filter.check(&partial), Ok(()), "{topology:?}");
         }
         for topology in [
@@ -479,7 +488,7 @@ mod tests {
             ProblemKind::RigLaserlineDevice,
             ProblemKind::RigHandeyeLaserline,
         ] {
-            let filter = ViewFilter::for_spec(&spec(topology, chessboard()));
+            let filter = ViewFilter::for_spec(&spec(topology, chessboard())).unwrap();
             assert_eq!(
                 filter.check(&partial),
                 Err(RejectReason::PartialChessboard),
@@ -491,14 +500,14 @@ mod tests {
     #[test]
     fn self_identifying_targets_are_not_screened_for_the_whole_board() {
         let target = TargetSpec::puzzleboard("puzzle_10x14", SQUARE);
-        let filter = ViewFilter::for_spec(&spec(ProblemKind::RigHandeye, target));
+        let filter = ViewFilter::for_spec(&spec(ProblemKind::RigHandeye, target)).unwrap();
         assert_eq!(filter.check(&labels(4, 3, &[])), Ok(()));
     }
 
     #[test]
     fn a_turned_board_is_rejected_by_single_camera_hand_eye_only() {
         let turned = labels(10, 14, &[]);
-        let filter = ViewFilter::for_spec(&spec(ProblemKind::SingleCamHandeye, chessboard()));
+        let filter = ViewFilter::for_spec(&spec(ProblemKind::SingleCamHandeye, chessboard())).unwrap();
         assert_eq!(filter.check(&turned), Err(RejectReason::TurnedChessboard));
         assert!(filter.rig_chessboard().is_none());
         // A rig matches it with the view's other cameras instead.
@@ -508,7 +517,7 @@ mod tests {
             (ProblemKind::RigLaserlineDevice, LabelScope::Fixed),
             (ProblemKind::RigHandeyeLaserline, LabelScope::Fixed),
         ] {
-            let filter = ViewFilter::for_spec(&spec(topology, chessboard()));
+            let filter = ViewFilter::for_spec(&spec(topology, chessboard())).unwrap();
             assert_eq!(filter.check(&turned), Ok(()), "{topology:?}");
             assert_eq!(filter.rig_chessboard().map(|(_, s)| s), Some(scope));
         }
@@ -516,7 +525,7 @@ mod tests {
 
     #[test]
     fn the_feature_floor_is_checked_first() {
-        let filter = ViewFilter::for_spec(&spec(ProblemKind::RigHandeye, chessboard()));
+        let filter = ViewFilter::for_spec(&spec(ProblemKind::RigHandeye, chessboard())).unwrap();
         assert_eq!(
             filter.check(&labels(3, 1, &[])),
             Err(RejectReason::TooFewFeatures)

@@ -162,10 +162,16 @@ impl CalibrationConfig {
     /// [`Error::Serde`] when the patched fields do not form the topology's
     /// config (a field it does not have, a value of the wrong type), and
     /// the problem's own error when the config is invalid
-    /// ([`Error::InvalidInput`] naming the field).
+    /// ([`Error::InvalidInput`] naming the field); [`Error::InvalidInput`]
+    /// too for a topology with no problem type in this version.
     pub fn patched(topology: ProblemKind, patch: &ConfigPatch) -> Result<Self, Error> {
-        let mut tagged = serde_json::to_value(Self::default_for(topology))
-            .map_err(|e| Error::Serde(e.to_string()))?;
+        let default = Self::try_default_for(topology).ok_or_else(|| {
+            Error::invalid_input(format!(
+                "topology {topology:?} has no problem type in this version"
+            ))
+        })?;
+        let mut tagged =
+            serde_json::to_value(default).map_err(|e| Error::Serde(e.to_string()))?;
         let fields = tagged
             .get_mut("config")
             .and_then(Value::as_object_mut)
