@@ -347,15 +347,34 @@ fn compose_cam_se3_target_with_delta_generic<T: RealField>(
     }
 }
 
-/// Pack `(rotation, translation)` into a heap-allocated 7D SE3 DVector suitable
-/// for the `laser_*_residual_generic` functions.
+/// The `cam_se3_target` pose a laser residual reads: the chain's own pose
+/// block, or one composed from several blocks, on the stack.
+enum ChainPose<'a, T: RealField> {
+    /// The chain's `cam_se3_target` block itself.
+    Block(&'a DVector<T>),
+    /// A pose composed from the chain's blocks.
+    Composed(SVector<T, 7>),
+}
+
+impl<T: RealField> ChainPose<'_, T> {
+    /// The pose as the 7D SE3 view `[qx, qy, qz, qw, tx, ty, tz]` the
+    /// residual cores take.
+    fn view(&self) -> DVectorView<'_, T> {
+        match self {
+            Self::Block(block) => block.as_view(),
+            Self::Composed(pose) => DVectorView::from_slice(pose.as_slice(), 7),
+        }
+    }
+}
+
+/// Pack `(rotation, translation)` into a 7D SE3 vector on the stack.
 fn se3_from_rot_trans<T: RealField>(
     rot: &UnitQuaternion<T>,
     t: &Vector3<T>,
-) -> nalgebra::DVector<T> {
+) -> ChainPose<'static, T> {
     let q = rot.quaternion();
     // Layout matches params::pose_se3::iso3_to_se3_dvec: [qx, qy, qz, qw, tx, ty, tz]
-    nalgebra::DVector::from_vec(vec![
+    ChainPose::Composed(SVector::<T, 7>::from([
         q.i.clone(),
         q.j.clone(),
         q.k.clone(),
@@ -363,22 +382,23 @@ fn se3_from_rot_trans<T: RealField>(
         t.x.clone(),
         t.y.clone(),
         t.z.clone(),
-    ])
+    ]))
 }
 
 /// Resolve a [`LaserChain`]'s pose and plane blocks against the IR-ordered
 /// chain block slice, composing the rig/hand-eye pose when needed.
 ///
-/// Returns `(pose, plane_normal_index, plane_distance_index)` where `pose` is
-/// an owned 7D SE3 vector and the indices are into `blocks`.
-fn resolve_laser_chain_pose<T: RealField>(
+/// Returns `(pose, plane_normal_index, plane_distance_index)` where the
+/// indices are into `blocks`. A residual evaluates this once per call at
+/// dual-number types, so nothing here allocates.
+fn resolve_laser_chain_pose<'a, T: RealField>(
     chain: &LaserChain,
-    blocks: &[DVector<T>],
-) -> (DVector<T>, usize, usize) {
+    blocks: &'a [DVector<T>],
+) -> (ChainPose<'a, T>, usize, usize) {
     match chain {
         LaserChain::SinglePose => {
             debug_assert!(blocks.len() == 3, "SinglePose laser chain expects 3 blocks");
-            (blocks[0].clone(), 1, 2)
+            (ChainPose::Block(&blocks[0]), 1, 2)
         }
         LaserChain::Rig => {
             debug_assert!(blocks.len() == 4, "Rig laser chain expects 4 blocks");
@@ -440,7 +460,7 @@ pub(crate) fn laser_point_to_plane_residual<T: RealField>(
     let (pose, n_idx, d_idx) = resolve_laser_chain_pose(chain, blocks);
     laser_point_to_plane_core(
         &camera,
-        pose.as_view(),
+        pose.view(),
         blocks[n_idx].as_view(),
         blocks[d_idx].as_view(),
         laser_pixel,
@@ -463,7 +483,7 @@ pub(crate) fn laser_line_distance_residual<T: RealField>(
     let (pose, n_idx, d_idx) = resolve_laser_chain_pose(chain, blocks);
     laser_line_dist_core(
         &camera,
-        pose.as_view(),
+        pose.view(),
         blocks[n_idx].as_view(),
         blocks[d_idx].as_view(),
         laser_pixel,
