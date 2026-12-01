@@ -5,8 +5,9 @@ is AGENTS.md §8, standard SemVer: a release that breaks the public API, a
 JSON schema or the meaning of a result is a major, an additive one a minor,
 a fix a patch. Breaking changes are batched into one major rather than
 spread across several; through the `1.0.0-rc.*` series there are none,
-save the one the maintainer took deliberately (the manifest's detection
-settings moved from `[target]` to `[detector]`, after 1.0.0-rc.1).
+save those the maintainer took deliberately, each merged with the
+`semver-break-accepted` label and listed under `### Breaking` in the
+CHANGELOG. 1.0.0 follows an rc that needed none.
 
 ## 1. Procedure
 

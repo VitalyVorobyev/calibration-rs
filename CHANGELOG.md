@@ -689,6 +689,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The second-order check of a covariance (the residual probe behind
+  `covariance_linearity`) evaluates on the rayon pool it is called from, so
+  it follows `RAYON_NUM_THREADS` and `ThreadPool::install` like the rest of a
+  solve. Results are unchanged.
 - The joint stage of the rig hand-eye laser calibration
   (`rig_handeye_laserline`) refines by default every camera parameter its
   warm start estimated: with `joint_optimize.fix` empty, each camera holds

@@ -1,6 +1,6 @@
 //! Planar intrinsics calibration with synthesized PNGs + image manifest.
 //!
-//! Source of truth for the diagnose-UI fixture (ADR 0014).
+//! Source of truth for the Calibration Studio fixture.
 //! All generation logic lives in [`synthetic_images`] so the regression
 //! test (`tests/planar_synthetic_with_images.rs`) can call the same
 //! function with a tempdir and assert on the output without spawning a
