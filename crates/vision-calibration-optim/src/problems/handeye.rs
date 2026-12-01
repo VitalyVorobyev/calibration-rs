@@ -43,7 +43,6 @@ use vision_calibration_core::{
 #[non_exhaustive]
 pub struct RobotPoseMeta {
     /// Gripper pose expressed in the robot base frame (T_B_G).
-    #[serde(alias = "robot_pose")]
     #[cfg_attr(
         feature = "schemars",
         schemars(with = "vision_calibration_core::Iso3Schema")
