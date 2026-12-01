@@ -425,7 +425,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configured reference camera. A seed is an initial value, never a prior,
   and carries no uncertainty. It has a JSON form and a published schema
   (`schemas/device_seed.json`); `DeviceSeedError` gains the variants of its
-  checks. Python: `vision_calibration.DeviceSeed` (`from_export`,
+  checks; a spec that fails validation is `DeviceSeedError::InvalidSpec`,
+  whose `InvalidDeviceSpec::reason()` is the `DeviceSpecError`. Python: `vision_calibration.DeviceSeed` (`from_export`,
   `from_spec`, `from_payload`, `nominal`, `select`). The existing
   device-spec functions return the same values as before.
 - Seeded dataset runs: `dataset_runner::calibrate_dataset_with_seed` runs a

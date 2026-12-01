@@ -765,22 +765,12 @@ developer guide: `apps/studio/DEVELOPING.md`.
 
 ## v1.0 release
 
-- [ ] API-SEED-UNWINDSAFE - `DeviceSeedError` (`pipeline/src/device_seed`)
-  is no longer `UnwindSafe` / `RefUnwindSafe`, as it was in `v1.0.0-rc.1`.
-  That is an auto-trait break that `cargo semver-checks` reports. It came
-  in with the `InvalidSpec(DeviceSpecError)` variant, because
-  `DeviceSpecError::Io` holds a `std::io::Error`. Seeding validates a spec
-  that has already been read, so that variant never carries `Io`. Restore
-  the trait by giving `InvalidSpec` a validation-only payload, or accept the
-  break with the `semver-break-accepted` label and a CHANGELOG line. Decide
-  before rc.2.
 - [ ] D4-RELEASE - Release 1.0.0 after the `1.0.0-rc` series. `v1.0.0-rc.1`
   is out, every crate of the runbook's §2 included. The `semver-rc` CI job
   checks every PR against the commit it merges into, as a minor release.
   An accepted break carries the `semver-break-accepted` label: two are on
   main since rc.1, detection settings in `[detector]` and the `DatasetRun`
   builder. `v1.0.0-rc.2` is next, the first release with the Studio
-  installers, after API-SEED-UNWINDSAFE, INTAKE-SNIFFER-ROBUST and
-  APP-LAYOUT-TILES. 1.0.0 follows an rc that needed no break (runbook §1.1
+  installers, after INTAKE-SNIFFER-ROBUST and APP-LAYOUT-TILES. 1.0.0 follows an rc that needed no break (runbook §1.1
   for the snippets and classifier). Done when: `v1.0.0` is tagged and on
   crates.io and PyPI.

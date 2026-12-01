@@ -63,6 +63,52 @@ pub use vision_calibration_dataset::{
     ScheimpflugMountSpec,
 };
 
+/// A [`DeviceSpec`] that failed [`DeviceSpec::validate`], as
+/// [`DeviceSeedError::InvalidSpec`] carries it.
+///
+/// Seeding validates a spec that is already in memory, so
+/// [`reason`](Self::reason) is always one of the validation variants of
+/// [`DeviceSpecError`], never its `Io` or `Json`.
+#[derive(Debug)]
+pub struct InvalidDeviceSpec(
+    // `DeviceSpecError::Io` holds a `std::io::Error`, which is not
+    // `UnwindSafe`; a validation failure never is that variant, and an error
+    // value has no invariant a panic could break.
+    std::panic::AssertUnwindSafe<DeviceSpecError>,
+);
+
+impl InvalidDeviceSpec {
+    /// What the validation found.
+    pub fn reason(&self) -> &DeviceSpecError {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for InvalidDeviceSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.0.fmt(f)
+    }
+}
+
+impl std::error::Error for InvalidDeviceSpec {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0.0)
+    }
+}
+
+impl From<DeviceSpecError> for DeviceSeedError {
+    fn from(err: DeviceSpecError) -> Self {
+        Self::InvalidSpec(InvalidDeviceSpec(std::panic::AssertUnwindSafe(err)))
+    }
+}
+
+// `DeviceSeedError` was `UnwindSafe` and `RefUnwindSafe` in 1.0.0-rc.1; losing
+// either is a break for a caller that carries it across `catch_unwind`.
+const _: fn() = || {
+    fn unwind_safe<T: std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    unwind_safe::<DeviceSeedError>();
+};
+
 /// Failures when deriving seeds from a [`DeviceSpec`] or a [`DeviceSeed`].
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -112,7 +158,7 @@ pub enum DeviceSeedError {
     /// The device spec itself failed validation (e.g. non-positive focal
     /// length or pixel pitch, or non-finite values).
     #[error(transparent)]
-    InvalidSpec(#[from] DeviceSpecError),
+    InvalidSpec(InvalidDeviceSpec),
 
     /// A view's per-camera pose list did not match `camera_ids`.
     #[error("view {view} has {got} camera pose entries, expected {expected}")]

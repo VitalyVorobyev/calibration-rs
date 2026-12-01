@@ -248,6 +248,7 @@ pub mod device_seed {
         DeviceSpec,
         DeviceSpecError,
         HandeyeMountSpec,
+        InvalidDeviceSpec,
         LaserPlaneSpec,
         NominalPoseSpec,
         RigLayoutSpec,
