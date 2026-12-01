@@ -111,7 +111,7 @@ corners:
 | rig hand-eye | `intrinsics_optimize`, `rig`, `handeye_optimize` | `None` |
 | laserline device | `optimize` (`reprojection_loss` and `laser_loss`) | Huber, scale 1.0, on both |
 | rig laserline device | `optimize` (`laser_loss`; the per-camera stages come from the upstream calibration) | Huber, scale 1.0 |
-| rig hand-eye laserline | `joint_optimize` (`reprojection_loss` and `laser_loss`), plus the hand-eye and laserline-init groups it embeds | `None` in `joint_optimize`; each embedded group keeps its own default (Huber 1.0 on `laserline_init.optimize.laser_loss`) |
+| rig hand-eye laserline | `joint_optimize` (`reprojection_loss` and `laser_loss`), plus the hand-eye and laserline-init groups it embeds | `None` in `joint_optimize`; each embedded group keeps its own default (Huber 1.0 on `laserline.optimize.laser_loss`) |
 
 The laserline device's initial camera-only tilt solve (the cold start of a
 Scheimpflug sensor) is plain least squares.

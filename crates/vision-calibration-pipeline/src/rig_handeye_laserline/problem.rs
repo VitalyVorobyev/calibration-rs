@@ -80,7 +80,7 @@ impl RigHandeyeLaserlineInput {
 ///
 /// The calibration runs two warm-start problems and then its own joint
 /// solve. Each warm start is configured by its problem's whole config —
-/// `handeye` a rig hand-eye calibration, `laserline_init` a rig laserline
+/// `handeye` a rig hand-eye calibration, `laserline` a rig laserline
 /// calibration of the planes against that frozen geometry — and every one
 /// of their fields applies to that stage. The joint bundle adjustment is
 /// configured by `joint_optimize` and `solver`, the same shape as a
@@ -94,8 +94,9 @@ pub struct RigHandeyeLaserlineConfig {
     /// hand-eye transform and target reference pose. Its `rig`
     /// reference camera also fixes the rig gauge of the joint solve.
     pub handeye: RigHandeyeConfig,
-    /// The warm-start laser-plane fit against the frozen hand-eye geometry.
-    pub laserline_init: RigLaserlineDeviceConfig,
+    /// The warm-start laser-plane stage against the frozen hand-eye
+    /// geometry: its `optimize` and `solver` settings.
+    pub laserline: RigLaserlineDeviceConfig,
     /// The joint bundle-adjustment stage.
     pub joint_optimize: JointOptimizeConfig,
     /// Solver engine settings of the joint stage. `max_iters` defaults to
@@ -107,7 +108,7 @@ impl Default for RigHandeyeLaserlineConfig {
     fn default() -> Self {
         Self {
             handeye: RigHandeyeConfig::default(),
-            laserline_init: RigLaserlineDeviceConfig {
+            laserline: RigLaserlineDeviceConfig {
                 optimize: PlaneOptimizeConfig {
                     laser_residual_type: LaserlineResidualType::PointToPlane,
                     ..PlaneOptimizeConfig::default()
@@ -144,7 +145,15 @@ pub struct JointOptimizeConfig {
     pub laser_loss: RobustLoss,
     /// Weight of the reprojection residuals.
     pub reprojection_weight: f64,
-    /// Weight of the laser residuals.
+    /// Weight of the laser residuals: each is scaled by
+    /// `sqrt(laser_weight)`, so the weight multiplies its squared term in
+    /// the cost. The residual is in metres for point-to-plane and in pixels
+    /// for the line distance. Use a positive, finite value. Default
+    /// `1.0e4`, sized for the point-to-plane residual (the default type):
+    /// it scales a plane distance by 100, so a tenth of a millimetre weighs
+    /// as a hundredth of a pixel of reprojection. With the line distance,
+    /// already in pixels, a weight near 1 puts the two residuals on the same
+    /// scale.
     pub laser_weight: f64,
     /// Camera parameters held fixed in the joint stage, one entry per camera
     /// in camera order, each named per slot in that camera's model
@@ -265,7 +274,7 @@ impl ProblemType for RigHandeyeLaserlineProblem {
     }
 
     fn schema_version() -> u32 {
-        3
+        4
     }
 
     fn validate_input(input: &Self::Input) -> Result<(), Error> {
@@ -315,7 +324,7 @@ impl ProblemType for RigHandeyeLaserlineProblem {
 
     fn validate_config(config: &Self::Config) -> Result<(), Error> {
         RigHandeyeProblem::validate_config(&config.handeye)?;
-        RigLaserlineDeviceProblem::validate_config(&config.laserline_init)?;
+        RigLaserlineDeviceProblem::validate_config(&config.laserline)?;
         config.solver.validate()?;
         crate::common::config::validate_robust_loss(
             config.joint_optimize.reprojection_loss,
@@ -339,9 +348,9 @@ impl ProblemType for RigHandeyeLaserlineProblem {
             .collect();
         for (i, &model) in models.iter().enumerate() {
             check_laser_residual(
-                config.laserline_init.optimize.laser_residual_type,
+                config.laserline.optimize.laser_residual_type,
                 model,
-                &format!("laserline_init.optimize.laser_residual_type (camera {i})"),
+                &format!("laserline.optimize.laser_residual_type (camera {i})"),
             )?;
             check_laser_residual(
                 config.joint_optimize.laser_residual_type,

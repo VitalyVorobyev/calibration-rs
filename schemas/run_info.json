@@ -1407,7 +1407,7 @@
           "type": "boolean"
         },
         "iterations": {
-          "description": "Number of iterations for iterative intrinsics estimation.",
+          "description": "Rounds of the linear intrinsics bootstrap: each fits the distortion\nwith the current intrinsics matrix, undistorts the corners and\nre-estimates the matrix from them. Valid range: 1 or more (0 is a\nconfiguration error). Default 2: one distortion fit and one\nre-estimate of the matrix remove most of the bias distortion puts\nin Zhang's method; more rounds change the start little, and the\nnon-linear solves refine it anyway.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1492,7 +1492,7 @@
           "description": "Which laser residual drives the joint solve."
         },
         "laser_weight": {
-          "description": "Weight of the laser residuals.",
+          "description": "Weight of the laser residuals: each is scaled by\n`sqrt(laser_weight)`, so the weight multiplies its squared term in\nthe cost. The residual is in metres for point-to-plane and in pixels\nfor the line distance. Use a positive, finite value. Default\n`1.0e4`, sized for the point-to-plane residual (the default type):\nit scales a plane distance by 100, so a tenth of a millimetre weighs\nas a hundredth of a pixel of reprojection. With the line distance,\nalready in pixels, a weight near 1 puts the two residuals on the same\nscale.",
           "format": "double",
           "type": "number"
         },
@@ -2188,7 +2188,7 @@
     },
     "RigHandeyeLaserlineConfig": {
       "additionalProperties": false,
-      "description": "Configuration for joint rig hand-eye laserline calibration.\n\nThe calibration runs two warm-start problems and then its own joint\nsolve. Each warm start is configured by its problem's whole config —\n`handeye` a rig hand-eye calibration, `laserline_init` a rig laserline\ncalibration of the planes against that frozen geometry — and every one\nof their fields applies to that stage. The joint bundle adjustment is\nconfigured by `joint_optimize` and `solver`, the same shape as a\nsingle-camera laserline device's `optimize` and `solver`.",
+      "description": "Configuration for joint rig hand-eye laserline calibration.\n\nThe calibration runs two warm-start problems and then its own joint\nsolve. Each warm start is configured by its problem's whole config —\n`handeye` a rig hand-eye calibration, `laserline` a rig laserline\ncalibration of the planes against that frozen geometry — and every one\nof their fields applies to that stage. The joint bundle adjustment is\nconfigured by `joint_optimize` and `solver`, the same shape as a\nsingle-camera laserline device's `optimize` and `solver`.",
       "properties": {
         "handeye": {
           "$ref": "#/$defs/RigHandeyeConfig",
@@ -2198,9 +2198,9 @@
           "$ref": "#/$defs/JointOptimizeConfig",
           "description": "The joint bundle-adjustment stage."
         },
-        "laserline_init": {
+        "laserline": {
           "$ref": "#/$defs/RigLaserlineDeviceConfig",
-          "description": "The warm-start laser-plane fit against the frozen hand-eye geometry."
+          "description": "The warm-start laser-plane stage against the frozen hand-eye\ngeometry: its `optimize` and `solver` settings."
         },
         "solver": {
           "$ref": "#/$defs/SolverConfig",
@@ -2209,7 +2209,7 @@
       },
       "required": [
         "handeye",
-        "laserline_init",
+        "laserline",
         "joint_optimize",
         "solver"
       ],
@@ -2870,12 +2870,12 @@
       "description": "Scheimpflug tilt parameters (OpenCV-compatible).",
       "properties": {
         "tilt_x": {
-          "description": "Tilt around X axis in radians (alias: tau_x).",
+          "description": "Tilt around X axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_x`, is accepted on input.",
           "format": "double",
           "type": "number"
         },
         "tilt_y": {
-          "description": "Tilt around Y axis in radians (alias: tau_y).",
+          "description": "Tilt around Y axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_y`, is accepted on input.",
           "format": "double",
           "type": "number"
         }
@@ -3138,12 +3138,12 @@
           "description": "Scheimpflug/tilted sensor model.",
           "properties": {
             "tilt_x": {
-              "description": "Tilt around X axis in radians (alias: tau_x).",
+              "description": "Tilt around X axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_x`, is accepted on input.",
               "format": "double",
               "type": "number"
             },
             "tilt_y": {
-              "description": "Tilt around Y axis in radians (alias: tau_y).",
+              "description": "Tilt around Y axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_y`, is accepted on input.",
               "format": "double",
               "type": "number"
             },
@@ -3251,7 +3251,7 @@
           "description": "Engine that linearizes the problem for the Levenberg–Marquardt loop.\nBoth reach the same minimizer; see [`SolverBackend`]."
         },
         "max_iters": {
-          "description": "Maximum iterations for the non-linear optimizer.",
+          "description": "Iteration cap of the Levenberg–Marquardt solve. Valid range: 1 or\nmore (0 is a configuration error). The solver stops at convergence,\nso the cap only bounds a solve that does not converge; each problem\nsizes its default to its stage's cost (50 for most solves, 120 for\nplanar intrinsics, 30 for the warm-started joint laser stage, 200\nfor the rig-laserline plane stage — see the type's documentation).",
           "format": "uint",
           "minimum": 0,
           "type": "integer"

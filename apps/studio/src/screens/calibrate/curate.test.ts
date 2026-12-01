@@ -92,7 +92,7 @@ describe("the curated groups", () => {
       expect.arrayContaining([
         "handeye.rig.reprojection_loss",
         "joint_optimize.laser_loss",
-        "laserline_init.optimize.laser_loss",
+        "laserline.optimize.laser_loss",
       ]),
     );
   });

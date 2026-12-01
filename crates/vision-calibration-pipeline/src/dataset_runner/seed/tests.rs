@@ -523,7 +523,7 @@ fn scene(kind: ProblemKind, backend: SolverBackend) -> Scene {
             let mut config = RigHandeyeLaserlineConfig::default();
             config.handeye.camera.model = model;
             config.handeye.solver.backend = backend;
-            config.laserline_init.solver.backend = backend;
+            config.laserline.solver.backend = backend;
             config.solver.backend = backend;
             Scene {
                 config: CalibrationConfig::RigHandeyeLaserline(config),

@@ -73,7 +73,7 @@
       "trans_sigma": 0.001
     }
   },
-  "laserline_init": {
+  "laserline": {
     "optimize": {
       "laser_loss": {
         "kind": "huber",

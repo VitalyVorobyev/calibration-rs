@@ -423,12 +423,12 @@
       "description": "Scheimpflug tilt parameters (OpenCV-compatible).",
       "properties": {
         "tilt_x": {
-          "description": "Tilt around X axis in radians (alias: tau_x).",
+          "description": "Tilt around X axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_x`, is accepted on input.",
           "format": "double",
           "type": "number"
         },
         "tilt_y": {
-          "description": "Tilt around Y axis in radians (alias: tau_y).",
+          "description": "Tilt around Y axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_y`, is accepted on input.",
           "format": "double",
           "type": "number"
         }
@@ -632,12 +632,12 @@
           "description": "Scheimpflug/tilted sensor model.",
           "properties": {
             "tilt_x": {
-              "description": "Tilt around X axis in radians (alias: tau_x).",
+              "description": "Tilt around X axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_x`, is accepted on input.",
               "format": "double",
               "type": "number"
             },
             "tilt_y": {
-              "description": "Tilt around Y axis in radians (alias: tau_y).",
+              "description": "Tilt around Y axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_y`, is accepted on input.",
               "format": "double",
               "type": "number"
             },

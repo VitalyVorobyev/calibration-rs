@@ -74,7 +74,7 @@
         "trans_sigma": 0.001
       }
     },
-    "laserline_init": {
+    "laserline": {
       "optimize": {
         "laser_loss": {
           "kind": "huber",
@@ -888,7 +888,7 @@
         }
       },
       "notes": null,
-      "timestamp": 1796116471
+      "timestamp": 1796120609
     }
   ],
   "input": {
@@ -1456,15 +1456,15 @@
       "notes": "mean_reproj=0.134px, final_cost=1.026e1",
       "operation": "joint_optimize",
       "success": true,
-      "timestamp": 1796116471
+      "timestamp": 1796120609
     }
   ],
   "metadata": {
-    "created_at": 1796116470,
+    "created_at": 1796120608,
     "description": null,
-    "last_modified": 1796116471,
+    "last_modified": 1796120609,
     "problem_type": "rig_handeye_laserline_v1",
-    "schema_version": 3
+    "schema_version": 4
   },
   "output": {
     "laser_planes_rig": [

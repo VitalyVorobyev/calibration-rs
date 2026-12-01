@@ -56,6 +56,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `fix_target_ref` is refused until the key is renamed. Python: the joint
   rig laser `JointOptimizeConfig.fix_target_ref` is `fix_target_pose`.
 
+- **A robot pose is read only as `base_se3_gripper`.** The old key
+  `robot_pose` of a hand-eye view's robot metadata is no longer accepted
+  on input:
+
+  ```json
+  // Before
+  { "robot_pose": { "rotation": [0, 0, 0, 1], "translation": [0, 0, 0] } }
+  // After
+  { "base_se3_gripper": { "rotation": [0, 0, 0, 1], "translation": [0, 0, 0] } }
+  ```
+
+  The Scheimpflug tilt keeps accepting OpenCV's spelling `tau_x` / `tau_y`
+  for `tilt_x` / `tilt_y` on input.
+
+- **The joint rig laser config names its laser stage `laserline`.** The
+  group holds the laser-plane stage's `optimize` and `solver` settings,
+  not an initialization, beside its sibling `handeye`:
+
+  | Before | After |
+  |---|---|
+  | config key `laserline_init` | `laserline` |
+  | `RigHandeyeLaserlineConfig.laserline_init` (Rust and Python) | `RigHandeyeLaserlineConfig.laserline` |
+
+  ```json
+  // Before
+  { "handeye": { … }, "laserline_init": { "optimize": { … }, "solver": { … } }, … }
+  // After
+  { "handeye": { … }, "laserline": { "optimize": { … }, "solver": { … } }, … }
+  ```
+
+  A config or run record that sets `laserline_init` is refused until the
+  key is renamed. The joint rig laser session file's version moves to 4,
+  so a saved session of an earlier version is refused on load; rerun it.
+
+- **The closed-form rig initializer states camera extrinsics as
+  `cam_se3_rig`.** `init::estimate_extrinsics_from_cam_target_poses`
+  returns each camera's extrinsics in the direction every other result,
+  export and seed uses:
+
+  | Before | After |
+  |---|---|
+  | `ExtrinsicPoses.rig_se3_cam` (camera → rig) | `ExtrinsicPoses.cam_se3_rig` (rig → camera, the inverse) |
+
+  ```rust
+  // Before
+  let cam_se3_rig: Vec<Iso3> = poses.rig_se3_cam.iter().map(|t| t.inverse()).collect();
+  // After
+  let cam_se3_rig = &poses.cam_se3_rig;
+  ```
+
+  `ExtrinsicPoses.rig_se3_target` is unchanged.
+
 - **Detection settings moved from the manifest's `[target]` to its
   `[detector]`.** `[target]` describes the board only; how it is detected
   is `[detector]`:

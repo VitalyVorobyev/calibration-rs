@@ -2694,7 +2694,14 @@ class IntrinsicsInitConfig(TypedDict):
     """
 
     iterations: int
-    """Number of iterations for iterative intrinsics estimation."""
+    """Rounds of the linear intrinsics bootstrap: each fits the distortion
+    with the current intrinsics matrix, undistorts the corners and
+    re-estimates the matrix from them. Valid range: 1 or more (0 is a
+    configuration error). Default 2: one distortion fit and one
+    re-estimate of the matrix remove most of the bias distortion puts
+    in Zhang's method; more rounds change the start little, and the
+    non-linear solves refine it anyway.
+    """
 
 
 class IntrinsicsOptimizeConfig(TypedDict):
@@ -2757,7 +2764,16 @@ class _JointOptimizeConfigRequired(TypedDict):
     """Which laser residual drives the joint solve."""
 
     laser_weight: float
-    """Weight of the laser residuals."""
+    """Weight of the laser residuals: each is scaled by
+    `sqrt(laser_weight)`, so the weight multiplies its squared term in
+    the cost. The residual is in metres for point-to-plane and in pixels
+    for the line distance. Use a positive, finite value. Default
+    `1.0e4`, sized for the point-to-plane residual (the default type):
+    it scales a plane distance by 100, so a tenth of a millimetre weighs
+    as a hundredth of a pixel of reprojection. With the line distance,
+    already in pixels, a weight near 1 puts the two residuals on the same
+    scale.
+    """
 
     reprojection_loss: RobustLoss
     """Robust loss on the target-corner reprojection residuals; its scale is
@@ -5036,7 +5052,7 @@ class RigHandeyeLaserlineConfig(TypedDict):
 
     The calibration runs two warm-start problems and then its own joint
     solve. Each warm start is configured by its problem's whole config —
-    `handeye` a rig hand-eye calibration, `laserline_init` a rig laserline
+    `handeye` a rig hand-eye calibration, `laserline` a rig laserline
     calibration of the planes against that frozen geometry — and every one
     of their fields applies to that stage. The joint bundle adjustment is
     configured by `joint_optimize` and `solver`, the same shape as a
@@ -5052,8 +5068,10 @@ class RigHandeyeLaserlineConfig(TypedDict):
     joint_optimize: JointOptimizeConfig
     """The joint bundle-adjustment stage."""
 
-    laserline_init: RigLaserlineDeviceConfig
-    """The warm-start laser-plane fit against the frozen hand-eye geometry."""
+    laserline: RigLaserlineDeviceConfig
+    """The warm-start laser-plane stage against the frozen hand-eye
+    geometry: its `optimize` and `solver` settings.
+    """
 
     solver: SolverConfig
     """Solver engine settings of the joint stage. `max_iters` defaults to
@@ -6236,10 +6254,14 @@ class ScheimpflugParams(TypedDict):
     """Scheimpflug tilt parameters (OpenCV-compatible)."""
 
     tilt_x: float
-    """Tilt around X axis in radians (alias: tau_x)."""
+    """Tilt around X axis in radians. OpenCV's spelling of the tilt
+    parameters, `tau_x`, is accepted on input.
+    """
 
     tilt_y: float
-    """Tilt around Y axis in radians (alias: tau_y)."""
+    """Tilt around Y axis in radians. OpenCV's spelling of the tilt
+    parameters, `tau_y`, is accepted on input.
+    """
 
 
 class SecondOrderError(TypedDict):
@@ -6508,10 +6530,14 @@ class SensorParams_Scheimpflug(TypedDict):
     """Scheimpflug/tilted sensor model."""
 
     tilt_x: float
-    """Tilt around X axis in radians (alias: tau_x)."""
+    """Tilt around X axis in radians. OpenCV's spelling of the tilt
+    parameters, `tau_x`, is accepted on input.
+    """
 
     tilt_y: float
-    """Tilt around Y axis in radians (alias: tau_y)."""
+    """Tilt around Y axis in radians. OpenCV's spelling of the tilt
+    parameters, `tau_y`, is accepted on input.
+    """
 
     type: Literal["scheimpflug"]
 
@@ -6799,7 +6825,13 @@ class _SolverConfigRequired(TypedDict):
     """The keys of `SolverConfig` that every payload has."""
 
     max_iters: int
-    """Maximum iterations for the non-linear optimizer."""
+    """Iteration cap of the Levenberg–Marquardt solve. Valid range: 1 or
+    more (0 is a configuration error). The solver stops at convergence,
+    so the cap only bounds a solve that does not converge; each problem
+    sizes its default to its stage's cost (50 for most solves, 120 for
+    planar intrinsics, 30 for the warm-started joint laser stage, 200
+    for the rig-laserline plane stage — see the type's documentation).
+    """
 
     verbosity: int
     """Verbosity level (0 = silent, 1 = summary, 2+ = detailed)."""

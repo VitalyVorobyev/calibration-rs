@@ -39,7 +39,7 @@ use super::problem::{
 ///   `handeye_init.handeye_mode` with its hand-eye transform and target
 ///   reference pose.
 /// - `laser_planes_cam` — one laser plane per camera, each in its camera's frame
-///   (a design value, say). The `laserline_init` stage refines these
+///   (a design value, say). The `laserline` stage refines these
 ///   instead of fitting its starting planes linearly.
 ///
 /// A field left `None` runs its stage as [`run_calibration`] does.
@@ -49,7 +49,7 @@ pub struct JointManualInit {
     /// Rig hand-eye result to start from instead of running the `handeye`
     /// stage.
     pub rig_handeye: Option<RigHandeyeExport>,
-    /// Per-camera laser planes (camera frame) the `laserline_init` stage
+    /// Per-camera laser planes (camera frame) the `laserline` stage
     /// starts from.
     pub laser_planes_cam: Option<Vec<LaserPlane>>,
 }
@@ -149,7 +149,7 @@ pub(crate) fn run_seeded(
         dataset: laserline_dataset.clone(),
         upstream,
     })?;
-    laser_session.set_config(config.laserline_init.clone())?;
+    laser_session.set_config(config.laserline.clone())?;
     laser_session.set_control(session.control().clone());
     let plane_seed = PlaneManualInit {
         laser_planes_cam: manual.laser_planes_cam,
