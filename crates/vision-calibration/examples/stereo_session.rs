@@ -114,13 +114,8 @@ fn main() -> Result<()> {
         println!("    Distortion: {:?}", cam.distortion);
     }
     let output = session.require_output()?;
-    let cam_se3_rig: Vec<Iso3> = output
-        .params
-        .rig_se3_cam
-        .iter()
-        .map(|t| t.inverse())
-        .collect();
-    print_baseline("Rig baseline (after BA)", &cam_se3_rig);
+    let cam_se3_rig = &output.params.cam_se3_rig;
+    print_baseline("Rig baseline (after BA)", cam_se3_rig);
     println!();
 
     // The same calibration through the one-call wrapper

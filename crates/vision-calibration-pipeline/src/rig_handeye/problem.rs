@@ -23,8 +23,8 @@ use crate::common::{
 };
 use crate::rig_family::{
     HandeyePoses, HandeyeStages, RigIntrinsicsManualInit, RigStages, RigStagesState,
-    check_camera_models, handeye_solve_opts, inverse_poses, rig_ba_fix, rig_target_residuals,
-    validate_rig_input, validate_rig_input_config,
+    check_camera_models, handeye_solve_opts, rig_ba_fix, rig_target_residuals, validate_rig_input,
+    validate_rig_input_config,
 };
 use crate::session::{ProblemState, ProblemType};
 
@@ -398,11 +398,10 @@ impl HandeyeStages for RigHandeyeProblem {
         check_camera_models(&cameras, |i| config.camera_for(i).model)?;
         Ok(cameras)
     }
-    fn rig_se3_cam(state: &RigHandeyeState) -> Result<Vec<Iso3>, Error> {
+    fn cam_se3_rig(state: &RigHandeyeState) -> Result<Vec<Iso3>, Error> {
         state
             .rig_ba_cam_se3_rig
-            .as_deref()
-            .map(inverse_poses)
+            .clone()
             .ok_or_else(|| Error::not_available("cam_se3_rig from rig BA"))
     }
     fn handeye_dataset(
@@ -463,7 +462,7 @@ impl ProblemType for RigHandeyeProblem {
     }
 
     fn schema_version() -> u32 {
-        3
+        4
     }
 
     fn validate_input(input: &Self::Input) -> Result<(), Error> {
@@ -502,17 +501,8 @@ impl ProblemType for RigHandeyeProblem {
         _config: &Self::Config,
     ) -> Result<Self::Export, Error> {
         let params = &output.params;
-        let cam_se3_rig = inverse_poses(&params.rig_se3_cam);
-
-        let target_pose = params
-            .target_poses
-            .first()
-            .copied()
-            .ok_or_else(|| Error::invalid_input("no target pose in output"))?;
-
-        let mode = output.mode;
-        let handeye = params.handeye;
-        let solution = HandeyeSolution::new(mode, handeye, target_pose);
+        let cam_se3_rig = params.cam_se3_rig.clone();
+        let solution = params.handeye;
 
         // Per-feature residuals: derive rig_se3_target per view from the
         // handeye chain, then project through each camera's model.
@@ -522,9 +512,9 @@ impl ProblemType for RigHandeyeProblem {
             .map(|v| v.meta.base_se3_gripper)
             .collect();
         let rig_se3_target = handeye_observer_se3_target(
-            mode,
-            &handeye,
-            &target_pose,
+            solution.mode(),
+            solution.handeye_pose(),
+            solution.target_pose(),
             &robot_poses,
             output
                 .robot_refinement
@@ -759,7 +749,7 @@ mod tests {
     #[test]
     fn problem_name_and_version() {
         assert_eq!(RigHandeyeProblem::name(), "rig_handeye_v2");
-        assert_eq!(RigHandeyeProblem::schema_version(), 3);
+        assert_eq!(RigHandeyeProblem::schema_version(), 4);
     }
 
     fn make_dummy_output() -> HandeyeEstimate {
@@ -774,12 +764,10 @@ mod tests {
         );
 
         HandeyeEstimate::new(
-            HandeyeMode::EyeInHand,
             HandeyeParams::new(
                 vec![vision_calibration_core::pinhole_camera_params(&camera)],
                 vec![Iso3::identity()],
-                Iso3::identity(),
-                vec![Iso3::identity()],
+                HandeyeSolution::new(HandeyeMode::EyeInHand, Iso3::identity(), Iso3::identity()),
             ),
             Default::default(),
             SolveReport::new(0.0, 0),
@@ -824,7 +812,8 @@ mod tests {
     #[test]
     fn export_eye_to_hand_is_explicit() {
         let mut output = make_dummy_output();
-        output.mode = HandeyeMode::EyeToHand;
+        output.params.handeye =
+            HandeyeSolution::new(HandeyeMode::EyeToHand, Iso3::identity(), Iso3::identity());
         let config = RigHandeyeConfig {
             handeye_init: HandeyeInitConfig {
                 handeye_mode: HandeyeMode::EyeToHand,

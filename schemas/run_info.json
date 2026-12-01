@@ -1479,8 +1479,8 @@
           "description": "Fix the hand-eye transform during the joint stage.",
           "type": "boolean"
         },
-        "fix_target_ref": {
-          "description": "Fix the target reference pose during the joint stage.",
+        "fix_target_pose": {
+          "description": "Fix the static target's pose (the hand-eye solution's target pose:\n`base_se3_target` eye-in-hand, `gripper_se3_target` eye-to-hand)\nduring the joint stage.",
           "type": "boolean"
         },
         "laser_loss": {
@@ -1517,7 +1517,7 @@
         "reprojection_weight",
         "laser_weight",
         "fix_handeye",
-        "fix_target_ref",
+        "fix_target_pose",
         "robot_poses"
       ],
       "type": "object"

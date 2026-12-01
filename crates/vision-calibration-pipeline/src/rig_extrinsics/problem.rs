@@ -14,8 +14,7 @@ use crate::common::config::{
 };
 use crate::common::{ExportDiagnostics, ProblemKind, VersionedExport, read_schema_version};
 use crate::rig_family::{
-    RigStages, RigStagesState, inverse_poses, rig_target_residuals, validate_rig_input,
-    validate_rig_input_config,
+    RigStages, RigStagesState, rig_target_residuals, validate_rig_input, validate_rig_input_config,
 };
 use crate::session::{ProblemState, ProblemType};
 
@@ -252,7 +251,7 @@ impl ProblemType for RigExtrinsicsProblem {
     }
 
     fn schema_version() -> u32 {
-        2
+        3
     }
 
     fn validate_input(input: &Self::Input) -> Result<(), Error> {
@@ -283,7 +282,7 @@ impl ProblemType for RigExtrinsicsProblem {
         _config: &Self::Config,
     ) -> Result<Self::Export, Error> {
         let params = &output.params;
-        let cam_se3_rig = inverse_poses(&params.rig_se3_cam);
+        let cam_se3_rig = params.cam_se3_rig.clone();
         let rig_se3_target = params.rig_se3_target.clone();
         let per_feature_residuals =
             rig_target_residuals(&params.cameras, input, &cam_se3_rig, &rig_se3_target)?;
@@ -438,7 +437,7 @@ mod tests {
     #[test]
     fn problem_name_and_version() {
         assert_eq!(RigExtrinsicsProblem::name(), "rig_extrinsics_v2");
-        assert_eq!(RigExtrinsicsProblem::schema_version(), 2);
+        assert_eq!(RigExtrinsicsProblem::schema_version(), 3);
     }
 
     #[test]
@@ -465,8 +464,8 @@ mod tests {
         };
         let cam0 = make_camera();
         let cam1 = make_camera();
-        // T_R_C convention: rig_se3_cam (line 30 of rig_extrinsics.rs).
-        let rig_se3_cam = vec![
+        // Camera 1 sits 0.2 m along the rig's -x axis.
+        let rig_se3_cam = [
             Iso3::identity(),
             Iso3::from_parts(
                 nalgebra::Translation3::new(-0.2, 0.0, 0.0),
@@ -519,7 +518,7 @@ mod tests {
         let output = RigExtrinsicsEstimate::new(
             RigExtrinsicsParams::new(
                 vec![pinhole_camera_params(&cam0), pinhole_camera_params(&cam1)],
-                rig_se3_cam,
+                cam_se3_rig,
                 rig_se3_target,
             ),
             Default::default(),
@@ -577,7 +576,7 @@ mod tests {
         );
         // One pose, one view, two cameras with the same model — produces
         // 8 records.
-        let rig_se3_cam = vec![Iso3::identity(), Iso3::identity()];
+        let cam_se3_rig = vec![Iso3::identity(), Iso3::identity()];
         let rig_se3_target = vec![Iso3::from_parts(
             nalgebra::Translation3::new(0.0, 0.0, 1.0),
             nalgebra::UnitQuaternion::identity(),
@@ -608,7 +607,7 @@ mod tests {
         let output = RigExtrinsicsEstimate::new(
             RigExtrinsicsParams::new(
                 vec![pinhole_camera_params(&camera); 2],
-                rig_se3_cam,
+                cam_se3_rig,
                 rig_se3_target,
             ),
             Default::default(),
@@ -653,7 +652,7 @@ mod tests {
             },
             BrownConrady5::default(),
         );
-        let rig_se3_cam = vec![Iso3::identity(), Iso3::identity()];
+        let cam_se3_rig = vec![Iso3::identity(), Iso3::identity()];
         let rig_se3_target = vec![Iso3::from_parts(
             nalgebra::Translation3::new(0.0, 0.0, 1.0),
             nalgebra::UnitQuaternion::identity(),
@@ -683,7 +682,7 @@ mod tests {
         let output = RigExtrinsicsEstimate::new(
             RigExtrinsicsParams::new(
                 vec![pinhole_camera_params(&camera); 2],
-                rig_se3_cam,
+                cam_se3_rig,
                 rig_se3_target,
             ),
             Default::default(),

@@ -55,7 +55,7 @@
   "joint_optimize": {
     "fix": [],
     "fix_handeye": false,
-    "fix_target_ref": false,
+    "fix_target_pose": false,
     "laser_loss": {
       "kind": "none"
     },

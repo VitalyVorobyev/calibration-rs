@@ -159,7 +159,7 @@ fn stereo_scheimpflug_rig_extrinsics_converges() {
 
     let initial = RigExtrinsicsParams::new(
         cameras_init,
-        vec![cam0_to_rig_gt, cam1_to_rig_init],
+        vec![cam0_to_rig_gt.inverse(), cam1_to_rig_init.inverse()],
         rig_se3_target_init,
     );
 
@@ -208,7 +208,7 @@ fn stereo_scheimpflug_rig_extrinsics_converges() {
     }
 
     // Camera 1 extrinsics recovery.
-    let cam1_final = &result.params.rig_se3_cam[1];
+    let cam1_final = &result.params.cam_se3_rig[1].inverse();
     let dt = (cam1_final.translation.vector - cam1_to_rig_gt.translation.vector).norm();
     let r_diff = cam1_final.rotation.to_rotation_matrix().transpose()
         * cam1_to_rig_gt.rotation.to_rotation_matrix();

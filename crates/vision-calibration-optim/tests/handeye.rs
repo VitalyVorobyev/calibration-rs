@@ -11,8 +11,8 @@ use vision_calibration_core::{
     Pt3, Real, RigView, RigViewObs, make_pinhole_camera, pinhole_camera_params,
 };
 use vision_calibration_optim::{
-    BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolveOptions,
-    RobotPoseMeta, optimize_handeye,
+    BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolution,
+    HandeyeSolveOptions, RobotPoseMeta, optimize_handeye,
 };
 
 use nalgebra::{Isometry3, Matrix3, Rotation3, Translation3, UnitQuaternion, Vector3};
@@ -149,8 +149,6 @@ fn eye_in_hand_calibration_converges() {
         Rotation3::from_euler_angles(0.098, -0.048, 0.148).into(),
     );
 
-    let target_poses_init = vec![Isometry3::identity()];
-
     let cameras_init: Vec<CameraParams> = intrinsics_init
         .iter()
         .zip(distortion_init.iter())
@@ -159,9 +157,8 @@ fn eye_in_hand_calibration_converges() {
 
     let initial = HandeyeParams::new(
         cameras_init,
-        vec![cam0_to_rig_init],
-        handeye_init,
-        target_poses_init,
+        vec![cam0_to_rig_init.inverse()],
+        HandeyeSolution::new(HandeyeMode::EyeInHand, handeye_init, Isometry3::identity()),
     );
 
     // Solve options - fix camera 0 extrinsics for gauge freedom
@@ -262,7 +259,7 @@ fn eye_in_hand_calibration_converges() {
     }
 
     // Verify hand-eye transform convergence
-    let handeye_final = &result.params.handeye;
+    let handeye_final = result.params.handeye.handeye_pose();
     let handeye_dt = (handeye_final.translation.vector - handeye_gt.translation.vector).norm();
     let handeye_r_final = handeye_final.rotation.to_rotation_matrix();
     let handeye_r_gt = handeye_gt.rotation.to_rotation_matrix();
@@ -478,12 +475,15 @@ fn eye_in_hand_robot_pose_refinement_improves_handeye() {
             intrinsics_gt,
             distortion_gt,
         ))],
-        vec![rig_se3_cam_gt],
-        Isometry3::from_parts(
-            Translation3::new(0.038, -0.021, 0.118),
-            Rotation3::from_euler_angles(0.052, -0.028, 0.075).into(),
+        vec![rig_se3_cam_gt.inverse()],
+        HandeyeSolution::new(
+            HandeyeMode::EyeInHand,
+            Isometry3::from_parts(
+                Translation3::new(0.038, -0.021, 0.118),
+                Rotation3::from_euler_angles(0.052, -0.028, 0.075).into(),
+            ),
+            target_pose_gt,
         ),
-        vec![target_pose_gt],
     );
 
     let base_opts = HandeyeSolveOptions {
@@ -505,16 +505,22 @@ fn eye_in_hand_robot_pose_refinement_improves_handeye() {
     )
     .unwrap();
 
-    let dt_no =
-        (result_no_refine.params.handeye.translation.vector - handeye_gt.translation.vector).norm();
-    let ang_no = rotation_angle(&result_no_refine.params.handeye, &handeye_gt);
+    let dt_no = (result_no_refine
+        .params
+        .handeye
+        .handeye_pose()
+        .translation
+        .vector
+        - handeye_gt.translation.vector)
+        .norm();
+    let ang_no = rotation_angle(result_no_refine.params.handeye.handeye_pose(), &handeye_gt);
     let reproj_no = mean_reproj_error_eye_in_hand(
         &views,
         intrinsics_gt,
         distortion_gt,
         &rig_se3_cam_gt,
-        &result_no_refine.params.handeye,
-        &result_no_refine.params.target_poses[0],
+        result_no_refine.params.handeye.handeye_pose(),
+        result_no_refine.params.handeye.target_pose(),
         None,
     );
 
@@ -542,16 +548,22 @@ fn eye_in_hand_robot_pose_refinement_improves_handeye() {
         deltas.extend(std::iter::repeat_n(Isometry3::identity(), num_views));
     }
 
-    let dt_ref =
-        (result_refine.params.handeye.translation.vector - handeye_gt.translation.vector).norm();
-    let ang_ref = rotation_angle(&result_refine.params.handeye, &handeye_gt);
+    let dt_ref = (result_refine
+        .params
+        .handeye
+        .handeye_pose()
+        .translation
+        .vector
+        - handeye_gt.translation.vector)
+        .norm();
+    let ang_ref = rotation_angle(result_refine.params.handeye.handeye_pose(), &handeye_gt);
     let reproj_ref = mean_reproj_error_eye_in_hand(
         &views,
         intrinsics_gt,
         distortion_gt,
         &rig_se3_cam_gt,
-        &result_refine.params.handeye,
-        &result_refine.params.target_poses[0],
+        result_refine.params.handeye.handeye_pose(),
+        result_refine.params.handeye.target_pose(),
         Some(&deltas),
     );
 

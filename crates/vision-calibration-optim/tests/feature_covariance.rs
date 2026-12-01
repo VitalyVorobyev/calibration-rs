@@ -382,7 +382,7 @@ fn rig_study(runs: u64) -> Study {
     let rig_se3_target = board_poses();
     let initial = RigExtrinsicsParams::new(
         cameras.iter().map(pinhole_camera_params).collect(),
-        rig_se3_cam.to_vec(),
+        rig_se3_cam.iter().map(Iso3::inverse).collect(),
         rig_se3_target.clone(),
     );
     let truth_cam1 = rig_se3_cam[1].inverse();
@@ -421,7 +421,7 @@ fn rig_study(runs: u64) -> Study {
             let c: usize = cam.strip_prefix("cam").unwrap().parse().unwrap();
             match rest.strip_prefix("cam_se3_rig.") {
                 Some(coordinate) => {
-                    pose_coordinate(&truth_cam1, &params.rig_se3_cam[1].inverse(), coordinate)
+                    pose_coordinate(&truth_cam1, &params.cam_se3_rig[1], coordinate)
                 }
                 None => camera_error(&cameras[c], &params.cameras[c], rest),
             }

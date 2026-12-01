@@ -3,9 +3,9 @@
 //! Default optimization state (fixed target):
 //! - per-camera camera parameters, each camera in its own model (any
 //!   distortion kind, an identity or Scheimpflug sensor)
-//! - per-camera extrinsics (camera-to-rig)
-//! - hand-eye transform (mode-dependent; see [`HandeyeParams::handeye`])
-//! - fixed target pose (mode-dependent; see [`HandeyeParams::target_poses`])
+//! - per-camera extrinsics (`cam_se3_rig`)
+//! - the hand-eye transform and the fixed target pose, each named by the
+//!   mode (see [`HandeyeSolution`])
 //! - optional per-view robot pose corrections delta_i in se(3), with zero-mean priors
 //!
 //! Transform chain (eye-in-hand):
@@ -16,10 +16,6 @@
 //! - reprojection errors for observed target points using the robot pose chain
 //! - optional priors on delta_i (anisotropic rotation/translation sigmas),
 //!   weighed against the reprojection residuals' estimated pixel noise
-//!
-//! Per-view target mode (`relax_target_poses`) relaxes the target pose per view,
-//! but that is discouraged for a physically fixed target because it weakens
-//! hand-eye observability.
 
 use crate::Error;
 use crate::backend::{BackendSolveOptions, SolveReport};
@@ -37,8 +33,8 @@ use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vision_calibration_core::{
-    CameraFix, CameraModelSpec, CameraParams, FixedParams, Iso3, Real, RigDataset, RigView,
-    Uncertainty,
+    CameraFix, CameraModelSpec, CameraParams, FixedParams, Handeye, Iso3, Real, RigDataset,
+    RigView, Uncertainty,
 };
 
 /// Per-view robot metadata required by hand-eye calibration.
@@ -90,46 +86,153 @@ impl HandeyeDataset {
     }
 }
 
-/// Initial / refined values for hand-eye calibration.
+/// A hand-eye calibration's solution: the hand-eye of its mode and the pose
+/// of the static target in the frame that mode fixes it in.
 ///
-/// - `rig_se3_cam`: the camera's pose in the rig frame (`T_R_C`)
-/// - `handeye`: the mode's hand-eye pose: `gripper_se3_rig` (eye-in-hand) or
-///   `rig_se3_base` (eye-to-hand)
-/// - `target_poses`: the mode's target pose(s): `base_se3_target`
-///   (eye-in-hand) or `gripper_se3_target` (eye-to-hand)
+/// Each mode holds exactly the two poses it estimates, so a value with the
+/// wrong pose for its mode cannot be written or read. The hand-eye
+/// estimates' parameters and the rig hand-eye exports carry it. In JSON it
+/// is internally tagged by `mode`:
+///
+/// ```json
+/// {"mode": "eye_in_hand", "gripper_se3_rig": {…}, "base_se3_target": {…}}
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum HandeyeSolution {
+    /// The rig rides on the gripper; the target stands in the base frame.
+    EyeInHand {
+        /// The rig's pose on the gripper (`gripper_se3_rig`, rig frame →
+        /// gripper frame).
+        #[cfg_attr(
+            feature = "schemars",
+            schemars(with = "vision_calibration_core::Iso3Schema")
+        )]
+        gripper_se3_rig: Iso3,
+        /// The target's pose in the robot's base frame (`base_se3_target`).
+        #[cfg_attr(
+            feature = "schemars",
+            schemars(with = "vision_calibration_core::Iso3Schema")
+        )]
+        base_se3_target: Iso3,
+    },
+    /// The rig stands in the base frame; the target rides on the gripper.
+    EyeToHand {
+        /// The base's pose in the rig (`rig_se3_base`, base frame → rig
+        /// frame).
+        #[cfg_attr(
+            feature = "schemars",
+            schemars(with = "vision_calibration_core::Iso3Schema")
+        )]
+        rig_se3_base: Iso3,
+        /// The target's pose on the gripper (`gripper_se3_target`).
+        #[cfg_attr(
+            feature = "schemars",
+            schemars(with = "vision_calibration_core::Iso3Schema")
+        )]
+        gripper_se3_target: Iso3,
+    },
+}
+
+impl HandeyeSolution {
+    /// The solution of `mode` from its hand-eye pose (`gripper_se3_rig`
+    /// eye-in-hand, `rig_se3_base` eye-to-hand) and its target pose
+    /// (`base_se3_target`, `gripper_se3_target`).
+    pub fn new(mode: HandeyeMode, handeye: Iso3, target: Iso3) -> Self {
+        match mode {
+            HandeyeMode::EyeInHand => Self::EyeInHand {
+                gripper_se3_rig: handeye,
+                base_se3_target: target,
+            },
+            HandeyeMode::EyeToHand => Self::EyeToHand {
+                rig_se3_base: handeye,
+                gripper_se3_target: target,
+            },
+        }
+    }
+
+    /// The mode the solution is in.
+    pub fn mode(&self) -> HandeyeMode {
+        match self {
+            Self::EyeInHand { .. } => HandeyeMode::EyeInHand,
+            Self::EyeToHand { .. } => HandeyeMode::EyeToHand,
+        }
+    }
+
+    /// The rig's hand-eye.
+    pub fn handeye(&self) -> Handeye {
+        match *self {
+            Self::EyeInHand {
+                gripper_se3_rig, ..
+            } => Handeye::EyeInHand { gripper_se3_rig },
+            Self::EyeToHand { rig_se3_base, .. } => Handeye::EyeToHand { rig_se3_base },
+        }
+    }
+
+    /// The target's pose of the mode: `base_se3_target` eye-in-hand,
+    /// `gripper_se3_target` eye-to-hand.
+    pub fn target_pose(&self) -> &Iso3 {
+        match self {
+            Self::EyeInHand {
+                base_se3_target, ..
+            } => base_se3_target,
+            Self::EyeToHand {
+                gripper_se3_target, ..
+            } => gripper_se3_target,
+        }
+    }
+
+    /// The hand-eye pose of the mode, borrowed: `gripper_se3_rig`
+    /// eye-in-hand, `rig_se3_base` eye-to-hand.
+    pub fn handeye_pose(&self) -> &Iso3 {
+        match self {
+            Self::EyeInHand {
+                gripper_se3_rig, ..
+            } => gripper_se3_rig,
+            Self::EyeToHand { rig_se3_base, .. } => rig_se3_base,
+        }
+    }
+
+    /// `Ok` when the solution is in the dataset's `mode`.
+    pub(crate) fn check_mode(&self, mode: HandeyeMode) -> Result<(), Error> {
+        if self.mode() == mode {
+            Ok(())
+        } else {
+            Err(Error::invalid_input(format!(
+                "the initial hand-eye is {:?}, the dataset's mode is {mode:?}",
+                self.mode()
+            )))
+        }
+    }
+}
+
+/// Initial / refined values for hand-eye calibration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct HandeyeParams {
     /// Per-camera camera parameters, each in its own model.
     pub cameras: Vec<CameraParams>,
-    /// Per-camera extrinsics (`rig_se3_cam`, `T_R_C`).
-    pub rig_se3_cam: Vec<Iso3>,
-    /// The hand-eye pose, named by the mode:
-    ///
-    /// - `EyeInHand`: `gripper_se3_rig` (`T_G_R`)
-    /// - `EyeToHand`: `rig_se3_base` (`T_R_B`)
-    pub handeye: Iso3,
-    /// The target pose(s), named by the mode:
-    ///
-    /// - Default (fixed target):
-    ///   - `EyeInHand`: the first pose is the initial `base_se3_target` (`T_B_T`)
-    ///   - `EyeToHand`: the first pose is the initial `gripper_se3_target` (`T_G_T`)
-    /// - Per-view target mode (`relax_target_poses = true`): one pose per view is required.
-    pub target_poses: Vec<Iso3>,
+    /// Each camera's extrinsics, `cam_se3_rig` (rig frame → camera frame).
+    /// A single-camera calibration is a rig of one camera whose frame is the
+    /// rig frame: `[identity]`.
+    pub cam_se3_rig: Vec<Iso3>,
+    /// The hand-eye and the static target's pose, named by the mode. For a
+    /// single camera the rig is the camera: `gripper_se3_rig` is
+    /// `gripper_se3_cam`, `rig_se3_base` is `cam_se3_base`.
+    pub handeye: HandeyeSolution,
 }
 impl HandeyeParams {
     /// A [`HandeyeParams`] with the given fields.
     pub fn new(
         cameras: Vec<CameraParams>,
-        rig_se3_cam: Vec<Iso3>,
-        handeye: Iso3,
-        target_poses: Vec<Iso3>,
+        cam_se3_rig: Vec<Iso3>,
+        handeye: HandeyeSolution,
     ) -> Self {
         Self {
             cameras,
-            rig_se3_cam,
+            cam_se3_rig,
             handeye,
-            target_poses,
         }
     }
 }
@@ -149,10 +252,6 @@ pub struct HandeyeSolveOptions {
     pub fix_extrinsics: Vec<bool>,
     /// Fix hand-eye transform (for testing with known hand-eye).
     pub fix_handeye: bool,
-    /// View indices to fix (per-view target mode only).
-    pub fix_target_poses: Vec<usize>,
-    /// Per-view target mode: relax per-view target poses instead of a fixed target.
-    pub relax_target_poses: bool,
     /// Refine robot poses with per-view se(3) corrections under zero-mean
     /// priors of [`Self::robot_rot_sigma`] and [`Self::robot_trans_sigma`].
     ///
@@ -186,8 +285,6 @@ impl Default for HandeyeSolveOptions {
             fix: Vec::new(),
             fix_extrinsics: Vec::new(),
             fix_handeye: false,
-            fix_target_poses: Vec::new(),
-            relax_target_poses: false,
             refine_robot_poses: false,
             robot_rot_sigma: std::f64::consts::PI / 360.0, // 0.5 deg
             robot_trans_sigma: 1.0e-3,                     // 1 mm
@@ -201,10 +298,8 @@ impl Default for HandeyeSolveOptions {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct HandeyeEstimate {
-    /// The mode the hand-eye was solved in: it says which pose
-    /// [`HandeyeParams::handeye`] and the target pose are.
-    pub mode: HandeyeMode,
-    /// Refined hand-eye parameters.
+    /// Refined hand-eye parameters; their [`HandeyeSolution`] carries the
+    /// mode the hand-eye was solved in.
     pub params: HandeyeParams,
     /// Covariance of the estimated parameters at the solution.
     #[serde(default)]
@@ -225,7 +320,6 @@ pub struct HandeyeEstimate {
 impl HandeyeEstimate {
     /// A [`HandeyeEstimate`] with the given fields.
     pub fn new(
-        mode: HandeyeMode,
         params: HandeyeParams,
         uncertainty: Uncertainty,
         report: SolveReport,
@@ -234,7 +328,6 @@ impl HandeyeEstimate {
         per_cam_reproj_errors: Vec<f64>,
     ) -> Self {
         Self {
-            mode,
             params,
             uncertainty,
             report,
@@ -311,7 +404,8 @@ pub fn handeye_observer_se3_target(
 ///
 /// - [`Error::InvalidInput`] when a camera has a general homography sensor,
 ///   `opts.fix` names a parameter a camera's model does not have or has the
-///   wrong length, or the parameter counts do not match the dataset.
+///   wrong length, the parameter counts do not match the dataset, or the
+///   initial hand-eye is not in the dataset's mode.
 /// - Any IR construction or solver backend failure.
 pub fn optimize_handeye(
     dataset: HandeyeDataset,
@@ -344,20 +438,13 @@ pub fn optimize_handeye(
         rig_se3_cam,
         handeye,
     } = handeye_chain::unpack(&solution.params, &specs)?;
-    let target_poses = if opts.relax_target_poses {
-        (0..dataset.num_views())
-            .map(|i| solved_pose(&solution.params, &format!("target/{i}")))
-            .collect::<Result<Vec<_>, Error>>()?
-    } else {
-        vec![solved_pose(&solution.params, "target")?; dataset.num_views()]
-    };
+    let target = solved_pose(&solution.params, "target")?;
     let robot_refinement = solution.robot_refinement(dataset.num_views())?;
 
     let params = HandeyeParams {
         cameras,
-        rig_se3_cam,
-        handeye,
-        target_poses,
+        cam_se3_rig: handeye_chain::inverse_poses(&rig_se3_cam),
+        handeye: HandeyeSolution::new(dataset.mode, handeye, target),
     };
     let (mean_reproj_error, per_cam_reproj_errors) = compute_handeye_reproj_error(
         &dataset,
@@ -366,7 +453,6 @@ pub fn optimize_handeye(
     )?;
 
     Ok(HandeyeEstimate {
-        mode: dataset.mode,
         params,
         uncertainty: solution.uncertainty,
         report: solution.report,
@@ -379,32 +465,23 @@ pub fn optimize_handeye(
 /// Mean reprojection error of a hand-eye result over the rig and per camera.
 ///
 /// Points that do not project to a finite pixel are skipped; a camera without
-/// a valid point reports zero. In per-view target mode each view uses its own
-/// target pose.
+/// a valid point reports zero.
 fn compute_handeye_reproj_error(
     dataset: &HandeyeDataset,
     params: &HandeyeParams,
     robot_deltas: Option<&[[Real; 6]]>,
 ) -> Result<(f64, Vec<f64>), Error> {
     let models = camera_models(&params.cameras)?;
-    let cam_se3_rig: Vec<Iso3> = params.rig_se3_cam.iter().map(|t| t.inverse()).collect();
-    let handeye_inv = params.handeye.inverse();
-    let target_pose = params
-        .target_poses
-        .first()
-        .cloned()
-        .unwrap_or(Iso3::identity());
+    let cam_se3_rig = &params.cam_se3_rig;
+    let handeye = params.handeye.handeye_pose();
+    let handeye_inv = handeye.inverse();
+    let view_target = *params.handeye.target_pose();
 
     let mut sums = ReprojectionSums::new(dataset.data.num_cameras);
     for (view_idx, view) in dataset.data.views.iter().enumerate() {
         let robot_pose = match robot_deltas {
             Some(deltas) => apply_robot_delta(&view.meta.base_se3_gripper, &deltas[view_idx]),
             None => view.meta.base_se3_gripper,
-        };
-        let view_target = if params.target_poses.len() == dataset.num_views() {
-            params.target_poses[view_idx]
-        } else {
-            target_pose
         };
 
         for (cam_idx, cam_obs) in view.obs.cameras.iter().enumerate() {
@@ -422,7 +499,7 @@ fn compute_handeye_reproj_error(
                         // target -> gripper -> base -> rig -> camera
                         let p_gripper = view_target.transform_point(pt3);
                         let p_base = robot_pose.transform_point(&p_gripper);
-                        let p_rig = params.handeye.transform_point(&p_base);
+                        let p_rig = handeye.transform_point(&p_base);
                         cam_se3_rig[cam_idx].transform_point(&p_rig)
                     }
                 };
@@ -440,7 +517,7 @@ fn compute_handeye_reproj_error(
 ///
 /// State vector:
 /// - the camera blocks, extrinsics, hand-eye transform
-/// - target pose (fixed by default, per-view in per-view target mode)
+/// - the target pose
 /// - optional per-view robot pose deltas (se(3) tangent)
 ///
 /// Residuals:
@@ -462,40 +539,14 @@ fn build_handeye_ir(
             dataset.data.num_cameras
         )));
     }
-    if initial.rig_se3_cam.len() != dataset.data.num_cameras {
+    if initial.cam_se3_rig.len() != dataset.data.num_cameras {
         return Err(Error::invalid_input(format!(
-            "rig_se3_cam count {} != num_cameras {}",
-            initial.rig_se3_cam.len(),
+            "cam_se3_rig count {} != num_cameras {}",
+            initial.cam_se3_rig.len(),
             dataset.data.num_cameras
         )));
     }
-    if initial.target_poses.is_empty() {
-        return Err(Error::invalid_input(
-            "target_poses must contain at least one pose",
-        ));
-    }
-    if opts.relax_target_poses && initial.target_poses.len() != dataset.num_views() {
-        return Err(Error::invalid_input(format!(
-            "target_poses count {} != num_views {}",
-            initial.target_poses.len(),
-            dataset.num_views()
-        )));
-    }
-    if !opts.relax_target_poses && !opts.fix_target_poses.is_empty() {
-        return Err(Error::invalid_input(
-            "fix_target_poses is only supported when relax_target_poses is true",
-        ));
-    }
-    if let Some(&bad) = opts
-        .fix_target_poses
-        .iter()
-        .find(|&&i| i >= dataset.num_views())
-    {
-        return Err(Error::invalid_input(format!(
-            "fix_target_poses index {bad} out of bounds for {} views",
-            dataset.num_views()
-        )));
-    }
+    initial.handeye.check_mode(dataset.mode)?;
     if !opts.fix_extrinsics.is_empty() && opts.fix_extrinsics.len() != dataset.data.num_cameras {
         return Err(Error::invalid_input(format!(
             "fix_extrinsics len {} must be 0 or num_cameras {}",
@@ -511,39 +562,21 @@ fn build_handeye_ir(
     let blocks = ChainInit {
         cameras: &initial.cameras,
         fixed,
-        rig_se3_cam: &initial.rig_se3_cam,
+        cam_se3_rig: &initial.cam_se3_rig,
         fix_extrinsics: &opts.fix_extrinsics,
-        handeye: &initial.handeye,
+        handeye: initial.handeye.handeye_pose(),
         fix_handeye: opts.fix_handeye,
     }
     .add_blocks(&mut ir, &mut initial_map)?;
 
-    // 2. Target pose (fixed by default) + residuals
-    let target_id = if opts.relax_target_poses {
-        None
-    } else {
-        let target_seed = initial.target_poses[0];
-        let id = ir.add_param_block("target", 7, ManifoldKind::SE3, FixedMask::all_free(), None);
-        initial_map.insert("target".to_string(), iso3_to_se3_dvec(&target_seed));
-        Some(id)
-    };
+    // 2. The target pose, then the residuals.
+    let target_id = ir.add_param_block("target", 7, ManifoldKind::SE3, FixedMask::all_free(), None);
+    initial_map.insert(
+        "target".to_string(),
+        iso3_to_se3_dvec(initial.handeye.target_pose()),
+    );
 
     for (view_idx, view) in dataset.data.views.iter().enumerate() {
-        let target_id = match target_id {
-            Some(id) => id,
-            None => {
-                let fixed = if opts.fix_target_poses.contains(&view_idx) {
-                    FixedMask::all_fixed(7)
-                } else {
-                    FixedMask::all_free()
-                };
-                let key = format!("target/{}", view_idx);
-                let target_id = ir.add_param_block(&key, 7, ManifoldKind::SE3, fixed, None);
-                initial_map.insert(key, iso3_to_se3_dvec(&initial.target_poses[view_idx]));
-                target_id
-            }
-        };
-
         let robot_delta_id = opts
             .refine_robot_poses
             .then(|| weighting.add_view(&mut ir, &mut initial_map, view_idx, None));
@@ -672,12 +705,11 @@ mod tests {
             .collect();
 
         let dataset = HandeyeDataset::new(views, 1, HandeyeMode::EyeInHand).unwrap();
-        let params = HandeyeParams {
-            cameras: vec![pinhole_camera_params(&camera)],
-            rig_se3_cam: vec![Iso3::identity()],
-            handeye,
-            target_poses: vec![target_in_base],
-        };
+        let params = HandeyeParams::new(
+            vec![pinhole_camera_params(&camera)],
+            vec![Iso3::identity()],
+            HandeyeSolution::new(HandeyeMode::EyeInHand, handeye, target_in_base),
+        );
 
         let (mean, per_cam) = compute_handeye_reproj_error(&dataset, &params, None).unwrap();
         assert!(mean < 1e-9, "mean reproj err too large: {}", mean);
@@ -686,6 +718,64 @@ mod tests {
             "per-cam reproj err too large: {}",
             per_cam[0]
         );
+
+        // The solve returns the extrinsics as `cam_se3_rig` and the
+        // hand-eye in the dataset's mode, from a seed already at the truth.
+        let solved = optimize_handeye(
+            dataset.clone(),
+            params.clone(),
+            HandeyeSolveOptions {
+                fix_extrinsics: vec![true],
+                ..HandeyeSolveOptions::default()
+            },
+            BackendSolveOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(solved.params.handeye.mode(), HandeyeMode::EyeInHand);
+        assert_eq!(solved.params.cam_se3_rig, vec![Iso3::identity()]);
+        let he_err = (solved.params.handeye.handeye_pose().inverse() * handeye)
+            .translation
+            .vector
+            .norm();
+        assert!(he_err < 1e-9, "hand-eye moved by {he_err:e} m");
+
+        // A seed of the other mode is refused, not read as this mode's poses.
+        let wrong_mode = HandeyeParams::new(
+            params.cameras.clone(),
+            params.cam_se3_rig.clone(),
+            HandeyeSolution::new(HandeyeMode::EyeToHand, handeye, target_in_base),
+        );
+        let err = optimize_handeye(
+            dataset,
+            wrong_mode,
+            HandeyeSolveOptions::default(),
+            BackendSolveOptions::default(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("mode"), "{err}");
+    }
+
+    #[test]
+    fn handeye_solution_names_the_poses_of_its_mode() {
+        let handeye = Iso3::translation(0.1, 0.0, 0.0);
+        let target = Iso3::translation(0.0, 0.2, 1.0);
+        for mode in [HandeyeMode::EyeInHand, HandeyeMode::EyeToHand] {
+            let solution = HandeyeSolution::new(mode, handeye, target);
+            assert_eq!(solution.mode(), mode);
+            assert_eq!(solution.handeye_pose(), &handeye);
+            assert_eq!(solution.handeye().pose(), &handeye);
+            assert_eq!(solution.target_pose(), &target);
+            let json = serde_json::to_value(solution).unwrap();
+            let keys = match mode {
+                HandeyeMode::EyeInHand => ["gripper_se3_rig", "base_se3_target"],
+                HandeyeMode::EyeToHand => ["rig_se3_base", "gripper_se3_target"],
+            };
+            for key in keys {
+                assert!(json.get(key).is_some(), "{mode:?}: {json}");
+            }
+            let back: HandeyeSolution = serde_json::from_value(json).unwrap();
+            assert_eq!(back, solution);
+        }
     }
 
     /// Weighing the robot-pose priors by the pixel noise `σ` (their residual
@@ -776,12 +866,11 @@ mod tests {
             .collect();
             HandeyeDataset::new(views, 1, HandeyeMode::EyeInHand).unwrap()
         };
-        let initial = HandeyeParams {
-            cameras: vec![pinhole_camera_params(&camera)],
-            rig_se3_cam: vec![Iso3::identity()],
-            handeye: gripper_se3_cam,
-            target_poses: vec![base_se3_target],
-        };
+        let initial = HandeyeParams::new(
+            vec![pinhole_camera_params(&camera)],
+            vec![Iso3::identity()],
+            HandeyeSolution::new(HandeyeMode::EyeInHand, gripper_se3_cam, base_se3_target),
+        );
         let opts = HandeyeSolveOptions {
             fix_extrinsics: vec![true],
             refine_robot_poses: true,

@@ -11,12 +11,12 @@ use vision_calibration_core::{
     Iso3, LaserPlane, Pt2, Pt3, Real, RigView, RigViewObs, SensorKind, SensorParams, View,
 };
 use vision_calibration_optim::{
-    BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolveOptions,
-    LaserlineDataset, LaserlineMeta, LaserlineParams, LaserlineResidualType, LaserlineSolveOptions,
-    RigHandeyeLaserlineDataset, RigHandeyeLaserlineParams, RigHandeyeLaserlineSolveOptions,
-    RigLaserlineDataset, RigLaserlineSolveOptions, RigLaserlineUpstream, RigLaserlineView,
-    RobotPoseMeta, optimize_handeye, optimize_laserline, optimize_rig_handeye_laserline,
-    optimize_rig_laserline,
+    BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolution,
+    HandeyeSolveOptions, LaserlineDataset, LaserlineMeta, LaserlineParams, LaserlineResidualType,
+    LaserlineSolveOptions, RigHandeyeLaserlineDataset, RigHandeyeLaserlineParams,
+    RigHandeyeLaserlineSolveOptions, RigLaserlineDataset, RigLaserlineSolveOptions,
+    RigLaserlineUpstream, RigLaserlineView, RobotPoseMeta, optimize_handeye, optimize_laserline,
+    optimize_rig_handeye_laserline, optimize_rig_laserline,
 };
 
 /// The solve's result, or `None` where the camera leaves a free tilt
@@ -226,11 +226,14 @@ fn handeye_solves_every_camera_model() {
             let initial = HandeyeParams::new(
                 vec![camera(kind, &sensor, perturbed_k())],
                 vec![Iso3::identity()],
-                Isometry3::from_parts(
-                    Translation3::new(0.052, -0.028, 0.118),
-                    Rotation3::from_euler_angles(0.104, -0.048, 0.197).into(),
+                HandeyeSolution::new(
+                    HandeyeMode::EyeInHand,
+                    Isometry3::from_parts(
+                        Translation3::new(0.052, -0.028, 0.118),
+                        Rotation3::from_euler_angles(0.104, -0.048, 0.197).into(),
+                    ),
+                    base_se3_target,
                 ),
-                vec![base_se3_target],
             );
             let opts = HandeyeSolveOptions {
                 fix_extrinsics: vec![true],
@@ -251,7 +254,7 @@ fn handeye_solves_every_camera_model() {
             );
             assert_eq!(result.params.cameras[0].spec(), truth.spec());
             if identifiable(kind, &sensor) {
-                let dt = (result.params.handeye.translation.vector
+                let dt = (result.params.handeye.handeye_pose().translation.vector
                     - gripper_se3_cam.translation.vector)
                     .norm();
                 assert!(dt < 1e-4, "{kind:?}/{sensor:?}: hand-eye translation {dt}");
@@ -460,12 +463,15 @@ fn joint_rig_laserline_solves_every_camera_model() {
                     scene.cameras[0].clone(),
                     camera(kind, &sensor, perturbed_k()),
                 ],
-                scene.rig_se3_cam.to_vec(),
-                Isometry3::from_parts(
-                    Translation3::new(0.052, -0.028, 0.118),
-                    Rotation3::from_euler_angles(0.104, -0.048, 0.197).into(),
+                scene.rig_se3_cam.iter().map(Iso3::inverse).collect(),
+                HandeyeSolution::new(
+                    HandeyeMode::EyeInHand,
+                    Isometry3::from_parts(
+                        Translation3::new(0.052, -0.028, 0.118),
+                        Rotation3::from_euler_angles(0.104, -0.048, 0.197).into(),
+                    ),
+                    base_se3_target,
                 ),
-                base_se3_target,
                 scene.planes_cam.iter().map(perturbed_plane).collect(),
             );
             let opts = RigHandeyeLaserlineSolveOptions {

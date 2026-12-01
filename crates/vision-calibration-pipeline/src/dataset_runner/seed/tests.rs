@@ -1009,10 +1009,7 @@ fn stage_precision(scene: &Scene, unseeded: &CalibrationExport) -> Option<Diff> 
             re::step_rig_optimize(&mut s, None).unwrap();
             let first = CalibrationExport::RigExtrinsics(s.export().unwrap());
             let out = s.output().unwrap().clone();
-            let manual = restart(
-                crate::rig_family::inverse_poses(&out.params.rig_se3_cam),
-                out.params.rig_se3_target,
-            );
+            let manual = restart(out.params.cam_se3_rig, out.params.rig_se3_target);
             re::step_rig_init_with_seed(&mut s, manual, None).unwrap();
             re::step_rig_optimize(&mut s, None).unwrap();
             let restarted = CalibrationExport::RigExtrinsics(s.export().unwrap());

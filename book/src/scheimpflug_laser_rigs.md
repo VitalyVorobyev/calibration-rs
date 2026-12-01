@@ -166,7 +166,7 @@ pub struct RigHandeyeLaserlineConfig {
     pub joint_optimize: JointOptimizeConfig,        // reprojection_loss, laser_loss,
                                                     // reprojection_weight, laser_weight,
                                                     // laser_residual_type, fix,
-                                                    // fix_handeye, ...
+                                                    // fix_handeye, fix_target_pose, ...
     pub solver: SolverConfig,                       // max_iters defaults to 30
 }
 ```

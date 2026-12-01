@@ -3144,7 +3144,7 @@ class JointOptimizeConfig:
     laser_weight: float = 1.0e4
     fix: list[CameraFix] = field(default_factory=list)
     fix_handeye: bool = False
-    fix_target_ref: bool = False
+    fix_target_pose: bool = False
     robot_poses: RobotPoseConfig = field(default_factory=RobotPoseConfig)
 
     def to_payload(self) -> dict[str, Any]:
@@ -3156,7 +3156,7 @@ class JointOptimizeConfig:
             "laser_weight": float(self.laser_weight),
             "fix": [f.to_payload() for f in self.fix],
             "fix_handeye": bool(self.fix_handeye),
-            "fix_target_ref": bool(self.fix_target_ref),
+            "fix_target_pose": bool(self.fix_target_pose),
             "robot_poses": self.robot_poses.to_payload(),
         }
 

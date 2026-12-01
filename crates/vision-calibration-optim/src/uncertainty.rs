@@ -542,7 +542,7 @@ impl RigLabelling<'_> {
     /// Labels for the blocks of the rig and hand-eye IRs: the camera blocks
     /// (`cam/<i>`, `proj/<i>`, `dist/<i>`, `sensor/<i>`), `extr/<i>` (stored as `rig_se3_cam`,
     /// reported as `cam_se3_rig`), `handeye`, `target` (`target_ref` in the
-    /// laserline IR), `target/<view>`, `rig_pose/<view>`,
+    /// laserline IR), `rig_pose/<view>`,
     /// `robot_delta/<view>`, and each camera's laser plane `plane_n/<i>`,
     /// `plane_d/<i>` (in that camera's frame).
     fn block(&self, block: &ParamBlock, solution: &BackendSolution) -> BlockLabels {
@@ -609,7 +609,7 @@ impl RigLabelling<'_> {
             ("target" | "target_ref", None) => BlockLabels::shared_pose(target),
             ("plane_n", Some(_)) => camera(PLANE_NORMAL, &PLANE_NORMAL_LABELS),
             ("plane_d", Some(_)) => camera(PLANE_DISTANCE, &[PLANE_DISTANCE]),
-            ("target" | "rig_pose", Some(view)) => BlockLabels::view_pose(view, target),
+            ("rig_pose", Some(view)) => BlockLabels::view_pose(view, target),
             ("robot_delta", Some(view)) => BlockLabels {
                 view: Some(view),
                 ..BlockLabels::shared_pose("robot_delta")

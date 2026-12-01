@@ -786,12 +786,23 @@ developer guide: `apps/studio/DEVELOPING.md`.
 
 ## v1.0 release
 
+- [ ] API-LINEAR-EXTRINSICS-NAME - The closed-form rig initializer
+  `init::estimate_extrinsics_from_cam_target_poses` returns
+  `ExtrinsicPoses { rig_se3_cam, rig_se3_target }`
+  (`linear/src/extrinsics.rs`), the last public result that states a
+  camera's extrinsics as `rig_se3_cam` where every session output, export
+  and seed says `cam_se3_rig` (ADR 0024, "Poses in results"). Rename it to
+  `cam_se3_rig` (the pipeline's rig init and tilted recovery invert it
+  today), or record why the initializer keeps the solver's direction. A
+  rename is a break: decide before 1.0. Done when: the field says
+  `cam_se3_rig`, or ADR 0024 names the exception with its reason.
 - [ ] D4-RELEASE - Release 1.0.0 after the `1.0.0-rc` series. `v1.0.0-rc.1`
   is out, every crate of the runbook's §2 included. The `semver-rc` CI job
   checks every PR against the commit it merges into, as a minor release.
-  An accepted break carries the `semver-break-accepted` label: two are on
-  main since rc.1, detection settings in `[detector]` and the `DatasetRun`
-  builder. `v1.0.0-rc.2` is next, the first release with the Studio
+  An accepted break carries the `semver-break-accepted` label: three are on
+  main since rc.1, detection settings in `[detector]`, the `DatasetRun`
+  builder and the session outputs' pose vocabulary (`cam_se3_rig`,
+  `HandeyeSolution`). `v1.0.0-rc.2` is next, the first release with the Studio
   installers, after INTAKE-SNIFFER-ROBUST and APP-LAYOUT-TILES. 1.0.0 follows an rc that needed no break (runbook §1.1
   for the snippets and classifier). Done when: `v1.0.0` is tagged and on
   crates.io and PyPI.

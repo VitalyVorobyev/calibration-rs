@@ -1448,12 +1448,13 @@ export type SeedFrom =
 export type FetchSampleEvent = null;
 export type ForgetRecentReply = string[];
 /**
- * The solution of a rig hand-eye calibration: the hand-eye of its mode and
- * the pose of the static target in the frame that mode fixes it in.
+ * A hand-eye calibration's solution: the hand-eye of its mode and the pose
+ * of the static target in the frame that mode fixes it in.
  *
- * Each mode holds exactly the two poses it estimates, so an export with the
- * wrong pose for its mode cannot be written or read. In JSON it is
- * internally tagged by `mode`:
+ * Each mode holds exactly the two poses it estimates, so a value with the
+ * wrong pose for its mode cannot be written or read. The hand-eye
+ * estimates' parameters and the rig hand-eye exports carry it. In JSON it
+ * is internally tagged by `mode`:
  *
  * ```json
  * {"mode": "eye_in_hand", "gripper_se3_rig": {…}, "base_se3_target": {…}}
@@ -3039,9 +3040,11 @@ export interface JointOptimizeConfig {
    */
   fix_handeye: boolean;
   /**
-   * Fix the target reference pose during the joint stage.
+   * Fix the static target's pose (the hand-eye solution's target pose:
+   * `base_se3_target` eye-in-hand, `gripper_se3_target` eye-to-hand)
+   * during the joint stage.
    */
-  fix_target_ref: boolean;
+  fix_target_pose: boolean;
   /**
    * Robust loss on the laser residuals, its scale in the residual's unit
    * (meters for point-to-plane, pixels for the line distance).

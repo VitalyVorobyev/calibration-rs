@@ -30,7 +30,6 @@ pub mod config;
 mod cameras;
 mod diagnostics;
 mod export_version;
-mod handeye;
 pub(crate) use cameras::split_camera_label;
 pub use cameras::{CalibratedCameras, calibrated_cameras};
 pub use diagnostics::ExportDiagnostics;
@@ -39,7 +38,6 @@ pub(crate) use export_version::read_export;
 pub(crate) use export_version::read_export_value;
 pub(crate) use export_version::read_schema_version;
 pub use export_version::{VersionedExport, check_export_version};
-pub use handeye::HandeyeSolution;
 // The manual seeds of the intrinsics stages: one camera (planar intrinsics,
 // single-camera hand-eye) and each camera of a rig (the rig problems).
 pub use crate::planar_family::IntrinsicsManualInit;
@@ -52,10 +50,11 @@ pub use crate::rig_family::{
 };
 pub(crate) use vision_calibration_dataset::ProblemKind;
 // Input and output types shared by several problem types: the robot pose of
-// a hand-eye view, a rig view with laser pixels, and the hand-eye estimate.
+// a hand-eye view, a rig view with laser pixels, the hand-eye estimate and
+// the hand-eye solution its parameters and the rig hand-eye exports carry.
 pub use vision_calibration_optim::{
-    HandeyeEstimate, HandeyeParams, RigLaserlineView, RobotPoseMeta, RobotPoseSigma,
-    RobotRefinement, RobotSigmaParts,
+    HandeyeEstimate, HandeyeParams, HandeyeSolution, RigLaserlineView, RobotPoseMeta,
+    RobotPoseSigma, RobotRefinement, RobotSigmaParts,
 };
 
 /// The supertrait that seals [`CalibratedCameras`]: the exports of this crate

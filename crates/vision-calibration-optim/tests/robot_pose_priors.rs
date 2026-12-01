@@ -23,7 +23,8 @@ use vision_calibration_core::{
 };
 use vision_calibration_optim::{
     BackendSolveOptions, HandeyeDataset, HandeyeEstimate, HandeyeMode, HandeyeParams,
-    HandeyeSolveOptions, RobotPoseMeta, RobotSigmaParts, apply_robot_delta, optimize_handeye,
+    HandeyeSolution, HandeyeSolveOptions, RobotPoseMeta, RobotSigmaParts, apply_robot_delta,
+    optimize_handeye,
 };
 
 /// SplitMix64 with Box–Muller Gaussians.
@@ -132,8 +133,11 @@ impl Scene {
         HandeyeParams::new(
             vec![pinhole_camera_params(&self.camera)],
             vec![Iso3::identity()],
-            self.gripper_se3_cam,
-            vec![self.base_se3_target],
+            HandeyeSolution::new(
+                HandeyeMode::EyeInHand,
+                self.gripper_se3_cam,
+                self.base_se3_target,
+            ),
         )
     }
 
@@ -255,8 +259,8 @@ impl Cell {
         let Uncertainty::Available(cov) = &est.uncertainty else {
             panic!("no covariance: {:?}", est.uncertainty);
         };
-        let he = pose_error(&scene.gripper_se3_cam, &est.params.handeye);
-        let target = pose_error(&scene.base_se3_target, &est.params.target_poses[0]);
+        let he = pose_error(&scene.gripper_se3_cam, est.params.handeye.handeye_pose());
+        let target = pose_error(&scene.base_se3_target, est.params.handeye.target_pose());
         let fx = est.params.cameras[0].intrinsics.fx - scene.camera.k.fx;
         let coords = ["rx", "ry", "rz", "tx", "ty", "tz"];
         let mut add = |group: usize, label: &str, e: f64| {
@@ -414,7 +418,9 @@ fn estimated_robot_sigma_recovers_the_robot_error() {
         .unwrap()
     };
     let handeye_trans_err = |est: &HandeyeEstimate| {
-        (est.params.handeye.translation.vector - scene.gripper_se3_cam.translation.vector).norm()
+        (est.params.handeye.handeye_pose().translation.vector
+            - scene.gripper_se3_cam.translation.vector)
+            .norm()
     };
     let seeds = 0..4;
     for start in [(0.01 * deg, 1e-4), (1.0 * deg, 1e-2)] {
@@ -587,8 +593,8 @@ fn view_correlated_noise_study() {
                 rot += refinement.sigma.rot_sigma;
                 trans += refinement.sigma.trans_sigma;
                 bounds += usize::from(refinement.unresolved.is_some());
-                let he = pose_error(&scene.gripper_se3_cam, &est.params.handeye);
-                let tg = pose_error(&scene.base_se3_target, &est.params.target_poses[0]);
+                let he = pose_error(&scene.gripper_se3_cam, est.params.handeye.handeye_pose());
+                let tg = pose_error(&scene.base_se3_target, est.params.handeye.target_pose());
                 for (i, c) in coords.iter().enumerate() {
                     let sd = cov.std_dev(&format!("gripper_se3_cam.{c}")).unwrap();
                     if i < 3 {
@@ -661,7 +667,7 @@ fn estimated_robot_sigma_is_not_driven_below_the_robot_error() {
             );
             rot += refinement.sigma.rot_sigma / 2.0;
             trans += refinement.sigma.trans_sigma / 2.0;
-            he += (est.params.handeye.translation.vector
+            he += (est.params.handeye.handeye_pose().translation.vector
                 - scene.gripper_se3_cam.translation.vector)
                 .norm()
                 / 2.0;

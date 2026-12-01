@@ -224,7 +224,7 @@ fn refine(session: &mut CalibrationSession<SingleCamHandeyeProblem>) -> Option<I
     let mut opts = HandeyeOptimizeOptions::default();
     opts.max_iters = Some(100);
     step_handeye_optimize(session, Some(opts)).ok()?;
-    Some(session.output()?.params.handeye)
+    Some(*session.output()?.params.handeye.handeye_pose())
 }
 
 /// The smallest standard deviation of the refined hand-eye's translation

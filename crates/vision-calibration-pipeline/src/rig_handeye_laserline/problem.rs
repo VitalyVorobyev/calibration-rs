@@ -21,7 +21,7 @@ use vision_calibration_optim::{
     RobustLoss, compute_rig_laserline_feature_residuals, handeye_observer_se3_target,
 };
 
-use crate::rig_family::{add_rig_laser_residuals, inverse_poses, rig_target_residuals};
+use crate::rig_family::{add_rig_laser_residuals, rig_target_residuals};
 use crate::session::{InvalidationPolicy, ProblemState, ProblemType};
 
 use super::state::RigHandeyeLaserlineState;
@@ -164,8 +164,10 @@ pub struct JointOptimizeConfig {
     pub fix: Vec<CameraFix>,
     /// Fix the hand-eye transform during the joint stage.
     pub fix_handeye: bool,
-    /// Fix the target reference pose during the joint stage.
-    pub fix_target_ref: bool,
+    /// Fix the static target's pose (the hand-eye solution's target pose:
+    /// `base_se3_target` eye-in-hand, `gripper_se3_target` eye-to-hand)
+    /// during the joint stage.
+    pub fix_target_pose: bool,
     /// Robot-pose refinement settings for the joint stage.
     pub robot_poses: RobotPoseConfig,
 }
@@ -180,7 +182,7 @@ impl Default for JointOptimizeConfig {
             laser_weight: 1.0e4,
             fix: Vec::new(),
             fix_handeye: false,
-            fix_target_ref: false,
+            fix_target_pose: false,
             robot_poses: RobotPoseConfig::default(),
         }
     }
@@ -263,7 +265,7 @@ impl ProblemType for RigHandeyeLaserlineProblem {
     }
 
     fn schema_version() -> u32 {
-        2
+        3
     }
 
     fn validate_input(input: &Self::Input) -> Result<(), Error> {
@@ -357,30 +359,28 @@ impl ProblemType for RigHandeyeLaserlineProblem {
     fn export(
         input: &Self::Input,
         output: &Self::Output,
-        config: &Self::Config,
+        _config: &Self::Config,
     ) -> Result<Self::Export, Error> {
-        // A config change clears the estimate, so the configured mode is the
-        // one the joint solve ran in.
-        export_joint(input, output, config.handeye.handeye_init.handeye_mode)
+        export_joint(input, output)
     }
 }
 
 pub(crate) fn export_joint(
     input: &RigHandeyeLaserlineInput,
     estimate: &RigHandeyeLaserlineEstimate,
-    mode: HandeyeMode,
 ) -> Result<RigHandeyeLaserlineExport, Error> {
     let params = &estimate.params;
-    let cam_se3_rig = inverse_poses(&params.rig_se3_cam);
+    let cam_se3_rig = params.cam_se3_rig.clone();
+    let solution = params.handeye;
     let robot_poses: Vec<Iso3> = input
         .views
         .iter()
         .map(|v| v.meta.base_se3_gripper)
         .collect();
     let rig_se3_target = handeye_observer_se3_target(
-        mode,
-        &params.handeye,
-        &params.target_ref,
+        solution.mode(),
+        solution.handeye_pose(),
+        solution.target_pose(),
         &robot_poses,
         estimate
             .robot_refinement
@@ -403,8 +403,6 @@ pub(crate) fn export_joint(
         &params.laser_planes_cam,
     )?;
     add_rig_laser_residuals(&mut per_feature_residuals, input.num_cameras, laser);
-
-    let solution = HandeyeSolution::new(mode, params.handeye, params.target_ref);
 
     Ok(RigHandeyeLaserlineExport {
         kind: ProblemKind::RigHandeyeLaserline,

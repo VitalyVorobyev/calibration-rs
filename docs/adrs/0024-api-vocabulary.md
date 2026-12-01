@@ -32,8 +32,9 @@ under fixed names:
   the solve returns does the problem wrap it in its own `<Name>Estimate`
   (`LaserlineDeviceEstimate` adds the residual statistics). Anything the
   config determines is read from the config at export time, not copied into
-  the output (the joint rig laser export takes the hand-eye mode from
-  `handeye.handeye_init`; a config change clears the output).
+  the output; a config change clears the output. What names the output's
+  own values is part of them: a hand-eye estimate's
+  [`HandeyeSolution`](#poses-in-results) carries its mode.
 
 ### Suffixes
 
@@ -177,6 +178,41 @@ in two units (`mean_laser_error_m`, `mean_laser_error_px`). The manifest's
 `vision_calibration_dataset::ProblemKind`, in the manifest crate because it
 is a leaf the pipeline depends on. A stated noise level is `Stated` wherever
 it appears (`Noise::Stated`, `ImageNoiseSpec::Stated`).
+
+### Poses in results
+
+A pose has one name and one direction in every estimate, parameter set,
+export and seed, named `<to>_se3_<from>` (ADR 0009):
+
+- A camera's extrinsics are `cam_se3_rig` (rig frame → camera frame),
+  in the session outputs (`RigExtrinsicsParams`, `HandeyeParams`,
+  `RigHandeyeLaserlineParams`) as in the exports, the upstream calibration
+  of the rig laser problem, the step results and the seeds. A solver may
+  hold the inverse internally (the IR's `extr/<i>` blocks are
+  `rig_se3_cam`); it converts at its parameter boundary, once, so a result
+  is not inverted twice on its way to an export.
+- A pose whose frames depend on the hand-eye mode is never a bare `Iso3`
+  beside a mode flag. The hand-eye and the static target's pose are one
+  value, `HandeyeSolution`, an enum with a variant per mode that holds
+  exactly that mode's two poses (`gripper_se3_rig` and `base_se3_target`
+  eye-in-hand, `rig_se3_base` and `gripper_se3_target` eye-to-hand). It is
+  defined once, in `vision-calibration-optim` (the lowest crate whose
+  results carry it), reached through the facade at `common::HandeyeSolution`
+  only, and shared by the hand-eye estimates' parameters and the rig
+  hand-eye exports; a result that carries it carries its mode, so no
+  estimate has a separate `mode` field. A single camera solved as a rig of
+  one has the camera's frame as its rig frame; its export names the poses
+  for the camera (`SingleCamHandeyeSolution`).
+- A config that fixes or frees one of these poses names it by the same
+  word: `joint_optimize.fix_handeye` and `joint_optimize.fix_target_pose`
+  (the solution's `target_pose()`), not a solver-internal name.
+
+Two public `rig_se3_cam` remain, each by design or by record: a device
+spec's mount pose (`spec.json`), which states the drawing's direction
+(ADR 0011) and is inverted when it becomes a seed, and the closed-form
+`init::estimate_extrinsics_from_cam_target_poses` result
+(`ExtrinsicPoses.rig_se3_cam`), a lower-level tool whose rename is backlog
+API-LINEAR-EXTRINSICS-NAME.
 
 ### Renames are hard
 

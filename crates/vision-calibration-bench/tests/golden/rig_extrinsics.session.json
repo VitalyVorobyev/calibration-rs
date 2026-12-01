@@ -502,7 +502,7 @@
         }
       },
       "notes": null,
-      "timestamp": 1795809126
+      "timestamp": 1796116470
     }
   ],
   "input": {
@@ -879,37 +879,65 @@
       "notes": "initialized 2 cameras (auto: per_cam_intrinsics, per_cam_distortion)",
       "operation": "intrinsics_init_all",
       "success": true,
-      "timestamp": 1795809126
+      "timestamp": 1796116470
     },
     {
       "notes": "avg_reproj_err=0.126px",
       "operation": "intrinsics_optimize_all",
       "success": true,
-      "timestamp": 1795809126
+      "timestamp": 1796116470
     },
     {
       "notes": "ref_cam=0, 8 views (auto: cam_se3_rig, rig_se3_target)",
       "operation": "rig_init",
       "success": true,
-      "timestamp": 1795809126
+      "timestamp": 1796116470
     },
     {
       "notes": "final_cost=9.50e0, mean_reproj_err=0.128px",
       "operation": "rig_optimize",
       "success": true,
-      "timestamp": 1795809126
+      "timestamp": 1796116470
     }
   ],
   "metadata": {
-    "created_at": 1795809126,
+    "created_at": 1796116470,
     "description": null,
-    "last_modified": 1795809126,
+    "last_modified": 1796116470,
     "problem_type": "rig_extrinsics_v2",
-    "schema_version": 2
+    "schema_version": 3
   },
   "output": {
     "mean_reproj_error": 0.12826832400988605,
     "params": {
+      "cam_se3_rig": [
+        {
+          "rotation": [
+            -0.0,
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "rotation": [
+            0.00010223664928945513,
+            0.02478359484978963,
+            9.205008631416744e-6,
+            0.9996928342692354
+          ],
+          "translation": [
+            -0.05987835009047174,
+            -0.000012369298047471861,
+            0.0032313949615998855
+          ]
+        }
+      ],
       "cameras": [
         {
           "distortion": {
@@ -956,34 +984,6 @@
           "sensor": {
             "type": "identity"
           }
-        }
-      ],
-      "rig_se3_cam": [
-        {
-          "rotation": [
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ],
-          "translation": [
-            0.0,
-            0.0,
-            0.0
-          ]
-        },
-        {
-          "rotation": [
-            -0.00010223664928945513,
-            -0.02478359484978963,
-            -9.205008631416744e-6,
-            0.9996928342692354
-          ],
-          "translation": [
-            0.059964914584909046,
-            0.000010908708058994137,
-            -0.0002603378173356279
-          ]
         }
       ],
       "rig_se3_target": [
