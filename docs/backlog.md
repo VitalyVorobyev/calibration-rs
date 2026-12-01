@@ -146,7 +146,9 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
 - [ ] PY-MODELS-GEN - `models.py` and the problem modules hand-write the
   config, seed and export dataclasses (87 classes with `to_payload` /
   `from_payload`) beside the TypedDicts `cargo xtask emit-schemas` generates
-  from the same Rust types (`_generated_types.py`); 68 names exist twice.
+  from the same Rust types (`_generated_types.py`); 68 names exist twice,
+  and the analysis results of `compare.py` and `focus.py` (model and run
+  comparison, focus fit) add about 45 more.
   `tests/test_config_defaults.py` pins the defaults to
   `schemas/*.default.json`, but fields and converters are still kept in
   step by hand. Generate the dataclasses and their converters in

@@ -33,13 +33,9 @@ from .models import (
     RigUpstreamCalibration,
     SingleCamHandeyeExport,
 )
-from ._generated_types import (
-    FocusDiagnostic,
-    ModelComparison,
-    ProjectionUnavailable,
-    RobustLoss,
-    RunComparison,
-)
+from ._generated_types import ProjectionUnavailable, RobustLoss
+from .compare import ComparedRun, ModelComparison, RunComparison, _compared_run_payload
+from .focus import FocusDiagnostic, _focus_diagnostic_from_payload
 from .maps import DistortionMap, ProjectionDifference, ResidualMap
 from .types import ProgressCallback
 
@@ -524,9 +520,10 @@ def compare_camera_models(
     Returns
     -------
     ModelComparison
-        The folds, one score per candidate in input order (``outcome.status``
-        is ``"scored"`` or ``"failed"``), and ``ranking``, the comparable
-        candidates' indices, best first.
+        The folds, one score per candidate in input order (each ``outcome``
+        a :class:`~vision_calibration.HeldOutScore` or a
+        :class:`~vision_calibration.ModelFailed`), and ``ranking``, the
+        comparable candidates' indices, best first.
 
     Raises
     ------
@@ -539,7 +536,7 @@ def compare_camera_models(
     -------
     >>> rational = vc.CameraConfig(model=vc.CameraModelSpec(distortion="rational8"))
     >>> comparison = vc.compare_camera_models(dataset, [rational])
-    >>> best = comparison["candidates"][comparison["ranking"][0]]
+    >>> best = comparison.candidates[comparison.ranking[0]]
     """
     payload = _native.compare_camera_models(
         _dataclass_payload(input),
@@ -549,7 +546,7 @@ def compare_camera_models(
         seed,
         progress,
     )
-    return cast(ModelComparison, payload)
+    return ModelComparison.from_payload(cast(Mapping[str, Any], payload))
 
 
 def fit_focus(
@@ -599,13 +596,17 @@ def fit_focus(
     Returns
     -------
     FocusDiagnostic
-        ``status`` is ``"fitted"`` (with the plane, its covariance, the image
-        line, the depth of field and per-view statistics);
-        ``"not_crossed"`` (the same fields, but no view crosses the plane:
-        its direction and the image line's angle are determined, its
-        position along the sensor normal rests on the views' common blur
-        level); or the reason there is no fit: ``"no_blur"``,
-        ``"too_few_points"`` or ``"undetermined"``.
+        A :class:`~vision_calibration.FocusFitted` (with the plane, its
+        covariance, the image line, the depth of field and per-view
+        statistics); a :class:`~vision_calibration.FocusNotCrossed` (the same
+        fields, but no view crosses the plane: its direction and the image
+        line's angle are determined, its position along the sensor normal
+        rests on the views' common blur level), both
+        :class:`~vision_calibration.FocusFit`; or the reason there is no fit:
+        :class:`~vision_calibration.FocusNoBlur`,
+        :class:`~vision_calibration.FocusTooFewPoints` or
+        :class:`~vision_calibration.FocusUndetermined`. Each class's
+        ``status`` is its tag in the payload.
 
     Raises
     ------
@@ -618,9 +619,9 @@ def fit_focus(
     Example
     -------
     >>> export = result.export
-    >>> focus = vc.fit_focus(dataset, export["camera"], export["cam_se3_target"], 1.5)
-    >>> if focus["status"] == "fitted":
-    ...     print(1.0 / focus["plane_inv_m"][2], "m in focus on the axis")
+    >>> focus = vc.fit_focus(dataset, export.camera, export.cam_se3_target, 1.5)
+    >>> if isinstance(focus, vc.FocusFitted):
+    ...     print(1.0 / focus.plane_inv_m[2], "m in focus on the axis")
     """
     payload = _native.fit_focus(
         _dataclass_payload(input),
@@ -629,7 +630,7 @@ def fit_focus(
         blur_limit_px,
         view_jackknife,
     )
-    return cast(FocusDiagnostic, payload)
+    return _focus_diagnostic_from_payload(cast(Mapping[str, Any], payload))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -797,7 +798,7 @@ def projection_difference(
 
 
 def compare_runs(
-    runs: Sequence[Mapping[str, Any]],
+    runs: Sequence[ComparedRun | Mapping[str, Any]],
     compensation: str = "rotation",
     grid_columns: int = 64,
     thresholds: QualityThresholds | None = None,
@@ -813,23 +814,28 @@ def compare_runs(
     planes. A statistical test is reported only where the run's stated
     relation to the reference makes one valid: independent captures
     (``σ_Δ² = σ_ref² + σ_other²``) and nested observations under one
-    configuration (the Hausman form on one noise level); otherwise
-    ``{"kind": "not_available", "reason": ...}``. A nested test is not valid
+    configuration (the Hausman form on one noise level); otherwise a
+    :class:`~vision_calibration.NoDifferenceTest` (or
+    :class:`~vision_calibration.NoJointTest`) with the reason. A nested test
+    is not valid
     for observations left out because of their residuals. A stated relation
     the exports contradict is refused (``relation_refused``).
 
     Parameters
     ----------
     runs:
-        At least two runs of one workflow, each a mapping with ``name``,
+        At least two runs of one workflow, each a
+        :class:`~vision_calibration.ComparedRun` or a mapping of its fields:
+        ``name``,
         ``export`` (a calibration result, or its export as a dict),
         ``camera_ids`` (one per camera, in camera order), ``image_sizes``
         (``(width, height)`` per camera), and optionally ``config`` (the
         configuration the run was calibrated with, its workflow's or a
         dataset-runner payload; with both runs', a difference lists the
         configuration changes) and ``relation`` (how the run's observations
-        relate to the first run's, e.g. ``{"kind": "independent"}`` or
-        ``{"kind": "nested", "smaller": "other"}``; absent for unknown, which
+        relate to the first run's, e.g. ``vc.IndependentRelation()`` or
+        ``vc.NestedRelation(smaller="other")``, or their payloads
+        ``{"kind": "independent"}``; absent for unknown, which
         never yields a test, and on the first run).
     compensation:
         ``"rotation"`` or ``"none"``: how the projection difference aligns
@@ -852,12 +858,13 @@ def compare_runs(
     options: dict[str, Any] = {"compensation": compensation, "grid_columns": grid_columns}
     if thresholds is not None:
         options["thresholds"] = thresholds.to_payload()
-    return cast(RunComparison, _native.compare_runs(payload_runs, options))
+    payload = _native.compare_runs(payload_runs, options)
+    return RunComparison.from_payload(cast(Mapping[str, Any], payload))
 
 
 def run_projection_difference(
-    reference: Mapping[str, Any],
-    other: Mapping[str, Any],
+    reference: ComparedRun | Mapping[str, Any],
+    other: ComparedRun | Mapping[str, Any],
     camera: str,
     compensation: str = "rotation",
     grid_columns: int = 64,
@@ -875,8 +882,8 @@ def run_projection_difference(
     Parameters
     ----------
     reference:
-        The reference run, a mapping as each run of :func:`compare_runs`
-        (``name``, ``export``, ``camera_ids``, ``image_sizes``).
+        The reference run, as each run of :func:`compare_runs`: a
+        :class:`~vision_calibration.ComparedRun` or a mapping of its fields.
     other:
         The run compared with it.
     camera:
@@ -907,24 +914,3 @@ def run_projection_difference(
     if isinstance(payload, str):
         return cast(ProjectionUnavailable, payload)
     return ProjectionDifference.from_payload(cast(Mapping[str, Any], payload))
-
-
-def _compared_run_payload(run: Mapping[str, Any]) -> dict[str, Any]:
-    """A run of a comparison as the native functions take it."""
-    export = run["export"]
-    export = export if isinstance(export, Mapping) else export.export
-    if not export:
-        raise ValueError(f"run {run['name']!r} carries no export")
-    config = _dataclass_payload(run.get("config"))
-    if config is not None and "topology" not in config:
-        # A workflow's own configuration: tag it with the export's workflow.
-        config = {"topology": export["kind"], "config": config}
-    relation = run.get("relation")
-    return {
-        "name": str(run["name"]),
-        "export": dict(export),
-        "camera_ids": [str(i) for i in run["camera_ids"]],
-        "image_sizes": [[int(w), int(h)] for w, h in run["image_sizes"]],
-        "config": config,
-        "relation": None if relation is None else dict(relation),
-    }

@@ -94,17 +94,16 @@ from .models import (
     SingleCamHandeyeExport,
     SingleCamHandeyeView,
 )
-from ._generated_types import FocusDiagnostic as _FocusDiagnostic
-from ._generated_types import ModelComparison as _ModelComparison
-from ._generated_types import ProjectionUnavailable as _ProjectionUnavailable
-from ._generated_types import RunComparison as _RunComparison
+from ._generated_types import ProjectionUnavailable
 from ._generated_types import RobustLoss as _RobustLoss
 from .types import ProgressCallback as _ProgressCallback
 from . import common as common
+from . import compare as compare
 from . import dataset as dataset
 from . import dataset_runner as dataset_runner
 from . import detect as detect
 from . import device_seed as device_seed
+from . import focus as focus
 from . import laserline_device as laserline_device
 from . import maps as maps
 from . import mvg as mvg
@@ -119,6 +118,69 @@ from . import samples as samples
 from . import session as session
 from . import single_cam_handeye as single_cam_handeye
 from .camera import CameraModel as CameraModel
+from .compare import (
+    CameraDifference as CameraDifference,
+    CameraEvidence as CameraEvidence,
+    ComparedProjection as ComparedProjection,
+    ComparedRun as ComparedRun,
+    ConfigChange as ConfigChange,
+    CovarianceAvailable as CovarianceAvailable,
+    CovarianceStatus as CovarianceStatus,
+    CovarianceUnavailable as CovarianceUnavailable,
+    DataOverlap as DataOverlap,
+    DataRelation as DataRelation,
+    DifferenceTest as DifferenceTest,
+    DifferentModelsComparison as DifferentModelsComparison,
+    ExclusionChanges as ExclusionChanges,
+    FoldScore as FoldScore,
+    HeldOutScore as HeldOutScore,
+    IdenticalRelation as IdenticalRelation,
+    IndependentDifferenceTest as IndependentDifferenceTest,
+    IndependentJointTest as IndependentJointTest,
+    IndependentRelation as IndependentRelation,
+    JointTest as JointTest,
+    ModelComparison as ModelComparison,
+    ModelFailed as ModelFailed,
+    ModelOutcome as ModelOutcome,
+    ModelScore as ModelScore,
+    NestedDifferenceTest as NestedDifferenceTest,
+    NestedJointTest as NestedJointTest,
+    NestedRelation as NestedRelation,
+    NoDifferenceTest as NoDifferenceTest,
+    NoJointTest as NoJointTest,
+    NoProjectionComparison as NoProjectionComparison,
+    OverlappingRelation as OverlappingRelation,
+    ParameterComparison as ParameterComparison,
+    ParameterDifference as ParameterDifference,
+    PlaneDifference as PlaneDifference,
+    PoseDifference as PoseDifference,
+    ProjectionComparison as ProjectionComparison,
+    RelationRefusal as RelationRefusal,
+    ReprojectionStats as ReprojectionStats,
+    RunComparison as RunComparison,
+    RunDifference as RunDifference,
+    RunEvidence as RunEvidence,
+    SameDataRelation as SameDataRelation,
+    SameModelComparison as SameModelComparison,
+    UnknownRelation as UnknownRelation,
+    UnparameterizedComparison as UnparameterizedComparison,
+)
+from .focus import (
+    DepthOfField as DepthOfField,
+    FocusDiagnostic as FocusDiagnostic,
+    FocusFit as FocusFit,
+    FocusFitted as FocusFitted,
+    FocusImageLine as FocusImageLine,
+    FocusJackknife as FocusJackknife,
+    FocusJackknifeCovariance as FocusJackknifeCovariance,
+    FocusJackknifeTooFewViews as FocusJackknifeTooFewViews,
+    FocusJackknifeUndetermined as FocusJackknifeUndetermined,
+    FocusNoBlur as FocusNoBlur,
+    FocusNotCrossed as FocusNotCrossed,
+    FocusTooFewPoints as FocusTooFewPoints,
+    FocusUndetermined as FocusUndetermined,
+    FocusViewStats as FocusViewStats,
+)
 from .maps import (
     DisplacementPlane as DisplacementPlane,
     DistortionMap as DistortionMap,
@@ -303,24 +365,24 @@ def compare_camera_models(
     folds: int = 5,
     seed: int = 0,
     progress: _ProgressCallback | None = None,
-) -> _ModelComparison: ...
+) -> ModelComparison: ...
 
 
 def compare_runs(
-    runs: Sequence[Mapping[str, Any]],
+    runs: Sequence[ComparedRun | Mapping[str, Any]],
     compensation: str = "rotation",
     grid_columns: int = 64,
     thresholds: QualityThresholds | None = None,
-) -> _RunComparison: ...
+) -> RunComparison: ...
 
 
 def run_projection_difference(
-    reference: Mapping[str, Any],
-    other: Mapping[str, Any],
+    reference: ComparedRun | Mapping[str, Any],
+    other: ComparedRun | Mapping[str, Any],
     camera: str,
     compensation: str = "rotation",
     grid_columns: int = 64,
-) -> ProjectionDifference | _ProjectionUnavailable: ...
+) -> ProjectionDifference | ProjectionUnavailable: ...
 
 
 def fit_focus(
@@ -329,7 +391,7 @@ def fit_focus(
     cam_se3_target: Sequence[Pose | Mapping[str, Any]],
     blur_limit_px: float | None = None,
     view_jackknife: bool = False,
-) -> _FocusDiagnostic: ...
+) -> FocusDiagnostic: ...
 
 
 def distortion_map(

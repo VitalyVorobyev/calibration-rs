@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import _vision_calibration as _native
+from .compare import RunComparison
 from .dataset_runner import LaserPixelExtractor
 from .models import QualityThresholds
 from .types import (
@@ -42,7 +43,6 @@ from .types import (
     DatasetSpec,
     ProgressCallback,
     ProjectSpec,
-    RunComparison,
     RunInfo,
     RunNotes,
     SeedSource,
@@ -248,7 +248,8 @@ class Project:
         options: dict[str, Any] = {"compensation": compensation, "grid_columns": grid_columns}
         if thresholds is not None:
             options["thresholds"] = thresholds.to_payload()
-        return cast(RunComparison, self._native.compare_runs(list(run_ids), options))
+        payload = self._native.compare_runs(list(run_ids), options)
+        return RunComparison.from_payload(cast(Mapping[str, Any], payload))
 
     def calibrate(
         self,
@@ -371,4 +372,5 @@ def compare_recorded_runs(
     options: dict[str, Any] = {"compensation": compensation, "grid_columns": grid_columns}
     if thresholds is not None:
         options["thresholds"] = thresholds.to_payload()
-    return cast(RunComparison, _native.project_compare_recorded_runs(list(runs), options))
+    payload = _native.project_compare_recorded_runs(list(runs), options)
+    return RunComparison.from_payload(cast(Mapping[str, Any], payload))

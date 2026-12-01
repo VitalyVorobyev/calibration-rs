@@ -223,14 +223,19 @@ class ProjectRunTest(unittest.TestCase):
             fewer = project.calibrate()
             self.assertEqual(len(fewer["state"]["source"]["images"]), len(full["state"]["source"]["images"]) - 1)
             comparison = project.compare_runs([full["id"], fewer["id"]])
-            difference = comparison["differences"][0]
-            self.assertEqual(difference["relation"], {"kind": "nested", "smaller": "other"})
-            self.assertEqual(difference["data"]["reference_only_images"], 1)
-            self.assertEqual(len(difference["exclusion_changes"]["other_only"]["images"]), 1)
+            difference = comparison.differences[0]
+            self.assertEqual(difference.relation, vc.NestedRelation(smaller="other"))
+            assert difference.data is not None and difference.exclusion_changes is not None
+            self.assertEqual(difference.data.reference_only_images, 1)
+            self.assertEqual(len(difference.exclusion_changes.other_only["images"]), 1)
+            payload = project._native.compare_runs(
+                [full["id"], fewer["id"]], {"compensation": "rotation", "grid_columns": 64}
+            )
+            self.assertEqual(comparison.to_payload(), payload)
             from vision_calibration.project import compare_recorded_runs
 
             again = compare_recorded_runs([full, fewer])
-            self.assertEqual(again["differences"][0]["relation"], difference["relation"])
+            self.assertEqual(again.differences[0].relation, difference.relation)
             with self.assertRaises(ProjectError) as caught:
                 project.compare_runs([full["id"], "run-404"])
             self.assertEqual(caught.exception.kind, "run_not_found")

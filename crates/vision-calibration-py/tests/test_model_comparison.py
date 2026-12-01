@@ -31,29 +31,45 @@ class ModelComparisonTest(unittest.TestCase):
         cls.comparison = vc.compare_camera_models(cls.dataset, [_pinhole()], folds=3, seed=1)
 
     def test_every_view_is_held_out_once(self) -> None:
-        folds = self.comparison["folds"]
+        folds = self.comparison.folds
         self.assertEqual(len(folds), 3)
         self.assertEqual(sorted(v for fold in folds for v in fold), list(range(10)))
 
     def test_candidates_are_scored_and_ranked(self) -> None:
-        candidates = self.comparison["candidates"]
+        candidates = self.comparison.candidates
         self.assertEqual(len(candidates), 2)
         # The default Brown-Conrady (k3 fixed) and the plain pinhole.
-        self.assertEqual([c["free_parameters"] for c in candidates], [8, 4])
+        self.assertEqual([c.free_parameters for c in candidates], [8, 4])
+        self.assertEqual(candidates[1].camera, _pinhole())
         for candidate in candidates:
-            outcome: Any = candidate["outcome"]
-            self.assertEqual(outcome["status"], "scored")
-            self.assertEqual(len(outcome["folds"]), 3)
-            self.assertEqual(len(outcome["per_view_rms_px"]), 10)
-            self.assertEqual(outcome["unprojected_points"], 0)
-            self.assertGreater(outcome["held_out"]["rms"], 0.0)
-            held_out = outcome["held_out"]
-            self.assertLessEqual(held_out["median"], held_out["p95"])
-            self.assertLessEqual(held_out["p95"], held_out["max"])
-            self.assertGreaterEqual(outcome["delta_vs_best_px"], 0.0)
-        self.assertEqual(sorted(self.comparison["ranking"]), [0, 1])
-        best: Any = candidates[self.comparison["ranking"][0]]["outcome"]
-        self.assertEqual(best["delta_vs_best_px"], 0.0)
+            outcome = candidate.outcome
+            assert isinstance(outcome, vc.HeldOutScore)
+            self.assertEqual(outcome.status, "scored")
+            self.assertEqual(len(outcome.folds), 3)
+            self.assertEqual(len(outcome.per_view_rms_px), 10)
+            self.assertEqual(outcome.unprojected_points, 0)
+            self.assertGreater(outcome.held_out.rms, 0.0)
+            held_out = outcome.held_out
+            assert held_out.median is not None and held_out.p95 is not None
+            self.assertLessEqual(held_out.median, held_out.p95)
+            self.assertLessEqual(held_out.p95, held_out.max)
+            self.assertGreaterEqual(outcome.delta_vs_best_px, 0.0)
+        self.assertEqual(sorted(self.comparison.ranking), [0, 1])
+        best = candidates[self.comparison.ranking[0]].outcome
+        assert isinstance(best, vc.HeldOutScore)
+        self.assertEqual(best.delta_vs_best_px, 0.0)
+
+    def test_the_payload_round_trips(self) -> None:
+        payload = vc._vision_calibration.compare_camera_models(
+            self.dataset.to_payload(), [_pinhole().to_payload()], None, 3, 1, None
+        )
+        comparison = vc.ModelComparison.from_payload(payload)
+        self.assertEqual(comparison, self.comparison)
+        self.assertEqual(comparison.to_payload(), payload)
+        failed = vc.ModelFailed(fold=2, reason="did not converge")
+        self.assertEqual(
+            failed.to_payload(), {"status": "failed", "fold": 2, "reason": "did not converge"}
+        )
 
     def test_the_seed_fixes_the_folds(self) -> None:
         again = vc.compare_camera_models(
@@ -65,7 +81,7 @@ class ModelComparisonTest(unittest.TestCase):
         )
         self.assertEqual(again, self.comparison)
         other = vc.compare_camera_models(self.dataset, [], folds=3, seed=2)
-        self.assertNotEqual(other["folds"], self.comparison["folds"])
+        self.assertNotEqual(other.folds, self.comparison.folds)
 
     def test_progress_is_reported_and_can_stop_the_run(self) -> None:
         reports: list[Any] = []
