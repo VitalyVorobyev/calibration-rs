@@ -23,7 +23,7 @@ exclude = ["apps"]
 resolver = "3"
 
 [workspace.package]
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 edition = "2024"
 # MSRV policy: AGENTS.md §7.
 rust-version = "1.93"
@@ -33,17 +33,17 @@ homepage = "https://vitalyvorobyev.github.io/calibration-rs"
 repository = "https://github.com/VitalyVorobyev/calibration-rs"
 
 [workspace.dependencies]
-vision-calibration = { path = "./crates/vision-calibration", version = "1.0.0-rc.1" }
-vision-calibration-core = { path = "./crates/vision-calibration-core", version = "1.0.0-rc.1" }
-vision-calibration-linear = { path = "./crates/vision-calibration-linear", version = "1.0.0-rc.1" }
-vision-calibration-optim = { path = "./crates/vision-calibration-optim", version = "1.0.0-rc.1" }
-vision-calibration-pipeline = { path = "./crates/vision-calibration-pipeline", version = "1.0.0-rc.1" }
-vision-calibration-dataset = { path = "./crates/vision-calibration-dataset", version = "1.0.0-rc.1" }
-vision-calibration-detect = { path = "./crates/vision-calibration-detect", version = "1.0.0-rc.1" }
-vision-calibration-bench = { path = "./crates/vision-calibration-bench", version = "1.0.0-rc.1" }
-vision-calibration-cli = { path = "./crates/vision-calibration-cli", version = "1.0.0-rc.1" }
-vision-geometry = { path = "./crates/vision-geometry", version = "1.0.0-rc.1" }
-vision-mvg = { path = "./crates/vision-mvg", version = "1.0.0-rc.1" }
+vision-calibration = { path = "./crates/vision-calibration", version = "1.0.0-rc.2" }
+vision-calibration-core = { path = "./crates/vision-calibration-core", version = "1.0.0-rc.2" }
+vision-calibration-linear = { path = "./crates/vision-calibration-linear", version = "1.0.0-rc.2" }
+vision-calibration-optim = { path = "./crates/vision-calibration-optim", version = "1.0.0-rc.2" }
+vision-calibration-pipeline = { path = "./crates/vision-calibration-pipeline", version = "1.0.0-rc.2" }
+vision-calibration-dataset = { path = "./crates/vision-calibration-dataset", version = "1.0.0-rc.2" }
+vision-calibration-detect = { path = "./crates/vision-calibration-detect", version = "1.0.0-rc.2" }
+vision-calibration-bench = { path = "./crates/vision-calibration-bench", version = "1.0.0-rc.2" }
+vision-calibration-cli = { path = "./crates/vision-calibration-cli", version = "1.0.0-rc.2" }
+vision-geometry = { path = "./crates/vision-geometry", version = "1.0.0-rc.2" }
+vision-mvg = { path = "./crates/vision-mvg", version = "1.0.0-rc.2" }
 
 anyhow = "1"
 thiserror = "2"

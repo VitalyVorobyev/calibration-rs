@@ -3,7 +3,7 @@
 `vcal`: calibrate cameras from a folder of images on the command line.
 
 ```bash
-cargo install vision-calibration-cli --version 1.0.0-rc.1
+cargo install vision-calibration-cli --version 1.0.0-rc.2
 ```
 
 ```text
