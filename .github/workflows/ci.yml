@@ -51,7 +51,7 @@ jobs:
         run: cargo nextest archive --workspace --all-features --archive-file tests.tar.zst
 
       - name: Upload the test archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tests
           path: tests.tar.zst
@@ -97,7 +97,7 @@ jobs:
           tool: cargo-nextest
 
       - name: Download the test archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tests
 
