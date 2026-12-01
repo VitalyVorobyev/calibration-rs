@@ -48,6 +48,15 @@ Design: ADR 0026; evidence: `notes/uncertainty.md`.
   the true robot error as fixed priors), shows the hand-eye no further from
   the truth than the plain estimate's in any cell and the estimate never
   below the robot's error. Moving the default changes `kuka_1`'s reference.
+- [ ] UQ-HANDEYE-ROBOT-Z - With nonzero robot error (0.2°, 1 mm) on the
+  synthetic rig hand-eye scene (`bench/tests/rig_handeye_sigma.rs`), the
+  hand-eye and `base_se3_target` z-scores read about 1.07–1.18, with the
+  camera extrinsics freed or held alike, against 0.93–1.05 without robot
+  error. The suspect is the estimated robot-prior σ (the variance-component
+  loop of `robot_poses::solve_weighted`, see CAL-HANDEYE-REWEIGHT-STOP).
+  Measure the z-scores with the true robot σ fixed as priors (an oracle
+  column) before changing anything. Gate: hand-eye and target z within the
+  ±0.12 band under robot error, at 200 draws.
 - [ ] UQ-LASER-WEIGHT-UNITS - The joint rig laser stage's `laser_weight`
   default (1e4, `rig_handeye_laserline/problem.rs`, `JointOptimizeConfig`)
   is sized for the point-to-plane residual in metres; with
@@ -247,7 +256,11 @@ Each model follows AGENTS.md §10 (a camera model).
   (`change·q/(1 − q)` with the observed ratio `q`) below a stated fraction
   of the estimate's own spread instead of on the last change, and measure
   the cost in solves on `kuka_1`, `ds8` and `synth_handeye` on both
-  backends; results move, so measured first.
+  backends; results move, so measured first. Where the robot error is not
+  resolvable, the loop's stopping point also depends on where it starts: in
+  the joint rig laser stage, starting it from the warm start's estimate made
+  the solve about 33 % faster but moved the estimated robot σ by up to
+  46 %. A stopping rule should be checked for that dependence as well.
 
 - [ ] CAL-TARGET-OFFSETS - A non-ideal target: per-point in-plane offsets of
   the board geometry, opt-in. Evidence (`notes/display-target-residual.md`):
@@ -536,7 +549,12 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
 - [ ] BOOK-RESULTS - A results page generated from the regression suite:
   the OpenCV comparison and solver timings. Done when: the book has the
   page and it is regenerated from the suite's results by a command, not
-  edited by hand.
+  edited by hand. A first version is on the branch `docs/performance-page`:
+  a `calib-bench` command writes `.github/pages/performance/` from the
+  public suite (`regression/suite.toml` only). It still needs its numbers
+  regenerated after the two σ fixes (the joint laser stage and the rig
+  hand-eye extrinsics) on an otherwise idle machine, its card on the landing
+  page, and its step in the Pages deploy.
 
 ## App and projects (alongside)
 
@@ -634,6 +652,24 @@ developer guide: `apps/studio/DEVELOPING.md`.
 - [ ] INTAKE-DEVICE-STATS - Device statistics per camera id (lens) and per
   camera set and workflow (mount, hand-eye), so per-camera projects and the
   rig project of one device do not make the statistics unavailable.
+- [ ] INTAKE-SNIFFER-ROBUST - Folder-sniffer fixes in
+  `vision-calibration-dataset`, with no wire change. Each fix needs a sniff
+  test and a family in `dataset_runner/sniff_sweep.rs` that the current code
+  fails:
+  - Pose files are found by content: every non-image file a pose format
+    reads is a candidate, and `pose` in a name only orders them. The
+    pose-count veto and the alternatives settle ties.
+  - Numeric tokens compare equal by value, so `by_index` is emitted when
+    the per-camera orders agree.
+  - Signed or decimal numbers are one skeleton field (`[+-]?\d+(\.\d+)?`).
+  - A CSV whose first line parses as numbers has no header.
+  - JSON `matrix_field` is inferred: an array of objects with exactly one
+    field holding 16 numbers, flat or 4×4.
+
+  The docs say that tiles are set by hand (`roi_xywh` per camera) and
+  list every topology, the laser rigs included. Gate: `sniff_folder_report`
+  on every dataset of `data/` and the private registry, compared before and
+  after, with the private ones reported by registry id.
 - [ ] INTAKE-PATH-TOKEN - A pairing token in a folder name
   (`PosePairing::PathToken`), for per-capture folders whose cameras miss
   different views; today the sniffer leaves that pairing unresolved.
@@ -643,6 +679,15 @@ developer guide: `apps/studio/DEVELOPING.md`.
 - [ ] APP-CAMERA-ID - The detection, map, residual, `undistorted_image` and
   viewer commands take a camera index, the comparison commands a camera id.
   Accept both (an untagged number or string) and move the front end to ids.
+- [ ] APP-LAYOUT-TILES - The Layout step can split each camera's image into
+  N equal tiles, horizontal or vertical, and writes each tile's
+  `roi_xywh`, which stays editable. It is built from `@vitavision/forms`
+  controls. Today a tiled camera's ROIs are typed by hand in the manifest.
+- [ ] APP-OPEN-PENDING - While `open_project` is pending, the app still
+  acts on clicks in the project that is being replaced, so the result
+  depends on which one finishes first. Found as a race in the end-to-end
+  tests. Gate: a Playwright test that clicks during a slow open and sees
+  either nothing happen or the new project.
 - [ ] APP-VERIFY-DESKTOP - The automated tests cover the server and the
   browser, not the Tauri shell. By hand in `bun run tauri dev`: open a
   library, detect, calibrate a laser project (single-camera and rig),
@@ -720,8 +765,22 @@ developer guide: `apps/studio/DEVELOPING.md`.
 
 ## v1.0 release
 
+- [ ] API-SEED-UNWINDSAFE - `DeviceSeedError` (`pipeline/src/device_seed`)
+  is no longer `UnwindSafe` / `RefUnwindSafe`, as it was in `v1.0.0-rc.1`.
+  That is an auto-trait break that `cargo semver-checks` reports. It came
+  in with the `InvalidSpec(DeviceSpecError)` variant, because
+  `DeviceSpecError::Io` holds a `std::io::Error`. Seeding validates a spec
+  that has already been read, so that variant never carries `Io`. Restore
+  the trait by giving `InvalidSpec` a validation-only payload, or accept the
+  break with the `semver-break-accepted` label and a CHANGELOG line. Decide
+  before rc.2.
 - [ ] D4-RELEASE - Release 1.0.0 after the `1.0.0-rc` series. `v1.0.0-rc.1`
-  is out, every crate of the runbook's §2 included; the `semver-rc` CI job
-  checks every PR against the latest rc tag. 1.0.0 follows an rc that
-  needed no break (runbook §1.1 for the snippets and classifier).
-  Done when: `v1.0.0` is tagged and on crates.io and PyPI.
+  is out, every crate of the runbook's §2 included. The `semver-rc` CI job
+  checks every PR against the commit it merges into, as a minor release.
+  An accepted break carries the `semver-break-accepted` label: two are on
+  main since rc.1, detection settings in `[detector]` and the `DatasetRun`
+  builder. `v1.0.0-rc.2` is next, the first release with the Studio
+  installers, after API-SEED-UNWINDSAFE, INTAKE-SNIFFER-ROBUST and
+  APP-LAYOUT-TILES. 1.0.0 follows an rc that needed no break (runbook §1.1
+  for the snippets and classifier). Done when: `v1.0.0` is tagged and on
+  crates.io and PyPI.
