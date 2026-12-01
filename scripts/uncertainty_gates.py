@@ -63,6 +63,8 @@ GATES: list[Gate] = [
         415,
     ),
     ("vision-calibration-pipeline", "compare_runs_gates", ("sweep_over",), 350),
+    # Measured 36 s locally beside 114 s for `sweep_over` (350 here): ~110.
+    ("vision-calibration-pipeline", "compare_runs_gates", ("nested_small",), 110),
     ("vision-calibration", "rig_extrinsics_scheimpflug", (), 370),
     # 200 rig hand-eye solves each, on every core.
     ("vision-calibration-bench", "rig_handeye_sigma", ("_pinhole",), 360),
