@@ -421,7 +421,7 @@ impl SceneData {
             SceneData::RigLaserline { config, .. } => config.solver.backend = backend,
             SceneData::RigHandeyeLaserline { config, .. } => {
                 config.handeye.solver.backend = backend;
-                config.laserline_init.solver.backend = backend;
+                config.laserline.solver.backend = backend;
                 config.solver.backend = backend;
             }
         }

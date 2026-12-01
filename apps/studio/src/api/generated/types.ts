@@ -717,11 +717,13 @@ export type SensorParams =
     }
   | {
       /**
-       * Tilt around X axis in radians (alias: tau_x).
+       * Tilt around X axis in radians. OpenCV's spelling of the tilt
+       * parameters, `tau_x`, is accepted on input.
        */
       tilt_x: number;
       /**
-       * Tilt around Y axis in radians (alias: tau_y).
+       * Tilt around Y axis in radians. OpenCV's spelling of the tilt
+       * parameters, `tau_y`, is accepted on input.
        */
       tilt_y: number;
       type: "scheimpflug";
@@ -2402,7 +2404,13 @@ export interface IntrinsicsInitConfig {
    */
   fix_k3: boolean;
   /**
-   * Number of iterations for iterative intrinsics estimation.
+   * Rounds of the linear intrinsics bootstrap: each fits the distortion
+   * with the current intrinsics matrix, undistorts the corners and
+   * re-estimates the matrix from them. Valid range: 1 or more (0 is a
+   * configuration error). Default 2: one distortion fit and one
+   * re-estimate of the matrix remove most of the bias distortion puts
+   * in Zhang's method; more rounds change the start little, and the
+   * non-linear solves refine it anyway.
    */
   iterations: number;
 }
@@ -2452,7 +2460,12 @@ export interface SolverConfig {
    */
   backend?: SolverBackend & string;
   /**
-   * Maximum iterations for the non-linear optimizer.
+   * Iteration cap of the Levenberg–Marquardt solve. Valid range: 1 or
+   * more (0 is a configuration error). The solver stops at convergence,
+   * so the cap only bounds a solve that does not converge; each problem
+   * sizes its default to its stage's cost (50 for most solves, 120 for
+   * planar intrinsics, 30 for the warm-started joint laser stage, 200
+   * for the rig-laserline plane stage — see the type's documentation).
    */
   max_iters: number;
   /**
@@ -2929,11 +2942,13 @@ export interface FxFyCxCy {
  */
 export interface ScheimpflugParams {
   /**
-   * Tilt around X axis in radians (alias: tau_x).
+   * Tilt around X axis in radians. OpenCV's spelling of the tilt
+   * parameters, `tau_x`, is accepted on input.
    */
   tilt_x: number;
   /**
-   * Tilt around Y axis in radians (alias: tau_y).
+   * Tilt around Y axis in radians. OpenCV's spelling of the tilt
+   * parameters, `tau_y`, is accepted on input.
    */
   tilt_y: number;
 }
@@ -2982,7 +2997,7 @@ export interface PlaneOptimizeConfig {
  *
  * The calibration runs two warm-start problems and then its own joint
  * solve. Each warm start is configured by its problem's whole config —
- * `handeye` a rig hand-eye calibration, `laserline_init` a rig laserline
+ * `handeye` a rig hand-eye calibration, `laserline` a rig laserline
  * calibration of the planes against that frozen geometry — and every one
  * of their fields applies to that stage. The joint bundle adjustment is
  * configured by `joint_optimize` and `solver`, the same shape as a
@@ -3000,9 +3015,10 @@ export interface RigHandeyeLaserlineConfig {
    */
   joint_optimize: JointOptimizeConfig;
   /**
-   * The warm-start laser-plane fit against the frozen hand-eye geometry.
+   * The warm-start laser-plane stage against the frozen hand-eye
+   * geometry: its `optimize` and `solver` settings.
    */
-  laserline_init: RigLaserlineDeviceConfig;
+  laserline: RigLaserlineDeviceConfig;
   /**
    * Solver engine settings of the joint stage. `max_iters` defaults to
    * 30: the stage starts from both warm starts and needs few iterations.
@@ -3055,7 +3071,15 @@ export interface JointOptimizeConfig {
    */
   laser_residual_type: LaserlineResidualType;
   /**
-   * Weight of the laser residuals.
+   * Weight of the laser residuals: each is scaled by
+   * `sqrt(laser_weight)`, so the weight multiplies its squared term in
+   * the cost. The residual is in metres for point-to-plane and in pixels
+   * for the line distance. Use a positive, finite value. Default
+   * `1.0e4`, sized for the point-to-plane residual (the default type):
+   * it scales a plane distance by 100, so a tenth of a millimetre weighs
+   * as a hundredth of a pixel of reprojection. With the line distance,
+   * already in pixels, a weight near 1 puts the two residuals on the same
+   * scale.
    */
   laser_weight: number;
   /**
@@ -8053,6 +8077,13 @@ export interface SetRunNotesArgs {
  * Export format for single-camera hand-eye calibration.
  */
 export interface SingleCamHandeyeExport {
+  /**
+   * Per-view target poses (`cam_se3_target`), each the hand-eye chain
+   * through that view's robot pose (with its correction, when robot
+   * poses were refined). Absent from exports written before the field
+   * existed; they decode with an empty Vec.
+   */
+  cam_se3_target?: Iso3Schema[];
   /**
    * Calibrated camera, in the configured model.
    */

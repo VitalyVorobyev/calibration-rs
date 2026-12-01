@@ -131,14 +131,18 @@ from .common import (
     HandeyeOptimizeOptions as HandeyeOptimizeOptions,
     HandeyeOptimizeResult as HandeyeOptimizeResult,
     IntrinsicsInitOptions as IntrinsicsInitOptions,
+    IntrinsicsInitResult as IntrinsicsInitResult,
     IntrinsicsManualInit as IntrinsicsManualInit,
     IntrinsicsOptimizeOptions as IntrinsicsOptimizeOptions,
+    IntrinsicsOptimizeResult as IntrinsicsOptimizeResult,
     RigInitOptions as RigInitOptions,
     RigInitResult as RigInitResult,
     RigIntrinsicsInitResult as RigIntrinsicsInitResult,
     RigIntrinsicsManualInit as RigIntrinsicsManualInit,
+    RigIntrinsicsOptimizeResult as RigIntrinsicsOptimizeResult,
     RigManualInit as RigManualInit,
     RigOptimizeOptions as RigOptimizeOptions,
+    RigOptimizeResult as RigOptimizeResult,
     RigPoses as RigPoses,
 )
 from .dataset import (

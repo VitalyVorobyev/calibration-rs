@@ -3,12 +3,13 @@
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::LaserPlane;
-use vision_calibration_linear::laserline::{LaserlinePlaneSolver, PlaneFitView};
+use vision_calibration_linear::laserline::PlaneFitView;
 use vision_calibration_optim::{
     LaserlineSolveOptions, LaserlineStats, RigLaserlineSolveOptions, RigLaserlineUpstream,
     SolveTermination, optimize_rig_laserline,
 };
 
+use crate::planar_family::fit_laser_plane;
 use crate::rig_family::inverse_poses;
 use crate::session::CalibrationSession;
 
@@ -20,7 +21,8 @@ use super::problem::RigLaserlineDeviceProblem;
 /// yet; the struct keeps `step_init` in the same shape as every other step.
 /// For a robust fit with its own policy (threshold, iterations, minimum
 /// inlier fraction, refit, seed), fit each camera's plane with
-/// [`LaserlinePlaneSolver::from_views_ransac`] and pass the planes to
+/// [`LaserlinePlaneSolver::from_views_ransac`](vision_calibration_linear::laserline::LaserlinePlaneSolver::from_views_ransac)
+/// and pass the planes to
 /// [`step_init_with_seed`] as [`PlaneManualInit::laser_planes_cam`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -196,9 +198,10 @@ pub fn step_init(
 ///
 /// # Errors
 ///
-/// [`Error::InvalidInput`] naming the camera when its model does not build,
-/// it saw no laser pixels, or its pixels do not determine a plane (a seed in
-/// `PlaneManualInit::laser_planes_cam` then starts the solve).
+/// [`Error::InvalidInput`] naming the camera when its model does not build
+/// or it saw no laser pixels; [`Error::Numerical`] naming it when its pixels
+/// do not determine a plane. A seed in `PlaneManualInit::laser_planes_cam`
+/// then starts the solve.
 fn linear_plane_init(
     input: &super::problem::RigLaserlineDeviceInput,
     cam_idx: usize,
@@ -229,15 +232,14 @@ fn linear_plane_init(
              initialized; seed it in PlaneManualInit::laser_planes_cam"
         )));
     }
-    let estimate = LaserlinePlaneSolver::from_views(&views, &camera).map_err(|e| {
-        Error::invalid_input(format!(
-            "camera {cam_idx}: the linear laser-plane fit failed ({e}); seed the plane \
-             in PlaneManualInit::laser_planes_cam"
-        ))
-    })?;
-    let plane = LaserPlane::new(estimate.normal.into_inner(), estimate.distance)
-        .map_err(|e| Error::invalid_input(format!("camera {cam_idx}: laser plane: {e}")))?;
-    Ok((plane, estimate.rmse))
+    fit_laser_plane(
+        &camera,
+        &views,
+        &format!(
+            "camera {cam_idx}: the linear laser-plane fit failed (seed the plane in \
+             PlaneManualInit::laser_planes_cam)"
+        ),
+    )
 }
 
 /// Optimize per-camera laser planes and express them in rig frame.
@@ -252,16 +254,14 @@ pub fn step_optimize(
     session.validate()?;
     let input = session.require_input()?.clone();
 
-    if !session.state.has_initial_planes() {
+    let Some(initial_planes) = session.state.initial_planes_cam.clone() else {
         return Err(Error::not_available(
             "initial planes (call step_init first)",
         ));
-    }
+    };
 
     let opts = opts.unwrap_or_default();
     let cfg = &session.config;
-
-    let initial_planes = session.state.initial_planes_cam.clone().unwrap();
 
     let upstream = RigLaserlineUpstream {
         cameras: input.upstream.cameras,

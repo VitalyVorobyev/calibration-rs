@@ -8,14 +8,15 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::{CameraParams, Iso3, NoMeta, PlanarDataset, View};
-use vision_calibration_optim::{HandeyeMode, PlanarIntrinsicsParams, SolveTermination};
+use vision_calibration_optim::PlanarIntrinsicsParams;
 
-use crate::planar_family::{check_camera_model, init_camera_with_seed, optimize_camera};
-use crate::rig_family::{init_handeye, optimize_handeye_stage};
+use crate::planar_family::{
+    check_camera_model, init_camera_with_seed, optimize_camera, planar_dataset_of,
+};
+use crate::rig_family::{handeye_manual_init, init_handeye, optimize_handeye_stage};
 use crate::session::CalibrationSession;
 
-use super::problem::{SingleCamHandeyeInput, SingleCamHandeyeProblem, SingleCamHandeyeSolution};
+use super::problem::{SingleCamHandeyeProblem, SingleCamHandeyeSolution};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Step Options
@@ -23,123 +24,37 @@ use super::problem::{SingleCamHandeyeInput, SingleCamHandeyeProblem, SingleCamHa
 
 use crate::common::{
     HandeyeInitOptions, HandeyeOptimizeOptions, HandeyeOptimizeResult, IntrinsicsInitOptions,
-    IntrinsicsManualInit, IntrinsicsOptimizeOptions,
+    IntrinsicsInitResult, IntrinsicsManualInit, IntrinsicsOptimizeOptions,
+    IntrinsicsOptimizeResult,
 };
 
-/// Manual initialization seeds for the **hand-eye stage** of single-camera
-/// hand-eye calibration.
-///
-/// One variant per mounting, named like [`SingleCamHandeyeSolution`] and
-/// tagged by `mode` in JSON, so a seed reads like the export it seeds. The
-/// variant must be the one of `session.config.handeye_init.handeye_mode`; any
-/// other is an [`Error::InvalidInput`] before any work.
-///
-/// A pose left `None` is estimated. With one pose seeded the other closes
-/// through the first view, without the closed-form solve; with neither
-/// seeded, the closed-form solver of `handeye_init.method` gives both.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum HandeyeManualInit {
-    /// The camera rides on the gripper; the target stands in the base frame.
-    EyeInHand {
+handeye_manual_init! {
+    /// Manual initialization seeds for the **hand-eye stage** of single-camera
+    /// hand-eye calibration.
+    ///
+    /// One variant per mounting, named like [`SingleCamHandeyeSolution`] and
+    /// tagged by `mode` in JSON, so a seed reads like the export it seeds. The
+    /// variant must be the one of `session.config.handeye_init.handeye_mode`; any
+    /// other is an [`Error::InvalidInput`] before any work.
+    ///
+    /// A pose left `None` is estimated. With one pose seeded the other closes
+    /// through the first view, without the closed-form solve; with neither
+    /// seeded, the closed-form solver of `handeye_init.method` gives both.
+    eye_in_hand:
         /// Camera mounted on the gripper: `T_G_C`.
-        gripper_se3_cam: Option<Iso3>,
-        /// Target fixed in the base frame: `T_B_T`.
-        base_se3_target: Option<Iso3>,
-    },
-    /// The camera stands in the base frame; the target rides on the gripper.
-    EyeToHand {
+        gripper_se3_cam,
+    eye_to_hand:
         /// Camera fixed in the scene: `T_C_B`.
-        cam_se3_base: Option<Iso3>,
-        /// Target attached to the gripper: `T_G_T`.
-        gripper_se3_target: Option<Iso3>,
-    },
-}
-
-impl HandeyeManualInit {
-    /// The seed of `mode` with nothing seeded: both poses estimated.
-    pub fn unseeded(mode: HandeyeMode) -> Self {
-        match mode {
-            HandeyeMode::EyeInHand => Self::EyeInHand {
-                gripper_se3_cam: None,
-                base_se3_target: None,
-            },
-            HandeyeMode::EyeToHand => Self::EyeToHand {
-                cam_se3_base: None,
-                gripper_se3_target: None,
-            },
-        }
-    }
-
-    /// The mode the seed is for.
-    pub fn mode(&self) -> HandeyeMode {
-        match self {
-            Self::EyeInHand { .. } => HandeyeMode::EyeInHand,
-            Self::EyeToHand { .. } => HandeyeMode::EyeToHand,
-        }
-    }
-
-    /// The seeded `(hand-eye, target)` poses of the mode.
-    fn poses(&self) -> (Option<Iso3>, Option<Iso3>) {
-        match *self {
-            Self::EyeInHand {
-                gripper_se3_cam,
-                base_se3_target,
-            } => (gripper_se3_cam, base_se3_target),
-            Self::EyeToHand {
-                cam_se3_base,
-                gripper_se3_target,
-            } => (cam_se3_base, gripper_se3_target),
-        }
-    }
+        cam_se3_base,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helper Functions
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Convert single-cam input to PlanarDataset for intrinsics calibration.
-fn input_to_planar_dataset(input: &SingleCamHandeyeInput) -> Result<PlanarDataset, Error> {
-    let views: Vec<View<NoMeta>> = input
-        .views
-        .iter()
-        .map(|v| View::without_meta(v.obs.clone()))
-        .collect();
-    PlanarDataset::new(views).map_err(Error::Core)
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Step Results
 // ─────────────────────────────────────────────────────────────────────────────
-
-/// Typed return value of [`step_intrinsics_init`] / [`step_intrinsics_init_with_seed`].
-///
-/// Mirrors the values written into `session.state` so consumers can read them
-/// directly without unwrapping `Option` fields.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct IntrinsicsInitResult {
-    /// Initial camera estimate, in the configured model.
-    pub camera: CameraParams,
-    /// Per-view initial target poses (`cam_se3_target`).
-    pub cam_se3_target: Vec<Iso3>,
-}
-
-/// Typed return value of [`step_intrinsics_optimize`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct IntrinsicsOptimizeResult {
-    /// Refined camera, in the configured model.
-    pub camera: CameraParams,
-    /// Refined per-view target poses (`cam_se3_target`).
-    pub cam_se3_target: Vec<Iso3>,
-    /// Mean reprojection error in pixels after intrinsics optimization.
-    pub mean_reproj_error: f64,
-    /// Why the solver stopped; `None` when that is unknown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub termination: Option<SolveTermination>,
-}
 
 /// Typed return value of [`step_handeye_init`] / [`step_handeye_init_with_seed`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,7 +97,7 @@ pub fn step_intrinsics_init_with_seed(
     let init_opts = config
         .intrinsics_init
         .camera_init_opts(opts.iterations, &config.camera);
-    let planar_dataset = input_to_planar_dataset(input)?;
+    let planar_dataset = planar_dataset_of(&input.views)?;
     let init = match init_camera_with_seed(model, &planar_dataset, manual, init_opts) {
         Ok(init) => init,
         Err(e) => {
@@ -257,7 +172,7 @@ pub fn step_intrinsics_optimize(
         .map_err(|e| Error::numerical(format!("failed to build params: {e}")))?;
 
     // Convert to PlanarDataset
-    let planar_dataset = input_to_planar_dataset(input)?;
+    let planar_dataset = planar_dataset_of(&input.views)?;
 
     let backend_opts =
         config
@@ -282,11 +197,10 @@ pub fn step_intrinsics_optimize(
     };
 
     // Update state
-    let camera = result.params.camera.clone();
-    let cam_se3_target = result.params.cam_se3_target.to_vec();
+    let step_result = IntrinsicsOptimizeResult::from_estimate(&result);
     let mean_reproj_error = result.mean_reproj_error;
-    session.state.optimized_camera = Some(camera.clone());
-    session.state.optimized_cam_se3_target = Some(cam_se3_target.clone());
+    session.state.optimized_camera = Some(step_result.camera.clone());
+    session.state.optimized_cam_se3_target = Some(step_result.cam_se3_target.clone());
     session.state.intrinsics_reproj_error = Some(mean_reproj_error);
 
     session.log_success_with_notes(
@@ -297,12 +211,7 @@ pub fn step_intrinsics_optimize(
         ),
     );
 
-    Ok(IntrinsicsOptimizeResult {
-        camera,
-        cam_se3_target,
-        mean_reproj_error,
-        termination: result.report.termination,
-    })
+    Ok(step_result)
 }
 
 /// Initialize the hand-eye stage from any combination of manual seeds and
@@ -419,7 +328,9 @@ pub(crate) fn run_seeded(
 
 #[cfg(test)]
 mod tests {
+    use super::super::problem::SingleCamHandeyeInput;
     use super::*;
+    use vision_calibration_core::Iso3;
 
     #[test]
     fn a_seed_of_the_other_mode_is_an_invalid_input_before_any_work() {

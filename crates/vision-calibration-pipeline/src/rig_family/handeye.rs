@@ -22,8 +22,89 @@ use vision_calibration_optim::{
 use crate::Error;
 use crate::common::config::{HandeyeInitConfig, RobotPoseConfig, SolverConfig};
 use crate::common::{HandeyeInitOptions, HandeyeOptimizeOptions};
+
+/// Defines a hand-eye problem's `HandeyeManualInit`, the seed of its
+/// hand-eye stage: one variant per mounting, tagged by `mode` in JSON, each
+/// holding the mode's hand-eye pose (named as the problem's export names it)
+/// and the static target's pose, either left `None` to be estimated. The
+/// single-camera and the rig seeds differ only in the hand-eye pose's name,
+/// so both are this one definition.
+macro_rules! handeye_manual_init {
+    (
+        $(#[$meta:meta])*
+        eye_in_hand: $(#[$eih_meta:meta])* $eih_handeye:ident,
+        eye_to_hand: $(#[$eth_meta:meta])* $eth_handeye:ident $(,)?
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+        #[serde(tag = "mode", rename_all = "snake_case")]
+        #[non_exhaustive]
+        pub enum HandeyeManualInit {
+            /// The observer rides on the gripper; the target stands in the
+            /// base frame.
+            EyeInHand {
+                $(#[$eih_meta])*
+                $eih_handeye: Option<::vision_calibration_core::Iso3>,
+                /// Target fixed in the base frame: `T_B_T`.
+                base_se3_target: Option<::vision_calibration_core::Iso3>,
+            },
+            /// The observer stands in the base frame; the target rides on
+            /// the gripper.
+            EyeToHand {
+                $(#[$eth_meta])*
+                $eth_handeye: Option<::vision_calibration_core::Iso3>,
+                /// Target attached to the gripper: `T_G_T`.
+                gripper_se3_target: Option<::vision_calibration_core::Iso3>,
+            },
+        }
+
+        impl HandeyeManualInit {
+            /// The seed of `mode` with nothing seeded: both poses estimated.
+            pub fn unseeded(mode: ::vision_calibration_optim::HandeyeMode) -> Self {
+                match mode {
+                    ::vision_calibration_optim::HandeyeMode::EyeInHand => Self::EyeInHand {
+                        $eih_handeye: None,
+                        base_se3_target: None,
+                    },
+                    ::vision_calibration_optim::HandeyeMode::EyeToHand => Self::EyeToHand {
+                        $eth_handeye: None,
+                        gripper_se3_target: None,
+                    },
+                }
+            }
+
+            /// The mode the seed is for.
+            pub fn mode(&self) -> ::vision_calibration_optim::HandeyeMode {
+                match self {
+                    Self::EyeInHand { .. } => ::vision_calibration_optim::HandeyeMode::EyeInHand,
+                    Self::EyeToHand { .. } => ::vision_calibration_optim::HandeyeMode::EyeToHand,
+                }
+            }
+
+            /// The seeded `(hand-eye, target)` poses of the mode.
+            fn poses(
+                &self,
+            ) -> (
+                Option<::vision_calibration_core::Iso3>,
+                Option<::vision_calibration_core::Iso3>,
+            ) {
+                match *self {
+                    Self::EyeInHand {
+                        $eih_handeye,
+                        base_se3_target,
+                    } => ($eih_handeye, base_se3_target),
+                    Self::EyeToHand {
+                        $eth_handeye,
+                        gripper_se3_target,
+                    } => ($eth_handeye, gripper_se3_target),
+                }
+            }
+        }
+    };
+}
 use crate::planar_family::Provenance;
 use crate::session::{CalibrationSession, ProblemType};
+pub(crate) use handeye_manual_init;
 
 /// Typed return value of a hand-eye problem's `step_handeye_optimize`.
 #[derive(Debug, Clone, Serialize, Deserialize)]

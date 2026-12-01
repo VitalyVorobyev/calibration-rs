@@ -2703,6 +2703,9 @@ class SingleCamHandeyeExport(_ExportResiduals):
     weighed with; ``None`` without refinement."""
     mean_reproj_error: float
     per_cam_reproj_errors: list[float]
+    cam_se3_target: list[Pose] = field(default_factory=list)
+    """Per-view camera-from-target poses through the hand-eye chain; empty
+    in an export written without them."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -2722,6 +2725,10 @@ class SingleCamHandeyeExport(_ExportResiduals):
             ),
             mean_reproj_error=float(payload["mean_reproj_error"]),
             per_cam_reproj_errors=[float(v) for v in cast(list[Any], payload["per_cam_reproj_errors"])],
+            cam_se3_target=[
+                Pose.from_payload(cast(Mapping[str, Any], p))
+                for p in cast(list[Any], payload.get("cam_se3_target", []))
+            ],
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -3187,7 +3194,7 @@ class RigHandeyeLaserlineConfig:
     """Configuration for joint rig hand-eye laserline calibration.
 
     Three warm-started stages: the rig hand-eye stage (``handeye``), the
-    frozen-geometry laser plane init (``laserline_init``, defaults to a
+    frozen-geometry laser-plane stage (``laserline``, defaults to a
     point-to-plane residual), and the final joint bundle adjustment
     (``joint_optimize``). ``solver`` is the joint stage's engine settings
     (``max_iters`` defaults to 30).
@@ -3196,7 +3203,7 @@ class RigHandeyeLaserlineConfig:
     handeye: RigHandeyeConfig = field(
         default_factory=RigHandeyeConfig
     )
-    laserline_init: RigLaserlineDeviceConfig = field(
+    laserline: RigLaserlineDeviceConfig = field(
         default_factory=lambda: RigLaserlineDeviceConfig(
             optimize=PlaneOptimizeConfig(laser_residual_type="point_to_plane")
         )
@@ -3209,7 +3216,7 @@ class RigHandeyeLaserlineConfig:
     def to_payload(self) -> dict[str, Any]:
         return {
             "handeye": self.handeye.to_payload(),
-            "laserline_init": self.laserline_init.to_payload(),
+            "laserline": self.laserline.to_payload(),
             "joint_optimize": self.joint_optimize.to_payload(),
             "solver": self.solver.to_payload(),
         }
@@ -3228,8 +3235,8 @@ class RigHandeyeLaserlineConfig:
                         cast(Mapping[str, Any], value)
                     )
                 )
-            elif key == "laserline_init":
-                cfg.laserline_init = (
+            elif key == "laserline":
+                cfg.laserline = (
                     value
                     if isinstance(value, RigLaserlineDeviceConfig)
                     else RigLaserlineDeviceConfig.from_mapping(

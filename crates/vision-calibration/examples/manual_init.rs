@@ -173,7 +173,7 @@ struct RunSummary {
 fn summarize(
     session: &CalibrationSession<RigExtrinsicsProblem>,
     label: &str,
-    rig_opt: &vision_calibration::rig_extrinsics::RigOptimizeResult,
+    rig_opt: &vision_calibration::common::RigOptimizeResult,
     cameras: &[CameraParams],
 ) -> Result<RunSummary> {
     let mean_reproj = rig_opt.mean_reproj_error;

@@ -1310,6 +1310,7 @@ mod tests {
             schema_version: SingleCamHandeyeExport::SCHEMA_VERSION,
             camera,
             handeye: SingleCamHandeyeSolution::new(HandeyeMode::EyeInHand, he, Iso3::identity()),
+            cam_se3_target: Vec::new(),
             robot_refinement: None,
             mean_reproj_error: 0.1,
             per_cam_reproj_errors: vec![0.1],

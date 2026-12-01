@@ -126,17 +126,20 @@ fn every_problem_follows_the_vocabulary() {
     let _: fn(
         &mut Pi,
         Option<common::IntrinsicsInitOptions>,
-    ) -> Result<pi::IntrinsicsInitResult, Error> = pi::step_init;
+    ) -> Result<common::IntrinsicsInitResult, Error> = pi::step_init;
     let _: fn(
         &mut Pi,
         common::IntrinsicsManualInit,
         Option<common::IntrinsicsInitOptions>,
-    ) -> Result<pi::IntrinsicsInitResult, Error> = pi::step_init_with_seed;
+    ) -> Result<common::IntrinsicsInitResult, Error> = pi::step_init_with_seed;
     let _: fn(
         &mut Pi,
         Option<common::IntrinsicsOptimizeOptions>,
-    ) -> Result<pi::IntrinsicsOptimizeResult, Error> = pi::step_optimize;
-    let _: fn(&mut Pi, Option<pi::IntrinsicsFilterOptions>) -> Result<(), Error> = pi::step_filter;
+    ) -> Result<common::IntrinsicsOptimizeResult, Error> = pi::step_optimize;
+    let _: fn(
+        &mut Pi,
+        Option<pi::IntrinsicsFilterOptions>,
+    ) -> Result<pi::IntrinsicsFilterResult, Error> = pi::step_filter;
     let _: fn(&mut Pi, Option<pi::IntrinsicsFilterOptions>) -> Result<(), Error> =
         pi::run_calibration_with_filtering;
 
@@ -144,16 +147,16 @@ fn every_problem_follows_the_vocabulary() {
     let _: fn(
         &mut Sch,
         Option<common::IntrinsicsInitOptions>,
-    ) -> Result<sch::IntrinsicsInitResult, Error> = sch::step_intrinsics_init;
+    ) -> Result<common::IntrinsicsInitResult, Error> = sch::step_intrinsics_init;
     let _: fn(
         &mut Sch,
         common::IntrinsicsManualInit,
         Option<common::IntrinsicsInitOptions>,
-    ) -> Result<sch::IntrinsicsInitResult, Error> = sch::step_intrinsics_init_with_seed;
+    ) -> Result<common::IntrinsicsInitResult, Error> = sch::step_intrinsics_init_with_seed;
     let _: fn(
         &mut Sch,
         Option<common::IntrinsicsOptimizeOptions>,
-    ) -> Result<sch::IntrinsicsOptimizeResult, Error> = sch::step_intrinsics_optimize;
+    ) -> Result<common::IntrinsicsOptimizeResult, Error> = sch::step_intrinsics_optimize;
     let _: fn(
         &mut Sch,
         Option<common::HandeyeInitOptions>,
@@ -194,7 +197,7 @@ fn every_problem_follows_the_vocabulary() {
     let _: fn(
         &mut Re,
         Option<common::IntrinsicsOptimizeOptions>,
-    ) -> Result<re::IntrinsicsOptimizeResult, Error> = re::step_intrinsics_optimize_all;
+    ) -> Result<common::RigIntrinsicsOptimizeResult, Error> = re::step_intrinsics_optimize_all;
     let _: fn(&mut Re, Option<common::RigInitOptions>) -> Result<common::RigInitResult, Error> =
         re::step_rig_init;
     let _: fn(
@@ -202,8 +205,10 @@ fn every_problem_follows_the_vocabulary() {
         common::RigManualInit,
         Option<common::RigInitOptions>,
     ) -> Result<common::RigInitResult, Error> = re::step_rig_init_with_seed;
-    let _: fn(&mut Re, Option<common::RigOptimizeOptions>) -> Result<re::RigOptimizeResult, Error> =
-        re::step_rig_optimize;
+    let _: fn(
+        &mut Re,
+        Option<common::RigOptimizeOptions>,
+    ) -> Result<common::RigOptimizeResult, Error> = re::step_rig_optimize;
 
     type Rh = session::CalibrationSession<rh::RigHandeyeProblem>;
     let _: fn(
@@ -218,7 +223,7 @@ fn every_problem_follows_the_vocabulary() {
     let _: fn(
         &mut Rh,
         Option<common::IntrinsicsOptimizeOptions>,
-    ) -> Result<rh::IntrinsicsOptimizeResult, Error> = rh::step_intrinsics_optimize_all;
+    ) -> Result<common::RigIntrinsicsOptimizeResult, Error> = rh::step_intrinsics_optimize_all;
     let _: fn(&mut Rh, Option<common::RigInitOptions>) -> Result<common::RigInitResult, Error> =
         rh::step_rig_init;
     let _: fn(
@@ -226,8 +231,10 @@ fn every_problem_follows_the_vocabulary() {
         common::RigManualInit,
         Option<common::RigInitOptions>,
     ) -> Result<common::RigInitResult, Error> = rh::step_rig_init_with_seed;
-    let _: fn(&mut Rh, Option<common::RigOptimizeOptions>) -> Result<rh::RigOptimizeResult, Error> =
-        rh::step_rig_optimize;
+    let _: fn(
+        &mut Rh,
+        Option<common::RigOptimizeOptions>,
+    ) -> Result<common::RigOptimizeResult, Error> = rh::step_rig_optimize;
     let _: fn(&mut Rh, Option<common::HandeyeInitOptions>) -> Result<rh::HandeyeInitResult, Error> =
         rh::step_handeye_init;
     let _: fn(

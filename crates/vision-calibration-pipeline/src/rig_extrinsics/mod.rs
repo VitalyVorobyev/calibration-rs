@@ -46,9 +46,8 @@ pub use problem::{
     RigExtrinsicsConfig, RigExtrinsicsExport, RigExtrinsicsInput, RigExtrinsicsProblem,
 };
 pub use steps::{
-    IntrinsicsOptimizeResult, RigOptimizeResult, run_calibration, step_intrinsics_init_all,
-    step_intrinsics_init_all_with_seed, step_intrinsics_optimize_all, step_rig_init,
-    step_rig_init_with_seed, step_rig_optimize,
+    run_calibration, step_intrinsics_init_all, step_intrinsics_init_all_with_seed,
+    step_intrinsics_optimize_all, step_rig_init, step_rig_init_with_seed, step_rig_optimize,
 };
 /// The rig bundle adjustment's estimate, the problem's output.
 pub use vision_calibration_optim::{RigExtrinsicsEstimate, RigExtrinsicsParams};

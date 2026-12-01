@@ -16,29 +16,27 @@ from typing import Any
 from . import _vision_calibration as _native
 from .common import (
     IntrinsicsInitOptions,
+    IntrinsicsInitResult,
     IntrinsicsManualInit,
     IntrinsicsOptimizeOptions,
+    IntrinsicsOptimizeResult,
     _StepOptions,
 )
 from .models import (
-    CameraParams,
     PlanarIntrinsicsConfig,
     PlanarIntrinsicsExport,
     PlanarIntrinsicsInput,
-    Pose,
 )
 from .session import (
     CalibrationSession,
     _run_calibration,
-    _camera,
     _payload,
-    _poses,
-    _termination,
 )
-from .types import ProgressCallback, SolveTermination
+from .types import ProgressCallback
 
 __all__ = [
     "IntrinsicsFilterOptions",
+    "IntrinsicsFilterResult",
     "IntrinsicsInitOptions",
     "IntrinsicsInitResult",
     "IntrinsicsManualInit",
@@ -63,37 +61,25 @@ class IntrinsicsFilterOptions(_StepOptions):
 
 
 @dataclass(frozen=True, slots=True)
-class IntrinsicsInitResult:
-    """The initial estimate of ``step_init`` / ``step_init_with_seed``."""
+class IntrinsicsFilterResult:
+    """What ``step_filter`` removed and kept. The filtered views replace the
+    session input, so ``views_removed`` names views by their index before
+    the filter."""
 
-    camera: CameraParams
-    """The initial camera, in the configured model."""
-    cam_se3_target: list[Pose]
-    """Per-view ``cam_se3_target``."""
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> IntrinsicsInitResult:
-        return cls(camera=_camera(payload["camera"]), cam_se3_target=_poses(payload["cam_se3_target"]))
-
-
-@dataclass(frozen=True, slots=True)
-class IntrinsicsOptimizeResult:
-    """The solve metrics of ``step_optimize``."""
-
-    final_cost: float
-    mean_reproj_error: float
-    """Mean reprojection error, pixels."""
-    iterations: int
-    termination: SolveTermination | None
-    """Why the solver stopped; ``None`` when that is unknown."""
+    points_removed: int
+    """Features removed, those of the removed views included."""
+    points_kept: int
+    views_removed: list[int]
+    """Indices, in the input before the filter, of the views removed whole."""
+    views_kept: int
 
     @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> IntrinsicsOptimizeResult:
+    def from_payload(cls, payload: Mapping[str, Any]) -> IntrinsicsFilterResult:
         return cls(
-            final_cost=float(payload["final_cost"]),
-            mean_reproj_error=float(payload["mean_reproj_error"]),
-            iterations=int(payload["iterations"]),
-            termination=_termination(payload.get("termination")),
+            points_removed=int(payload["points_removed"]),
+            points_kept=int(payload["points_kept"]),
+            views_removed=[int(v) for v in payload["views_removed"]],
+            views_kept=int(payload["views_kept"]),
         )
 
 
@@ -130,11 +116,13 @@ class PlanarIntrinsicsSession(
             self._native.step_optimize(_payload(options))
         )
 
-    def step_filter(self, options: IntrinsicsFilterOptions | None = None) -> None:
+    def step_filter(
+        self, options: IntrinsicsFilterOptions | None = None
+    ) -> IntrinsicsFilterResult:
         """Drop features (and sparse views) that reproject poorly after
         ``step_optimize``. The input changes and the estimate is cleared: run
         ``step_init`` and ``step_optimize`` again."""
-        self._native.step_filter(_payload(options))
+        return IntrinsicsFilterResult.from_payload(self._native.step_filter(_payload(options)))
 
     def run_calibration_with_filtering(
         self, options: IntrinsicsFilterOptions | None = None

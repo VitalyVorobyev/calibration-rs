@@ -300,7 +300,13 @@ pub(crate) fn validate_rig_camera_indices(
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 pub struct IntrinsicsInitConfig {
-    /// Number of iterations for iterative intrinsics estimation.
+    /// Rounds of the linear intrinsics bootstrap: each fits the distortion
+    /// with the current intrinsics matrix, undistorts the corners and
+    /// re-estimates the matrix from them. Valid range: 1 or more (0 is a
+    /// configuration error). Default 2: one distortion fit and one
+    /// re-estimate of the matrix remove most of the bias distortion puts
+    /// in Zhang's method; more rounds change the start little, and the
+    /// non-linear solves refine it anyway.
     pub iterations: usize,
     /// Hold `k3` at zero in the linear stage even where the camera's
     /// non-linear solves estimate it (default `true`: a sixth-order term
@@ -467,7 +473,12 @@ fn held(list: &Option<Vec<String>>, default: Option<Vec<String>>, name: &str) ->
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 pub struct SolverConfig {
-    /// Maximum iterations for the non-linear optimizer.
+    /// Iteration cap of the Levenberg–Marquardt solve. Valid range: 1 or
+    /// more (0 is a configuration error). The solver stops at convergence,
+    /// so the cap only bounds a solve that does not converge; each problem
+    /// sizes its default to its stage's cost (50 for most solves, 120 for
+    /// planar intrinsics, 30 for the warm-started joint laser stage, 200
+    /// for the rig-laserline plane stage — see the type's documentation).
     pub max_iters: usize,
     /// Verbosity level (0 = silent, 1 = summary, 2+ = detailed).
     pub verbosity: usize,

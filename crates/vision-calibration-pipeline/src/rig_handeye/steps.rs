@@ -6,16 +6,16 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::{CameraParams, Iso3};
-use vision_calibration_optim::{HandeyeMode, SolveTermination};
 
 use crate::common::{
     HandeyeInitOptions, HandeyeOptimizeOptions, HandeyeOptimizeResult, HandeyeSolution,
     IntrinsicsInitOptions, IntrinsicsOptimizeOptions, RigInitOptions, RigInitResult,
-    RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigManualInit, RigOptimizeOptions,
+    RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigIntrinsicsOptimizeResult, RigManualInit,
+    RigOptimizeOptions, RigOptimizeResult,
 };
 use crate::rig_family::{
-    self, RigSeed, init_handeye, optimize_handeye_stage, rig_ba_notes, seeded_rig_init,
+    self, RigSeed, handeye_manual_init, init_handeye, optimize_handeye_stage, rig_ba_notes,
+    seeded_rig_init,
 };
 use crate::session::CalibrationSession;
 
@@ -25,114 +25,28 @@ use super::problem::RigHandeyeProblem;
 // Manual seeds
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Manual seeds for the **hand-eye stage** of rig hand-eye calibration.
-///
-/// One variant per mounting, named like [`HandeyeSolution`] and tagged by
-/// `mode` in JSON, so a seed reads like the export it seeds. The variant must
-/// be the one of `session.config.handeye_init.handeye_mode`; any other is an
-/// [`Error::InvalidInput`] before any work.
-///
-/// A pose left `None` is estimated. With one pose seeded the other closes
-/// through the first view, without the closed-form solve; with neither
-/// seeded, the closed-form solver of `handeye_init.method` gives both.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum HandeyeManualInit {
-    /// The rig rides on the gripper; the target stands in the base frame.
-    EyeInHand {
+handeye_manual_init! {
+    /// Manual seeds for the **hand-eye stage** of rig hand-eye calibration.
+    ///
+    /// One variant per mounting, named like [`HandeyeSolution`] and tagged by
+    /// `mode` in JSON, so a seed reads like the export it seeds. The variant must
+    /// be the one of `session.config.handeye_init.handeye_mode`; any other is an
+    /// [`Error::InvalidInput`] before any work.
+    ///
+    /// A pose left `None` is estimated. With one pose seeded the other closes
+    /// through the first view, without the closed-form solve; with neither
+    /// seeded, the closed-form solver of `handeye_init.method` gives both.
+    eye_in_hand:
         /// The rig mounted on the gripper: `T_G_R`.
-        gripper_se3_rig: Option<Iso3>,
-        /// Target fixed in the base frame: `T_B_T`.
-        base_se3_target: Option<Iso3>,
-    },
-    /// The rig stands in the base frame; the target rides on the gripper.
-    EyeToHand {
+        gripper_se3_rig,
+    eye_to_hand:
         /// The base's pose in the rig: `T_R_B`.
-        rig_se3_base: Option<Iso3>,
-        /// Target attached to the gripper: `T_G_T`.
-        gripper_se3_target: Option<Iso3>,
-    },
-}
-
-impl HandeyeManualInit {
-    /// The seed of `mode` with nothing seeded: both poses estimated.
-    pub fn unseeded(mode: HandeyeMode) -> Self {
-        match mode {
-            HandeyeMode::EyeInHand => Self::EyeInHand {
-                gripper_se3_rig: None,
-                base_se3_target: None,
-            },
-            HandeyeMode::EyeToHand => Self::EyeToHand {
-                rig_se3_base: None,
-                gripper_se3_target: None,
-            },
-        }
-    }
-
-    /// The mode the seed is for.
-    pub fn mode(&self) -> HandeyeMode {
-        match self {
-            Self::EyeInHand { .. } => HandeyeMode::EyeInHand,
-            Self::EyeToHand { .. } => HandeyeMode::EyeToHand,
-        }
-    }
-
-    /// The seeded `(hand-eye, target)` poses of the mode.
-    fn poses(&self) -> (Option<Iso3>, Option<Iso3>) {
-        match *self {
-            Self::EyeInHand {
-                gripper_se3_rig,
-                base_se3_target,
-            } => (gripper_se3_rig, base_se3_target),
-            Self::EyeToHand {
-                rig_se3_base,
-                gripper_se3_target,
-            } => (rig_se3_base, gripper_se3_target),
-        }
-    }
+        rig_se3_base,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Step Results
 // ─────────────────────────────────────────────────────────────────────────────
-
-/// Typed return value of [`step_intrinsics_optimize_all`] for rig hand-eye
-/// calibration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct IntrinsicsOptimizeResult {
-    /// Per-camera refined parameters, each in its camera's model.
-    pub cameras: Vec<CameraParams>,
-    /// Per-camera mean reprojection error in pixels.
-    pub per_cam_reproj_errors: Vec<f64>,
-    /// Per-camera target poses refined alongside the intrinsics:
-    /// `[view][cam] -> Option<Iso3>` (`cam_se3_target`). This is what the
-    /// unseeded rig init consumes; seeded rig inits (e.g.
-    /// [`crate::device_seed::rig_layout_seed`]) should anchor on these, not
-    /// on the coarser init-time poses.
-    pub cam_se3_target: Vec<Vec<Option<Iso3>>>,
-    /// Per camera, why its solver stopped; `None` when that is unknown.
-    #[serde(default)]
-    pub per_cam_terminations: Vec<Option<SolveTermination>>,
-}
-
-/// Typed return value of [`step_rig_optimize`] for rig hand-eye calibration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct RigOptimizeResult {
-    /// Mean reprojection error in pixels across the whole rig after rig BA.
-    pub mean_reproj_error: f64,
-    /// Per-camera mean reprojection error in pixels after rig BA.
-    pub per_cam_reproj_errors: Vec<f64>,
-    /// Optimized per-camera `T_C_R` — camera-from-rig.
-    pub cam_se3_rig: Vec<Iso3>,
-    /// Optimized per-view `T_R_T` — rig-from-target.
-    pub rig_se3_target: Vec<Iso3>,
-    /// Why the solver stopped; `None` when that is unknown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub termination: Option<SolveTermination>,
-}
 
 /// Typed return value of [`step_handeye_init`] / [`step_handeye_init_with_seed`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,14 +119,8 @@ pub fn step_intrinsics_init_all(
 pub fn step_intrinsics_optimize_all(
     session: &mut CalibrationSession<RigHandeyeProblem>,
     opts: Option<IntrinsicsOptimizeOptions>,
-) -> Result<IntrinsicsOptimizeResult, Error> {
-    let estimate = rig_family::optimize_intrinsics(session, opts)?;
-    Ok(IntrinsicsOptimizeResult {
-        cameras: estimate.cameras,
-        per_cam_reproj_errors: estimate.per_cam_reproj_errors,
-        cam_se3_target: estimate.cam_se3_target,
-        per_cam_terminations: estimate.per_cam_terminations,
-    })
+) -> Result<RigIntrinsicsOptimizeResult, Error> {
+    rig_family::optimize_intrinsics(session, opts)
 }
 
 /// Initialize rig extrinsics from per-camera target poses.
@@ -268,15 +176,8 @@ pub fn step_rig_optimize(
 ) -> Result<RigOptimizeResult, Error> {
     let output = rig_family::optimize_rig(session, opts)?;
     let notes = rig_ba_notes(&output);
-    let cam_se3_rig = output.params.cam_se3_rig.clone();
-    let result = RigOptimizeResult {
-        mean_reproj_error: output.mean_reproj_error,
-        per_cam_reproj_errors: output.per_cam_reproj_errors,
-        cam_se3_rig: cam_se3_rig.clone(),
-        rig_se3_target: output.params.rig_se3_target.clone(),
-        termination: output.report.termination,
-    };
-    session.state.rig_ba_cam_se3_rig = Some(cam_se3_rig);
+    let result = RigOptimizeResult::from_estimate(&output);
+    session.state.rig_ba_cam_se3_rig = Some(output.params.cam_se3_rig);
     session.state.rig_ba_rig_se3_target = Some(output.params.rig_se3_target);
     session.state.rig.cameras = Some(output.params.cameras);
     session.log_success_with_notes("rig_optimize", notes);
@@ -415,11 +316,13 @@ pub(crate) fn run_seeded(
 mod tests {
     use super::super::problem::RigHandeyeInput;
     use super::*;
+    use vision_calibration_core::Iso3;
     use vision_calibration_core::synthetic::poses::make_iso;
     use vision_calibration_core::{
         BrownConrady5, CorrespondenceView, DistortionParams, FxFyCxCy, PinholeCamera, Pt2, Pt3,
         RigDataset, RigView, RigViewObs, make_pinhole_camera,
     };
+    use vision_calibration_optim::HandeyeMode;
     use vision_calibration_optim::RobotPoseMeta;
 
     fn make_test_camera(offset: f64) -> PinholeCamera {

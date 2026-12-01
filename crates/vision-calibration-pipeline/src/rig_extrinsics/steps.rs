@@ -5,50 +5,16 @@
 //! steps are the rig stages every rig problem type shares.
 
 use crate::Error;
-use serde::{Deserialize, Serialize};
-use vision_calibration_core::CameraParams;
-use vision_calibration_optim::SolveTermination;
 
 use crate::common::{
     IntrinsicsInitOptions, IntrinsicsOptimizeOptions, RigInitOptions, RigInitResult,
-    RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigManualInit, RigOptimizeOptions,
+    RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigIntrinsicsOptimizeResult, RigManualInit,
+    RigOptimizeOptions, RigOptimizeResult,
 };
 use crate::rig_family::{self, RigSeed, rig_ba_notes, seeded_rig_init};
 use crate::session::CalibrationSession;
 
 use super::problem::RigExtrinsicsProblem;
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Step Results
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Typed return value of [`step_intrinsics_optimize_all`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct IntrinsicsOptimizeResult {
-    /// Per-camera refined parameters, each in its camera's model.
-    pub cameras: Vec<CameraParams>,
-    /// Per-camera mean reprojection error in pixels.
-    pub per_cam_reproj_errors: Vec<f64>,
-    /// Per camera, why its solver stopped; `None` when that is unknown.
-    #[serde(default)]
-    pub per_cam_terminations: Vec<Option<SolveTermination>>,
-}
-
-/// Typed return value of [`step_rig_optimize`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct RigOptimizeResult {
-    /// Mean reprojection error in pixels across the whole rig.
-    pub mean_reproj_error: f64,
-    /// Per-camera mean reprojection error in pixels.
-    pub per_cam_reproj_errors: Vec<f64>,
-    /// Per-camera parameters after rig BA.
-    pub cameras: Vec<CameraParams>,
-    /// Why the solver stopped; `None` when that is unknown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub termination: Option<SolveTermination>,
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Step Functions
@@ -110,13 +76,8 @@ pub fn step_intrinsics_init_all(
 pub fn step_intrinsics_optimize_all(
     session: &mut CalibrationSession<RigExtrinsicsProblem>,
     opts: Option<IntrinsicsOptimizeOptions>,
-) -> Result<IntrinsicsOptimizeResult, Error> {
-    let estimate = rig_family::optimize_intrinsics(session, opts)?;
-    Ok(IntrinsicsOptimizeResult {
-        cameras: estimate.cameras,
-        per_cam_reproj_errors: estimate.per_cam_reproj_errors,
-        per_cam_terminations: estimate.per_cam_terminations,
-    })
+) -> Result<RigIntrinsicsOptimizeResult, Error> {
+    rig_family::optimize_intrinsics(session, opts)
 }
 
 /// Initialize rig extrinsics from any combination of manual seeds and auto-
@@ -182,12 +143,7 @@ pub fn step_rig_optimize(
 ) -> Result<RigOptimizeResult, Error> {
     let output = rig_family::optimize_rig(session, opts)?;
     let notes = rig_ba_notes(&output);
-    let result = RigOptimizeResult {
-        mean_reproj_error: output.mean_reproj_error,
-        per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),
-        cameras: output.params.cameras.clone(),
-        termination: output.report.termination,
-    };
+    let result = RigOptimizeResult::from_estimate(&output);
     session.state.rig_ba_final_cost = Some(output.report.final_cost);
     session.set_output(output);
     session.log_success_with_notes("rig_optimize", notes);

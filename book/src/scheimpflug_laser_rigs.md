@@ -162,7 +162,7 @@ The steps `step_init` and `step_optimize` are available for finer control. `data
 ```rust,ignore
 pub struct RigHandeyeLaserlineConfig {
     pub handeye: RigHandeyeConfig,                  // warm-start stage (incl. `camera`)
-    pub laserline_init: RigLaserlineDeviceConfig,   // plane-initialization stage
+    pub laserline: RigLaserlineDeviceConfig,   // plane-initialization stage
     pub joint_optimize: JointOptimizeConfig,        // reprojection_loss, laser_loss,
                                                     // reprojection_weight, laser_weight,
                                                     // laser_residual_type, fix,
@@ -203,7 +203,7 @@ let export = session.export()?; // cam_se3_rig, handeye (gripper_se3_rig and bas
 
 When the rig and its hand-eye are already calibrated (a staged procedure that checks each stage before the next), or the laser planes are known from the design, `run_calibration_with_seed` starts the joint solve from them: its `JointManualInit` takes a `RigHandeyeExport` of the same views (`rig_handeye`) and one plane per camera in camera frame (`laser_planes_cam`). [Seeding with Prior Knowledge](manual_init.md#staged-rig-laser-calibration) shows both.
 
-As in the single-camera laser problem, corner and laser residuals use separate robust losses (`joint_optimize.reprojection_loss`, `joint_optimize.laser_loss`). The embedded `handeye` and `laserline_init` configs keep their own stage losses (`handeye.intrinsics_optimize`, `handeye.rig`, `handeye.handeye_optimize`, `laserline_init.optimize.laser_loss`); the `solver` group holds the engine settings of the joint stage.
+As in the single-camera laser problem, corner and laser residuals use separate robust losses (`joint_optimize.reprojection_loss`, `joint_optimize.laser_loss`). The embedded `handeye` and `laserline` configs keep their own stage losses (`handeye.intrinsics_optimize`, `handeye.rig`, `handeye.handeye_optimize`, `laserline.optimize.laser_loss`); the `solver` group holds the engine settings of the joint stage.
 
 ## A Rig Without a Robot
 

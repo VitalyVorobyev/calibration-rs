@@ -9,11 +9,12 @@
 
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    BrownConrady5, CameraModelSpec, CameraParams, CorrespondenceView, DistortionKind,
-    DistortionParams, FxFyCxCy, Iso3, Mat3, PinholeCamera, PlanarDataset, ProjectionKind,
-    ProjectionParams, Pt2, Real, ScheimpflugParams, SensorKind, SensorParams, make_pinhole_camera,
-    stated_covariance,
+    BrownConrady5, CameraModel, CameraModelSpec, CameraParams, CorrespondenceView, DistortionKind,
+    DistortionParams, FxFyCxCy, Iso3, LaserPlane, Mat3, NoMeta, PinholeCamera, PlanarDataset,
+    ProjectionKind, ProjectionParams, Pt2, Real, ScheimpflugParams, SensorKind, SensorParams, View,
+    make_pinhole_camera, stated_covariance,
 };
+use vision_calibration_linear::laserline::{LaserlinePlaneSolver, PlaneFitView};
 
 use crate::Error;
 use crate::common::config::{CameraConfig, CameraInitOptions};
@@ -29,7 +30,7 @@ use vision_calibration_linear::scheimpflug_init::{
 };
 use vision_calibration_optim::{
     BackendSolveOptions, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
-    PlanarIntrinsicsSolveOptions, RobustLoss, ScheimpflugStagedInitOptions,
+    PlanarIntrinsicsSolveOptions, RobustLoss, ScheimpflugStagedInitOptions, SolveTermination,
     optimize_planar_intrinsics, optimize_scheimpflug_intrinsics_staged,
 };
 
@@ -47,6 +48,50 @@ pub(crate) fn validate_planar_views<'a>(
         });
     }
     Ok(())
+}
+
+/// The target observations of `views` as a [`PlanarDataset`], without their
+/// metadata (robot poses, laser pixels): what the one-camera intrinsics
+/// stage solves on.
+pub(crate) fn planar_dataset_of<M>(views: &[View<M>]) -> Result<PlanarDataset, Error> {
+    let views: Vec<View<NoMeta>> = views
+        .iter()
+        .map(|view| View::without_meta(view.obs.clone()))
+        .collect();
+    PlanarDataset::new(views).map_err(Error::Core)
+}
+
+/// Check a config's `optimize.fix_poses` against the input: every index
+/// names one of its `num_views` views.
+pub(crate) fn check_fix_poses(fix_poses: &[usize], num_views: usize) -> Result<(), Error> {
+    if let Some(&bad) = fix_poses.iter().find(|&&i| i >= num_views) {
+        return Err(Error::invalid_input(format!(
+            "optimize.fix_poses index {bad} out of bounds for {num_views} views"
+        )));
+    }
+    Ok(())
+}
+
+/// The closed-form laser plane, in the camera frame, through the laser
+/// pixels of `views` back-projected through `camera` onto each view's target
+/// plane, with the RMSE of the fit (meters): the linear plane init of every
+/// laser workflow.
+///
+/// # Errors
+///
+/// [`Error::Numerical`], its message prefixed by `context`, when the pixels
+/// do not determine a plane (too few views or points, a ray that misses the
+/// target, collinear points) or the fitted plane is not a valid plane.
+pub(crate) fn fit_laser_plane(
+    camera: &CameraModel,
+    views: &[PlaneFitView],
+    context: &str,
+) -> Result<(LaserPlane, f64), Error> {
+    let estimate = LaserlinePlaneSolver::from_views(views, camera)
+        .map_err(|e| Error::numerical(format!("{context}: {e}")))?;
+    let plane = LaserPlane::new(estimate.normal.into_inner(), estimate.distance)
+        .map_err(|e| Error::numerical(format!("{context}: {e}")))?;
+    Ok((plane, estimate.rmse))
 }
 
 /// Check that every view holds the [`MIN_VIEW_POINTS`] its homography needs.
@@ -161,6 +206,57 @@ impl IntrinsicsManualInit {
     /// Construct an unseeded [`IntrinsicsManualInit`] (every group auto-initialized).
     pub fn new() -> Self {
         Self::default()
+    }
+}
+
+/// Typed return value of a one-camera intrinsics initialization: planar
+/// intrinsics' `step_init` / `step_init_with_seed` and single-camera
+/// hand-eye's `step_intrinsics_init` / `step_intrinsics_init_with_seed`.
+///
+/// The same values are also written into the session state.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct IntrinsicsInitResult {
+    /// Initial camera, in the configured model.
+    pub camera: CameraParams,
+    /// Initial per-view target poses (`cam_se3_target`).
+    pub cam_se3_target: Vec<Iso3>,
+}
+
+/// Typed return value of a one-camera intrinsics refinement: planar
+/// intrinsics' `step_optimize` and single-camera hand-eye's
+/// `step_intrinsics_optimize`.
+///
+/// The same values are also written into the session state.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct IntrinsicsOptimizeResult {
+    /// Refined camera, in the configured model.
+    pub camera: CameraParams,
+    /// Refined per-view target poses (`cam_se3_target`).
+    pub cam_se3_target: Vec<Iso3>,
+    /// Mean reprojection error in pixels.
+    pub mean_reproj_error: f64,
+    /// Final cost reported by the non-linear solver.
+    pub final_cost: f64,
+    /// Number of solver iterations executed.
+    pub iterations: usize,
+    /// Why the solver stopped; `None` when that is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination: Option<SolveTermination>,
+}
+
+impl IntrinsicsOptimizeResult {
+    /// The step result of a one-camera planar solve.
+    pub(crate) fn from_estimate(estimate: &PlanarIntrinsicsEstimate) -> Self {
+        Self {
+            camera: estimate.params.camera.clone(),
+            cam_se3_target: estimate.params.cam_se3_target.to_vec(),
+            mean_reproj_error: estimate.mean_reproj_error,
+            final_cost: estimate.report.final_cost,
+            iterations: estimate.report.num_iters,
+            termination: estimate.report.termination,
+        }
     }
 }
 

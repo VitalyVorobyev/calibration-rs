@@ -2506,7 +2506,7 @@ pub mod tier_b {
         let backend = entry.solver_backend();
         let mut config = RigHandeyeLaserlineConfig::default();
         config.handeye = handeye;
-        config.laserline_init.solver.backend = backend;
+        config.laserline.solver.backend = backend;
         config.solver.backend = backend;
 
         let mut session = CalibrationSession::<RigHandeyeLaserlineProblem>::new();

@@ -19,7 +19,7 @@ use vision_calibration_optim::{
 use super::tilted::TiltedRecovery;
 use super::{
     bootstrap_rig_intrinsics, camera_views, check_camera_models, guard_percam_reproj_errors,
-    inverse_poses, rig_ba_fix, views_to_planar_dataset, without_meta,
+    rig_ba_fix, views_to_planar_dataset, without_meta,
 };
 use crate::Error;
 use crate::common::config::{
@@ -166,6 +166,27 @@ pub struct RigIntrinsicsInitResult {
     pub cam_se3_target: Vec<Vec<Option<Iso3>>>,
 }
 
+/// Typed return value of the per-camera intrinsics refinement of a rig
+/// (`step_intrinsics_optimize_all`): each camera solved on its own views.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct RigIntrinsicsOptimizeResult {
+    /// Per-camera refined parameters, each in its camera's model.
+    pub cameras: Vec<CameraParams>,
+    /// Per-camera target poses refined alongside the intrinsics:
+    /// `[view][cam] -> Option<Iso3>` (`cam_se3_target`), `None` where the
+    /// camera did not observe the target. This is what the unseeded rig
+    /// init consumes; a seeded rig init (e.g. from
+    /// [`crate::device_seed::rig_layout_seed`]) should anchor on these, not
+    /// on the coarser init-time poses.
+    pub cam_se3_target: Vec<Vec<Option<Iso3>>>,
+    /// Per-camera mean reprojection error in pixels.
+    pub per_cam_reproj_errors: Vec<f64>,
+    /// Per camera, why its solver stopped; `None` when that is unknown.
+    #[serde(default)]
+    pub per_cam_terminations: Vec<Option<SolveTermination>>,
+}
+
 /// Typed return value of the rig extrinsics initialization (`step_rig_init`,
 /// `step_rig_init_with_seed`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -175,6 +196,46 @@ pub struct RigInitResult {
     pub initial_cam_se3_rig: Vec<Iso3>,
     /// Initial per-view `T_R_T` — rig-from-target.
     pub initial_rig_se3_target: Vec<Iso3>,
+}
+
+/// Typed return value of the rig bundle adjustment (`step_rig_optimize`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct RigOptimizeResult {
+    /// Per-camera parameters after the rig bundle adjustment, each in its
+    /// camera's model.
+    pub cameras: Vec<CameraParams>,
+    /// Optimized per-camera `T_C_R` — camera-from-rig.
+    pub cam_se3_rig: Vec<Iso3>,
+    /// Optimized per-view `T_R_T` — rig-from-target.
+    pub rig_se3_target: Vec<Iso3>,
+    /// Mean reprojection error in pixels across the whole rig.
+    pub mean_reproj_error: f64,
+    /// Per-camera mean reprojection error in pixels.
+    pub per_cam_reproj_errors: Vec<f64>,
+    /// Final cost reported by the non-linear solver.
+    pub final_cost: f64,
+    /// Number of solver iterations executed.
+    pub iterations: usize,
+    /// Why the solver stopped; `None` when that is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination: Option<SolveTermination>,
+}
+
+impl RigOptimizeResult {
+    /// The step result of a rig bundle adjustment.
+    pub(crate) fn from_estimate(estimate: &RigExtrinsicsEstimate) -> Self {
+        Self {
+            cameras: estimate.params.cameras.clone(),
+            cam_se3_rig: estimate.params.cam_se3_rig.clone(),
+            rig_se3_target: estimate.params.rig_se3_target.clone(),
+            mean_reproj_error: estimate.mean_reproj_error,
+            per_cam_reproj_errors: estimate.per_cam_reproj_errors.clone(),
+            final_cost: estimate.report.final_cost,
+            iterations: estimate.report.num_iters,
+            termination: estimate.report.termination,
+        }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -241,19 +302,6 @@ pub(crate) trait RigStages: ProblemType {
     fn stages(state: &Self::State) -> &RigStagesState;
     /// The rig stages' state, mutably.
     fn stages_mut(state: &mut Self::State) -> &mut RigStagesState;
-}
-
-/// The refined cameras of the intrinsics stage.
-#[derive(Debug, Clone)]
-pub(crate) struct RigCamerasEstimate {
-    /// Per-camera refined parameters, each in its camera's model.
-    pub cameras: Vec<CameraParams>,
-    /// Per-camera mean reprojection error in pixels.
-    pub per_cam_reproj_errors: Vec<f64>,
-    /// Per camera, why its solve stopped; `None` when that is unknown.
-    pub per_cam_terminations: Vec<Option<SolveTermination>>,
-    /// Per-camera target poses refined alongside: `[view][cam]`.
-    pub cam_se3_target: Vec<Vec<Option<Iso3>>>,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -325,7 +373,7 @@ pub(crate) fn init_intrinsics<P: RigStages>(
 pub(crate) fn optimize_intrinsics<P: RigStages>(
     session: &mut CalibrationSession<P>,
     opts: Option<IntrinsicsOptimizeOptions>,
-) -> Result<RigCamerasEstimate, Error> {
+) -> Result<RigIntrinsicsOptimizeResult, Error> {
     session.validate()?;
     let input = P::dataset(session.require_input()?);
     let stages = P::stages(&session.state);
@@ -436,7 +484,7 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
         format!("avg_reproj_err={avg_error:.3}px"),
     );
 
-    Ok(RigCamerasEstimate {
+    Ok(RigIntrinsicsOptimizeResult {
         cameras: optimized_cameras,
         per_cam_reproj_errors,
         per_cam_terminations,
@@ -517,7 +565,7 @@ pub(crate) fn init_rig<P: RigStages>(
                         Error::numerical(format!("rig extrinsics initialization failed: {e}"))
                     })?;
             (
-                inverse_poses(&extrinsic_result.rig_se3_cam),
+                extrinsic_result.cam_se3_rig,
                 extrinsic_result.rig_se3_target,
             )
         }

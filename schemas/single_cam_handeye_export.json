@@ -1130,12 +1130,12 @@
           "description": "Scheimpflug/tilted sensor model.",
           "properties": {
             "tilt_x": {
-              "description": "Tilt around X axis in radians (alias: tau_x).",
+              "description": "Tilt around X axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_x`, is accepted on input.",
               "format": "double",
               "type": "number"
             },
             "tilt_y": {
-              "description": "Tilt around Y axis in radians (alias: tau_y).",
+              "description": "Tilt around Y axis in radians. OpenCV's spelling of the tilt\nparameters, `tau_y`, is accepted on input.",
               "format": "double",
               "type": "number"
             },
@@ -1461,6 +1461,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Export format for single-camera hand-eye calibration.",
   "properties": {
+    "cam_se3_target": {
+      "description": "Per-view target poses (`cam_se3_target`), each the hand-eye chain\nthrough that view's robot pose (with its correction, when robot\nposes were refined). Absent from exports written before the field\nexisted; they decode with an empty Vec.",
+      "items": {
+        "$ref": "#/$defs/Iso3Schema"
+      },
+      "type": "array"
+    },
     "camera": {
       "$ref": "#/$defs/CameraParams",
       "description": "Calibrated camera, in the configured model."

@@ -60,10 +60,12 @@ impl<T: RealField> SensorModel<T> for HomographySensor<T> {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct ScheimpflugParams<T: RealField = f64> {
-    /// Tilt around X axis in radians (alias: tau_x).
+    /// Tilt around X axis in radians. OpenCV's spelling of the tilt
+    /// parameters, `tau_x`, is accepted on input.
     #[serde(alias = "tau_x")]
     pub tilt_x: T,
-    /// Tilt around Y axis in radians (alias: tau_y).
+    /// Tilt around Y axis in radians. OpenCV's spelling of the tilt
+    /// parameters, `tau_y`, is accepted on input.
     #[serde(alias = "tau_y")]
     pub tilt_y: T,
 }

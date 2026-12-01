@@ -55,7 +55,7 @@
         "trans_sigma": 0.001
       }
     },
-    "laserline_init": {
+    "laserline": {
       "optimize": {
         "laser_loss": { "kind": "huber", "scale": 1.0 },
         "laser_residual_type": "point_to_plane"
@@ -953,7 +953,7 @@
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,
-    "description": "Configuration for joint rig hand-eye laserline calibration.\n\nThe calibration runs two warm-start problems and then its own joint\nsolve. Each warm start is configured by its problem's whole config —\n`handeye` a rig hand-eye calibration, `laserline_init` a rig laserline\ncalibration of the planes against that frozen geometry — and every one\nof their fields applies to that stage. The joint bundle adjustment is\nconfigured by `joint_optimize` and `solver`, the same shape as a\nsingle-camera laserline device's `optimize` and `solver`.",
+    "description": "Configuration for joint rig hand-eye laserline calibration.\n\nThe calibration runs two warm-start problems and then its own joint\nsolve. Each warm start is configured by its problem's whole config —\n`handeye` a rig hand-eye calibration, `laserline` a rig laserline\ncalibration of the planes against that frozen geometry — and every one\nof their fields applies to that stage. The joint bundle adjustment is\nconfigured by `joint_optimize` and `solver`, the same shape as a\nsingle-camera laserline device's `optimize` and `solver`.",
     "properties": {
       "handeye": {
         "$ref": "#/$defs/RigHandeyeConfig",
@@ -963,7 +963,7 @@
         "$ref": "#/$defs/JointOptimizeConfig",
         "description": "The joint bundle-adjustment stage."
       },
-      "laserline_init": {
+      "laserline": {
         "$ref": "#/$defs/RigLaserlineDeviceConfig",
         "description": "The warm-start laser-plane fit against the frozen hand-eye geometry."
       },
@@ -972,7 +972,7 @@
         "description": "Solver engine settings of the joint stage. `max_iters` defaults to\n30: the stage starts from both warm starts and needs few iterations."
       }
     },
-    "required": ["handeye", "laserline_init", "joint_optimize", "solver"],
+    "required": ["handeye", "laserline", "joint_optimize", "solver"],
     "title": "RigHandeyeLaserlineConfig",
     "type": "object"
   }

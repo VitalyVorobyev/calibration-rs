@@ -273,6 +273,18 @@ fn single_cam_handeye_recovers_gt_across_grid_and_noise() {
                 dt < trans_tol,
                 "{label}: hand-eye translation err {dt} m > {trans_tol}"
             );
+            // The export's per-view target poses follow the hand-eye chain.
+            assert_eq!(export.cam_se3_target.len(), robot_poses.len(), "{label}");
+            for (i, (got, base_se3_gripper)) in
+                export.cam_se3_target.iter().zip(&robot_poses).enumerate()
+            {
+                let gt = (base_se3_gripper * cell.handeye).inverse() * target_in_base;
+                let (dt, dang) = pose_error(got, &gt);
+                assert!(
+                    dt < 2.0 * trans_tol && dang < 2.0 * ang_tol,
+                    "{label}: view {i} cam_se3_target err {dt} m, {dang} rad"
+                );
+            }
             let Uncertainty::Available(cov) = &export.uncertainty else {
                 panic!("{label}: no covariance");
             };

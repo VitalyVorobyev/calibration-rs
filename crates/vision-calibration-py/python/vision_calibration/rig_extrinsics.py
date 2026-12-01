@@ -9,10 +9,6 @@ runs all four.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any
-
 from . import _vision_calibration as _native
 from .common import (
     IntrinsicsInitOptions,
@@ -21,12 +17,13 @@ from .common import (
     RigInitResult,
     RigIntrinsicsInitResult,
     RigIntrinsicsManualInit,
+    RigIntrinsicsOptimizeResult,
     RigManualInit,
     RigOptimizeOptions,
+    RigOptimizeResult,
     RigPoses,
 )
 from .models import (
-    CameraParams,
     RigExtrinsicsConfig,
     RigExtrinsicsExport,
     RigExtrinsicsInput,
@@ -34,69 +31,25 @@ from .models import (
 from .session import (
     _run_calibration,
     CalibrationSession,
-    _cameras,
-    _floats,
     _payload,
-    _termination,
-    _terminations,
 )
-from .types import ProgressCallback, SolveTermination
+from .types import ProgressCallback
 
 __all__ = [
     "IntrinsicsInitOptions",
     "IntrinsicsOptimizeOptions",
-    "IntrinsicsOptimizeResult",
     "RigExtrinsicsSession",
     "RigInitOptions",
     "RigInitResult",
     "RigIntrinsicsInitResult",
     "RigIntrinsicsManualInit",
+    "RigIntrinsicsOptimizeResult",
     "RigManualInit",
     "RigOptimizeOptions",
     "RigOptimizeResult",
     "RigPoses",
     "run_calibration",
 ]
-
-
-@dataclass(frozen=True, slots=True)
-class IntrinsicsOptimizeResult:
-    """The refined cameras of the intrinsics stage."""
-
-    cameras: list[CameraParams]
-    per_cam_reproj_errors: list[float]
-    """Mean reprojection error per camera, pixels."""
-    per_cam_terminations: list[SolveTermination | None]
-    """Per camera, why its solver stopped; ``None`` when that is unknown."""
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> IntrinsicsOptimizeResult:
-        return cls(
-            cameras=_cameras(payload["cameras"]),
-            per_cam_reproj_errors=_floats(payload["per_cam_reproj_errors"]),
-            per_cam_terminations=_terminations(payload.get("per_cam_terminations")),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class RigOptimizeResult:
-    """The rig bundle adjustment's result."""
-
-    mean_reproj_error: float
-    """Mean reprojection error over the rig, pixels."""
-    per_cam_reproj_errors: list[float]
-    cameras: list[CameraParams]
-    termination: SolveTermination | None
-    """Why the solver stopped; ``None`` when that is unknown."""
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> RigOptimizeResult:
-        return cls(
-            mean_reproj_error=float(payload["mean_reproj_error"]),
-            per_cam_reproj_errors=_floats(payload["per_cam_reproj_errors"]),
-            cameras=_cameras(payload["cameras"]),
-            termination=_termination(payload.get("termination")),
-        )
 
 
 class RigExtrinsicsSession(
@@ -130,9 +83,9 @@ class RigExtrinsicsSession(
 
     def step_intrinsics_optimize_all(
         self, options: IntrinsicsOptimizeOptions | None = None
-    ) -> IntrinsicsOptimizeResult:
+    ) -> RigIntrinsicsOptimizeResult:
         """Refine each camera on its own views."""
-        return IntrinsicsOptimizeResult.from_payload(
+        return RigIntrinsicsOptimizeResult.from_payload(
             self._native.step_intrinsics_optimize_all(_payload(options))
         )
 

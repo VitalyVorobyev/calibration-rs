@@ -164,14 +164,18 @@ from .common import (
     HandeyeOptimizeOptions,
     HandeyeOptimizeResult,
     IntrinsicsInitOptions,
+    IntrinsicsInitResult,
     IntrinsicsManualInit,
     IntrinsicsOptimizeOptions,
+    IntrinsicsOptimizeResult,
     RigInitOptions,
     RigInitResult,
     RigIntrinsicsInitResult,
     RigIntrinsicsManualInit,
+    RigIntrinsicsOptimizeResult,
     RigManualInit,
     RigOptimizeOptions,
+    RigOptimizeResult,
     RigPoses,
 )
 from .dataset import SniffError, sniff_folder, sniff_folder_report
@@ -347,10 +351,14 @@ __all__ = [
     "IntrinsicsManualInit",
     "RigIntrinsicsManualInit",
     # Seeds and results of the stages several problems share
+    "IntrinsicsInitResult",
+    "IntrinsicsOptimizeResult",
     "RigIntrinsicsInitResult",
+    "RigIntrinsicsOptimizeResult",
     "RigManualInit",
     "RigPoses",
     "RigInitResult",
+    "RigOptimizeResult",
     "HandeyeOptimizeResult",
     # Seeding from a device spec or a previous calibration
     "DeviceSeed",
