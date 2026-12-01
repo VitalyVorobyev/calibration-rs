@@ -16,10 +16,13 @@ import type { CameraSource, ProjectViews } from "../../api/generated/types";
 import { ImagePatternField } from "./ImagePatternField";
 import { nextCameraId, duplicateCamera, newCamera, move } from "./camerasModel";
 import { patternMatch } from "./datasetModel";
+import { TileSplit } from "./TileSplit";
+import { tileGroups } from "./tilesModel";
 
 /** The manifest's cameras as cards: the id in the card's header with its
  * actions (icon buttons), where its images are (with what the pattern
- * matches now), a crop region for tiled strips, laser frames for the
+ * matches now), the split of its image into tiles (on the first camera of
+ * the tiles) and its crop region, laser frames for the
  * workflows that use them. Cameras are added, duplicated (the next id, its
  * pattern following), moved and removed; a card edited from the saved
  * version says so and resets. Messages on any field of a card show under
@@ -47,6 +50,8 @@ export function CamerasEditor({
 }) {
   const set = (i: number, camera: CameraSource) =>
     onChange(cameras.map((c, j) => (j === i ? camera : c)));
+  // The tile row sits on the first camera of each image's tiles.
+  const groupFirsts = new Set(tileGroups(cameras).map((g) => g.indices[0]));
   const listMessage = messages["cameras"];
   const listText = typeof listMessage === "string" ? listMessage : listMessage?.text;
 
@@ -144,6 +149,17 @@ export function CamerasEditor({
                 onChange={(images) => set(i, { ...camera, images })}
               />
             </Field>
+
+            {groupFirsts.has(i) && (
+              <TileSplit
+                cameras={cameras}
+                index={i}
+                views={views}
+                dataRoot={dataRoot}
+                disabled={disabled}
+                onChange={onChange}
+              />
+            )}
 
             <div className="flex items-center gap-1.5">
               <Switch

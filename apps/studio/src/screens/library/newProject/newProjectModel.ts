@@ -4,7 +4,11 @@
  * draft manifest, where the project file goes by default and the spec that
  * `create_project` is sent. */
 import { fieldAt, getAtPath, setAtPath, type JsonSchema } from "@vitavision/forms";
-import type { DatasetSpec, ProjectSpec } from "../../../api/generated/types";
+import type {
+  CameraSource,
+  DatasetSpec,
+  ProjectSpec,
+} from "../../../api/generated/types";
 import {
   deviceIdentity,
   deviceProblem,
@@ -58,6 +62,25 @@ export function close(spec: DatasetSpec, path: string): DatasetSpec {
   const open = openFields(spec).filter((p) => p !== path);
   const { _unresolved: _dropped, ...rest } = spec;
   return open.length > 0 ? { ...rest, _unresolved: open } : rest;
+}
+
+/** `spec` with `path` open again: asked, not taken as it stands. */
+export function reopen(spec: DatasetSpec, path: string): DatasetSpec {
+  const open = openFields(spec);
+  return open.includes(path) ? spec : { ...spec, _unresolved: [...open, path] };
+}
+
+/** `spec` with its cameras replaced by `cameras` (a camera split into tiles,
+ * or a split undone). One camera becoming several, or several one, changes
+ * what can be calibrated, so the topology is asked again rather than
+ * guessed. Tiles of one image read the same files, so they pair by order:
+ * a split of the only camera sets that pairing when none is given. */
+export function withCameras(spec: DatasetSpec, cameras: CameraSource[]): DatasetSpec {
+  const next: DatasetSpec = { ...spec, cameras };
+  const several = cameras.length > 1;
+  if (several === spec.cameras.length > 1) return next;
+  if (several && !next.pose_pairing) next.pose_pairing = { kind: "by_index" };
+  return reopen(next, "topology");
 }
 
 /** The control an open field is asked with. */

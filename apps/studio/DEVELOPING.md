@@ -219,7 +219,9 @@ the last edit; `datasetModel.placeMessages` puts the library's messages on
 the fields they name, and `⌘S` is refused while there are errors. The detector settings are not
 on this screen but on Detect's Detector tab: the Target tab counts and lists
 the library's messages about `detector` and links there (`DetectorLink.tsx`,
-which opens the tab through `detect/inspectorTab.ts`). The camera
+which opens the tab through `detect/inspectorTab.ts`). A camera's image is split into tiles
+by `TileSplit.tsx` (rules in `tilesModel.ts`), shared with New project's
+Layout step. The camera
 × view matrix is `components/ViewMatrix/`, shared with Detect and New
 project (thumbnails at most six at a time, `lib/thumbQueue.ts`).
 
