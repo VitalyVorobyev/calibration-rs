@@ -485,6 +485,10 @@ pub fn mat34_from_vec(v: &DVector<Real>) -> Matrix3x4<Real> {
 /// Reshapes a 9-element row from SVD's `Vᵀ` matrix into a 3×3 matrix
 /// (row-major order). Commonly used to extract a homography or fundamental
 /// matrix from the null space of a design matrix.
+///
+/// # Panics
+///
+/// When `v_t` does not have 9 columns or `row_idx` is not one of its rows.
 pub fn mat3_from_svd_row(v_t: &DMatrix<Real>, row_idx: usize) -> Mat3 {
     assert_eq!(
         v_t.ncols(),
@@ -505,6 +509,10 @@ pub fn mat3_from_svd_row(v_t: &DMatrix<Real>, row_idx: usize) -> Mat3 {
 /// Reshapes a 12-element row from SVD's `Vᵀ` matrix into a 3×4 matrix
 /// (row-major order). Commonly used to extract a camera projection matrix
 /// from a DLT null space.
+///
+/// # Panics
+///
+/// When `v_t` does not have 12 columns or `row_idx` is not one of its rows.
 pub fn mat34_from_svd_row(v_t: &DMatrix<Real>, row_idx: usize) -> Matrix3x4<Real> {
     assert_eq!(
         v_t.ncols(),

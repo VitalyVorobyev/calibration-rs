@@ -17,6 +17,7 @@
 //! constants is a fixture change and will move the regression-test
 //! tolerances.
 
+// The example and the regression test use different subsets (above).
 #![allow(dead_code)]
 
 use anyhow::Result;

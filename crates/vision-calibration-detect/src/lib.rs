@@ -185,6 +185,8 @@ impl DetectorConfig {
             Self::Chessboard(cfg) => cfg.chess_corners.is_some_and(|c| c.covariance.is_some()),
             #[cfg(feature = "charuco")]
             Self::Charuco(cfg) => cfg.chess_corners.is_some_and(|c| c.covariance.is_some()),
+            // Reached by the variants of the other detector features;
+            // unreachable when only these two are enabled.
             #[allow(unreachable_patterns)]
             _ => false,
         }
@@ -196,8 +198,8 @@ impl DetectorConfig {
         match self {
             #[cfg(feature = "ringgrid")]
             Self::Ringgrid(_) => backend::RINGGRID,
+            // The calib-targets detectors.
             #[cfg(any(feature = "chessboard", feature = "charuco", feature = "puzzleboard"))]
-            #[allow(unreachable_patterns)]
             _ => backend::CALIB_TARGETS,
         }
     }
@@ -217,6 +219,8 @@ impl DetectorConfig {
             // image's own pixels (they were a quarter pixel right and down).
             #[cfg(feature = "puzzleboard")]
             Self::Puzzleboard(_) => Some(1),
+            // The ring grid (no revision yet); unreachable when its feature
+            // is off.
             #[allow(unreachable_patterns)]
             _ => None,
         }

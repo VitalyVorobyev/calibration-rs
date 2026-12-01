@@ -208,6 +208,11 @@ impl DisparityMap {
     }
 
     /// Construct a map filled with a single value (use `f32::NAN` for all-invalid).
+    ///
+    /// # Panics
+    ///
+    /// When `width` or `height` is zero, or `width × height` overflows
+    /// `usize`.
     pub fn filled(width: usize, height: usize, value: f32) -> Self {
         assert!(
             width > 0 && height > 0,
@@ -224,6 +229,10 @@ impl DisparityMap {
     }
 
     /// Read one disparity value.
+    ///
+    /// # Panics
+    ///
+    /// When `(x, y)` is outside the map (`x >= width` or `y >= height`).
     #[inline]
     pub fn get(&self, x: usize, y: usize) -> f32 {
         assert!(
@@ -236,6 +245,10 @@ impl DisparityMap {
     }
 
     /// Write one disparity value.
+    ///
+    /// # Panics
+    ///
+    /// When `(x, y)` is outside the map (`x >= width` or `y >= height`).
     #[inline]
     pub fn set(&mut self, x: usize, y: usize, value: f32) {
         assert!(
@@ -567,6 +580,9 @@ pub fn match_block(
 
 /// Build the per-pixel pixel-major ZNCC cost volume `cost[(y*w + x)*num_d + k]`
 /// (higher is better; [`INVALID_CORR`] where the window cannot be evaluated).
+// The two images, their four summed-area tables, the window radius and the
+// options: each a distinct input of the one hot loop, which a struct would
+// only rename.
 #[allow(clippy::too_many_arguments)]
 fn zncc_cost_volume_l2r(
     left: &GrayImage,
