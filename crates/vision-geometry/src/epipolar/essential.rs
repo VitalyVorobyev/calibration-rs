@@ -6,9 +6,7 @@
 //! camera's own unprojection, so the solvers serve every camera model.
 
 use super::polynomial::build_polynomial_system;
-use crate::math::{
-    DECOMPOSITION_MAX_ITER, bounded_svd, dlt_rank_ok, ensure_finite, mat3_from_row,
-};
+use crate::math::{DECOMPOSITION_MAX_ITER, bounded_svd, dlt_rank_ok, ensure_finite, mat3_from_row};
 use crate::{GeometryError, Result};
 use nalgebra::{DMatrix, SMatrix, linalg::Schur};
 use vision_calibration_core::linalg::{mat3_from_vec, null_space};

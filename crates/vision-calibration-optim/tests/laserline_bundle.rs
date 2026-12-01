@@ -248,8 +248,16 @@ fn synthetic_laserline_calibration_smoke_test() {
         fy_error * 100.0
     );
 
-    assert!(fx_error < FOCAL_REL_TOL, "fx error {:.3}%", fx_error * 100.0);
-    assert!(fy_error < FOCAL_REL_TOL, "fy error {:.3}%", fy_error * 100.0);
+    assert!(
+        fx_error < FOCAL_REL_TOL,
+        "fx error {:.3}%",
+        fx_error * 100.0
+    );
+    assert!(
+        fy_error < FOCAL_REL_TOL,
+        "fy error {:.3}%",
+        fy_error * 100.0
+    );
 
     // Check laser plane converged (within 5 degrees)
     let normal_dot = result
@@ -456,8 +464,16 @@ fn synthetic_laserline_line_dist_normalized_converges() {
         fy_error * 100.0
     );
 
-    assert!(fx_error < FOCAL_REL_TOL, "fx error {:.3}%", fx_error * 100.0);
-    assert!(fy_error < FOCAL_REL_TOL, "fy error {:.3}%", fy_error * 100.0);
+    assert!(
+        fx_error < FOCAL_REL_TOL,
+        "fx error {:.3}%",
+        fx_error * 100.0
+    );
+    assert!(
+        fy_error < FOCAL_REL_TOL,
+        "fy error {:.3}%",
+        fy_error * 100.0
+    );
 
     let normal_dot = result
         .params

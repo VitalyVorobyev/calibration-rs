@@ -507,7 +507,8 @@ mod tests {
     #[test]
     fn a_turned_board_is_rejected_by_single_camera_hand_eye_only() {
         let turned = labels(10, 14, &[]);
-        let filter = ViewFilter::for_spec(&spec(ProblemKind::SingleCamHandeye, chessboard())).unwrap();
+        let filter =
+            ViewFilter::for_spec(&spec(ProblemKind::SingleCamHandeye, chessboard())).unwrap();
         assert_eq!(filter.check(&turned), Err(RejectReason::TurnedChessboard));
         assert!(filter.rig_chessboard().is_none());
         // A rig matches it with the view's other cameras instead.

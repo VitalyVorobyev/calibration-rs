@@ -170,8 +170,7 @@ impl CalibrationConfig {
                 "topology {topology:?} has no problem type in this version"
             ))
         })?;
-        let mut tagged =
-            serde_json::to_value(default).map_err(|e| Error::Serde(e.to_string()))?;
+        let mut tagged = serde_json::to_value(default).map_err(|e| Error::Serde(e.to_string()))?;
         let fields = tagged
             .get_mut("config")
             .and_then(Value::as_object_mut)
