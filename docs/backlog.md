@@ -766,12 +766,11 @@ developer guide: `apps/studio/DEVELOPING.md`.
 
 ## v1.0 release
 
-- [ ] D4-RELEASE - Release 1.0.0 after the `1.0.0-rc` series. `v1.0.0-rc.1`
-  is out, every crate of the runbook's §2 included. The `semver-rc` CI job
+- [ ] D4-RELEASE - Release 1.0.0 after the `1.0.0-rc` series. `v1.0.0-rc.2`
+  is out (2026-12-01), the first release with the Studio installers. The `semver-rc` CI job
   checks every PR against the commit it merges into, as a minor release.
   An accepted break carries the `semver-break-accepted` label; the CHANGELOG
-  lists those on main since rc.1 under `### Breaking`. `v1.0.0-rc.2` is
-  next, the first release with the Studio installers. 1.0.0 follows an rc
+  lists those of each rc under `### Breaking`. 1.0.0 follows an rc
   that needed no break (runbook §1.1
   for the snippets and classifier). Done when: `v1.0.0` is tagged and on
   crates.io and PyPI.

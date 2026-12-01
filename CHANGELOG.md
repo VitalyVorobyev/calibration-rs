@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-01
+
+The second release candidate, and the first release with Calibration Studio
+installers. It takes the breaking changes meant to land before the API
+freezes at 1.0.0; each is listed under "Breaking" with its migration.
+
+- **Projects.** A calibration is a folder: a dataset manifest, the runs made
+  from it and their results, in Rust, Python and `vcal`. A run can start
+  from a device seed, and the runs of a device can be compared.
+- **Analysis.** Camera-model comparison on held-out views, comparison of
+  calibrations against their stated uncertainty, residual and distortion
+  maps, a focus fit from measured blur, and parameter conditioning in the
+  quality report.
+- **Calibration Studio.** The desktop and browser app covers the workflow
+  from a folder of images to compared runs (Detect, Calibrate, Diagnose,
+  Compare and Device screens), with a read-only demo that needs no install.
+- **One vocabulary.** Session outputs name poses as the exports do, a stage
+  that several workflows run returns one result type, detection settings
+  live in the manifest's `[detector]`, and one builder runs a manifest.
+- **Results move.** The Levenberg–Marquardt stopping rule changed, and a
+  Scheimpflug tilt is no longer fitted without lens distortion; see
+  "Changed".
+
 ### Breaking
 
 - **Python: `compare_camera_models`, `fit_focus`, `compare_runs` and
