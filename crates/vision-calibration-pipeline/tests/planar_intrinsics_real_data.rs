@@ -5,6 +5,9 @@
 //! 2. Initialize intrinsics using Zhang's method (vision-calibration-linear)
 //! 3. Optimize intrinsics + distortion + poses (vision-calibration-optim)
 //! 4. Verify reprojection error improves after optimization
+//!
+//! It lives in the pipeline crate, the lowest one that depends on both the
+//! linear initializers and the optimizer.
 
 use nalgebra::Isometry3;
 use serde::Deserialize;

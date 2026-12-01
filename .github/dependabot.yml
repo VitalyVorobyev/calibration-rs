@@ -6,9 +6,10 @@
 # The `cargo` and `npm` ecosystems are deliberately NOT enabled:
 #
 #   * Cargo versions here are chosen by hand against real constraints —
-#     `tiny-solver` dictates the `nalgebra`/`faer`/`faer-ext` trio, and
-#     `calib-targets`' 0.12.1 floor is a correctness floor (see the comments
-#     in the root `Cargo.toml`). Bot PRs would mostly be un-mergeable noise.
+#     `tiny-solver` and `factrs` dictate the `nalgebra`/`faer`/`faer-ext`
+#     trio, and `chess-corners` must stay at the version `calib-targets`
+#     resolves (see the comments in the root `Cargo.toml`). Bot PRs would
+#     mostly be un-mergeable noise.
 #     Advisories are covered by `.github/workflows/audit.yml` instead, which
 #     is the check that actually matters.
 #   * The desktop app uses bun (AGENTS.md §12) and dependabot does not

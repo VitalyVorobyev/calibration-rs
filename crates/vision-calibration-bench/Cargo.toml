@@ -60,8 +60,8 @@ rand = { workspace = true }
 # Math for the solver and suite studies; already a transitive dep.
 nalgebra = { workspace = true }
 # Regression suite: `suite.toml` and the observation-file checksums.
-toml = "1"
-sha2 = "0.11"
+toml = { workspace = true }
+sha2 = { workspace = true }
 schemars = { workspace = true, optional = true }
 
 # Tier-B (detection through the pipeline's dataset runner, image I/O) — gated

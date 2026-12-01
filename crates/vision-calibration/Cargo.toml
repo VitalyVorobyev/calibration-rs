@@ -51,7 +51,6 @@ anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # The book's and the `calibrate_folder` example's drafted manifest is TOML.
-toml = "1"
+toml = { workspace = true }
 calib-targets = { workspace = true }
 image = { workspace = true }
-nalgebra = { workspace = true }

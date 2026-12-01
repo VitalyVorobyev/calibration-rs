@@ -65,6 +65,9 @@ image = { version = "0.25" }
 
 glob = "0.3"
 regex = "1"
+toml = "1"
+sha2 = "0.11"
+tempfile = "3"
 # Default features off: `sys_rng`/`thread_rng` pull `getrandom`, which does not
 # build for `wasm32-unknown-unknown` without a JS backend. Library crates only
 # need seeded RNGs (determinism rule), so each member opts into the features it
@@ -83,7 +86,9 @@ tiny-solver = "0.19.0"
 # The dual-number crate tiny-solver differentiates with (its `DualStride`
 # is a `num_dual` type), also used for the projection Jacobian
 # `vision-calibration-optim` takes outside a solve; keep in step with
-# tiny-solver so the tree holds one copy.
+# tiny-solver, whose dual types cross into our kernels. factrs brings its own
+# (newer) num-dual; no num-dual type crosses that boundary, so the second
+# copy is harmless.
 num-dual = "0.12.1"
 # No optional features: `serde` (typetag), `rerun` and `left` (the left
 # retraction convention) stay off, and `f32` would break the f64 kernels.

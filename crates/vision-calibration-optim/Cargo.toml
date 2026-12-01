@@ -36,9 +36,6 @@ schemars = { workspace = true, optional = true }
 
 [dev-dependencies]
 vision-calibration-core = { workspace = true, features = ["synthetic", "test-utils"] }
-vision-calibration-linear = { workspace = true }
-vision-geometry = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 criterion = { workspace = true }
 

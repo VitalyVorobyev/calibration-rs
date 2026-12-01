@@ -30,10 +30,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 schemars = { workspace = true, optional = true }
-toml = "1"
-sha2 = { version = "0.11", optional = true }
+toml = { workspace = true }
+sha2 = { workspace = true, optional = true }
 ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
-
-[dev-dependencies]
-serde_json = { workspace = true }

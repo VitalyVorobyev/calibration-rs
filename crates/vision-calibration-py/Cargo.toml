@@ -7,6 +7,7 @@ categories = ["computer-vision"]
 publish = false
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 homepage.workspace = true
@@ -28,7 +29,6 @@ vision-calibration-cli = { workspace = true }
 pyo3 = { version = "0.30", features = ["extension-module", "abi3-py310"] }
 pythonize = "0.30"
 numpy = "0.30"
-toml = "1"
 
 [build-dependencies]
 pyo3-build-config = "0.30"

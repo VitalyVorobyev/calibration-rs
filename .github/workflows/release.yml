@@ -110,11 +110,10 @@ jobs:
           # `dataset` and `detect` have no internal deps but are
           # non-optional dependencies of `pipeline`, so they must be
           # on the registry before `pipeline` is published.
-          # `vision-geometry` (needs core) and `vision-mvg` (needs
-          # core + geometry) are a standalone MVG island — no
-          # calibration-chain crate depends on them, but they are
-          # part of the publish set, so they ship in DAG order:
-          # geometry after core, mvg after geometry.
+          # `vision-geometry` needs core, and `linear` and `pipeline`
+          # depend on it, so it ships right after core; `vision-mvg`
+          # (core + geometry + optim) is a dependency of the facade
+          # only and ships after optim.
           # `vision-calibration-py` is published to PyPI by
           # release-pypi.yml, not here.
           crates=(

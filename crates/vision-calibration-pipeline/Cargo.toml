@@ -39,9 +39,9 @@ thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Reads a `ConfigPatch` written in TOML, as the manifest and `vcal` read theirs.
-toml = "1"
+toml = { workspace = true }
 # The content digests of a project's files and of a run's inputs.
-sha2 = "0.11"
+sha2 = { workspace = true }
 nalgebra = { workspace = true }
 image = { workspace = true }
 glob = { workspace = true }
@@ -49,9 +49,9 @@ regex = { workspace = true }
 schemars = { workspace = true, optional = true }
 
 [dev-dependencies]
-vision-calibration-core = { workspace = true, features = ["synthetic"] }
+vision-calibration-core = { workspace = true, features = ["synthetic", "test-utils"] }
 anyhow = { workspace = true }
 serde_json = { workspace = true }
-tempfile = "3"
+tempfile = { workspace = true }
 # Renders the synthetic board images of the corner-covariance end-to-end test.
 calib-targets = { workspace = true }
