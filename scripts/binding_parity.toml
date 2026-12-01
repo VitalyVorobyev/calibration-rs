@@ -21,6 +21,10 @@
 #   RigEyeInHand, RigEyeToHand, CameraEyeInHand, CameraEyeToHand
 #                        the variants of `HandeyeSolution` and
 #                        `SingleCamHandeyeSolution`, one class per mode
+#   Observation          `CorrespondenceView`, one view's 2D-3D correspondences
+#   TargetFeatureResiduals, LaserFeatureResiduals
+#                        `TargetFeatureResidual`, `LaserFeatureResidual`: the
+#                        numpy columns of a list of them, one class per list
 
 [bound]
 "control::Progress" = "types.Progress"
@@ -602,5 +606,5 @@
 "init::estimate_extrinsics_from_cam_target_poses" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
 "init::estimate_planar_pose_from_bearings" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
 "init::pnp" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
-"optim::SolveReport" = "the report of an optim::problem solve, which is Rust-only"
+"optim::SolveReport" = "Python has no report object: the session step results that carry one in Rust (the optimize steps' outputs) expose its fields flat, as final_cost, iterations and termination (types.SolveTermination)"
 "optim::problem" = "the builder is Rust-only as a whole: a residual's eval is generic over the scalar type so dual numbers give its exact Jacobian, which a Python callback cannot take (and would cost a call into Python per evaluation); a problem of the library's residuals alone (reprojection, laser) is built in Rust too, and Python calibrates through the workflows"
