@@ -27,6 +27,16 @@ fn bc_camera(
     )
 }
 
+/// Bound on the relative `fx`/`fy` error after the bundle in these scenes,
+/// looser than the 1 % an optimized result is held to elsewhere: the scene
+/// does not determine the focal length better. Three views of a 12 cm 5×5
+/// board, tilted at most 0.2 rad, with ±0.5 px uniform noise on 25 corners
+/// and the distortion free, leave the focal length weakly separated from the
+/// board distance, and view 0's pose is held at its perturbed starting value,
+/// which the intrinsics absorb. Measured: 4.3–4.9 % for both residuals
+/// (freeing view 0 does not help: the solve then drifts further).
+const FOCAL_REL_TOL: f64 = 0.055;
+
 #[test]
 fn synthetic_laserline_calibration_smoke_test() {
     // Ground truth camera (simple pinhole with moderate distortion)
@@ -238,9 +248,8 @@ fn synthetic_laserline_calibration_smoke_test() {
         fy_error * 100.0
     );
 
-    // Should converge reasonably well (within 6% for smoke test)
-    assert!(fx_error < 0.06, "fx error {:.3}% > 6%", fx_error * 100.0);
-    assert!(fy_error < 0.06, "fy error {:.3}% > 6%", fy_error * 100.0);
+    assert!(fx_error < FOCAL_REL_TOL, "fx error {:.3}%", fx_error * 100.0);
+    assert!(fy_error < FOCAL_REL_TOL, "fy error {:.3}%", fy_error * 100.0);
 
     // Check laser plane converged (within 5 degrees)
     let normal_dot = result
@@ -447,8 +456,8 @@ fn synthetic_laserline_line_dist_normalized_converges() {
         fy_error * 100.0
     );
 
-    assert!(fx_error < 0.06, "fx error {:.3}% > 6%", fx_error * 100.0);
-    assert!(fy_error < 0.06, "fy error {:.3}% > 6%", fy_error * 100.0);
+    assert!(fx_error < FOCAL_REL_TOL, "fx error {:.3}%", fx_error * 100.0);
+    assert!(fy_error < FOCAL_REL_TOL, "fy error {:.3}%", fy_error * 100.0);
 
     let normal_dot = result
         .params
@@ -706,8 +715,8 @@ fn compare_point_plane_vs_line_dist() {
     );
 
     // Both should converge to acceptable accuracy
-    assert!(fx_err_point < 0.06 && fx_err_line < 0.06);
-    assert!(fy_err_point < 0.06 && fy_err_line < 0.06);
+    assert!(fx_err_point < FOCAL_REL_TOL && fx_err_line < FOCAL_REL_TOL);
+    assert!(fy_err_point < FOCAL_REL_TOL && fy_err_line < FOCAL_REL_TOL);
     assert!(normal_angle_point < 5.0 && normal_angle_line < 5.0);
 
     println!("✓ Both residual types converged successfully");
