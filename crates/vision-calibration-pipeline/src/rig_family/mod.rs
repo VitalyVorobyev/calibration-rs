@@ -24,7 +24,8 @@ pub(crate) use handeye::{
 };
 
 pub use stages::{
-    RigInitResult, RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigManualInit, RigPoses,
+    RigInitResult, RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigIntrinsicsOptimizeResult,
+    RigManualInit, RigOptimizeResult, RigPoses,
 };
 pub(crate) use stages::{
     RigSeed, RigStages, RigStagesState, init_intrinsics, init_rig, optimize_intrinsics,

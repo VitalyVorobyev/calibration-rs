@@ -38,15 +38,17 @@ pub(crate) use export_version::read_export;
 pub(crate) use export_version::read_export_value;
 pub(crate) use export_version::read_schema_version;
 pub use export_version::{VersionedExport, check_export_version};
-// The manual seeds of the intrinsics stages: one camera (planar intrinsics,
-// single-camera hand-eye) and each camera of a rig (the rig problems).
-pub use crate::planar_family::IntrinsicsManualInit;
+// The manual seed and the results of the one-camera intrinsics stages
+// (planar intrinsics, single-camera hand-eye).
+pub use crate::planar_family::{
+    IntrinsicsInitResult, IntrinsicsManualInit, IntrinsicsOptimizeResult,
+};
 // The seeds and results of the stages the rig problems share (rig
 // extrinsics, rig hand-eye), and the hand-eye refinement result both hand-eye
 // problems share.
 pub use crate::rig_family::{
     HandeyeOptimizeResult, RigInitResult, RigIntrinsicsInitResult, RigIntrinsicsManualInit,
-    RigManualInit, RigPoses,
+    RigIntrinsicsOptimizeResult, RigManualInit, RigOptimizeResult, RigPoses,
 };
 pub(crate) use vision_calibration_dataset::ProblemKind;
 // Input and output types shared by several problem types: the robot pose of

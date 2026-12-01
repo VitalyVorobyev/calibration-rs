@@ -6,13 +6,14 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::{CameraParams, Iso3};
-use vision_calibration_optim::{HandeyeMode, SolveTermination};
+use vision_calibration_core::Iso3;
+use vision_calibration_optim::HandeyeMode;
 
 use crate::common::{
     HandeyeInitOptions, HandeyeOptimizeOptions, HandeyeOptimizeResult, HandeyeSolution,
     IntrinsicsInitOptions, IntrinsicsOptimizeOptions, RigInitOptions, RigInitResult,
-    RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigManualInit, RigOptimizeOptions,
+    RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigIntrinsicsOptimizeResult, RigManualInit,
+    RigOptimizeOptions, RigOptimizeResult,
 };
 use crate::rig_family::{
     self, RigSeed, init_handeye, optimize_handeye_stage, rig_ba_notes, seeded_rig_init,
@@ -97,43 +98,6 @@ impl HandeyeManualInit {
 // Step Results
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Typed return value of [`step_intrinsics_optimize_all`] for rig hand-eye
-/// calibration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct IntrinsicsOptimizeResult {
-    /// Per-camera refined parameters, each in its camera's model.
-    pub cameras: Vec<CameraParams>,
-    /// Per-camera mean reprojection error in pixels.
-    pub per_cam_reproj_errors: Vec<f64>,
-    /// Per-camera target poses refined alongside the intrinsics:
-    /// `[view][cam] -> Option<Iso3>` (`cam_se3_target`). This is what the
-    /// unseeded rig init consumes; seeded rig inits (e.g.
-    /// [`crate::device_seed::rig_layout_seed`]) should anchor on these, not
-    /// on the coarser init-time poses.
-    pub cam_se3_target: Vec<Vec<Option<Iso3>>>,
-    /// Per camera, why its solver stopped; `None` when that is unknown.
-    #[serde(default)]
-    pub per_cam_terminations: Vec<Option<SolveTermination>>,
-}
-
-/// Typed return value of [`step_rig_optimize`] for rig hand-eye calibration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct RigOptimizeResult {
-    /// Mean reprojection error in pixels across the whole rig after rig BA.
-    pub mean_reproj_error: f64,
-    /// Per-camera mean reprojection error in pixels after rig BA.
-    pub per_cam_reproj_errors: Vec<f64>,
-    /// Optimized per-camera `T_C_R` — camera-from-rig.
-    pub cam_se3_rig: Vec<Iso3>,
-    /// Optimized per-view `T_R_T` — rig-from-target.
-    pub rig_se3_target: Vec<Iso3>,
-    /// Why the solver stopped; `None` when that is unknown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub termination: Option<SolveTermination>,
-}
-
 /// Typed return value of [`step_handeye_init`] / [`step_handeye_init_with_seed`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -205,14 +169,8 @@ pub fn step_intrinsics_init_all(
 pub fn step_intrinsics_optimize_all(
     session: &mut CalibrationSession<RigHandeyeProblem>,
     opts: Option<IntrinsicsOptimizeOptions>,
-) -> Result<IntrinsicsOptimizeResult, Error> {
-    let estimate = rig_family::optimize_intrinsics(session, opts)?;
-    Ok(IntrinsicsOptimizeResult {
-        cameras: estimate.cameras,
-        per_cam_reproj_errors: estimate.per_cam_reproj_errors,
-        cam_se3_target: estimate.cam_se3_target,
-        per_cam_terminations: estimate.per_cam_terminations,
-    })
+) -> Result<RigIntrinsicsOptimizeResult, Error> {
+    rig_family::optimize_intrinsics(session, opts)
 }
 
 /// Initialize rig extrinsics from per-camera target poses.
@@ -268,15 +226,8 @@ pub fn step_rig_optimize(
 ) -> Result<RigOptimizeResult, Error> {
     let output = rig_family::optimize_rig(session, opts)?;
     let notes = rig_ba_notes(&output);
-    let cam_se3_rig = output.params.cam_se3_rig.clone();
-    let result = RigOptimizeResult {
-        mean_reproj_error: output.mean_reproj_error,
-        per_cam_reproj_errors: output.per_cam_reproj_errors,
-        cam_se3_rig: cam_se3_rig.clone(),
-        rig_se3_target: output.params.rig_se3_target.clone(),
-        termination: output.report.termination,
-    };
-    session.state.rig_ba_cam_se3_rig = Some(cam_se3_rig);
+    let result = RigOptimizeResult::from_estimate(&output);
+    session.state.rig_ba_cam_se3_rig = Some(output.params.cam_se3_rig);
     session.state.rig_ba_rig_se3_target = Some(output.params.rig_se3_target);
     session.state.rig.cameras = Some(output.params.cameras);
     session.log_success_with_notes("rig_optimize", notes);

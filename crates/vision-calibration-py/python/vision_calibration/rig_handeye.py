@@ -29,13 +29,13 @@ from .common import (
     RigInitResult,
     RigIntrinsicsInitResult,
     RigIntrinsicsManualInit,
+    RigIntrinsicsOptimizeResult,
     RigManualInit,
     RigOptimizeOptions,
+    RigOptimizeResult,
     RigPoses,
-    _target_poses,
 )
 from .models import (
-    CameraParams,
     HandeyeMode,
     Pose,
     RigHandeyeConfig,
@@ -47,15 +47,10 @@ from .models import (
 from .session import (
     _run_calibration,
     CalibrationSession,
-    _cameras,
-    _floats,
     _payload,
-    _poses,
     _seed_payload,
-    _termination,
-    _terminations,
 )
-from .types import ProgressCallback, SolveTermination
+from .types import ProgressCallback
 
 __all__ = [
     "EyeInHandManualInit",
@@ -67,12 +62,12 @@ __all__ = [
     "HandeyeOptimizeResult",
     "IntrinsicsInitOptions",
     "IntrinsicsOptimizeOptions",
-    "IntrinsicsOptimizeResult",
     "RigHandeyeSession",
     "RigInitOptions",
     "RigInitResult",
     "RigIntrinsicsInitResult",
     "RigIntrinsicsManualInit",
+    "RigIntrinsicsOptimizeResult",
     "RigManualInit",
     "RigOptimizeOptions",
     "RigOptimizeResult",
@@ -137,52 +132,6 @@ export's :data:`HandeyeSolution`."""
 
 
 @dataclass(frozen=True, slots=True)
-class IntrinsicsOptimizeResult:
-    """The refined cameras and target poses of the intrinsics stage."""
-
-    cameras: list[CameraParams]
-    per_cam_reproj_errors: list[float]
-    """Mean reprojection error per camera, pixels."""
-    cam_se3_target: list[list[Pose | None]]
-    """``[view][camera]`` camera-from-target; ``None`` where the camera did
-    not see the target."""
-    per_cam_terminations: list[SolveTermination | None]
-    """Per camera, why its solver stopped; ``None`` when that is unknown."""
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> IntrinsicsOptimizeResult:
-        return cls(
-            cameras=_cameras(payload["cameras"]),
-            per_cam_reproj_errors=_floats(payload["per_cam_reproj_errors"]),
-            cam_se3_target=_target_poses(payload["cam_se3_target"]),
-            per_cam_terminations=_terminations(payload.get("per_cam_terminations")),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class RigOptimizeResult:
-    """The rig bundle adjustment's result."""
-
-    mean_reproj_error: float
-    """Mean reprojection error over the rig, pixels."""
-    per_cam_reproj_errors: list[float]
-    cam_se3_rig: list[Pose]
-    rig_se3_target: list[Pose]
-    termination: SolveTermination | None
-    """Why the solver stopped; ``None`` when that is unknown."""
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> RigOptimizeResult:
-        return cls(
-            mean_reproj_error=float(payload["mean_reproj_error"]),
-            per_cam_reproj_errors=_floats(payload["per_cam_reproj_errors"]),
-            cam_se3_rig=_poses(payload["cam_se3_rig"]),
-            rig_se3_target=_poses(payload["rig_se3_target"]),
-            termination=_termination(payload.get("termination")),
-        )
-
-
-@dataclass(frozen=True, slots=True)
 class HandeyeInitResult:
     """The linear hand-eye estimate: the hand-eye and target pose of the
     session's mode, both always set."""
@@ -223,9 +172,9 @@ class RigHandeyeSession(CalibrationSession[RigHandeyeInput, RigHandeyeConfig, Ri
 
     def step_intrinsics_optimize_all(
         self, options: IntrinsicsOptimizeOptions | None = None
-    ) -> IntrinsicsOptimizeResult:
+    ) -> RigIntrinsicsOptimizeResult:
         """Refine each camera on its own views."""
-        return IntrinsicsOptimizeResult.from_payload(
+        return RigIntrinsicsOptimizeResult.from_payload(
             self._native.step_intrinsics_optimize_all(_payload(options))
         )
 

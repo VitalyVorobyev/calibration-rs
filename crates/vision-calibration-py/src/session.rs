@@ -282,7 +282,8 @@ macro_rules! session_class {
 pub(crate) mod planar {
     use super::*;
     use vision_calibration::common::{
-        IntrinsicsInitOptions, IntrinsicsManualInit, IntrinsicsOptimizeOptions,
+        IntrinsicsInitOptions, IntrinsicsInitResult, IntrinsicsManualInit,
+        IntrinsicsOptimizeOptions, IntrinsicsOptimizeResult,
     };
     use vision_calibration::planar_intrinsics::*;
 
@@ -292,7 +293,7 @@ pub(crate) mod planar {
         steps {
             step_init(IntrinsicsInitOptions) -> IntrinsicsInitResult;
             step_optimize(IntrinsicsOptimizeOptions) -> IntrinsicsOptimizeResult;
-            step_filter(IntrinsicsFilterOptions) -> ();
+            step_filter(IntrinsicsFilterOptions) -> IntrinsicsFilterResult;
             run_calibration_with_filtering(IntrinsicsFilterOptions) -> ();
         }
         seeded {
@@ -305,7 +306,8 @@ pub(crate) mod single_cam_handeye {
     use super::*;
     use vision_calibration::common::{
         HandeyeInitOptions, HandeyeOptimizeOptions, HandeyeOptimizeResult, IntrinsicsInitOptions,
-        IntrinsicsManualInit, IntrinsicsOptimizeOptions,
+        IntrinsicsInitResult, IntrinsicsManualInit, IntrinsicsOptimizeOptions,
+        IntrinsicsOptimizeResult,
     };
     use vision_calibration::single_cam_handeye::*;
 
@@ -347,7 +349,8 @@ pub(crate) mod rig_extrinsics {
     use super::*;
     use vision_calibration::common::{
         IntrinsicsInitOptions, IntrinsicsOptimizeOptions, RigInitOptions, RigInitResult,
-        RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigManualInit, RigOptimizeOptions,
+        RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigIntrinsicsOptimizeResult,
+        RigManualInit, RigOptimizeOptions, RigOptimizeResult,
     };
     use vision_calibration::rig_extrinsics::*;
 
@@ -356,7 +359,7 @@ pub(crate) mod rig_extrinsics {
         RigExtrinsicsSession = "RigExtrinsicsSession", RigExtrinsicsProblem;
         steps {
             step_intrinsics_init_all(IntrinsicsInitOptions) -> RigIntrinsicsInitResult;
-            step_intrinsics_optimize_all(IntrinsicsOptimizeOptions) -> IntrinsicsOptimizeResult;
+            step_intrinsics_optimize_all(IntrinsicsOptimizeOptions) -> RigIntrinsicsOptimizeResult;
             step_rig_init(RigInitOptions) -> RigInitResult;
             step_rig_optimize(RigOptimizeOptions) -> RigOptimizeResult;
         }
@@ -373,7 +376,8 @@ pub(crate) mod rig_handeye {
     use vision_calibration::common::{
         HandeyeInitOptions, HandeyeOptimizeOptions, HandeyeOptimizeResult, IntrinsicsInitOptions,
         IntrinsicsOptimizeOptions, RigInitOptions, RigInitResult, RigIntrinsicsInitResult,
-        RigIntrinsicsManualInit, RigManualInit, RigOptimizeOptions,
+        RigIntrinsicsManualInit, RigIntrinsicsOptimizeResult, RigManualInit, RigOptimizeOptions,
+        RigOptimizeResult,
     };
     use vision_calibration::rig_handeye::*;
 
@@ -382,7 +386,7 @@ pub(crate) mod rig_handeye {
         RigHandeyeSession = "RigHandeyeSession", RigHandeyeProblem;
         steps {
             step_intrinsics_init_all(IntrinsicsInitOptions) -> RigIntrinsicsInitResult;
-            step_intrinsics_optimize_all(IntrinsicsOptimizeOptions) -> IntrinsicsOptimizeResult;
+            step_intrinsics_optimize_all(IntrinsicsOptimizeOptions) -> RigIntrinsicsOptimizeResult;
             step_rig_init(RigInitOptions) -> RigInitResult;
             step_rig_optimize(RigOptimizeOptions) -> RigOptimizeResult;
             step_handeye_init(HandeyeInitOptions) -> HandeyeInitResult;

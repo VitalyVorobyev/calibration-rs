@@ -218,7 +218,11 @@ let mut filter_opts = IntrinsicsFilterOptions::default();
 filter_opts.max_reproj_error = 2.0;      // Remove observations > 2 px
 filter_opts.min_points_per_view = 10;    // Minimum points to keep a view
 filter_opts.remove_sparse_views = true;  // Drop views below threshold
-step_filter(&mut session, Some(filter_opts))?;
+let filtered = step_filter(&mut session, Some(filter_opts))?;
+println!(
+    "removed {} points and views {:?}; kept {} points in {} views",
+    filtered.points_removed, filtered.views_removed, filtered.points_kept, filtered.views_kept
+);
 
 // Filtering edits the input, which clears the computed state: run both steps again
 step_init(&mut session, None)?;

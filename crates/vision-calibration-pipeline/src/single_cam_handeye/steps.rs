@@ -8,8 +8,8 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::{CameraParams, Iso3, NoMeta, PlanarDataset, View};
-use vision_calibration_optim::{HandeyeMode, PlanarIntrinsicsParams, SolveTermination};
+use vision_calibration_core::{Iso3, NoMeta, PlanarDataset, View};
+use vision_calibration_optim::{HandeyeMode, PlanarIntrinsicsParams};
 
 use crate::planar_family::{check_camera_model, init_camera_with_seed, optimize_camera};
 use crate::rig_family::{init_handeye, optimize_handeye_stage};
@@ -23,7 +23,8 @@ use super::problem::{SingleCamHandeyeInput, SingleCamHandeyeProblem, SingleCamHa
 
 use crate::common::{
     HandeyeInitOptions, HandeyeOptimizeOptions, HandeyeOptimizeResult, IntrinsicsInitOptions,
-    IntrinsicsManualInit, IntrinsicsOptimizeOptions,
+    IntrinsicsInitResult, IntrinsicsManualInit, IntrinsicsOptimizeOptions,
+    IntrinsicsOptimizeResult,
 };
 
 /// Manual initialization seeds for the **hand-eye stage** of single-camera
@@ -112,34 +113,6 @@ fn input_to_planar_dataset(input: &SingleCamHandeyeInput) -> Result<PlanarDatase
 // ─────────────────────────────────────────────────────────────────────────────
 // Step Results
 // ─────────────────────────────────────────────────────────────────────────────
-
-/// Typed return value of [`step_intrinsics_init`] / [`step_intrinsics_init_with_seed`].
-///
-/// Mirrors the values written into `session.state` so consumers can read them
-/// directly without unwrapping `Option` fields.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct IntrinsicsInitResult {
-    /// Initial camera estimate, in the configured model.
-    pub camera: CameraParams,
-    /// Per-view initial target poses (`cam_se3_target`).
-    pub cam_se3_target: Vec<Iso3>,
-}
-
-/// Typed return value of [`step_intrinsics_optimize`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct IntrinsicsOptimizeResult {
-    /// Refined camera, in the configured model.
-    pub camera: CameraParams,
-    /// Refined per-view target poses (`cam_se3_target`).
-    pub cam_se3_target: Vec<Iso3>,
-    /// Mean reprojection error in pixels after intrinsics optimization.
-    pub mean_reproj_error: f64,
-    /// Why the solver stopped; `None` when that is unknown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub termination: Option<SolveTermination>,
-}
 
 /// Typed return value of [`step_handeye_init`] / [`step_handeye_init_with_seed`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -282,11 +255,10 @@ pub fn step_intrinsics_optimize(
     };
 
     // Update state
-    let camera = result.params.camera.clone();
-    let cam_se3_target = result.params.cam_se3_target.to_vec();
+    let step_result = IntrinsicsOptimizeResult::from_estimate(&result);
     let mean_reproj_error = result.mean_reproj_error;
-    session.state.optimized_camera = Some(camera.clone());
-    session.state.optimized_cam_se3_target = Some(cam_se3_target.clone());
+    session.state.optimized_camera = Some(step_result.camera.clone());
+    session.state.optimized_cam_se3_target = Some(step_result.cam_se3_target.clone());
     session.state.intrinsics_reproj_error = Some(mean_reproj_error);
 
     session.log_success_with_notes(
@@ -297,12 +269,7 @@ pub fn step_intrinsics_optimize(
         ),
     );
 
-    Ok(IntrinsicsOptimizeResult {
-        camera,
-        cam_se3_target,
-        mean_reproj_error,
-        termination: result.report.termination,
-    })
+    Ok(step_result)
 }
 
 /// Initialize the hand-eye stage from any combination of manual seeds and

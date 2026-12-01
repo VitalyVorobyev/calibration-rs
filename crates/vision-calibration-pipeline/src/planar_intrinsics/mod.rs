@@ -21,7 +21,7 @@ pub use problem::{
     PlanarOptimizeConfig,
 };
 pub use steps::{
-    IntrinsicsFilterOptions, IntrinsicsInitResult, IntrinsicsOptimizeResult, run_calibration,
+    IntrinsicsFilterOptions, IntrinsicsFilterResult, run_calibration,
     run_calibration_with_filtering, step_filter, step_init, step_init_with_seed, step_optimize,
 };
 

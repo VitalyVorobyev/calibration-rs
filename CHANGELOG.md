@@ -108,6 +108,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   `ExtrinsicPoses.rig_se3_target` is unchanged.
 
+- **A stage several workflows run returns one result type.** The
+  intrinsics and rig step results were redefined per workflow with
+  different fields; each is now one type in `common`, carrying the
+  estimate, its poses and the solve's cost, iterations and termination.
+  The per-camera results of a rig take the `Rig` prefix:
+
+  | Before | After |
+  |---|---|
+  | `planar_intrinsics::IntrinsicsInitResult`, `single_cam_handeye::IntrinsicsInitResult` | `common::IntrinsicsInitResult` (same fields) |
+  | `planar_intrinsics::IntrinsicsOptimizeResult` (`final_cost`, `iterations`, no camera) | `common::IntrinsicsOptimizeResult`: `camera`, `cam_se3_target`, `mean_reproj_error`, `final_cost`, `iterations`, `termination` |
+  | `single_cam_handeye::IntrinsicsOptimizeResult` (camera and poses, no cost) | `common::IntrinsicsOptimizeResult` |
+  | `rig_extrinsics::IntrinsicsOptimizeResult` (no target poses), `rig_handeye::IntrinsicsOptimizeResult` | `common::RigIntrinsicsOptimizeResult`: `cameras`, `cam_se3_target`, `per_cam_reproj_errors`, `per_cam_terminations` |
+  | `rig_extrinsics::RigOptimizeResult` (cameras, no poses), `rig_handeye::RigOptimizeResult` (poses, no cameras) | `common::RigOptimizeResult`: `cameras`, `cam_se3_rig`, `rig_se3_target`, `mean_reproj_error`, `per_cam_reproj_errors`, `final_cost`, `iterations`, `termination` |
+  | `planar_intrinsics::step_filter` returns `()` | returns `planar_intrinsics::IntrinsicsFilterResult` (`points_removed`, `points_kept`, `views_removed`, `views_kept`) |
+
+  ```rust
+  // Before
+  use vision_calibration::rig_extrinsics::{IntrinsicsOptimizeResult, RigOptimizeResult};
+  // After
+  use vision_calibration::common::{RigIntrinsicsOptimizeResult, RigOptimizeResult};
+  ```
+
+  Python mirrors this: the shared results are importable from the package
+  root and `vision_calibration.common` (and still from each workflow's
+  module), `rig_extrinsics.IntrinsicsOptimizeResult` and
+  `rig_handeye.IntrinsicsOptimizeResult` are `RigIntrinsicsOptimizeResult`,
+  and `PlanarIntrinsicsSession.step_filter` returns an
+  `IntrinsicsFilterResult`.
+
 - **Detection settings moved from the manifest's `[target]` to its
   `[detector]`.** `[target]` describes the board only; how it is detected
   is `[detector]`:
@@ -223,6 +252,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Layout step a split from one camera to several (or back) asks the
   workflow again instead of guessing it, and the tiles pair by order when
   no pairing was given.
+- The single-camera hand-eye export carries its per-view target poses,
+  `cam_se3_target`, as every other export does: each view's camera-from-
+  target pose through the hand-eye chain and the view's robot pose (with
+  its correction when robot poses are refined). An export written without
+  it reads with the list empty. Python: `SingleCamHandeyeExport.cam_se3_target`.
+
 - A read-only demo of Calibration Studio that runs in a browser with no
   back end: a calibration of OpenCV's stereo sample to browse (its dataset,
   detections, every Inspect tab, the epipolar lines, the report), built with

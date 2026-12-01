@@ -261,6 +261,17 @@ pub struct SingleCamHandeyeExport {
     /// The hand-eye and the target pose of the calibration's mode.
     pub handeye: SingleCamHandeyeSolution,
 
+    /// Per-view target poses (`cam_se3_target`), each the hand-eye chain
+    /// through that view's robot pose (with its correction, when robot
+    /// poses were refined). Absent from exports written before the field
+    /// existed; they decode with an empty Vec.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "schemars",
+        schemars(with = "Vec<vision_calibration_core::Iso3Schema>")
+    )]
+    pub cam_se3_target: Vec<Iso3>,
+
     /// The per-view robot-pose corrections and the pose error they were
     /// weighed with: the configured `handeye_optimize.robot_poses` prior, or its estimate with
     /// `estimate_sigma`. Only present if robot refinement was enabled.
@@ -546,6 +557,7 @@ impl ProblemType for SingleCamHandeyeProblem {
             schema_version: SingleCamHandeyeExport::SCHEMA_VERSION,
             camera,
             handeye: solution,
+            cam_se3_target,
             robot_refinement: output.robot_refinement.clone(),
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),

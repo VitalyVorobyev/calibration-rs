@@ -92,10 +92,9 @@ The values live in the typed results the steps return:
 
 ```rust,no_run
 use vision_calibration::core::DistortionParams;
-# use vision_calibration::common::RigInitResult;
-# use vision_calibration::rig_extrinsics::IntrinsicsOptimizeResult;
+# use vision_calibration::common::{RigInitResult, RigIntrinsicsOptimizeResult};
 # fn main() {
-# let intr_opt_a: IntrinsicsOptimizeResult = unimplemented!("from the first run");
+# let intr_opt_a: RigIntrinsicsOptimizeResult = unimplemented!("from the first run");
 # let rig_init_a: RigInitResult = unimplemented!("from the first run");
 
 let cameras_a = intr_opt_a.cameras.clone();                     // Vec<CameraParams>

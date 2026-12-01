@@ -6595,8 +6595,8 @@ class SingleCamHandeyeConfig(_SingleCamHandeyeConfigRequired, total=False):
     """
 
 
-class SingleCamHandeyeExport(TypedDict):
-    """Export format for single-camera hand-eye calibration."""
+class _SingleCamHandeyeExportRequired(TypedDict):
+    """The keys of `SingleCamHandeyeExport` that every payload has."""
 
     camera: CameraParams
     """Calibrated camera, in the configured model."""
@@ -6632,6 +6632,17 @@ class SingleCamHandeyeExport(TypedDict):
     uncertainty: Uncertainty
     """Covariance of the calibrated parameters: `fx ± σ`, correlations, and
     the noise level the residuals imply.
+    """
+
+
+class SingleCamHandeyeExport(_SingleCamHandeyeExportRequired, total=False):
+    """Export format for single-camera hand-eye calibration."""
+
+    cam_se3_target: list[Iso3]
+    """Per-view target poses (`cam_se3_target`), each the hand-eye chain
+    through that view's robot pose (with its correction, when robot
+    poses were refined). Absent from exports written before the field
+    existed; they decode with an empty Vec.
     """
 
 

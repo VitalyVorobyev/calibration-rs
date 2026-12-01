@@ -11,12 +11,12 @@
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraFix, CameraParams, CameraProject, CorrespondenceView, DistortionKind, Iso3,
-    PlanarDataset, SensorKind, SensorParams, View,
+    CameraFix, CameraProject, CorrespondenceView, DistortionKind, PlanarDataset, SensorKind,
+    SensorParams, View,
 };
 use vision_calibration_optim::{
     BackendSolveOptions, CameraBounds, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
-    PlanarIntrinsicsSolveOptions, RobustLoss, ScheimpflugStagedInitOptions, SolveTermination,
+    PlanarIntrinsicsSolveOptions, RobustLoss, ScheimpflugStagedInitOptions,
     optimize_planar_intrinsics, optimize_planar_intrinsics_warm_start,
     optimize_scheimpflug_intrinsics_staged, with_leading_radial,
 };
@@ -30,7 +30,10 @@ use super::problem::{PlanarIntrinsicsConfig, PlanarIntrinsicsProblem};
 // Step Options
 // ─────────────────────────────────────────────────────────────────────────────
 
-use crate::common::{IntrinsicsInitOptions, IntrinsicsManualInit, IntrinsicsOptimizeOptions};
+use crate::common::{
+    IntrinsicsInitOptions, IntrinsicsInitResult, IntrinsicsManualInit, IntrinsicsOptimizeOptions,
+    IntrinsicsOptimizeResult,
+};
 
 /// Options for filtering observations based on reprojection error.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +61,23 @@ impl Default for IntrinsicsFilterOptions {
     }
 }
 
+/// Typed return value of [`step_filter`]: what the filter removed and kept.
+///
+/// The filtered views replace the session input, so the views are
+/// renumbered: `views_removed` names them by their index before the filter.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct IntrinsicsFilterResult {
+    /// Features removed, those of the removed views included.
+    pub points_removed: usize,
+    /// Features kept.
+    pub points_kept: usize,
+    /// Indices, in the input before the filter, of the views removed whole.
+    pub views_removed: Vec<usize>,
+    /// Views kept.
+    pub views_kept: usize,
+}
+
 impl IntrinsicsFilterOptions {
     /// Construct default outlier-filtering options (2.0 px threshold, at least 4 points per view).
     pub fn new() -> Self {
@@ -68,37 +88,6 @@ impl IntrinsicsFilterOptions {
 // ─────────────────────────────────────────────────────────────────────────────
 // Step Results
 // ─────────────────────────────────────────────────────────────────────────────
-
-/// Typed return value of [`step_init`] / [`step_init_with_seed`].
-///
-/// Carries the seeded-or-fitted initial estimates. The same values are also
-/// written into `session.state`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct IntrinsicsInitResult {
-    /// Initial camera, in the configured model.
-    pub camera: CameraParams,
-    /// Initial per-view target poses (`cam_se3_target`).
-    pub cam_se3_target: Vec<Iso3>,
-}
-
-/// Typed return value of [`step_optimize`].
-///
-/// Aggregates the optimization metrics of the planar-intrinsics solve; the same
-/// values are also written into `session.state`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct IntrinsicsOptimizeResult {
-    /// Final cost reported by the non-linear solver.
-    pub final_cost: f64,
-    /// Mean reprojection error in pixels.
-    pub mean_reproj_error: f64,
-    /// Number of solver iterations executed.
-    pub iterations: usize,
-    /// Why the solver stopped; `None` when that is unknown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub termination: Option<SolveTermination>,
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Step Functions
@@ -304,10 +293,10 @@ pub fn step_optimize(
     };
 
     // Update state
+    let step_result = IntrinsicsOptimizeResult::from_estimate(&result);
     let final_cost = result.report.final_cost;
     let mean_reproj_error = result.mean_reproj_error;
     let iterations = result.report.num_iters;
-    let termination = result.report.termination;
     session.state.final_cost = Some(final_cost);
     session.state.mean_reproj_error = Some(mean_reproj_error);
     session.state.iterations = Some(iterations);
@@ -321,12 +310,7 @@ pub fn step_optimize(
         format!("cost={final_cost:.2e}, reproj_err={mean_reproj_error:.3}px"),
     );
 
-    Ok(IntrinsicsOptimizeResult {
-        final_cost,
-        mean_reproj_error,
-        iterations,
-        termination,
-    })
+    Ok(step_result)
 }
 
 /// Every distortion coefficient of `kind` except the low-order radial terms
@@ -532,7 +516,7 @@ fn optimize_tilted(
 pub fn step_filter(
     session: &mut CalibrationSession<PlanarIntrinsicsProblem>,
     opts: Option<IntrinsicsFilterOptions>,
-) -> Result<(), Error> {
+) -> Result<IntrinsicsFilterResult, Error> {
     let opts = opts.unwrap_or_default();
     if opts.min_points_per_view < 4 {
         return Err(Error::invalid_input(
@@ -556,8 +540,9 @@ pub fn step_filter(
 
     let mut filtered_views = Vec::new();
     let mut total_removed = 0usize;
+    let mut views_removed = Vec::new();
 
-    for (view, pose) in input.views.iter().zip(poses) {
+    for (view_idx, (view, pose)) in input.views.iter().zip(poses).enumerate() {
         let mut points_3d = Vec::new();
         let mut points_2d = Vec::new();
         let mut cov_px = Vec::new();
@@ -604,10 +589,10 @@ pub fn step_filter(
             filtered_views.push(view.clone());
         } else {
             total_removed += view.obs.points_3d.len();
+            views_removed.push(view_idx);
         }
     }
 
-    let views_removed = input.views.len() - filtered_views.len();
     if filtered_views.is_empty() {
         return Err(Error::invalid_input("filtering would remove all views"));
     }
@@ -615,15 +600,26 @@ pub fn step_filter(
     let filtered_dataset = vision_calibration_core::PlanarDataset::new(filtered_views)
         .map_err(|e| Error::invalid_input(format!("failed to create filtered dataset: {e}")))?;
 
+    let result = IntrinsicsFilterResult {
+        points_removed: total_removed,
+        points_kept: filtered_dataset.views.iter().map(|v| v.obs.len()).sum(),
+        views_removed,
+        views_kept: filtered_dataset.num_views(),
+    };
+
     // This will clear state and output per invalidation policy
     session.set_input(filtered_dataset)?;
 
     session.log_success_with_notes(
         "filter",
-        format!("removed {} points, {} views", total_removed, views_removed),
+        format!(
+            "removed {} points, {} views",
+            result.points_removed,
+            result.views_removed.len()
+        ),
     );
 
-    Ok(())
+    Ok(result)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -819,7 +815,10 @@ mod tests {
             ..IntrinsicsOptimizeOptions::default()
         };
         let result = step_optimize(&mut session, Some(short)).unwrap();
-        assert_eq!(result.termination, Some(SolveTermination::MaxIters));
+        assert_eq!(
+            result.termination,
+            Some(vision_calibration_optim::SolveTermination::MaxIters)
+        );
         let json = serde_json::to_value(&result).unwrap();
         assert_eq!(json["termination"], "max_iters");
     }
@@ -866,7 +865,7 @@ mod tests {
         step_init(&mut session, None).unwrap();
         step_optimize(&mut session, None).unwrap();
 
-        step_filter(&mut session, None).unwrap();
+        let filtered = step_filter(&mut session, None).unwrap();
 
         // Should have removed at least the outlier
         let filtered_points: usize = session
@@ -877,6 +876,14 @@ mod tests {
             .map(|v| v.obs.len())
             .sum();
         assert!(filtered_points < original_points);
+        // The result accounts for every point and view.
+        assert_eq!(filtered.points_kept, filtered_points);
+        assert_eq!(
+            filtered.points_kept + filtered.points_removed,
+            original_points
+        );
+        assert!(filtered.views_removed.is_empty());
+        assert_eq!(filtered.views_kept, 4);
 
         // Each kept point keeps its own blur (board point `i` is grid index
         // `i`), the outlier's goes with it.
@@ -1415,7 +1422,9 @@ mod tests {
         };
         step_init(&mut s, None).unwrap();
         step_optimize(&mut s, None).unwrap();
-        step_filter(&mut s, Some(opts)).unwrap();
+        let filtered = step_filter(&mut s, Some(opts)).unwrap();
+        assert_eq!(filtered.views_removed, vec![0]);
+        assert_eq!(filtered.points_removed, view0_len);
         let removed_entry = s
             .log
             .last()

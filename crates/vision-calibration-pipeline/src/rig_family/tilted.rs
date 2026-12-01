@@ -621,11 +621,8 @@ fn optimize_bad_scheimpflug_camera_against_good_rig(
         .map(|c| c.spec().map(CameraFix::all))
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| Error::invalid_input("a rig camera has a general homography sensor"))?;
-    let initial = RigExtrinsicsParams::new(
-        rig_cameras,
-        cam_se3_rig,
-        context.rig_se3_target.clone(),
-    );
+    let initial =
+        RigExtrinsicsParams::new(rig_cameras, cam_se3_rig, context.rig_se3_target.clone());
     let solve_opts = RigExtrinsicsSolveOptions {
         robust_loss: item.solve_opts.robust_loss,
         fix,

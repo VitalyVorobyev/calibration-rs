@@ -170,18 +170,21 @@ pub mod control {
 ///
 /// - The step options of the stages several problems share: intrinsics,
 ///   rig and hand-eye init and optimize (`IntrinsicsInitOptions`, …).
-/// - The manual seeds of the intrinsics stages:
-///   [`IntrinsicsManualInit`](common::IntrinsicsManualInit) for one camera
-///   (planar intrinsics, single-camera hand-eye) and
-///   [`RigIntrinsicsManualInit`](common::RigIntrinsicsManualInit) for each
-///   camera of a rig (rig extrinsics, rig hand-eye).
+/// - The seed and results of the one-camera intrinsics stages (planar
+///   intrinsics, single-camera hand-eye):
+///   [`IntrinsicsManualInit`](common::IntrinsicsManualInit),
+///   [`IntrinsicsInitResult`](common::IntrinsicsInitResult) and
+///   [`IntrinsicsOptimizeResult`](common::IntrinsicsOptimizeResult).
 /// - The seeds and results of the stages both rig problems (rig extrinsics,
-///   rig hand-eye) run: [`RigIntrinsicsInitResult`](common::RigIntrinsicsInitResult)
-///   of the per-camera intrinsics init, [`RigManualInit`](common::RigManualInit)
+///   rig hand-eye) run: [`RigIntrinsicsManualInit`](common::RigIntrinsicsManualInit),
+///   [`RigIntrinsicsInitResult`](common::RigIntrinsicsInitResult) and
+///   [`RigIntrinsicsOptimizeResult`](common::RigIntrinsicsOptimizeResult) of
+///   the per-camera intrinsics stages, [`RigManualInit`](common::RigManualInit)
 ///   (with its [`RigPoses`](common::RigPoses)) and
-///   [`RigInitResult`](common::RigInitResult) of the rig init, and
-///   [`HandeyeOptimizeResult`](common::HandeyeOptimizeResult) of the hand-eye
-///   refinement both hand-eye problems run.
+///   [`RigInitResult`](common::RigInitResult) of the rig init,
+///   [`RigOptimizeResult`](common::RigOptimizeResult) of the rig bundle
+///   adjustment, and [`HandeyeOptimizeResult`](common::HandeyeOptimizeResult)
+///   of the hand-eye refinement both hand-eye problems run.
 /// - The shared input parts: [`RobotPoseMeta`](common::RobotPoseMeta) (a
 ///   view's robot pose) and [`RigLaserlineView`](common::RigLaserlineView)
 ///   (a rig view with laser pixels).
@@ -204,11 +207,12 @@ pub mod common {
     pub use vision_calibration_pipeline::common::{
         CalibratedCameras, ExportDiagnostics, HandeyeEstimate, HandeyeInitOptions,
         HandeyeOptimizeOptions, HandeyeOptimizeResult, HandeyeParams, HandeyeSolution,
-        IntrinsicsInitOptions, IntrinsicsManualInit, IntrinsicsOptimizeOptions, RigInitOptions,
-        RigInitResult, RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigLaserlineView,
-        RigManualInit, RigOptimizeOptions, RigPoses, RobotPoseMeta, RobotPoseSigma,
-        RobotRefinement, RobotSigmaParts, VersionedExport, calibrated_cameras,
-        check_export_version,
+        IntrinsicsInitOptions, IntrinsicsInitResult, IntrinsicsManualInit,
+        IntrinsicsOptimizeOptions, IntrinsicsOptimizeResult, RigInitOptions, RigInitResult,
+        RigIntrinsicsInitResult, RigIntrinsicsManualInit, RigIntrinsicsOptimizeResult,
+        RigLaserlineView, RigManualInit, RigOptimizeOptions, RigOptimizeResult, RigPoses,
+        RobotPoseMeta, RobotPoseSigma, RobotRefinement, RobotSigmaParts, VersionedExport,
+        calibrated_cameras, check_export_version,
     };
 
     /// Shared config sub-structs embedded by grouped top-level `*Config`
@@ -291,9 +295,10 @@ pub mod planar_intrinsics {
         PlanarIntrinsicsInput, PlanarIntrinsicsProblem, PlanarOptimizeConfig,
     };
 
-    // Step options, manual seeds and step results
+    // Step options and step results (the init and optimize results are in
+    // `common`)
     pub use vision_calibration_pipeline::planar_intrinsics::{
-        IntrinsicsFilterOptions, IntrinsicsInitResult, IntrinsicsOptimizeResult,
+        IntrinsicsFilterOptions, IntrinsicsFilterResult,
     };
 
     // Parameters of the estimate
@@ -316,8 +321,9 @@ pub mod planar_intrinsics {
 /// 3. `step_handeye_init` - Tsai-Lenz linear estimation
 /// 4. `step_handeye_optimize` - Bundle adjustment
 ///
-/// `step_handeye_optimize` returns the shared
-/// [`common::HandeyeOptimizeResult`].
+/// The intrinsics steps return the shared
+/// [`common::IntrinsicsInitResult`] and [`common::IntrinsicsOptimizeResult`],
+/// `step_handeye_optimize` the shared [`common::HandeyeOptimizeResult`].
 ///
 /// [`SingleCamHandeyeProblem`](crate::single_cam_handeye::SingleCamHandeyeProblem) has a runnable example.
 pub mod single_cam_handeye {
@@ -332,7 +338,7 @@ pub mod single_cam_handeye {
 
     // Step options, manual seeds and step results
     pub use vision_calibration_pipeline::single_cam_handeye::{
-        HandeyeInitResult, HandeyeManualInit, IntrinsicsInitResult, IntrinsicsOptimizeResult,
+        HandeyeInitResult, HandeyeManualInit,
     };
 
     // Step functions
@@ -392,8 +398,9 @@ pub mod laserline_device {
 /// 4. `step_rig_optimize` - Joint bundle adjustment
 ///
 /// The seeds and results of the stages both rig problems run
-/// (`RigIntrinsicsManualInit`, `RigIntrinsicsInitResult`, `RigManualInit`,
-/// `RigPoses`, `RigInitResult`) are in [`common`].
+/// (`RigIntrinsicsManualInit`, `RigIntrinsicsInitResult`,
+/// `RigIntrinsicsOptimizeResult`, `RigManualInit`, `RigPoses`,
+/// `RigInitResult`, `RigOptimizeResult`) are in [`common`].
 ///
 /// [`RigExtrinsicsProblem`](crate::rig_extrinsics::RigExtrinsicsProblem) has a runnable example.
 pub mod rig_extrinsics {
@@ -401,11 +408,6 @@ pub mod rig_extrinsics {
     pub use vision_calibration_pipeline::rig_extrinsics::{
         RigExtrinsicsConfig, RigExtrinsicsEstimate, RigExtrinsicsExport, RigExtrinsicsInput,
         RigExtrinsicsProblem,
-    };
-
-    // Step options, manual seeds and step results
-    pub use vision_calibration_pipeline::rig_extrinsics::{
-        IntrinsicsOptimizeResult, RigOptimizeResult,
     };
 
     // Parameters of the estimate
@@ -433,7 +435,8 @@ pub mod rig_extrinsics {
 ///
 /// The seeds and results of the stages shared with [`rig_extrinsics`] and
 /// [`single_cam_handeye`] (`RigIntrinsicsManualInit`,
-/// `RigIntrinsicsInitResult`, `RigManualInit`, `RigPoses`, `RigInitResult`,
+/// `RigIntrinsicsInitResult`, `RigIntrinsicsOptimizeResult`, `RigManualInit`,
+/// `RigPoses`, `RigInitResult`, `RigOptimizeResult`,
 /// `HandeyeOptimizeResult`) are in [`common`].
 ///
 /// [`RigHandeyeProblem`](crate::rig_handeye::RigHandeyeProblem) has a runnable example.
@@ -447,9 +450,7 @@ pub mod rig_handeye {
     pub use vision_calibration_pipeline::rig_handeye::HandeyeOptimizeConfig;
 
     // Step options, manual seeds and step results
-    pub use vision_calibration_pipeline::rig_handeye::{
-        HandeyeInitResult, HandeyeManualInit, IntrinsicsOptimizeResult, RigOptimizeResult,
-    };
+    pub use vision_calibration_pipeline::rig_handeye::{HandeyeInitResult, HandeyeManualInit};
 
     // Step functions
     pub use vision_calibration_pipeline::rig_handeye::{

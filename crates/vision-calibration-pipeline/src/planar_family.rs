@@ -29,7 +29,7 @@ use vision_calibration_linear::scheimpflug_init::{
 };
 use vision_calibration_optim::{
     BackendSolveOptions, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
-    PlanarIntrinsicsSolveOptions, RobustLoss, ScheimpflugStagedInitOptions,
+    PlanarIntrinsicsSolveOptions, RobustLoss, ScheimpflugStagedInitOptions, SolveTermination,
     optimize_planar_intrinsics, optimize_scheimpflug_intrinsics_staged,
 };
 
@@ -161,6 +161,57 @@ impl IntrinsicsManualInit {
     /// Construct an unseeded [`IntrinsicsManualInit`] (every group auto-initialized).
     pub fn new() -> Self {
         Self::default()
+    }
+}
+
+/// Typed return value of a one-camera intrinsics initialization: planar
+/// intrinsics' `step_init` / `step_init_with_seed` and single-camera
+/// hand-eye's `step_intrinsics_init` / `step_intrinsics_init_with_seed`.
+///
+/// The same values are also written into the session state.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct IntrinsicsInitResult {
+    /// Initial camera, in the configured model.
+    pub camera: CameraParams,
+    /// Initial per-view target poses (`cam_se3_target`).
+    pub cam_se3_target: Vec<Iso3>,
+}
+
+/// Typed return value of a one-camera intrinsics refinement: planar
+/// intrinsics' `step_optimize` and single-camera hand-eye's
+/// `step_intrinsics_optimize`.
+///
+/// The same values are also written into the session state.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct IntrinsicsOptimizeResult {
+    /// Refined camera, in the configured model.
+    pub camera: CameraParams,
+    /// Refined per-view target poses (`cam_se3_target`).
+    pub cam_se3_target: Vec<Iso3>,
+    /// Mean reprojection error in pixels.
+    pub mean_reproj_error: f64,
+    /// Final cost reported by the non-linear solver.
+    pub final_cost: f64,
+    /// Number of solver iterations executed.
+    pub iterations: usize,
+    /// Why the solver stopped; `None` when that is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub termination: Option<SolveTermination>,
+}
+
+impl IntrinsicsOptimizeResult {
+    /// The step result of a one-camera planar solve.
+    pub(crate) fn from_estimate(estimate: &PlanarIntrinsicsEstimate) -> Self {
+        Self {
+            camera: estimate.params.camera.clone(),
+            cam_se3_target: estimate.params.cam_se3_target.to_vec(),
+            mean_reproj_error: estimate.mean_reproj_error,
+            final_cost: estimate.report.final_cost,
+            iterations: estimate.report.num_iters,
+            termination: estimate.report.termination,
+        }
     }
 }
 

@@ -74,18 +74,28 @@ an `input` field.
 - **One path per type.** A type several problems share — step options
   (`IntrinsicsInitOptions`, `RigOptimizeOptions`, `HandeyeInitOptions`, …),
   input parts (`RobotPoseMeta`, `RigLaserlineView`), the hand-eye
-  estimate, and the seeds and results of the stages the rig problems share
-  (`RigIntrinsicsManualInit`, `RigIntrinsicsInitResult`, `RigManualInit`,
-  `RigPoses`, `RigInitResult`) and of the hand-eye refinement
-  (`HandeyeOptimizeResult`) — is defined once and reached only through
+  estimate, the seed and results of the one-camera intrinsics stages
+  (`IntrinsicsManualInit`, `IntrinsicsInitResult`,
+  `IntrinsicsOptimizeResult`: planar intrinsics, single-camera hand-eye),
+  the seeds and results of the stages the rig problems share
+  (`RigIntrinsicsManualInit`, `RigIntrinsicsInitResult`,
+  `RigIntrinsicsOptimizeResult`, `RigManualInit`, `RigPoses`,
+  `RigInitResult`, `RigOptimizeResult`) and of the hand-eye refinement
+  (`HandeyeOptimizeResult`) — is defined once, in the family module that
+  runs the stage (`planar_family`, `rig_family`), and reached only through
   `common`; a problem module exports only its own types. Two names for one
-  shape are merged. A shared type takes a `Rig` prefix only where its bare
-  name would collide with a distinct per-problem type
-  (`RigIntrinsicsInitResult` beside the one-camera `IntrinsicsInitResult`).
-  Every other result and seed is per problem: same name, distinct type in
-  each module (`single_cam_handeye::IntrinsicsInitResult` is not
-  `planar_intrinsics::IntrinsicsInitResult`); the facade is module-first, so
-  the names never meet.
+  shape are merged.
+- **One stage, one result.** A stage several problems run returns one type
+  with one set of fields, the union of what the stage knows: the estimate,
+  its poses and the solve's cost, iterations and termination. A one-camera
+  result and a per-camera (rig) result of the same stage are different
+  shapes, so they are different types, and the rig one takes the `Rig`
+  prefix (`RigIntrinsicsOptimizeResult` beside the one-camera
+  `IntrinsicsOptimizeResult`). Growing a shared result is additive (its
+  type is `#[non_exhaustive]`). `HandeyeInitResult` stays per problem by
+  design: the single-camera one holds the `SingleCamHandeyeSolution` its
+  export names for the camera, the rig one the `HandeyeSolution`. Every
+  other result and seed belongs to one problem and its module.
 - `run_calibration(session: &mut CalibrationSession<P>) -> Result<(), Error>`
   has this signature in every problem and runs with the session's config.
   Other convenience runners take `session` first and options as

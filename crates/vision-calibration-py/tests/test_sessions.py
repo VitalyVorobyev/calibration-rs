@@ -64,7 +64,11 @@ class PlanarIntrinsicsSessionTest(unittest.TestCase):
         self.assertIsInstance(init.camera.sensor, vc.IdentitySensor)
         self.assertAlmostEqual(init.camera.intrinsics.fx, 800.0, delta=8.0)
         optimized = session.step_optimize()
+        self.assertIsInstance(optimized, vc.IntrinsicsOptimizeResult)
         self.assertLess(optimized.mean_reproj_error, 1e-6)
+        self.assertEqual(len(optimized.cam_se3_target), 10)
+        self.assertAlmostEqual(optimized.camera.intrinsics.fx, 800.0, delta=1e-3)
+        self.assertGreater(optimized.iterations, 0)
         self.assertIn(
             optimized.termination,
             ("sigma_step", "relative_step", "min_error", "no_accepted_step"),
@@ -124,7 +128,10 @@ class PlanarIntrinsicsSessionTest(unittest.TestCase):
         session.set_input(self.dataset)
         session.run_calibration()
         self.assertTrue(session.has_output)
-        session.step_filter(vc.IntrinsicsFilterOptions(max_reproj_error=1.0))
+        filtered = session.step_filter(vc.IntrinsicsFilterOptions(max_reproj_error=1.0))
+        self.assertIsInstance(filtered, planar_intrinsics.IntrinsicsFilterResult)
+        self.assertEqual(filtered.views_kept + len(filtered.views_removed), 10)
+        self.assertGreater(filtered.points_kept, 0)
         self.assertFalse(session.has_output)
         session.run_calibration_with_filtering()
         self.assertTrue(session.has_output)

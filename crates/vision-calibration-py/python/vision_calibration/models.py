@@ -2703,6 +2703,9 @@ class SingleCamHandeyeExport(_ExportResiduals):
     weighed with; ``None`` without refinement."""
     mean_reproj_error: float
     per_cam_reproj_errors: list[float]
+    cam_se3_target: list[Pose] = field(default_factory=list)
+    """Per-view camera-from-target poses through the hand-eye chain; empty
+    in an export written without them."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -2722,6 +2725,10 @@ class SingleCamHandeyeExport(_ExportResiduals):
             ),
             mean_reproj_error=float(payload["mean_reproj_error"]),
             per_cam_reproj_errors=[float(v) for v in cast(list[Any], payload["per_cam_reproj_errors"])],
+            cam_se3_target=[
+                Pose.from_payload(cast(Mapping[str, Any], p))
+                for p in cast(list[Any], payload.get("cam_se3_target", []))
+            ],
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),

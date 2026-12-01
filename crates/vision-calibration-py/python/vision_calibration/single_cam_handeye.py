@@ -19,11 +19,12 @@ from .common import (
     HandeyeOptimizeOptions,
     HandeyeOptimizeResult,
     IntrinsicsInitOptions,
+    IntrinsicsInitResult,
     IntrinsicsManualInit,
     IntrinsicsOptimizeOptions,
+    IntrinsicsOptimizeResult,
 )
 from .models import (
-    CameraParams,
     HandeyeMode,
     Pose,
     SingleCamHandeyeConfig,
@@ -35,13 +36,10 @@ from .models import (
 from .session import (
     _run_calibration,
     CalibrationSession,
-    _camera,
     _payload,
-    _poses,
     _seed_payload,
-    _termination,
 )
-from .types import ProgressCallback, SolveTermination
+from .types import ProgressCallback
 
 __all__ = [
     "EyeInHandManualInit",
@@ -114,39 +112,6 @@ class EyeToHandManualInit:
 HandeyeManualInit: TypeAlias = EyeInHandManualInit | EyeToHandManualInit
 """The hand-eye seed of a session: one class per mode, named like the
 export's :data:`SingleCamHandeyeSolution`."""
-
-
-@dataclass(frozen=True, slots=True)
-class IntrinsicsInitResult:
-    """The initial camera and per-view target poses of the intrinsics stage."""
-
-    camera: CameraParams
-    cam_se3_target: list[Pose]
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> IntrinsicsInitResult:
-        return cls(camera=_camera(payload["camera"]), cam_se3_target=_poses(payload["cam_se3_target"]))
-
-
-@dataclass(frozen=True, slots=True)
-class IntrinsicsOptimizeResult:
-    """The refined camera and target poses of the intrinsics stage."""
-
-    camera: CameraParams
-    cam_se3_target: list[Pose]
-    mean_reproj_error: float
-    """Mean reprojection error, pixels."""
-    termination: SolveTermination | None
-    """Why the solver stopped; ``None`` when that is unknown."""
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> IntrinsicsOptimizeResult:
-        return cls(
-            camera=_camera(payload["camera"]),
-            cam_se3_target=_poses(payload["cam_se3_target"]),
-            mean_reproj_error=float(payload["mean_reproj_error"]),
-            termination=_termination(payload.get("termination")),
-        )
 
 
 @dataclass(frozen=True, slots=True)
