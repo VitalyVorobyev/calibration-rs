@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **Python: the variant classes of the analysis results are named
+  `<Variant><Noun>`**, as the distortion and relation classes already were.
+  The unions, their tags and every field are unchanged. Rename on import:
+
+  | Before | After |
+  |---|---|
+  | `ModelFailed` | `FailedModel` |
+  | `CovarianceAvailable` | `AvailableCovariance` |
+  | `CovarianceUnavailable` | `UnavailableCovariance` |
+  | `NoProjectionComparison` | `UnavailableProjection` |
+  | `FocusFitted` | `FittedFocus` |
+  | `FocusNotCrossed` | `NotCrossedFocus` |
+  | `FocusNoBlur` | `NoBlurFocus` |
+  | `FocusTooFewPoints` | `TooFewPointsFocus` |
+  | `FocusUndetermined` | `UndeterminedFocus` |
+  | `FocusJackknifeTooFewViews` | `TooFewViewsJackknife` |
+  | `FocusJackknifeUndetermined` | `UndeterminedJackknife` |
+
 ### Documentation
 
 - The project site has a Performance page, measured on the public

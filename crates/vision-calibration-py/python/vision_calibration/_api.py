@@ -522,7 +522,7 @@ def compare_camera_models(
     ModelComparison
         The folds, one score per candidate in input order (each ``outcome``
         a :class:`~vision_calibration.HeldOutScore` or a
-        :class:`~vision_calibration.ModelFailed`), and ``ranking``, the
+        :class:`~vision_calibration.FailedModel`), and ``ranking``, the
         comparable candidates' indices, best first.
 
     Raises
@@ -596,16 +596,16 @@ def fit_focus(
     Returns
     -------
     FocusDiagnostic
-        A :class:`~vision_calibration.FocusFitted` (with the plane, its
+        A :class:`~vision_calibration.FittedFocus` (with the plane, its
         covariance, the image line, the depth of field and per-view
-        statistics); a :class:`~vision_calibration.FocusNotCrossed` (the same
+        statistics); a :class:`~vision_calibration.NotCrossedFocus` (the same
         fields, but no view crosses the plane: its direction and the image
         line's angle are determined, its position along the sensor normal
         rests on the views' common blur level), both
         :class:`~vision_calibration.FocusFit`; or the reason there is no fit:
-        :class:`~vision_calibration.FocusNoBlur`,
-        :class:`~vision_calibration.FocusTooFewPoints` or
-        :class:`~vision_calibration.FocusUndetermined`. Each class's
+        :class:`~vision_calibration.NoBlurFocus`,
+        :class:`~vision_calibration.TooFewPointsFocus` or
+        :class:`~vision_calibration.UndeterminedFocus`. Each class's
         ``status`` is its tag in the payload.
 
     Raises
@@ -620,7 +620,7 @@ def fit_focus(
     -------
     >>> export = result.export
     >>> focus = vc.fit_focus(dataset, export.camera, export.cam_se3_target, 1.5)
-    >>> if isinstance(focus, vc.FocusFitted):
+    >>> if isinstance(focus, vc.FittedFocus):
     ...     print(1.0 / focus.plane_inv_m[2], "m in focus on the axis")
     """
     payload = _native.fit_focus(

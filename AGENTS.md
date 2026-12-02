@@ -100,6 +100,13 @@ No new warnings; `#[allow(...)]` only with a stated reason.
   [ADR 0024](docs/adrs/0024-api-vocabulary.md) (`step_<action>`,
   `<Stage><Action>Options`, `Init` never `Initialize`, `<frame>_se3_<frame>`,
   [ADR 0009](docs/adrs/0009-coordinate-and-pose-conventions.md)).
+  In Python, a Rust enum with data is a `TypeAlias` union named after the
+  enum and one frozen dataclass per variant, named `<Variant><Noun>`: the
+  variant's tag in CamelCase, then the noun the union names
+  (`BrownConradyDistortion`, `NestedRelation`, `UnavailableCovariance`). A
+  variant that wraps a named Rust struct takes the struct's name
+  (`HeldOutScore`); the "none" or "not available" variant is `No<Noun>`
+  (`NoDistortion`, `NoDifferenceTest`).
 * **Public types** — a public struct with public fields, and a public
   enum, is `#[non_exhaustive]` with a constructor, unless its shape is fixed
   by definition; then `xtask/api_exhaustive.toml` names it with the reason.

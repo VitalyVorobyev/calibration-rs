@@ -51,7 +51,7 @@ class FitFocusTest(unittest.TestCase):
             blur_limit_px=1.5,
             view_jackknife=True,
         )
-        assert isinstance(focus, vc.FocusFitted)
+        assert isinstance(focus, vc.FittedFocus)
         self.assertEqual(focus.status, "fitted")
         for got, want in zip(focus.plane_inv_m, PLANE):
             self.assertAlmostEqual(got, want, delta=1e-5)
@@ -77,17 +77,17 @@ class FitFocusTest(unittest.TestCase):
         )
         self.assertEqual(focus.to_payload(), payload)
         for outcome, expected in [
-            (vc.FocusNoBlur(), {"status": "no_blur"}),
-            (vc.FocusTooFewPoints(need=9, got=4), {"status": "too_few_points", "need": 9, "got": 4}),
-            (vc.FocusUndetermined(), {"status": "undetermined"}),
-            (vc.FocusJackknifeTooFewViews(views=2), {"status": "too_few_views", "views": 2}),
-            (vc.FocusJackknifeUndetermined(view=3), {"status": "undetermined", "view": 3}),
+            (vc.NoBlurFocus(), {"status": "no_blur"}),
+            (vc.TooFewPointsFocus(need=9, got=4), {"status": "too_few_points", "need": 9, "got": 4}),
+            (vc.UndeterminedFocus(), {"status": "undetermined"}),
+            (vc.TooFewViewsJackknife(views=2), {"status": "too_few_views", "views": 2}),
+            (vc.UndeterminedJackknife(view=3), {"status": "undetermined", "view": 3}),
         ]:
             self.assertEqual(outcome.to_payload(), expected)
 
     def test_reports_why_there_is_no_fit(self) -> None:
         focus = vc.fit_focus(self.dataset, self.result.camera, self.result.cam_se3_target)
-        self.assertIsInstance(focus, vc.FocusNoBlur)
+        self.assertIsInstance(focus, vc.NoBlurFocus)
         fitted = vc.fit_focus(_with_blur(self.dataset), self.result.camera, self.result.cam_se3_target)
         assert isinstance(fitted, vc.FocusFit)
         self.assertIsNone(fitted.view_jackknife)
@@ -102,7 +102,7 @@ class FitFocusTest(unittest.TestCase):
             vc.fit_focus(stated, self.result.camera, self.result.cam_se3_target[:-1])
         # All unstated: every point weighs the same.
         focus = vc.fit_focus(unstated, self.result.camera, self.result.cam_se3_target)
-        assert isinstance(focus, vc.FocusFitted)
+        assert isinstance(focus, vc.FittedFocus)
         self.assertFalse(focus.stated_weights)
         self.assertTrue(math.isfinite(focus.noise_scale))
 

@@ -2,8 +2,8 @@
 
 :func:`~vision_calibration.fit_focus` returns a :data:`FocusDiagnostic`: one
 class per outcome, each carrying only what that outcome has. A fit is a
-:class:`FocusFitted` (views cross the plane of sharp focus) or a
-:class:`FocusNotCrossed` (none does), both :class:`FocusFit`; otherwise the
+:class:`FittedFocus` (views cross the plane of sharp focus) or a
+:class:`NotCrossedFocus` (none does), both :class:`FocusFit`; otherwise the
 result says why there is no fit. Every class's ``status`` is the outcome's
 name in the JSON payload, and ``to_payload()`` gives that payload back.
 
@@ -26,19 +26,19 @@ from typing import Any, ClassVar, Literal, TypeAlias, cast
 
 __all__ = [
     "DepthOfField",
+    "FittedFocus",
     "FocusDiagnostic",
     "FocusFit",
-    "FocusFitted",
     "FocusImageLine",
     "FocusJackknife",
     "FocusJackknifeCovariance",
-    "FocusJackknifeTooFewViews",
-    "FocusJackknifeUndetermined",
-    "FocusNoBlur",
-    "FocusNotCrossed",
-    "FocusTooFewPoints",
-    "FocusUndetermined",
     "FocusViewStats",
+    "NoBlurFocus",
+    "NotCrossedFocus",
+    "TooFewPointsFocus",
+    "TooFewViewsJackknife",
+    "UndeterminedFocus",
+    "UndeterminedJackknife",
 ]
 
 Vec3 = tuple[float, float, float]
@@ -246,7 +246,7 @@ class FocusJackknifeCovariance:
 
 
 @dataclass(frozen=True, slots=True)
-class FocusJackknifeTooFewViews:
+class TooFewViewsJackknife:
     """Fewer than three views were fitted: no jackknife."""
 
     views: int
@@ -258,7 +258,7 @@ class FocusJackknifeTooFewViews:
 
 
 @dataclass(frozen=True, slots=True)
-class FocusJackknifeUndetermined:
+class UndeterminedJackknife:
     """Leaving out a view does not leave a fit: too few points remain, or the
     refit does not converge."""
 
@@ -271,7 +271,7 @@ class FocusJackknifeUndetermined:
 
 
 FocusJackknife: TypeAlias = (
-    FocusJackknifeCovariance | FocusJackknifeTooFewViews | FocusJackknifeUndetermined
+    FocusJackknifeCovariance | TooFewViewsJackknife | UndeterminedJackknife
 )
 """The delete-one-view jackknife of the focus fit, or why there is none."""
 
@@ -281,9 +281,9 @@ def _jackknife_from_payload(payload: Mapping[str, Any]) -> FocusJackknife:
     if status == "estimated":
         return FocusJackknifeCovariance.from_payload(payload)
     if status == "too_few_views":
-        return FocusJackknifeTooFewViews(views=int(payload["views"]))
+        return TooFewViewsJackknife(views=int(payload["views"]))
     if status == "undetermined":
-        return FocusJackknifeUndetermined(view=int(payload["view"]))
+        return UndeterminedJackknife(view=int(payload["view"]))
     raise ValueError(f"unknown focus jackknife status: {status!r}")
 
 
@@ -293,7 +293,7 @@ def _jackknife_from_payload(payload: Mapping[str, Any]) -> FocusJackknife:
 @dataclass(frozen=True, slots=True)
 class FocusFit:
     """The focus model fitted to a calibrated dataset's blur: what
-    :class:`FocusFitted` and :class:`FocusNotCrossed` carry.
+    :class:`FittedFocus` and :class:`NotCrossedFocus` carry.
 
     The blur ``σ`` of each point is predicted as
     ``sqrt(σ0² + 1/12 + (κ·s·d)²) + δ``, ``d = (1 − π·X)/(n·X)`` the point's
@@ -350,7 +350,7 @@ class FocusFit:
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> FocusFit:
         """Parse a fit's payload into ``cls``: call it on
-        :class:`FocusFitted` or :class:`FocusNotCrossed`."""
+        :class:`FittedFocus` or :class:`NotCrossedFocus`."""
         return cls(
             plane_inv_m=_vec3(payload["plane_inv_m"]),
             blur_scale_px_m=float(payload["blur_scale_px_m"]),
@@ -398,14 +398,14 @@ class FocusFit:
 
 
 @dataclass(frozen=True, slots=True)
-class FocusFitted(FocusFit):
+class FittedFocus(FocusFit):
     """The model was fitted and determines the plane of sharp focus."""
 
     status: ClassVar[Literal["fitted"]] = "fitted"
 
 
 @dataclass(frozen=True, slots=True)
-class FocusNotCrossed(FocusFit):
+class NotCrossedFocus(FocusFit):
     """The model was fitted, but no view has points on both sides of the
     plane of sharp focus.
 
@@ -422,7 +422,7 @@ class FocusNotCrossed(FocusFit):
 
 
 @dataclass(frozen=True, slots=True)
-class FocusNoBlur:
+class NoBlurFocus:
     """No point of the dataset carries a blur."""
 
     status: ClassVar[Literal["no_blur"]] = "no_blur"
@@ -432,7 +432,7 @@ class FocusNoBlur:
 
 
 @dataclass(frozen=True, slots=True)
-class FocusTooFewPoints:
+class TooFewPointsFocus:
     """Too few blur points for the parameters: the five of the model plus one
     offset per view with at least three blur points but one, and one more."""
 
@@ -447,7 +447,7 @@ class FocusTooFewPoints:
 
 
 @dataclass(frozen=True, slots=True)
-class FocusUndetermined:
+class UndeterminedFocus:
     """The views do not determine the model: its normal equations are
     singular (for one, every view at one depth facing the camera, where the
     blur scale and the plane's tilt trade), or the fit does not converge."""
@@ -459,7 +459,7 @@ class FocusUndetermined:
 
 
 FocusDiagnostic: TypeAlias = (
-    FocusFitted | FocusNotCrossed | FocusNoBlur | FocusTooFewPoints | FocusUndetermined
+    FittedFocus | NotCrossedFocus | NoBlurFocus | TooFewPointsFocus | UndeterminedFocus
 )
 """The result of :func:`~vision_calibration.fit_focus`: the fitted focus
 model, or why there is none."""
@@ -468,13 +468,13 @@ model, or why there is none."""
 def _focus_diagnostic_from_payload(payload: Mapping[str, Any]) -> FocusDiagnostic:
     status = payload["status"]
     if status == "fitted":
-        return cast(FocusFitted, FocusFitted.from_payload(payload))
+        return cast(FittedFocus, FittedFocus.from_payload(payload))
     if status == "not_crossed":
-        return cast(FocusNotCrossed, FocusNotCrossed.from_payload(payload))
+        return cast(NotCrossedFocus, NotCrossedFocus.from_payload(payload))
     if status == "no_blur":
-        return FocusNoBlur()
+        return NoBlurFocus()
     if status == "too_few_points":
-        return FocusTooFewPoints(need=int(payload["need"]), got=int(payload["got"]))
+        return TooFewPointsFocus(need=int(payload["need"]), got=int(payload["got"]))
     if status == "undetermined":
-        return FocusUndetermined()
+        return UndeterminedFocus()
     raise ValueError(f"unknown focus diagnostic status: {status!r}")

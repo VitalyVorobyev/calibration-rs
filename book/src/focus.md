@@ -99,7 +99,7 @@ The plane of sharp focus fixes the tilt of the lens relative to the sensor only 
 
 The fit takes a pinhole projection and rejects a fisheye one: the law is derived for a perspective projection. A curved field of focus shows as structure in the residuals, largest at the image corners, and a raised noise scale.
 
-In Python, `vision_calibration.fit_focus(dataset, camera, cam_se3_target, blur_limit_px=None, view_jackknife=False)` returns the same result as one class per outcome: `vc.FocusFitted` or `vc.FocusNotCrossed` (both `vc.FocusFit`, with the same fields as the Rust struct), or the reason there is no fit (`vc.FocusNoBlur`, `vc.FocusTooFewPoints`, `vc.FocusUndetermined`). Each class's `status` is its tag in the JSON form, which `to_payload()` gives:
+In Python, `vision_calibration.fit_focus(dataset, camera, cam_se3_target, blur_limit_px=None, view_jackknife=False)` returns the same result as one class per outcome: `vc.FittedFocus` or `vc.NotCrossedFocus` (both `vc.FocusFit`, with the same fields as the Rust struct), or the reason there is no fit (`vc.NoBlurFocus`, `vc.TooFewPointsFocus`, `vc.UndeterminedFocus`). Each class's `status` is its tag in the JSON form, which `to_payload()` gives:
 
 ```python
 focus = vc.fit_focus(dataset, result.camera, result.cam_se3_target, blur_limit_px=1.5)
