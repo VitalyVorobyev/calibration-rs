@@ -765,8 +765,9 @@ developer guide: `apps/studio/DEVELOPING.md`.
 
 ## v1.0 release
 
-- [ ] D4-RELEASE - Release 1.0.0 after the `1.0.0-rc` series. `v1.0.0-rc.2`
-  is out (2026-12-01), the first release with the Studio installers. The `semver-rc` CI job
+- [ ] D4-RELEASE - Release 1.0.0 after the `1.0.0-rc` series. `v1.0.0-rc.3`
+  is out (2026-12-03), with the last breaks the maintainer took before the
+  freeze (the config-held rig seed, the Python variant names). The `semver-rc` CI job
   checks every PR against the commit it merges into, as a minor release.
   An accepted break carries the `semver-break-accepted` label; the CHANGELOG
   lists those of each rc under `### Breaking`. 1.0.0 follows an rc
