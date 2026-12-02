@@ -29,7 +29,7 @@ class CompareRunsTest(unittest.TestCase):
         evidence = comparison.runs[0]
         self.assertEqual(evidence.kind, "planar_intrinsics")
         self.assertIn(evidence.verdict, {"pass", "warn", "fail"})
-        self.assertIsInstance(evidence.covariance, vc.CovarianceAvailable)
+        self.assertIsInstance(evidence.covariance, vc.AvailableCovariance)
         self.assertEqual(evidence.cameras[0].id, "cam")
         self.assertEqual(evidence.cameras[0].views, 10)
         self.assertEqual(evidence.cameras[0].image_size, SIZE)
@@ -59,13 +59,13 @@ class CompareRunsTest(unittest.TestCase):
         self.assertEqual(comparison, vc.RunComparison.from_payload(payload))
         self.assertEqual(comparison.to_payload(), payload)
         # The optional keys, and the variants this capture does not reach.
-        unavailable = vc.CovarianceUnavailable(reason="rank_deficient", reason_labels=["cx"])
+        unavailable = vc.UnavailableCovariance(reason="rank_deficient", reason_labels=["cx"])
         self.assertEqual(
             unavailable.to_payload(),
             {"status": "unavailable", "reason": {"kind": "rank_deficient", "unobservable": ["cx"]}},
         )
         self.assertEqual(
-            vc.NoProjectionComparison(reason="singular").to_payload(),
+            vc.UnavailableProjection(reason="singular").to_payload(),
             {"status": "unavailable", "reason": "singular"},
         )
         self.assertEqual(

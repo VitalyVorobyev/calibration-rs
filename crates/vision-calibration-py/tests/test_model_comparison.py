@@ -66,7 +66,7 @@ class ModelComparisonTest(unittest.TestCase):
         comparison = vc.ModelComparison.from_payload(payload)
         self.assertEqual(comparison, self.comparison)
         self.assertEqual(comparison.to_payload(), payload)
-        failed = vc.ModelFailed(fold=2, reason="did not converge")
+        failed = vc.FailedModel(fold=2, reason="did not converge")
         self.assertEqual(
             failed.to_payload(), {"status": "failed", "fold": 2, "reason": "did not converge"}
         )

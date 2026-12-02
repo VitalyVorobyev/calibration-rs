@@ -220,7 +220,7 @@ for candidate in comparison.candidates:
         print(candidate.free_parameters, outcome.held_out.rms, outcome.delta_se_px)
 ```
 
-The result is a `vc.ModelComparison`; each candidate's `outcome` is a `vc.HeldOutScore` or a `vc.ModelFailed`, and `to_payload()` gives the JSON form.
+The result is a `vc.ModelComparison`; each candidate's `outcome` is a `vc.HeldOutScore` or a `vc.FailedModel`, and `to_payload()` gives the JSON form.
 
 ### Reading the Comparison
 

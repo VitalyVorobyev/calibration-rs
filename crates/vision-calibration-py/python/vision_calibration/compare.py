@@ -8,7 +8,7 @@ side by side.
 
 A result that is one of several outcomes is one class per outcome, each
 carrying only what that outcome has: a candidate's :data:`ModelOutcome` is a
-:class:`HeldOutScore` or a :class:`ModelFailed`, a difference's test an
+:class:`HeldOutScore` or a :class:`FailedModel`, a difference's test an
 :class:`IndependentDifferenceTest`, a :class:`NestedDifferenceTest` or a
 :class:`NoDifferenceTest` with the reason. Each such class's ``kind`` (or
 ``status``) is its tag in the JSON payload, and every class's
@@ -46,19 +46,19 @@ if TYPE_CHECKING:
     from .dataset_runner import CalibrationConfig, CalibrationExport
 
 __all__ = [
+    "AvailableCovariance",
     "CameraDifference",
     "CameraEvidence",
     "ComparedProjection",
     "ComparedRun",
     "ConfigChange",
-    "CovarianceAvailable",
     "CovarianceStatus",
-    "CovarianceUnavailable",
     "DataOverlap",
     "DataRelation",
     "DifferenceTest",
     "DifferentModelsComparison",
     "ExclusionChanges",
+    "FailedModel",
     "FoldScore",
     "HeldOutScore",
     "IdenticalRelation",
@@ -67,7 +67,6 @@ __all__ = [
     "IndependentRelation",
     "JointTest",
     "ModelComparison",
-    "ModelFailed",
     "ModelOutcome",
     "ModelScore",
     "NestedDifferenceTest",
@@ -75,7 +74,6 @@ __all__ = [
     "NestedRelation",
     "NoDifferenceTest",
     "NoJointTest",
-    "NoProjectionComparison",
     "OverlappingRelation",
     "ParameterComparison",
     "ParameterDifference",
@@ -89,6 +87,8 @@ __all__ = [
     "RunEvidence",
     "SameDataRelation",
     "SameModelComparison",
+    "UnavailableCovariance",
+    "UnavailableProjection",
     "UnknownRelation",
     "UnparameterizedComparison",
 ]
@@ -252,7 +252,7 @@ class HeldOutScore:
 
 
 @dataclass(frozen=True, slots=True)
-class ModelFailed:
+class FailedModel:
     """A candidate whose fit or held-out pose solve failed; the other
     candidates are still scored."""
 
@@ -267,7 +267,7 @@ class ModelFailed:
         return {"status": self.status, "fold": self.fold, "reason": self.reason}
 
 
-ModelOutcome: TypeAlias = HeldOutScore | ModelFailed
+ModelOutcome: TypeAlias = HeldOutScore | FailedModel
 """Whether a candidate was scored."""
 
 
@@ -277,7 +277,7 @@ def _model_outcome_from_payload(payload: Mapping[str, Any]) -> ModelOutcome:
         return HeldOutScore.from_payload(payload)
     if status == "failed":
         fold = payload.get("fold")
-        return ModelFailed(fold=None if fold is None else int(fold), reason=str(payload["reason"]))
+        return FailedModel(fold=None if fold is None else int(fold), reason=str(payload["reason"]))
     raise ValueError(f"unknown model outcome status: {status!r}")
 
 
@@ -609,7 +609,7 @@ def _joint_test_from_payload(payload: Mapping[str, Any]) -> JointTest:
 
 
 @dataclass(frozen=True, slots=True)
-class CovarianceAvailable:
+class AvailableCovariance:
     """The run has a covariance of its estimates."""
 
     shared_parameters: int
@@ -637,7 +637,7 @@ _REASON_LABEL_KEYS = {"rank_deficient": "unobservable", "at_bound": "labels"}
 
 
 @dataclass(frozen=True, slots=True)
-class CovarianceUnavailable:
+class UnavailableCovariance:
     """The run has no covariance, for the reason given (as
     :class:`~vision_calibration.ParameterCovariance` states it)."""
 
@@ -658,14 +658,14 @@ class CovarianceUnavailable:
         return {"status": self.status, "reason": reason}
 
 
-CovarianceStatus: TypeAlias = CovarianceAvailable | CovarianceUnavailable
+CovarianceStatus: TypeAlias = AvailableCovariance | UnavailableCovariance
 """Whether a run has a covariance of its estimates."""
 
 
 def _covariance_status_from_payload(payload: Mapping[str, Any]) -> CovarianceStatus:
     status = payload["status"]
     if status == "available":
-        return CovarianceAvailable(
+        return AvailableCovariance(
             shared_parameters=int(payload["shared_parameters"]),
             view_scatter=_opt_float(payload.get("view_scatter")),
             variance_factor=_opt_float(payload.get("variance_factor")),
@@ -674,7 +674,7 @@ def _covariance_status_from_payload(payload: Mapping[str, Any]) -> CovarianceSta
         reason = cast(Mapping[str, Any], payload["reason"])
         kind = str(reason["kind"])
         key = _REASON_LABEL_KEYS.get(kind)
-        return CovarianceUnavailable(
+        return UnavailableCovariance(
             reason=kind, reason_labels=[] if key is None else _strs(reason[key])
         )
     raise ValueError(f"unknown covariance status: {status!r}")
@@ -939,7 +939,7 @@ class ComparedProjection:
 
 
 @dataclass(frozen=True, slots=True)
-class NoProjectionComparison:
+class UnavailableProjection:
     """The projection difference was not computed."""
 
     reason: ProjectionUnavailable
@@ -951,7 +951,7 @@ class NoProjectionComparison:
         return {"status": self.status, "reason": self.reason}
 
 
-ProjectionComparison: TypeAlias = ComparedProjection | NoProjectionComparison
+ProjectionComparison: TypeAlias = ComparedProjection | UnavailableProjection
 """Where two calibrations of a camera project the same rays."""
 
 
@@ -969,7 +969,7 @@ def _projection_comparison_from_payload(payload: Mapping[str, Any]) -> Projectio
             max_valid_px=float(payload["max_valid_px"]),
         )
     if status == "unavailable":
-        return NoProjectionComparison(reason=cast(ProjectionUnavailable, payload["reason"]))
+        return UnavailableProjection(reason=cast(ProjectionUnavailable, payload["reason"]))
     raise ValueError(f"unknown projection comparison status: {status!r}")
 
 
