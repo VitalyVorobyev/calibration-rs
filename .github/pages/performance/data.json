@@ -1,14 +1,14 @@
 {
   "meta": {
-    "version": "1.0.0-rc.1",
+    "version": "1.0.0-rc.2",
     "suite_version": "2026.1",
-    "git_sha": "17722d92-dirty",
-    "generated": "2026-11-30",
+    "git_sha": "8d5a17d4",
+    "generated": "2026-12-02",
     "cpu": "Apple M4 Pro",
     "cores": 12,
     "os": "macOS 27.2.1",
     "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
-    "load_average": 28.71,
+    "load_average": 2.53,
     "repeats": 5,
     "replicates": 40,
     "backends": [
@@ -741,9 +741,9 @@
         "problem": "rig_handeye_laserline",
         "views": 20,
         "features": 4680,
-        "mean_reproj_px": 0.6623585998793247,
-        "rms_reproj_px": 0.7079240254117966,
-        "noise_sigma_px": 0.6386472566699256,
+        "mean_reproj_px": 0.6623408235457566,
+        "rms_reproj_px": 0.7079149901865209,
+        "noise_sigma_px": 0.6382568778347218,
         "cameras": [
           {
             "model": "pinhole + brown_conrady5",
@@ -753,8 +753,8 @@
             ],
             "views": 20,
             "features": 2340,
-            "mean_reproj_px": 0.6671976779853478,
-            "rms_reproj_px": 0.7134518212395594
+            "mean_reproj_px": 0.6671756676790953,
+            "rms_reproj_px": 0.7134385874179188
           },
           {
             "model": "pinhole + brown_conrady5",
@@ -764,8 +764,8 @@
             ],
             "views": 20,
             "features": 2340,
-            "mean_reproj_px": 0.6575195217733011,
-            "rms_reproj_px": 0.7023527249754533
+            "mean_reproj_px": 0.6575059794124126,
+            "rms_reproj_px": 0.7023479541115538
           }
         ]
       },
@@ -773,310 +773,342 @@
         {
           "label": "cam0.fx",
           "unit": "px",
-          "error": 0.9233025577691478,
-          "sigma": 1.0969046461358751,
-          "z": 0.8417345673771328,
+          "error": 0.8394155615040972,
+          "sigma": 1.1461133277326385,
+          "z": 0.7324018848683289,
           "key": true
         },
         {
           "label": "cam0.fy",
           "unit": "px",
-          "error": 0.9625922679059613,
-          "sigma": 1.0694909370801218,
-          "z": 0.9000471481637697,
+          "error": 0.8782881993399769,
+          "sigma": 1.134665675442444,
+          "z": 0.7740502055792805,
           "key": true
         },
         {
           "label": "cam0.cx",
           "unit": "px",
-          "error": -0.7489709359364269,
-          "sigma": 0.3399804806675041,
-          "z": -2.2029821666994747,
+          "error": -0.5982131135542659,
+          "sigma": 0.8306605366282257,
+          "z": -0.7201655636398734,
           "key": true
         },
         {
           "label": "cam0.cy",
           "unit": "px",
-          "error": -0.09751387284683233,
-          "sigma": 0.5112237915506543,
-          "z": -0.1907459599074043,
+          "error": -0.04479571069850863,
+          "sigma": 0.9118536774525702,
+          "z": -0.04912598567749776,
           "key": true
         },
         {
           "label": "cam1.fx",
           "unit": "px",
-          "error": 1.3640276734081453,
-          "sigma": 1.0914425453660686,
-          "z": 1.2497475741617274,
+          "error": 1.4738609789337715,
+          "sigma": 1.1498589862045103,
+          "z": 1.2817754147391036,
           "key": true
         },
         {
           "label": "cam1.fy",
           "unit": "px",
-          "error": 1.366658579147611,
-          "sigma": 1.0644973226989747,
-          "z": 1.2838534677405509,
+          "error": 1.4910843442106625,
+          "sigma": 1.1461861525458696,
+          "z": 1.3009094036764592,
           "key": true
         },
         {
           "label": "cam1.cx",
           "unit": "px",
-          "error": -0.43612119993758824,
-          "sigma": 0.31848029157999713,
-          "z": -1.3693820668587324,
+          "error": -0.5460991477541484,
+          "sigma": 0.7664600746127358,
+          "z": -0.7124952307921222,
           "key": true
         },
         {
           "label": "cam1.cy",
           "unit": "px",
-          "error": 0.5044536316723338,
-          "sigma": 0.4785508235152118,
-          "z": 1.0541276012584244,
+          "error": 0.34070752506062263,
+          "sigma": 0.9106958545760951,
+          "z": 0.37411779503401055,
           "key": true
         },
         {
           "label": "cam0.k1",
           "unit": "",
-          "error": -0.00047517729951977034,
-          "sigma": 0.0006805992752658167,
-          "z": -0.6981748538215586,
+          "error": -0.0005261242403031205,
+          "sigma": 0.0007143799157248641,
+          "z": -0.736476808379019,
           "key": true
         },
         {
           "label": "cam0.k2",
           "unit": "",
-          "error": 0.0004774408254090218,
-          "sigma": 0.0005323079096084175,
-          "z": 0.8969260399685631,
+          "error": 0.0004835131619072859,
+          "sigma": 0.000526720881543764,
+          "z": 0.9179684703028276,
           "key": true
+        },
+        {
+          "label": "cam0.p1",
+          "unit": "",
+          "error": 0.0001697848773302208,
+          "sigma": 0.0001961756565199134,
+          "z": 0.865473730747965,
+          "key": false
+        },
+        {
+          "label": "cam0.p2",
+          "unit": "",
+          "error": -0.00012602533806013605,
+          "sigma": 0.00015782240108411406,
+          "z": -0.7985263004138985,
+          "key": false
         },
         {
           "label": "cam1.k1",
           "unit": "",
-          "error": 0.00023954605489603237,
-          "sigma": 0.0007465595664884863,
-          "z": 0.3208666336200873,
+          "error": 0.0003209229970573685,
+          "sigma": 0.0008052961455538902,
+          "z": 0.398515501196935,
           "key": true
         },
         {
           "label": "cam1.k2",
           "unit": "",
-          "error": 0.00004099844829885499,
-          "sigma": 0.0005932461936989972,
-          "z": 0.06910865798096782,
+          "error": 0.000022063897086480593,
+          "sigma": 0.0005885184518760343,
+          "z": 0.037490578275238405,
           "key": true
+        },
+        {
+          "label": "cam1.p1",
+          "unit": "",
+          "error": 0.000179480335186713,
+          "sigma": 0.00023359020797150345,
+          "z": 0.768355560557609,
+          "key": false
+        },
+        {
+          "label": "cam1.p2",
+          "unit": "",
+          "error": -0.00017173051778391146,
+          "sigma": 0.0001651042320867711,
+          "z": -1.0401339542505361,
+          "key": false
         },
         {
           "label": "cam1.cam_se3_rig.rx",
           "unit": "mrad",
-          "error": 0.5878470796252199,
-          "sigma": 0.414648648721646,
-          "z": 1.4176992531810764,
+          "error": 0.44473097327514993,
+          "sigma": 0.7841510372248425,
+          "z": 0.5671496333781302,
           "key": false
         },
         {
           "label": "cam1.cam_se3_rig.ry",
           "unit": "mrad",
-          "error": -0.06423915748674285,
-          "sigma": 0.26844758954891673,
-          "z": -0.23929869362837822,
+          "error": 0.12750113593845278,
+          "sigma": 0.687321729650694,
+          "z": 0.1855042994250313,
           "key": false
         },
         {
           "label": "cam1.cam_se3_rig.rz",
           "unit": "mrad",
-          "error": 0.025879697933216737,
-          "sigma": 0.08299740531314248,
-          "z": 0.3118133372431913,
+          "error": 0.0071736263701398205,
+          "sigma": 0.10723885635665902,
+          "z": 0.0668939096690989,
           "key": false
         },
         {
           "label": "cam1.cam_se3_rig.tx",
           "unit": "mm",
-          "error": -0.25771774782958057,
-          "sigma": 0.42446181642000314,
-          "z": -0.6071635606783767,
+          "error": -0.14581204532480851,
+          "sigma": 0.5429248424006334,
+          "z": -0.2685676431383689,
           "key": true
         },
         {
           "label": "cam1.cam_se3_rig.ty",
           "unit": "mm",
-          "error": -0.1392501611341801,
-          "sigma": 0.528149099487483,
-          "z": -0.26365691292346943,
+          "error": -0.023016787876834595,
+          "sigma": 0.6668547233548208,
+          "z": -0.03451544552468859,
           "key": true
         },
         {
           "label": "cam1.cam_se3_rig.tz",
           "unit": "mm",
-          "error": 0.4985544585032021,
-          "sigma": 1.5457176695080954,
-          "z": 0.3225391469205761,
+          "error": 0.7407704988018754,
+          "sigma": 1.683960046678155,
+          "z": 0.43989790628533504,
           "key": true
         },
         {
           "label": "gripper_se3_rig.rx",
           "unit": "mrad",
-          "error": -0.25746701591614185,
-          "sigma": 0.3061418778872494,
-          "z": -0.8410055419172862,
+          "error": -0.2938207474728384,
+          "sigma": 0.5855859719616278,
+          "z": -0.5017550992360381,
           "key": false
         },
         {
           "label": "gripper_se3_rig.ry",
           "unit": "mrad",
-          "error": -0.5211919150257094,
-          "sigma": 0.20580598152341956,
-          "z": -2.5324429891091413,
+          "error": -0.41640131734096164,
+          "sigma": 0.536176937869079,
+          "z": -0.7766117636388091,
           "key": false
         },
         {
           "label": "gripper_se3_rig.rz",
           "unit": "mrad",
-          "error": 0.05300343964434059,
-          "sigma": 0.07579903566832133,
-          "z": 0.6992627172233578,
+          "error": 0.045396089905202164,
+          "sigma": 0.08581956950641165,
+          "z": 0.5289713076667273,
           "key": false
         },
         {
           "label": "gripper_se3_rig.tx",
           "unit": "mm",
-          "error": -0.47528391149111865,
-          "sigma": 0.3549389965771621,
-          "z": -1.339058024264725,
+          "error": -0.3998348807801727,
+          "sigma": 0.5263471075611439,
+          "z": -0.759641071521848,
           "key": true
         },
         {
           "label": "gripper_se3_rig.ty",
           "unit": "mm",
-          "error": -0.17073870191573748,
-          "sigma": 0.4326940428857181,
-          "z": -0.39459452868139555,
+          "error": -0.14118185285772605,
+          "sigma": 0.5623034852309612,
+          "z": -0.25107767703011274,
           "key": true
         },
         {
           "label": "gripper_se3_rig.tz",
           "unit": "mm",
-          "error": -1.0602586593501244,
-          "sigma": 1.1734005024148368,
-          "z": -0.9035778126633928,
+          "error": -0.9674956496156656,
+          "sigma": 1.2404091386233354,
+          "z": -0.7799810719626251,
           "key": true
         },
         {
           "label": "base_se3_target.rx",
           "unit": "mrad",
-          "error": 0.414307275774593,
-          "sigma": 0.42204325592264075,
-          "z": 0.9816701723354495,
+          "error": 0.41620300443671115,
+          "sigma": 0.42462946005276614,
+          "z": 0.9801557442222499,
           "key": false
         },
         {
           "label": "base_se3_target.ry",
           "unit": "mrad",
-          "error": 0.47909259949698346,
-          "sigma": 0.36995767048192757,
-          "z": 1.2949930160196181,
+          "error": 0.47028085463696645,
+          "sigma": 0.3883027210365066,
+          "z": 1.2111191324686923,
           "key": false
         },
         {
           "label": "base_se3_target.rz",
           "unit": "mrad",
-          "error": -0.072515290387158,
-          "sigma": 0.08223758903068043,
-          "z": -0.8817779222601562,
+          "error": -0.07017159982927201,
+          "sigma": 0.08931891583457123,
+          "z": -0.785629775883507,
           "key": false
         },
         {
           "label": "base_se3_target.tx",
           "unit": "mm",
-          "error": -0.1740182818466135,
-          "sigma": 0.1126088661838546,
-          "z": -1.5453337534053204,
+          "error": -0.1669213651867979,
+          "sigma": 0.12079772649748809,
+          "z": -1.3818253871712471,
           "key": false
         },
         {
           "label": "base_se3_target.ty",
           "unit": "mm",
-          "error": 0.1505409259240989,
-          "sigma": 0.10784185152012775,
-          "z": 1.3959415922676526,
+          "error": 0.15405342584237647,
+          "sigma": 0.12528473243629787,
+          "z": 1.2296264903683,
           "key": false
         },
         {
           "label": "base_se3_target.tz",
           "unit": "mm",
-          "error": -0.006152799080894056,
-          "sigma": 0.16722732883936925,
-          "z": -0.036793023745563425,
+          "error": -0.012109775351820673,
+          "sigma": 0.1673460125084239,
+          "z": -0.07236369227029589,
           "key": false
         },
         {
           "label": "cam0.plane.nx",
           "unit": "",
-          "error": 0.0006356052305791504,
-          "sigma": 0.00020749884500295617,
-          "z": 3.063174788130002,
+          "error": 0.0005347867293327979,
+          "sigma": 0.0005530134986993537,
+          "z": 0.9670410045877292,
           "key": false
         },
         {
           "label": "cam0.plane.ny",
           "unit": "",
-          "error": -0.00011418086679908797,
-          "sigma": 0.000306204923300293,
-          "z": -0.3728903688694502,
+          "error": -0.00014494732363480562,
+          "sigma": 0.0005937829828121487,
+          "z": -0.24410824801400832,
           "key": false
         },
         {
           "label": "cam0.plane.nz",
           "unit": "",
-          "error": -0.00015912929137440468,
-          "sigma": 0.00005200684693635915,
-          "z": -3.0597757939282766,
+          "error": -0.00013386414545413228,
+          "sigma": 0.00013859056864961623,
+          "z": -0.9658965018937669,
           "key": false
         },
         {
           "label": "cam0.plane.d",
           "unit": "mm",
-          "error": -1.049997272500991,
-          "sigma": 1.1487284587582316,
-          "z": -0.9140517626211085,
+          "error": -0.9406969133867182,
+          "sigma": 1.2262665703557816,
+          "z": -0.7671226926734128,
           "key": true
         },
         {
           "label": "cam1.plane.nx",
           "unit": "",
-          "error": 0.0004920338349903039,
-          "sigma": 0.0001974844186743188,
-          "z": 2.491507118856506,
+          "error": 0.0005789490223975278,
+          "sigma": 0.0005392872015170732,
+          "z": 1.0735448955007307,
           "key": false
         },
         {
           "label": "cam1.plane.ny",
           "unit": "",
-          "error": -0.000811350428592178,
-          "sigma": 0.00030725316848515216,
-          "z": -2.6406576459158178,
+          "error": -0.0007021139492463802,
+          "sigma": 0.0006274192145387918,
+          "z": -1.1190507606026945,
           "key": false
         },
         {
           "label": "cam1.plane.nz",
           "unit": "",
-          "error": 0.00020235245505517696,
-          "sigma": 0.00007653505467540335,
-          "z": 2.6439186058386457,
+          "error": 0.00017508587139158927,
+          "sigma": 0.0001563408170755795,
+          "z": 1.119898659010768,
           "key": false
         },
         {
           "label": "cam1.plane.d",
           "unit": "mm",
-          "error": -1.4730910634952465,
-          "sigma": 1.2141181096479552,
-          "z": -1.2133012857557846,
+          "error": -1.6257387558523684,
+          "sigma": 1.3303665431300515,
+          "z": -1.2220231816919966,
           "key": true
         }
       ],
-      "rms_z": 1.4161177509743987,
-      "max_abs_z": 3.063174788130002
+      "rms_z": 0.807615066538843,
+      "max_abs_z": 1.3818253871712471
     }
   ],
   "real": [
@@ -1255,9 +1287,9 @@
         "problem": "rig_handeye",
         "views": 33,
         "features": 13440,
-        "mean_reproj_px": 0.2581469764296941,
-        "rms_reproj_px": 0.31461743241329576,
-        "noise_sigma_px": 0.18680252644297515,
+        "mean_reproj_px": 0.2581384216864797,
+        "rms_reproj_px": 0.3146176668414851,
+        "noise_sigma_px": 0.18676950122062136,
         "cameras": [
           {
             "model": "pinhole + brown_conrady5",
@@ -1267,8 +1299,8 @@
             ],
             "views": 32,
             "features": 4480,
-            "mean_reproj_px": 0.2434923017646168,
-            "rms_reproj_px": 0.3003695229115571
+            "mean_reproj_px": 0.24348210591757014,
+            "rms_reproj_px": 0.3003640719524338
           },
           {
             "model": "pinhole + brown_conrady5",
@@ -1278,8 +1310,8 @@
             ],
             "views": 32,
             "features": 4480,
-            "mean_reproj_px": 0.24253171390549788,
-            "rms_reproj_px": 0.31389227099761324
+            "mean_reproj_px": 0.24252641988921395,
+            "rms_reproj_px": 0.31389291189209095
           },
           {
             "model": "pinhole + brown_conrady5",
@@ -1289,18 +1321,24 @@
             ],
             "views": 32,
             "features": 4480,
-            "mean_reproj_px": 0.28841691361897204,
-            "rms_reproj_px": 0.3289409950870345
+            "mean_reproj_px": 0.2884067392526572,
+            "rms_reproj_px": 0.32894603358362307
           }
         ]
       },
       "verdict": "warn",
       "findings": [
         {
+          "kind": "covariance_linearity",
+          "camera": null,
+          "status": "warn",
+          "message": "at second order the worst combination of the shared parameters is predicted to scatter 1.34× its stated σ (NEES per parameter 1.04), above 1.2: the views pin +1.00 cam2.cx +0.93 cam2.cam_se3_rig.ry -0.40 cam1.cx -0.37 cam1.cam_se3_rig.ry +0.34 cam2.cam_se3_rig.tx -0.26 cam0.cx (each parameter over its σ) down only through larger errors that cancel in it, so each parameter's σ holds but the joint covariance does not; tilt the board more (15–30°) and move it off the image centre, into the corners"
+        },
+        {
           "kind": "projection_sigma",
           "camera": 0,
           "status": "warn",
-          "message": "projection σ up to 5.690 px over the 1228×1029 image (centre 2.240 px, corners 5.690 px)"
+          "message": "projection σ up to 7.313 px over the 1228×1029 image (centre 3.232 px, corners 7.313 px)"
         },
         {
           "kind": "view_outliers",
@@ -1312,7 +1350,7 @@
           "kind": "projection_sigma",
           "camera": 1,
           "status": "warn",
-          "message": "projection σ up to 6.046 px over the 1228×1029 image (centre 2.227 px, corners 6.046 px)"
+          "message": "projection σ up to 7.765 px over the 1228×1029 image (centre 3.189 px, corners 7.765 px)"
         },
         {
           "kind": "view_outliers",
@@ -1324,7 +1362,7 @@
           "kind": "projection_sigma",
           "camera": 2,
           "status": "warn",
-          "message": "projection σ up to 3.127 px over the 640×480 image (centre 1.111 px, corners 3.127 px)"
+          "message": "projection σ up to 4.917 px over the 640×480 image (centre 2.506 px, corners 4.917 px)"
         },
         {
           "kind": "view_outliers",
@@ -1333,7 +1371,7 @@
           "message": "mean residual above 3 σ̂ in 2 of 32 views (worst 3.18 σ̂, σ̂ = 0.187 px): view 15, view 24"
         }
       ],
-      "checks_passed": 12,
+      "checks_passed": 11,
       "checks_not_applicable": 1,
       "measurement": null
     },
@@ -1716,15 +1754,15 @@
           "group": "focal length, principal point",
           "parameters": 4,
           "values": 160,
-          "rms_z": 1.0506602988142417,
-          "within_2_sigma": 0.91875
+          "rms_z": 0.8732861794533477,
+          "within_2_sigma": 0.99375
         },
         {
           "group": "distortion",
           "parameters": 4,
           "values": 160,
-          "rms_z": 1.1308289863100855,
-          "within_2_sigma": 0.9375
+          "rms_z": 0.9184385866080998,
+          "within_2_sigma": 0.975
         }
       ]
     },
@@ -1737,22 +1775,22 @@
           "group": "focal length, principal point",
           "parameters": 4,
           "values": 160,
-          "rms_z": 1.115228357160112,
+          "rms_z": 1.0498118672935048,
           "within_2_sigma": 0.95
         },
         {
           "group": "distortion",
           "parameters": 2,
           "values": 80,
-          "rms_z": 0.9568260057709476,
-          "within_2_sigma": 0.9375
+          "rms_z": 1.1984651149167773,
+          "within_2_sigma": 0.875
         },
         {
           "group": "sensor tilt",
           "parameters": 2,
           "values": 80,
-          "rms_z": 1.0204107310722952,
-          "within_2_sigma": 0.9625
+          "rms_z": 1.0628000329352776,
+          "within_2_sigma": 0.95
         }
       ]
     },
@@ -1765,28 +1803,28 @@
           "group": "focal length, principal point",
           "parameters": 4,
           "values": 160,
-          "rms_z": 0.9557590328556622,
+          "rms_z": 0.9601777478026323,
           "within_2_sigma": 0.95625
         },
         {
           "group": "distortion",
           "parameters": 4,
           "values": 160,
-          "rms_z": 0.9213919649132604,
-          "within_2_sigma": 0.98125
+          "rms_z": 0.9101582157774791,
+          "within_2_sigma": 0.9875
         },
         {
           "group": "pose rotation",
           "parameters": 6,
           "values": 240,
-          "rms_z": 0.9404962897407178,
-          "within_2_sigma": 0.95
+          "rms_z": 0.9577698584167463,
+          "within_2_sigma": 0.9625
         },
         {
           "group": "pose translation",
           "parameters": 6,
           "values": 240,
-          "rms_z": 0.9297714002104698,
+          "rms_z": 0.992029719806793,
           "within_2_sigma": 0.9666666666666667
         }
       ]
@@ -1800,29 +1838,29 @@
           "group": "focal length, principal point",
           "parameters": 8,
           "values": 320,
-          "rms_z": 0.9558101750405177,
-          "within_2_sigma": 0.959375
+          "rms_z": 0.9211807143135987,
+          "within_2_sigma": 0.971875
         },
         {
           "group": "distortion",
           "parameters": 8,
           "values": 320,
-          "rms_z": 0.9934198462080851,
-          "within_2_sigma": 0.959375
+          "rms_z": 0.8798364918634324,
+          "within_2_sigma": 0.98125
         },
         {
           "group": "pose rotation",
           "parameters": 3,
           "values": 120,
-          "rms_z": 0.963544381260904,
-          "within_2_sigma": 0.9583333333333334
+          "rms_z": 0.863643343917305,
+          "within_2_sigma": 0.9916666666666667
         },
         {
           "group": "pose translation",
           "parameters": 3,
           "values": 120,
-          "rms_z": 1.1556844804979758,
-          "within_2_sigma": 0.9333333333333333
+          "rms_z": 0.9882613967681292,
+          "within_2_sigma": 0.9666666666666667
         }
       ]
     },
@@ -1835,22 +1873,22 @@
           "group": "focal length, principal point",
           "parameters": 4,
           "values": 160,
-          "rms_z": 1.0001771746500356,
-          "within_2_sigma": 0.96875
+          "rms_z": 1.0348990541199083,
+          "within_2_sigma": 0.94375
         },
         {
           "group": "distortion",
           "parameters": 4,
           "values": 160,
-          "rms_z": 1.083589921480997,
-          "within_2_sigma": 0.93125
+          "rms_z": 0.8851653915753165,
+          "within_2_sigma": 0.99375
         },
         {
           "group": "laser plane",
           "parameters": 4,
           "values": 160,
-          "rms_z": 0.9751764535824012,
-          "within_2_sigma": 0.94375
+          "rms_z": 0.9609524163002873,
+          "within_2_sigma": 0.96875
         }
       ]
     },
@@ -1863,36 +1901,36 @@
           "group": "focal length, principal point",
           "parameters": 8,
           "values": 320,
-          "rms_z": 1.452078491213903,
-          "within_2_sigma": 0.834375
+          "rms_z": 1.0124999540384438,
+          "within_2_sigma": 0.953125
         },
         {
           "group": "distortion",
-          "parameters": 4,
-          "values": 160,
-          "rms_z": 1.097098303131017,
-          "within_2_sigma": 0.93125
+          "parameters": 8,
+          "values": 320,
+          "rms_z": 0.9279151695462311,
+          "within_2_sigma": 0.971875
         },
         {
           "group": "pose rotation",
           "parameters": 9,
           "values": 360,
-          "rms_z": 1.7103244167659868,
-          "within_2_sigma": 0.7861111111111111
+          "rms_z": 0.9604300137910774,
+          "within_2_sigma": 0.975
         },
         {
           "group": "pose translation",
           "parameters": 9,
           "values": 360,
-          "rms_z": 1.0915937549323025,
-          "within_2_sigma": 0.9388888888888889
+          "rms_z": 1.002710182852472,
+          "within_2_sigma": 0.95
         },
         {
           "group": "laser plane",
           "parameters": 8,
           "values": 320,
-          "rms_z": 2.036308261780557,
-          "within_2_sigma": 0.671875
+          "rms_z": 0.9681713860696444,
+          "within_2_sigma": 0.9625
         }
       ]
     }
@@ -1906,15 +1944,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 10.555112583,
-          "min_s": 5.3904135,
-          "max_s": 11.73272225
+          "median_s": 4.174090375,
+          "min_s": 4.114788375,
+          "max_s": 4.2288095
         },
         {
           "backend": "factrs",
-          "median_s": 46.572102375,
-          "min_s": 39.749126708,
-          "max_s": 51.34652225
+          "median_s": 29.599101542,
+          "min_s": 29.555578709,
+          "max_s": 29.789247333
         }
       ],
       "backend_max_abs_z": 6.489782518283179e-9
@@ -1927,15 +1965,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.168182833,
-          "min_s": 0.075691667,
-          "max_s": 0.2144055
+          "median_s": 0.014947791,
+          "min_s": 0.014683917,
+          "max_s": 0.015169833
         },
         {
           "backend": "factrs",
-          "median_s": 0.08239575,
-          "min_s": 0.070833042,
-          "max_s": 0.090618708
+          "median_s": 0.039891375,
+          "min_s": 0.039753958,
+          "max_s": 0.040499
         }
       ],
       "backend_max_abs_z": 8.771948311995433e-7
@@ -1948,15 +1986,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.118663083,
-          "min_s": 0.053422167,
-          "max_s": 0.138524041
+          "median_s": 0.015016666,
+          "min_s": 0.014780792,
+          "max_s": 0.015187708
         },
         {
           "backend": "factrs",
-          "median_s": 0.103140792,
-          "min_s": 0.074060708,
-          "max_s": 0.184064625
+          "median_s": 0.039682083,
+          "min_s": 0.0395825,
+          "max_s": 0.040015042
         }
       ],
       "backend_max_abs_z": 0.00003668983874442135
@@ -1969,15 +2007,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.421607333,
-          "min_s": 0.311362042,
-          "max_s": 0.708491041
+          "median_s": 0.081009125,
+          "min_s": 0.079015125,
+          "max_s": 0.083960125
         },
         {
           "backend": "factrs",
-          "median_s": 0.580665875,
-          "min_s": 0.451227042,
-          "max_s": 0.601866584
+          "median_s": 0.253877666,
+          "min_s": 0.251887417,
+          "max_s": 0.254673417
         }
       ],
       "backend_max_abs_z": 1.1762656743039735e-6
@@ -1990,18 +2028,18 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 3.926991542,
-          "min_s": 3.488475125,
-          "max_s": 5.66379125
+          "median_s": 3.098044084,
+          "min_s": 3.080452042,
+          "max_s": 3.1154075
         },
         {
           "backend": "factrs",
-          "median_s": 17.418935125,
-          "min_s": 17.056213459,
-          "max_s": 18.856628542
+          "median_s": 17.12507875,
+          "min_s": 17.099449875,
+          "max_s": 17.162331125
         }
       ],
-      "backend_max_abs_z": 5.957689930834148e-8
+      "backend_max_abs_z": 2.9850014954710175e-8
     },
     {
       "id": "opencv_stereo",
@@ -2011,15 +2049,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.038686916,
-          "min_s": 0.038203167,
-          "max_s": 0.041001459
+          "median_s": 0.036366292,
+          "min_s": 0.035964209,
+          "max_s": 0.037176375
         },
         {
           "backend": "factrs",
-          "median_s": 0.094741917,
-          "min_s": 0.093519583,
-          "max_s": 0.095090917
+          "median_s": 0.092488292,
+          "min_s": 0.092134209,
+          "max_s": 0.092721208
         }
       ],
       "backend_max_abs_z": 2.087685755787237e-8
@@ -2032,15 +2070,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.255237666,
-          "min_s": 0.254644375,
-          "max_s": 0.255941375
+          "median_s": 0.257668667,
+          "min_s": 0.256781709,
+          "max_s": 0.275598291
         },
         {
           "backend": "factrs",
-          "median_s": 0.274766167,
-          "min_s": 0.273830125,
-          "max_s": 0.275434792
+          "median_s": 0.276461709,
+          "min_s": 0.275630125,
+          "max_s": 0.276973042
         }
       ],
       "backend_max_abs_z": 3.336500092186392e-9
@@ -2053,15 +2091,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.325805792,
-          "min_s": 0.324353833,
-          "max_s": 0.327524125
+          "median_s": 0.327168208,
+          "min_s": 0.326665042,
+          "max_s": 0.330482667
         },
         {
           "backend": "factrs",
-          "median_s": 0.344773791,
-          "min_s": 0.343829625,
-          "max_s": 0.348140583
+          "median_s": 0.346480334,
+          "min_s": 0.344544583,
+          "max_s": 0.347174375
         }
       ],
       "backend_max_abs_z": 4.4404821559552423e-10
@@ -2074,15 +2112,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.639633125,
-          "min_s": 0.638079584,
-          "max_s": 0.654260959
+          "median_s": 0.643370834,
+          "min_s": 0.640813875,
+          "max_s": 0.652597667
         },
         {
           "backend": "factrs",
-          "median_s": 0.803122166,
-          "min_s": 0.78579675,
-          "max_s": 0.821834667
+          "median_s": 0.790203292,
+          "min_s": 0.789243792,
+          "max_s": 0.7934005
         }
       ],
       "backend_max_abs_z": 9.721980617221735e-10
@@ -2095,15 +2133,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.019109458,
-          "min_s": 0.018824209,
-          "max_s": 0.019780625
+          "median_s": 0.017227958,
+          "min_s": 0.016884542,
+          "max_s": 0.017919125
         },
         {
           "backend": "factrs",
-          "median_s": 0.044113333,
-          "min_s": 0.0439785,
-          "max_s": 0.044332084
+          "median_s": 0.04304675,
+          "min_s": 0.042886375,
+          "max_s": 0.043371125
         }
       ],
       "backend_max_abs_z": 5.077383767746554e-8
@@ -2116,15 +2154,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.240961417,
-          "min_s": 0.238010667,
-          "max_s": 0.270251125
+          "median_s": 0.236923083,
+          "min_s": 0.236782209,
+          "max_s": 0.237074416
         },
         {
           "backend": "factrs",
-          "median_s": 0.565631042,
-          "min_s": 0.553988709,
-          "max_s": 0.63828
+          "median_s": 0.559388083,
+          "min_s": 0.558545875,
+          "max_s": 0.561957417
         }
       ],
       "backend_max_abs_z": 0.00023080773300769412
@@ -2137,15 +2175,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 1.595528791,
-          "min_s": 1.471428209,
-          "max_s": 2.142477417
+          "median_s": 0.288293541,
+          "min_s": 0.28542175,
+          "max_s": 0.290317125
         },
         {
           "backend": "factrs",
-          "median_s": 2.939929584,
-          "min_s": 2.302999958,
-          "max_s": 3.391893833
+          "median_s": 1.785610166,
+          "min_s": 1.782421958,
+          "max_s": 1.7881032079999999
         }
       ],
       "backend_max_abs_z": 7.967553176729218e-9
@@ -2158,15 +2196,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.104119125,
-          "min_s": 0.101900208,
-          "max_s": 0.105554375
+          "median_s": 0.0974675,
+          "min_s": 0.09587425,
+          "max_s": 0.097921916
         },
         {
           "backend": "factrs",
-          "median_s": 0.298603541,
-          "min_s": 0.296414292,
-          "max_s": 0.301052833
+          "median_s": 0.295431875,
+          "min_s": 0.294858416,
+          "max_s": 0.296939
         }
       ],
       "backend_max_abs_z": 3.5189036240512137e-9
@@ -2179,15 +2217,15 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 0.037508208,
-          "min_s": 0.037271834,
-          "max_s": 0.037855875
+          "median_s": 0.034195208,
+          "min_s": 0.033740209,
+          "max_s": 0.034654125
         },
         {
           "backend": "factrs",
-          "median_s": 0.125530459,
-          "min_s": 0.124571792,
-          "max_s": 0.126538917
+          "median_s": 0.123334083,
+          "min_s": 0.123131875,
+          "max_s": 0.123752166
         }
       ],
       "backend_max_abs_z": 2.8381916575569505e-7
@@ -2200,18 +2238,18 @@
       "backends": [
         {
           "backend": "tiny_solver",
-          "median_s": 6.161602375,
-          "min_s": 3.148854209,
-          "max_s": 6.806280625
+          "median_s": 1.783179666,
+          "min_s": 1.761627042,
+          "max_s": 1.804283375
         },
         {
           "backend": "factrs",
-          "median_s": 16.403545917,
-          "min_s": 10.380963,
-          "max_s": 20.674868
+          "median_s": 10.673215125,
+          "min_s": 10.668512208,
+          "max_s": 10.677869541
         }
       ],
-      "backend_max_abs_z": 2.3612984235126313e-8
+      "backend_max_abs_z": 9.000889864906843e-9
     }
   ],
   "overlays": [
