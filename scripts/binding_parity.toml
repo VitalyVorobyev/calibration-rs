@@ -125,7 +125,7 @@
 "common::IntrinsicsOptimizeResult" = "IntrinsicsOptimizeResult"
 "common::IntrinsicsOptimizeOptions" = "IntrinsicsOptimizeOptions"
 "common::RigInitOptions" = "RigInitOptions"
-"common::RigIntrinsicsManualInit" = ["RigIntrinsicsManualInit", "types.RigIntrinsicsManualInit"]
+"common::RigIntrinsicsManualInit" = "RigIntrinsicsManualInit"
 "common::RigIntrinsicsInitResult" = "RigIntrinsicsInitResult"
 "common::RigIntrinsicsOptimizeResult" = "RigIntrinsicsOptimizeResult"
 "common::RigManualInit" = "RigManualInit"

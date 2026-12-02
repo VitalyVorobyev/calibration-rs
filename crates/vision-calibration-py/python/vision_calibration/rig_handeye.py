@@ -4,8 +4,9 @@
 step: the cameras' intrinsics (``step_intrinsics_init_all``,
 ``step_intrinsics_optimize_all``), the rig (``step_rig_init``,
 ``step_rig_optimize``) and the hand-eye transform (``step_handeye_init``,
-``step_handeye_optimize``). ``run_calibration`` runs all six, seeding the
-intrinsics stage from the config's ``manual_init``.
+``step_handeye_optimize``). ``run_calibration`` runs all six unseeded;
+``step_intrinsics_init_all_with_seed`` seeds the intrinsics stage, for
+example with the nominal tilts of a Scheimpflug rig.
 
 The seeds and results of the rig stages are the ones
 :mod:`vision_calibration.rig_extrinsics` uses, defined in

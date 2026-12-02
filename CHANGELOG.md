@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- **`RigHandeyeConfig` has no `manual_init`.** A seed belongs to a run, not
+  to a configuration: seed the per-camera intrinsics stage of a rig
+  hand-eye with `rig_handeye::step_intrinsics_init_all_with_seed`, or give
+  a dataset or project run a seed. `step_intrinsics_init_all` and
+  `run_calibration` start unseeded: Zhang's method per camera, with the tilt
+  sweep for a Scheimpflug camera. A config (JSON, or a project's `[config]`)
+  that still names `manual_init` is refused as an unknown field. The saved
+  sessions of `rig_handeye` and `rig_handeye_laserline` have their
+  `schema_version` bumped (5), so a session saved before this release is
+  refused with a version error.
+
+  ```rust
+  // before
+  config.manual_init = Some(seed);
+  session.set_config(config)?;
+  rig_handeye::run_calibration(&mut session)?;
+  // after
+  session.set_config(config)?;
+  rig_handeye::step_intrinsics_init_all_with_seed(&mut session, seed, None)?;
+  // ...then the remaining steps, from step_intrinsics_optimize_all on
+  ```
+
 - **Python: the variant classes of the analysis results are named
   `<Variant><Noun>`**, as the distortion and relation classes already were.
   The unions, their tags and every field are unchanged. Rename on import:

@@ -184,7 +184,7 @@ step_intrinsics_init_all_with_seed(&mut session, seed, None)?;
 # }
 ```
 
-This unblocks scenarios where Zhang's method fails on borderline data, for example strongly tilted Scheimpflug rigs. For those, also set `per_cam_sensors` to the nominal mount tilts: a seeded tilt is used verbatim and skips the linear stage's tilt sweep. A non-zero tilt for a camera with an identity sensor is an error; a zero tilt is accepted. `RigHandeyeConfig::manual_init` takes the same `per_cam_sensors`; it seeds `step_intrinsics_init_all` and `run_calibration` alike, and `step_intrinsics_init_all_with_seed` takes an explicit seed that overrides it. The single-camera seeds (`common::RigIntrinsicsManualInit` and `laserline_device::DeviceManualInit`) take one tilt in `sensor`, with the same rule.
+This unblocks scenarios where Zhang's method fails on borderline data, for example strongly tilted Scheimpflug rigs. For those, also set `per_cam_sensors` to the nominal mount tilts: a seeded tilt is used verbatim and skips the linear stage's tilt sweep. A non-zero tilt for a camera with an identity sensor is an error; a zero tilt is accepted. A rig hand-eye takes the same seed through its own `step_intrinsics_init_all_with_seed`; its `step_intrinsics_init_all` and `run_calibration` start unseeded, from Zhang's method per camera and the tilt sweep. The single-camera seeds (`common::RigIntrinsicsManualInit` and `laserline_device::DeviceManualInit`) take one tilt in `sensor`, with the same rule.
 
 The `device_seed` module derives these seeds from a device description (focal length in millimetres, pixel pitch, mount tilt); see [Device Specifications](manifest.md#device-specifications).
 
@@ -280,7 +280,7 @@ What each workflow takes from the seed:
 | `rig_laserline_device` | the laser planes: the input's upstream calibration gives the cameras and the rig |
 | `rig_handeye_laserline` | every lens, the mounts, the hand-eye (its rig hand-eye warm start), the laser planes |
 
-The mounts are applied when the seed has them, the hand-eye when it has one. The rig stage anchors each view on the refined per-camera target poses of the intrinsics stage. A rig hand-eye config's `manual_init` gives way to the seed's lenses, as it does to any explicit seed.
+The mounts are applied when the seed has them, the hand-eye when it has one. The rig stage anchors each view on the refined per-camera target poses of the intrinsics stage.
 
 The run checks the seed before it reads any image, and fails with `CalibrateDatasetError::Seed` when it does not fit:
 

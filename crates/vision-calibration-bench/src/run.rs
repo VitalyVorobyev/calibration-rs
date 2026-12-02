@@ -446,29 +446,36 @@ pub mod tier_b {
     }
 
     /// The rig hand-eye configuration `entry` runs with: the defaults with
-    /// the entry's overrides, on its solver backend, seeded from the entry's
-    /// `seed` (or the `scheimpflug_rig` nominal seed when it has none).
-    ///
-    /// # Errors
-    ///
-    /// An entry `seed` that does not parse as a rig intrinsics seed.
-    pub fn rig_handeye_config(entry: &BenchEntry, spec: &DatasetSpec) -> Result<RigHandeyeConfig> {
+    /// the entry's overrides, on its solver backend.
+    pub fn rig_handeye_config(entry: &BenchEntry) -> RigHandeyeConfig {
         let mut config = RigHandeyeConfig::default();
         if let Some(overrides) = &entry.rig_handeye {
             overrides.apply_to(&mut config);
         }
         config.solver.backend = entry.solver_backend();
+        config
+    }
+
+    /// The per-camera intrinsics seed of `entry`'s rig hand-eye run: the
+    /// entry's `seed`, else the `scheimpflug_rig` nominal seed for that
+    /// entry, else empty (Zhang's per camera).
+    ///
+    /// # Errors
+    ///
+    /// An entry `seed` that does not parse as a rig intrinsics seed.
+    pub fn rig_handeye_intrinsics_seed(
+        entry: &BenchEntry,
+        spec: &DatasetSpec,
+    ) -> Result<RigIntrinsicsManualInit> {
         if let Some(seed) = &entry.seed {
-            let manual: RigIntrinsicsManualInit = serde_json::from_value(seed.0.clone())
-                .with_context(|| {
-                    format!("failed to parse rig hand-eye manual seed for {}", entry.id)
-                })?;
-            config.manual_init = Some(manual);
+            return serde_json::from_value(seed.0.clone()).with_context(|| {
+                format!("failed to parse rig hand-eye manual seed for {}", entry.id)
+            });
         }
-        if config.manual_init.is_none() && entry.id == "scheimpflug_rig" {
-            config.manual_init = Some(scheimpflug_rig_manual_intrinsics_seed(spec));
+        if entry.id == "scheimpflug_rig" {
+            return Ok(scheimpflug_rig_manual_intrinsics_seed(spec));
         }
-        Ok(config)
+        Ok(RigIntrinsicsManualInit::default())
     }
 
     /// Run a single-camera planar-intrinsics calibration for `entry` and build a
@@ -1253,9 +1260,9 @@ pub mod tier_b {
         let mut laser = laser_data.as_ref().map(|data| data.metrics.clone());
 
         // ── Calibration ─────────────────────────────────────────────────────
-        let config = rig_handeye_config(entry, &spec)?;
+        let config = rig_handeye_config(entry);
         let handeye_config = config.clone();
-        let manual_intrinsics = config.manual_init.clone().unwrap_or_default();
+        let manual_intrinsics = rig_handeye_intrinsics_seed(entry, &spec)?;
         let dataset_for_report = detected.input.clone();
         let mut session = CalibrationSession::<RigHandeyeProblem>::new();
         session

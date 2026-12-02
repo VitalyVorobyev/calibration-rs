@@ -30,8 +30,8 @@ describe("patchToml", () => {
   });
 
   it("comments a field set back to none, which TOML cannot say", () => {
-    expect(patchToml({ manual_init: null })).toEqual([
-      "# manual_init = none (JSON only)",
+    expect(patchToml({ camera: { fix: { sensor: null } } })).toEqual([
+      "# camera.fix.sensor = none (JSON only)",
     ]);
   });
 

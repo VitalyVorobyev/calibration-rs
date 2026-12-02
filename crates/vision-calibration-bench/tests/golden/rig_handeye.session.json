@@ -1045,7 +1045,7 @@
     "description": null,
     "last_modified": 1796116471,
     "problem_type": "rig_handeye_v2",
-    "schema_version": 4
+    "schema_version": 5
   },
   "output": {
     "mean_reproj_error": 0.13220884021708285,
