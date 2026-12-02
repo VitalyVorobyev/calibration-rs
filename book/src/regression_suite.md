@@ -381,6 +381,25 @@ Reading it:
   with the rig; OpenCV's results are the values its own tests expect.
   `cv::fisheye` reports no standard deviations, so there is no σ ratio.
 
+## The performance page
+
+The project site's [Performance page](https://vitalyvorobyev.github.io/calibration-rs/performance/)
+shows the suite measured: each synthetic entry's error against its truth,
+in its unit and in units of the stated σ; a Monte-Carlo check of the stated
+σ, each synthetic scene calibrated again with its pixel noise redrawn; each
+real entry's fit and quality verdict; and the calibration time per entry on
+both solver backends. It reads the public suite only, and one command
+writes its data:
+
+```text
+cargo run --release -p vision-calibration-bench --bin calib-bench -- \
+    suite pages-perf --out .github/pages/performance/data.json \
+    --images target/suite-images --overlay opencv_stereo:0:left01.jpg,right01.jpg
+```
+
+Everything but the timings is deterministic; the timings are taken on an
+otherwise idle machine.
+
 ## Drift tolerance
 
 A number passes when it is within `abs + rel · max(|reference|, |result|)` of

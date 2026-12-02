@@ -21,3 +21,7 @@ apps/studio/e2e/fixtures/**/*.png -filter -diff -merge -text
 apps/studio/demo-data/r/image/** -text
 apps/studio/demo-data/r/undistorted_image/** -text
 apps/studio/demo-data/r/blob/** -text
+# The project site deploys from a checkout that does not fetch LFS; its few
+# small images stay as normal git blobs.
+.github/pages/**/*.jpg -filter -diff -merge -text
+.github/pages/**/*.png -filter -diff -merge -text

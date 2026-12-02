@@ -241,6 +241,39 @@ enum SuiteCommand {
         #[arg(long, default_value = DEFAULT_SUITE_IMAGES)]
         images: PathBuf,
     },
+    /// Write the data of the project's performance page: each synthetic
+    /// entry against its truth, each real entry's fit, quality verdict and
+    /// held-out board measurement, a Monte-Carlo check of the stated σ, and
+    /// the calibration time per entry and solver backend. Run it with a
+    /// release build on a quiet machine:
+    ///
+    /// `calib-bench suite pages-perf --out .github/pages/performance/data.json
+    /// --images target/suite-images --overlay opencv_stereo:0:left01.jpg,right01.jpg`
+    PagesPerf {
+        /// The page's `data.json`; overlay images go to `img/` next to it.
+        #[arg(long)]
+        out: PathBuf,
+        /// Timed calibrations per entry and backend; the page shows the
+        /// median.
+        #[arg(long, default_value_t = 5)]
+        repeats: usize,
+        /// Monte-Carlo replicates per synthetic entry (0 leaves the
+        /// uncertainty section out).
+        #[arg(long, default_value_t = 40)]
+        replicates: usize,
+        /// Solver backends to time; the first produces every other number.
+        #[arg(long, value_delimiter = ',', value_parser = parse_backend,
+              default_value = "tiny_solver,factrs")]
+        backends: Vec<SolverBackend>,
+        /// The `suite fetch` image cache the overlay images are read from.
+        #[arg(long)]
+        images: Option<PathBuf>,
+        /// A view drawn over its images: `<entry>:<view>:<file>[,<file>…]`,
+        /// one file per camera, from the entry's directory under `--images`.
+        /// Only entries whose licence allows redistribution.
+        #[arg(long)]
+        overlay: Vec<vision_calibration_bench::suite::pages::OverlaySpec>,
+    },
 }
 
 /// Where `suite fetch` puts the images, relative to the working directory.
@@ -1617,6 +1650,39 @@ fn cmd_suite(args: &SuiteArgs) -> Result<()> {
             }
         }
         SuiteCommand::Fetch { images } => fetch_images(&suite, &entries, images)?,
+        SuiteCommand::PagesPerf {
+            out,
+            repeats,
+            replicates,
+            backends,
+            images,
+            overlay,
+        } => {
+            use vision_calibration_bench::suite::pages::{PageOptions, performance_page};
+            let start = std::time::Instant::now();
+            let out_dir = out.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let options = PageOptions {
+                repeats: *repeats,
+                backends: backends.clone(),
+                replicates: *replicates,
+                images: images.clone(),
+                overlays: overlay.clone(),
+                img_dir: Some((out_dir.join("img"), "./img".into())),
+                command: std::env::args()
+                    .skip(1)
+                    .fold("calib-bench".to_string(), |cmd, arg| cmd + " " + &arg),
+            };
+            let page = performance_page(&suite, &entries, &options)?;
+            let mut text = serde_json::to_string_pretty(&page)?;
+            text.push('\n');
+            std::fs::create_dir_all(&out_dir)?;
+            std::fs::write(out, text).with_context(|| format!("write {}", out.display()))?;
+            println!(
+                "wrote {} in {:.0} s",
+                out.display(),
+                start.elapsed().as_secs_f64()
+            );
+        }
         SuiteCommand::Freeze { cache, images } => {
             for entry in entries {
                 let set = if entry.synthetic.is_some() && images.is_none() {

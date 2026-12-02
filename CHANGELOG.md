@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- The project site has a Performance page, measured on the public
+  regression suite: accuracy against ground truth in units of the stated σ,
+  a Monte-Carlo check of the stated σ, real-data fits with their quality
+  verdict, and calibration times on both solver backends. The book's
+  regression-suite chapter gives the command that regenerates it.
+
 ## [1.0.0-rc.2] - 2026-12-01
 
 The second release candidate, and the first release with Calibration Studio

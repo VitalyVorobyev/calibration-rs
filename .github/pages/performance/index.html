@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>calibration-rs · Performance</title>
+<meta name="description" content="Accuracy against ground truth, real-data fit and metrology, honesty of the stated uncertainty, and calibration time, measured on the public regression suite of calibration-rs." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1426'/%3E%3Cpath d='M7 24 L16 7 L25 24 Z' fill='none' stroke='%235b9dff' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='18' r='3' fill='%23f2a93d'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #060a14; --blue: #5b9dff; --amber: #f2a93d; --teal: #33c6e3;
+    --green: #3ddc84; --rose: #ff6b6b; --ink: #d8e3f2; --muted: #8294b0;
+    --card: #0b1426; --edge: #1b2740; --track: #0e1726;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background:
+      radial-gradient(1100px 700px at 14% -10%, rgba(91,157,255,.12), transparent 60%),
+      radial-gradient(1000px 720px at 102% 112%, rgba(242,169,61,.08), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 30px 24px 80px; }
+  @media (max-width: 600px) { .wrap { padding: 22px 16px 60px; } }
+  a { color: var(--blue); }
+  a.back { color: var(--muted); text-decoration: none; font-size: 13px; }
+  a.back:hover { color: var(--blue); }
+  header.top { margin: 14px 0 6px; }
+  h1 {
+    font-size: 30px; margin: 0; letter-spacing: -.02em;
+    background: linear-gradient(96deg, var(--blue), #eef4fb 55%, var(--amber));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    display: inline-block;
+  }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 6px; max-width: 72ch; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 8px; }
+  .chip { background: var(--card); border: 1px solid var(--edge); border-radius: 999px;
+    padding: 5px 12px; font-size: 12.5px; color: var(--muted); }
+  .chip b { color: var(--ink); font-weight: 600; }
+  .chip.warn { border-color: rgba(242,169,61,.45); }
+  h2 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted);
+    margin: 48px 0 10px; font-weight: 700; }
+  h3 { margin: 0 0 4px; font-size: 17px; }
+  .card { background: var(--card); border: 1px solid var(--edge); border-radius: 14px;
+    padding: 20px 22px; margin-bottom: 16px; }
+  @media (max-width: 600px) { .card { padding: 16px 14px; } }
+  .desc { color: var(--muted); font-size: 13.5px; margin: 0 0 14px; max-width: 80ch; }
+  .desc b { color: var(--ink); font-weight: 600; }
+  .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--edge); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em;
+    white-space: nowrap; }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td .mut, .mut { color: var(--muted); }
+  tr.lead td { border-bottom: none; padding-bottom: 2px; }
+  td.small, .small { font-size: 12.5px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 6px;
+    background: rgba(91,157,255,.14); color: var(--blue); vertical-align: middle; white-space: nowrap; }
+  .tag.pass { background: rgba(61,220,132,.13); color: var(--green); }
+  .tag.warn { background: rgba(242,169,61,.15); color: var(--amber); }
+  .tag.fail { background: rgba(255,107,107,.15); color: var(--rose); }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0 12px; font-size: 12.5px; color: var(--muted); }
+  .meta b { color: var(--ink); font-weight: 600; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  summary:hover { color: var(--blue); }
+  .findings { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
+  .findings li { margin: 2px 0; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+  .zstrip { display: block; width: 100%; height: auto; margin: 4px 0 6px; }
+  .bar { position: relative; height: 12px; min-width: 90px; background: var(--track); border-radius: 4px;
+    border: 1px solid rgba(255,255,255,.04); overflow: hidden; }
+  .bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 4px; }
+  .bar .one { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--ink); opacity: .7; }
+  .speedbars { display: grid; gap: 3px; min-width: 110px; }
+  figure { margin: 0; }
+  .overlay { position: relative; width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid var(--edge);
+    background: var(--track); }
+  .overlay img, .overlay svg { display: block; width: 100%; height: auto; }
+  .overlay svg { position: absolute; inset: 0; height: 100%; }
+  figcaption { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .foot { color: var(--muted); font-size: 12.5px; margin-top: 48px; border-top: 1px solid var(--edge); padding-top: 16px; }
+  .foot p { margin: 0 0 8px; }
+  .err { color: var(--rose); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="../">&larr; calibration-rs</a>
+  <header class="top">
+    <h1>Performance</h1>
+    <div class="sub">How accurate, how honest about its own uncertainty, and how fast calibration-rs is —
+      measured on its <b>public regression suite</b>: synthetic scenes with known ground truth and
+      published calibration datasets, frozen as detected corners so that anyone can rerun every
+      number below from the repository.</div>
+  </header>
+  <div class="chips" id="chips"></div>
+
+  <section id="acc-section">
+    <h2>Accuracy against ground truth</h2>
+    <p class="desc">Each synthetic entry is a scene with known cameras, poses and laser planes, observed
+      with 0.5 px of pixel noise. The table compares every estimated parameter with its true value.
+      An error is only meaningful next to the uncertainty the library states for it, so each error is
+      also given in units of that <b>stated σ</b>: values mostly within ±2 mean the estimate is as close
+      to the truth as the library says it is. The strip shows every parameter's error/σ; the bands
+      mark ±1σ and ±2σ.</p>
+    <div class="card scroll"><table id="acc-summary"><thead><tr>
+      <th>Entry</th><th>Workflow</th><th>Camera model</th><th class="num">Views</th><th class="num">Corners</th>
+      <th class="num">Mean reproj. (px)</th><th class="num">Parameters</th><th class="num">RMS error/σ</th><th class="num">Max |error/σ|</th>
+    </tr></thead><tbody></tbody></table></div>
+    <div class="grid2" id="acc-cards"></div>
+  </section>
+
+  <section id="real-section">
+    <h2>Real datasets</h2>
+    <p class="desc">Published calibration captures: a robot-mounted camera (hand-eye), pinhole and fisheye
+      stereo pairs, and a three-camera rig on a robot arm. With no ground truth, the measures are the
+      <b>reprojection error</b> — how far, in pixels, the detected corners lie from where the calibrated
+      model projects them — and the library's <b>quality verdict</b>, which checks whether the data
+      determined every parameter (coverage, conditioning, outlier views, projection uncertainty over the
+      image).</p>
+    <div class="card scroll"><table id="real"><thead><tr>
+      <th>Entry</th><th>Workflow</th><th>Camera model</th><th class="num">Views</th><th class="num">Corners</th>
+      <th class="num">Mean reproj. (px)</th><th class="num">RMS reproj. (px)</th><th class="num">Noise σ̂ (px)</th><th>Verdict</th>
+    </tr></thead><tbody></tbody></table></div>
+
+    <div id="metro-wrap">
+      <h3 style="margin-top:26px">Held-out board metrology</h3>
+      <p class="desc">Reprojection error says how well the model fits the data it was fitted to. A stereo pair
+        also has to <b>measure</b>: the even views calibrate the pair, the odd views are held out, their
+        corners are triangulated, and the distance of every pair of corners along a board row or column
+        (1 to 7 squares apart) is compared with the printed board. <i>RMS error/σ</i> near 1 says the
+        stated σ of each measured length is honest; <i>plane RMS</i> is how flat the triangulated board
+        comes out.</p>
+      <div id="metro"></div>
+    </div>
+
+    <div id="overlay-wrap">
+      <h3 style="margin-top:26px">One view, up close</h3>
+      <p class="desc">The detected corners of one view, on an entry whose images may be redistributed,
+        with the reprojection residual of each corner drawn as a line, magnified so it can be seen.</p>
+      <div id="overlays"></div>
+    </div>
+  </section>
+
+  <section id="mc-section">
+    <h2>Uncertainty calibration — Monte-Carlo</h2>
+    <p class="desc">Every result carries a covariance: a σ for each parameter. A σ is only useful if it is
+      right. Here each synthetic scene's pixel noise is redrawn many times — the same board poses, new
+      noise — and calibrated again; the RMS of <i>error / stated σ</i> over all redraws is the empirical scatter
+      divided by the stated one. <b>1.0 means the stated σ is exactly right</b>, above 1 that it is
+      optimistic, below 1 that it is conservative. With an honest σ, 95.4 % of the errors fall within
+      2σ.</p>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--green)"></i> within 0.8–1.25</span>
+      <span><i class="sw" style="background:var(--amber)"></i> outside</span>
+      <span><i class="sw" style="background:var(--ink);width:2px"></i> 1.0 (honest)</span>
+    </div>
+    <div class="card scroll"><table id="mc"><thead><tr>
+      <th>Entry</th><th>Parameter group</th><th class="num">Parameters</th><th class="num">Values</th>
+      <th class="num">RMS error/σ</th><th></th><th class="num">Within 2σ</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="speed-section">
+    <h2>Speed</h2>
+    <p class="desc">Wall-clock time of one complete calibration — initialization, every refinement stage,
+      the covariance and the export — per suite entry, in a release build, on each of the two solver
+      backends. Times are the median of several runs; the bars are on a logarithmic scale.
+      <i>Agreement</i> is the largest difference of any parameter between the two backends' results,
+      in units of its stated σ: the backends reach the same answer.</p>
+    <div class="legend" id="speed-legend"></div>
+    <div class="card scroll"><table id="speed"><thead><tr>
+      <th>Entry</th><th>Workflow</th><th class="num">Views</th><th class="num">Corners</th>
+      <th class="num" id="speed-h0"></th><th class="num" id="speed-h1"></th><th></th><th class="num">Agreement</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <div class="foot" id="foot"></div>
+</div>
+
+<script>
+"use strict";
+const COLORS = ["#5b9dff", "#f2a93d"];
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g,
+  c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fix = (v, d = 3) => v == null || !isFinite(v) ? "—" : v.toFixed(d);
+function sig(v, n = 3) {
+  if (v == null || !isFinite(v)) return "—";
+  if (v === 0) return "0";
+  const a = Math.abs(v);
+  if (a >= 1e5 || a < 1e-3) return v.toExponential(n - 1).replace("e", "·10^").replace(/\^\+?(-?\d+)/, "<sup>$1</sup>");
+  const d = Math.max(0, n - 1 - Math.floor(Math.log10(a)));
+  return v.toFixed(Math.min(d, 6));
+}
+const pct = v => v == null ? "—" : (100 * v).toFixed(1) + " %";
+const ms = s => s >= 1 ? s.toFixed(2) + " s" : (1000 * s).toFixed(s < 0.01 ? 1 : 0) + " ms";
+const WORKFLOW = {
+  planar_intrinsics: "single-camera intrinsics", single_cam_handeye: "hand-eye, one camera",
+  laserline_device: "camera + laser plane", rig_extrinsics: "stereo / rig extrinsics",
+  rig_handeye: "rig hand-eye", rig_laserline_device: "rig + laser planes",
+  rig_handeye_laserline: "rig hand-eye + laser planes",
+};
+const workflow = p => WORKFLOW[p] || p;
+function models(fit) {
+  const uniq = [...new Set(fit.cameras.map(c => c.model))];
+  const n = fit.cameras.length;
+  return (n > 1 ? n + " × " : "") + uniq.map(esc).join(", ");
+}
+const tag = v => '<span class="tag ' + esc(v) + '">' + esc(v) + "</span>";
+
+function zStrip(values) {
+  const W = 600, H = 46, lim = 4, x = z => W / 2 + (Math.max(-lim, Math.min(lim, z)) / lim) * (W / 2 - 8);
+  let s = '<svg class="zstrip" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="error over stated sigma per parameter">';
+  s += '<rect x="' + x(-2) + '" y="6" width="' + (x(2) - x(-2)) + '" height="28" fill="rgba(91,157,255,.07)"/>';
+  s += '<rect x="' + x(-1) + '" y="6" width="' + (x(1) - x(-1)) + '" height="28" fill="rgba(91,157,255,.12)"/>';
+  s += '<line x1="' + x(0) + '" x2="' + x(0) + '" y1="4" y2="36" stroke="#8294b0" stroke-width="1"/>';
+  values.forEach((z, i) => {
+    const y = 12 + (i * 7) % 18;
+    const c = Math.abs(z) > 3 ? "#ff6b6b" : Math.abs(z) > 2 ? "#f2a93d" : "#33c6e3";
+    s += '<circle cx="' + x(z) + '" cy="' + y + '" r="3.2" fill="' + c + '" fill-opacity=".85"/>';
+  });
+  [-4, -2, 0, 2, 4].forEach(t => {
+    s += '<text x="' + x(t) + '" y="45" fill="#8294b0" font-size="9" text-anchor="middle">' + (t > 0 ? "+" : "") + t + "σ</text>";
+  });
+  return s + "</svg>";
+}
+
+function paramRows(list) {
+  return list.map(p => "<tr><td><code>" + esc(p.label) + "</code></td><td class='num'>" + sig(p.error) +
+    "</td><td class='num'>" + sig(p.sigma) + "</td><td class='mut small'>" + esc(p.unit) +
+    "</td><td class='num'>" + (p.z >= 0 ? "+" : "") + fix(p.z, 2) + "</td></tr>").join("");
+}
+const PARAM_HEAD = "<thead><tr><th>Parameter</th><th class='num'>Error</th><th class='num'>Stated σ</th><th>Unit</th><th class='num'>Error/σ</th></tr></thead>";
+
+function renderAccuracy(acc) {
+  if (!acc.length) { document.getElementById("acc-section").hidden = true; return; }
+  const tb = document.querySelector("#acc-summary tbody");
+  acc.forEach(e => {
+    tb.insertAdjacentHTML("beforeend", "<tr><td><code>" + esc(e.id) + "</code></td><td class='small'>" +
+      workflow(e.fit.problem) + "</td><td class='small'>" + models(e.fit) + "</td><td class='num'>" + e.fit.views +
+      "</td><td class='num'>" + e.fit.features + "</td><td class='num'>" + fix(e.fit.mean_reproj_px) +
+      "</td><td class='num'>" + e.parameters.length + "</td><td class='num'>" + fix(e.rms_z, 2) +
+      "</td><td class='num'>" + fix(e.max_abs_z, 2) + "</td></tr>");
+  });
+  const host = document.getElementById("acc-cards");
+  acc.forEach(e => {
+    const key = e.parameters.filter(p => p.key), rest = e.parameters.filter(p => !p.key);
+    let h = '<div class="card"><h3><code>' + esc(e.id) + "</code></h3><div class='desc' style='margin:0 0 6px'>" +
+      esc(e.description) + "</div>" + zStrip(e.parameters.map(p => p.z));
+    h += "<div class='scroll'><table>" + PARAM_HEAD + "<tbody>" + paramRows(key) + "</tbody></table></div>";
+    if (rest.length) h += "<details><summary>All " + e.parameters.length + " parameters</summary><div class='scroll'><table>" +
+      PARAM_HEAD + "<tbody>" + paramRows(rest) + "</tbody></table></div></details>";
+    host.insertAdjacentHTML("beforeend", h + "</div>");
+  });
+}
+
+function renderReal(real) {
+  if (!real.length) { document.getElementById("real-section").hidden = true; return; }
+  const tb = document.querySelector("#real tbody");
+  real.forEach(e => {
+    const f = e.fit;
+    let findings = "";
+    if (e.findings.length) {
+      findings = "<ul class='findings'>" + e.findings.map(x => "<li>" + tag(x.status) + " " +
+        (x.camera != null ? "camera " + x.camera + ": " : "") + esc(x.message) + "</li>").join("") + "</ul>";
+    }
+    const checks = "<div class='mut small' style='margin-top:2px'>Quality checks: " + e.checks_passed + " passed" +
+      (e.findings.length ? ", " + e.findings.length + " flagged" : "") +
+      (e.checks_not_applicable ? ", " + e.checks_not_applicable + " not applicable" : "") + "</div>";
+    tb.insertAdjacentHTML("beforeend", "<tr class='lead'><td><code>" + esc(e.id) + "</code></td><td class='small'>" +
+      workflow(f.problem) + "</td><td class='small'>" + models(f) + "</td><td class='num'>" + f.views +
+      "</td><td class='num'>" + f.features + "</td><td class='num'>" + fix(f.mean_reproj_px) + "</td><td class='num'>" +
+      fix(f.rms_reproj_px) + "</td><td class='num'>" + fix(f.noise_sigma_px) + "</td><td>" + tag(e.verdict) + "</td></tr>" +
+      "<tr><td colspan='9' class='small'><span class='mut'>" + esc(e.description) + " · Licence <code>" + esc(e.licence) +
+      "</code>" + (e.source_url ? " · <a href='" + esc(e.source_url) + "' rel='noopener'>source</a>" : "") + "</span>" +
+      checks + findings + "</td></tr>");
+  });
+
+  const metro = real.filter(e => e.measurement);
+  if (!metro.length) { document.getElementById("metro-wrap").hidden = true; }
+  const host = document.getElementById("metro");
+  metro.forEach(e => {
+    const m = e.measurement, u = esc(m.unit);
+    let h = "<div class='card'><h3><code>" + esc(e.id) + "</code></h3><div class='meta'>" +
+      "<span>square <b>" + sig(m.square) + "</b> " + u + "</span>" +
+      "<span>calibrated on <b>" + m.calibration_views + "</b> views (" + fix(m.calibration_mean_reproj_px) + " px)</span>" +
+      "<span>measured <b>" + m.measured_views + "</b> held-out views</span>" +
+      "<span>plane RMS median <b>" + sig(m.plane_rms_median) + "</b> " + u + ", max <b>" + sig(m.plane_rms_max) + "</b> " + u + "</span></div>";
+    if (m.unit === "squares") h += "<p class='desc'>The publisher does not state the printed square size, so lengths are in squares.</p>";
+    h += "<div class='scroll'><table><thead><tr><th class='num'>Length (" + u + ")</th><th class='num'>Pairs</th>" +
+      "<th class='num'>Mean error</th><th class='num'>RMS error</th><th class='num'>RMS / length</th>" +
+      "<th class='num'>Mean stated σ</th><th class='num'>RMS error/σ</th></tr></thead><tbody>";
+    m.lengths.forEach(l => {
+      h += "<tr><td class='num'>" + sig(l.length) + " <span class='mut'>(" + l.squares + " sq)</span></td><td class='num'>" + l.pairs +
+        "</td><td class='num'>" + sig(l.mean_error) + "</td><td class='num'>" + sig(l.rms_error) +
+        "</td><td class='num'>" + pct(l.rms_relative) + "</td><td class='num'>" + sig(l.mean_sigma) +
+        "</td><td class='num'>" + fix(l.z_rms, 2) + "</td></tr>";
+    });
+    host.insertAdjacentHTML("beforeend", h + "</tbody></table></div></div>");
+  });
+}
+
+function renderOverlays(overlays) {
+  if (!overlays || !overlays.length) { document.getElementById("overlay-wrap").hidden = true; return; }
+  const host = document.getElementById("overlays");
+  overlays.forEach(o => {
+    const card = document.createElement("div"); card.className = "card";
+    let maxR = 0;
+    o.cameras.forEach(c => c.residual.forEach(r => { maxR = Math.max(maxR, Math.hypot(r[0], r[1])); }));
+    // Magnify so the largest residual is about 20 px of the image.
+    const gain = maxR > 0 ? Math.max(1, Math.round(20 / maxR)) : 1;
+    let h = "<div class='meta'><span>entry <b><code>" + esc(o.entry) + "</code></b></span><span>view <b>" + o.view +
+      "</b></span><span>residuals × <b>" + gain + "</b></span></div><div class='grid2'>";
+    o.cameras.forEach((c, i) => {
+      const [w, hgt] = c.image_size;
+      let svg = "<svg viewBox='0 0 " + w + " " + hgt + "' aria-hidden='true'>";
+      c.observed.forEach((p, k) => {
+        const r = c.residual[k];
+        svg += "<line x1='" + p[0] + "' y1='" + p[1] + "' x2='" + (p[0] - gain * r[0]) + "' y2='" + (p[1] - gain * r[1]) +
+          "' stroke='#f2a93d' stroke-width='2.2'/>";
+        svg += "<circle cx='" + p[0] + "' cy='" + p[1] + "' r='3.5' fill='none' stroke='#33c6e3' stroke-width='1.8'/>";
+      });
+      svg += "</svg>";
+      h += "<figure><div class='overlay'><img src='" + esc(c.img) + "' width='" + w + "' height='" + hgt +
+        "' alt='camera " + i + " of view " + o.view + " of " + esc(o.entry) + "' loading='lazy'/>" + svg +
+        "</div><figcaption>camera " + i + ": <span style='color:var(--teal)'>○</span> detected corner, " +
+        "<span style='color:var(--amber)'>—</span> residual to the projected corner, × " + gain + "</figcaption></figure>";
+    });
+    h += "</div><p class='desc' style='margin:12px 0 0'>Images: " + esc(o.citation || "") + " Licence <code>" +
+      esc(o.licence) + "</code>.</p>";
+    card.innerHTML = h;
+    host.appendChild(card);
+  });
+}
+
+function renderMc(mc) {
+  if (!mc.length) { document.getElementById("mc-section").hidden = true; return; }
+  const tb = document.querySelector("#mc tbody");
+  mc.forEach(e => {
+    e.groups.forEach((g, i) => {
+      const ok = g.rms_z >= 0.8 && g.rms_z <= 1.25;
+      const w = Math.min(100, 50 * g.rms_z);
+      const bar = "<div class='bar'><i style='width:" + w + "%;background:" + (ok ? "var(--green)" : "var(--amber)") +
+        "'></i><span class='one' style='left:50%'></span></div>";
+      tb.insertAdjacentHTML("beforeend", "<tr>" + (i === 0 ? "<td rowspan='" + e.groups.length + "'><code>" + esc(e.id) +
+        "</code><div class='mut small'>" + e.replicates + " redraws" + (e.failed ? ", " + e.failed + " failed" : "") +
+        "</div></td>" : "") + "<td class='small'>" + esc(g.group) + "</td><td class='num'>" + g.parameters +
+        "</td><td class='num'>" + g.values + "</td><td class='num'>" + fix(g.rms_z, 2) + "</td><td style='width:22%'>" + bar +
+        "</td><td class='num'>" + pct(g.within_2_sigma) + "</td></tr>");
+    });
+  });
+}
+
+function renderSpeed(speed, backends) {
+  if (!speed.length) { document.getElementById("speed-section").hidden = true; return; }
+  document.getElementById("speed-legend").innerHTML = backends.map((b, i) =>
+    "<span><i class='sw' style='background:" + COLORS[i % 2] + "'></i> <code>" + esc(b) + "</code></span>").join("");
+  [0, 1].forEach(i => {
+    document.getElementById("speed-h" + i).textContent = backends[i] ? backends[i] + ", median" : "";
+  });
+  const all = speed.flatMap(e => e.backends.map(b => b.median_s)).filter(v => v > 0);
+  const lo = Math.log10(Math.min(...all)) - 0.15, hi = Math.log10(Math.max(...all)) + 0.05;
+  const width = v => 4 + 96 * (Math.log10(v) - lo) / (hi - lo);
+  const tb = document.querySelector("#speed tbody");
+  speed.forEach(e => {
+    const cells = [0, 1].map(i => {
+      const b = e.backends[i];
+      return "<td class='num'>" + (b ? ms(b.median_s) + "<div class='mut small'>" + ms(b.min_s) + "–" + ms(b.max_s) + "</div>" : "") + "</td>";
+    }).join("");
+    const bars = "<div class='speedbars'>" + e.backends.map((b, i) => "<div class='bar'><i style='width:" + width(b.median_s) +
+      "%;background:" + COLORS[i % 2] + "'></i></div>").join("") + "</div>";
+    tb.insertAdjacentHTML("beforeend", "<tr><td><code>" + esc(e.id) + "</code></td><td class='small'>" + workflow(e.problem) +
+      "</td><td class='num'>" + e.views + "</td><td class='num'>" + e.features + "</td>" + cells + "<td style='width:20%'>" +
+      bars + "</td><td class='num'>" + (e.backend_max_abs_z == null ? "—" : sig(e.backend_max_abs_z, 2) + " σ") + "</td></tr>");
+  });
+}
+
+function render(data) {
+  const m = data.meta;
+  const chips = [
+    ["", m.cpu], ["cores", m.cores], ["", m.os], ["", m.rustc.replace(/^rustc /, "rustc ").replace(/ \(.*/, "")],
+    ["calibration-rs", m.version], ["git", m.git_sha], ["suite", m.suite_version], ["date", m.generated],
+    ["timing", "median of " + m.repeats], ["Monte-Carlo", m.replicates + " redraws"],
+  ];
+  document.getElementById("chips").innerHTML = chips.map(([k, v]) =>
+    '<span class="chip">' + (k ? esc(k) + " " : "") + "<b>" + esc(v) + "</b></span>").join("") +
+    (m.load_average != null ? '<span class="chip' + (m.load_average > m.cores / 2 ? " warn" : "") +
+      '">load avg <b>' + fix(m.load_average, 1) + "</b></span>" : "");
+  renderAccuracy(data.accuracy);
+  renderReal(data.real);
+  renderOverlays(data.overlays);
+  renderMc(data.uncertainty);
+  renderSpeed(data.speed, m.backends);
+  document.getElementById("foot").innerHTML =
+    "<p><b>How this was measured.</b> Every number comes from one command, run from the repository root " +
+    "with a release build:</p><p><code>cargo run --release -p vision-calibration-bench --bin calib-bench -- " +
+    esc(m.command.replace(/^calib-bench /, "")) +
+    "</code></p><p>It reads the suite manifest <code>regression/suite.toml</code> and the frozen, checksummed " +
+    "observations under <code>regression/</code>; the regression gate <code>calib-bench suite check</code> pins the " +
+    "same results to their stored references on every change. Timings are single-process wall-clock on " +
+    esc(m.cpu) + " (" + m.cores + " logical cores, " + esc(m.os) + ", " + esc(m.rustc) + ")" +
+    (m.load_average != null ? ", 1-minute load average " + fix(m.load_average, 1) + " at the start" : "") +
+    "; everything else on this page is deterministic. Snapshot of " + esc(m.generated) + ", calibration-rs " +
+    esc(m.version) + " at <code>" + esc(m.git_sha) + "</code>.</p>";
+}
+
+fetch("./data.json").then(r => {
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}).then(render).catch(e => {
+  document.getElementById("chips").innerHTML =
+    '<div class="card err">Could not load data.json: ' + esc(e.message || e) + "</div>";
+});
+</script>
+</body>
+</html>
