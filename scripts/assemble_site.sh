@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Assemble the GitHub Pages site from built parts:
 #
-#   _site/index.html, img/   the landing page (.github/pages)
+#   _site/index.html, img/,  the landing page and the performance page
+#   performance/             (.github/pages; `calib-bench suite pages-perf`
+#                            regenerates performance/data.json)
 #   _site/book/              the mdBook (`mdbook build book`)
 #   _site/api/               rustdoc (`cargo doc --workspace --all-features --no-deps`)
 #   _site/demo/              the read-only Studio demo (`bun run build:demo`), if built

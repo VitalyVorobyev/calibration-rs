@@ -73,7 +73,8 @@ jobs:
           for f in index.html img/vv-logo.svg book/index.html book/getting_started.html \
                    api/index.html api/vision_calibration/index.html \
                    getting_started.html 404.html .nojekyll \
-                   demo/index.html demo/demo-data/demo.json; do
+                   demo/index.html demo/demo-data/demo.json \
+                   performance/index.html performance/data.json; do
             test -f "_site/$f" || { echo "::error::missing _site/$f"; exit 1; }
           done
           grep -q 'url=book/getting_started.html' _site/getting_started.html \

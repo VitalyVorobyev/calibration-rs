@@ -569,15 +569,14 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   epipolar geometry, Scheimpflug tilt, hand-eye rotation diversity, robust
   losses. Needs: BOOK-WASM. Done when: the first three pages run in the
   published book.
-- [ ] BOOK-RESULTS - A results page generated from the regression suite:
-  the OpenCV comparison and solver timings. Done when: the book has the
-  page and it is regenerated from the suite's results by a command, not
-  edited by hand. A first version is on the branch `docs/performance-page`:
-  a `calib-bench` command writes `.github/pages/performance/` from the
-  public suite (`regression/suite.toml` only). It still needs its numbers
-  regenerated after the two σ fixes (the joint laser stage and the rig
-  hand-eye extrinsics) on an otherwise idle machine, its card on the landing
-  page, and its step in the Pages deploy.
+- [ ] BOOK-RESULTS - The OpenCV comparison on the performance page. The
+  site's Performance page (`.github/pages/performance/`, written by
+  `calib-bench suite pages-perf`, see `docs/performance-page.md`) has the
+  accuracy, Monte-Carlo σ, real-data and timing sections; the OpenCV
+  comparison is still the table in the book's regression-suite chapter,
+  pasted from `suite compare`. Done when: `pages-perf` reads the
+  `results/<id>/opencv.json` files when present and the page shows the
+  comparison, so the book links to it instead of carrying the table.
 
 ## App and projects (alongside)
 
