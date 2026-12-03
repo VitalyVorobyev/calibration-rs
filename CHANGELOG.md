@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-03
+
+The third release candidate. It takes the two breaks left open after rc.2,
+each listed under "Breaking" with its migration: a rig hand-eye seed now
+comes only from a run, and the Python analysis result classes follow one
+naming rule. The project site gains a Performance page.
+
 ### Breaking
 
 - **`RigHandeyeConfig` has no `manual_init`.** A seed belongs to a run, not
