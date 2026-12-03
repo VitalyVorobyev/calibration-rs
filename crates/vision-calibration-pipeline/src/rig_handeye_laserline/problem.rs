@@ -274,7 +274,7 @@ impl ProblemType for RigHandeyeLaserlineProblem {
     }
 
     fn schema_version() -> u32 {
-        4
+        5
     }
 
     fn validate_input(input: &Self::Input) -> Result<(), Error> {

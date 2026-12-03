@@ -536,8 +536,7 @@ impl<'a> DatasetRun<'a> {
     /// calibrated lens, or the intrinsics and the tilt of a nominal one (the
     /// distortion then starts at zero). The mounts and the hand-eye are
     /// re-expressed in the frame of the config's reference camera, whatever
-    /// the seed's rig frame. The seeded lenses replace a rig hand-eye
-    /// config's `manual_init`.
+    /// the seed's rig frame.
     ///
     /// Two seeded values change how the calibration proceeds, as their
     /// seeded steps document: a seeded tilt of a Scheimpflug camera in

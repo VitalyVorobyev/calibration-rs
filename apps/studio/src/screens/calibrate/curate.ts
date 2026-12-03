@@ -100,9 +100,6 @@ export function curateConfig(schema: JsonSchema, value: unknown): UiSchema {
             };
           }
         }
-      } else if (key === "manual_init") {
-        claims.init.push(p);
-        fields[p] = { label: capitalised(pathLabel(p)) };
       } else if (isObject) {
         walk(p, inInit || key.endsWith("_init"), depth + 1);
       } else {

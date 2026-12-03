@@ -68,9 +68,7 @@ pub struct HandeyeInitResult {
 /// independently (the tilted variant for a Scheimpflug camera). The linear
 /// stage fits only the distortion terms each camera's solves estimate. See
 /// `rig_extrinsics::step_intrinsics_init_all_with_seed` for the seed
-/// semantics. `manual` is the seed of this call: it overrides the config's
-/// `manual_init`, which [`step_intrinsics_init_all`] and `run_calibration`
-/// use.
+/// semantics. A seeded tilt is used verbatim and skips the tilt sweep.
 ///
 /// # Errors
 ///
@@ -86,17 +84,16 @@ pub fn step_intrinsics_init_all_with_seed(
     rig_family::init_intrinsics(session, manual, opts)
 }
 
-/// Initialize intrinsics for all cameras, seeded by the config's
-/// `manual_init` where it has one (Zhang's per camera for everything else).
+/// Initialize intrinsics for all cameras by auto-estimation: Zhang's method
+/// per camera, with the multi-start tilt sweep for a Scheimpflug camera.
 ///
-/// Convenience wrapper around [`step_intrinsics_init_all_with_seed`] with the
-/// config's seed (the default, a full auto-init, when it has none).
+/// Convenience wrapper around [`step_intrinsics_init_all_with_seed`] with an
+/// empty seed.
 pub fn step_intrinsics_init_all(
     session: &mut CalibrationSession<RigHandeyeProblem>,
     opts: Option<IntrinsicsInitOptions>,
 ) -> Result<RigIntrinsicsInitResult, Error> {
-    let manual = session.config.manual_init.clone().unwrap_or_default();
-    step_intrinsics_init_all_with_seed(session, manual, opts)
+    step_intrinsics_init_all_with_seed(session, RigIntrinsicsManualInit::default(), opts)
 }
 
 /// Optimize intrinsics for all cameras.
@@ -279,9 +276,7 @@ pub(crate) struct RigHandeyeSeed {
 }
 
 /// The steps of [`run_calibration`], each initialization from `seed` when
-/// one is given: the one step list of the workflow, seeded or not. A seed's
-/// per-camera intrinsics replace the config's `manual_init`, as
-/// [`step_intrinsics_init_all_with_seed`]'s do.
+/// one is given: the one step list of the workflow, seeded or not.
 pub(crate) fn run_seeded(
     session: &mut CalibrationSession<RigHandeyeProblem>,
     seed: Option<RigHandeyeSeed>,
@@ -471,8 +466,7 @@ mod tests {
     fn step_handeye_optimize_reports_the_mean_reprojection_error() {
         let mut session = CalibrationSession::<RigHandeyeProblem>::new();
         session.set_input(make_noisy_test_input(0.3)).unwrap();
-        let manual = session.config.manual_init.clone().unwrap_or_default();
-        step_intrinsics_init_all_with_seed(&mut session, manual, None).unwrap();
+        step_intrinsics_init_all(&mut session, None).unwrap();
         step_intrinsics_optimize_all(&mut session, None).unwrap();
         step_rig_init(&mut session, None).unwrap();
         step_rig_optimize(&mut session, None).unwrap();
@@ -532,56 +526,12 @@ mod tests {
     }
 
     #[test]
-    fn run_calibration_uses_configured_intrinsics_manual_init() {
-        let mut session = CalibrationSession::<RigHandeyeProblem>::new();
-        session.set_input(make_test_input()).unwrap();
-        session
-            .set_config(super::super::problem::RigHandeyeConfig {
-                manual_init: Some(RigIntrinsicsManualInit {
-                    per_cam_intrinsics: Some(vec![
-                        FxFyCxCy {
-                            fx: 800.0,
-                            fy: 780.0,
-                            cx: 640.0,
-                            cy: 360.0,
-                        },
-                        FxFyCxCy {
-                            fx: 810.0,
-                            fy: 790.0,
-                            cx: 640.0,
-                            cy: 360.0,
-                        },
-                    ]),
-                    per_cam_distortion: Some(vec![
-                        DistortionParams::BrownConrady5 {
-                            params: BrownConrady5::default(),
-                        };
-                        2
-                    ]),
-                    per_cam_sensors: None,
-                }),
-                ..Default::default()
-            })
-            .unwrap();
-
-        run_calibration(&mut session).unwrap();
-        let notes = session.log()[0]
-            .notes
-            .as_ref()
-            .expect("intrinsics init logs seed provenance");
-        assert!(
-            notes.contains("manual: per_cam_intrinsics, per_cam_distortion"),
-            "unexpected intrinsics-init notes: {notes}"
-        );
-    }
-
-    #[test]
-    fn step_intrinsics_init_all_uses_the_configured_seed_and_an_explicit_seed_overrides_it() {
-        let seed = |fx: f64| RigIntrinsicsManualInit {
+    fn step_intrinsics_init_all_is_unseeded_and_the_seeded_step_takes_its_seed() {
+        let seed = RigIntrinsicsManualInit {
             per_cam_intrinsics: Some(vec![
                 FxFyCxCy {
-                    fx,
-                    fy: fx,
+                    fx: 805.0,
+                    fy: 805.0,
                     cx: 640.0,
                     cy: 360.0,
                 };
@@ -595,38 +545,33 @@ mod tests {
             ]),
             per_cam_sensors: None,
         };
-        let session_with = |manual_init| {
+        let new_session = || {
             let mut session = CalibrationSession::<RigHandeyeProblem>::new();
             session.set_input(make_test_input()).unwrap();
             session
-                .set_config(super::super::problem::RigHandeyeConfig {
-                    manual_init,
-                    ..Default::default()
-                })
-                .unwrap();
-            session
         };
 
-        // The configured seed reaches the step.
-        let mut session = session_with(Some(seed(805.0)));
+        // The plain step auto-estimates every camera.
+        let mut session = new_session();
         step_intrinsics_init_all(&mut session, None).unwrap();
+        let notes = session.log()[0].notes.clone().expect("provenance");
+        assert!(!notes.contains("manual: per_cam_intrinsics"), "{notes}");
+
+        // The seeded step uses its seed, and the full run continues from it.
+        let mut session = new_session();
+        let init = step_intrinsics_init_all_with_seed(&mut session, seed, None).unwrap();
+        assert_eq!(init.cameras.len(), 2);
         let notes = session.log()[0].notes.clone().expect("seed provenance");
         assert!(
             notes.contains("manual: per_cam_intrinsics, per_cam_distortion"),
             "{notes}"
         );
-
-        // An explicit seed overrides the config's.
-        let mut session = session_with(Some(seed(805.0)));
-        let init = step_intrinsics_init_all_with_seed(
-            &mut session,
-            RigIntrinsicsManualInit::default(),
-            None,
-        )
-        .unwrap();
-        let notes = session.log()[0].notes.clone().expect("provenance");
-        assert!(!notes.contains("manual: per_cam_intrinsics"), "{notes}");
-        assert_eq!(init.cameras.len(), 2);
+        step_intrinsics_optimize_all(&mut session, None).unwrap();
+        step_rig_init(&mut session, None).unwrap();
+        step_rig_optimize(&mut session, None).unwrap();
+        step_handeye_init(&mut session, None).unwrap();
+        step_handeye_optimize(&mut session, None).unwrap();
+        assert!(session.has_output());
     }
 
     #[test]

@@ -17,8 +17,7 @@ use vision_calibration::rig_extrinsics::{
 };
 use vision_calibration::rig_handeye::{
     RigHandeyeProblem, step_handeye_init as rh_handeye_init,
-    step_handeye_optimize as rh_handeye_optimize,
-    step_intrinsics_init_all_with_seed as rh_intrinsics_init,
+    step_handeye_optimize as rh_handeye_optimize, step_intrinsics_init_all as rh_intrinsics_init,
     step_intrinsics_optimize_all as rh_intrinsics_optimize, step_rig_init as rh_rig_init,
     step_rig_optimize as rh_rig_optimize,
 };
@@ -227,10 +226,9 @@ fn solve_once(scene: &Scene) -> Result<Solved> {
         }
         SceneData::RigHandeye { input, config } => {
             let mut s = CalibrationSession::<RigHandeyeProblem>::new();
-            let manual = config.manual_init.clone().unwrap_or_default();
             s.set_config(config.clone())?;
             s.set_input(input.clone())?;
-            ph.init(|| rh_intrinsics_init(&mut s, manual, None))?;
+            ph.init(|| rh_intrinsics_init(&mut s, None))?;
             ph.optimize(|| rh_intrinsics_optimize(&mut s, None))?;
             ph.init(|| rh_rig_init(&mut s, None))?;
             ph.optimize(|| rh_rig_optimize(&mut s, None))?;

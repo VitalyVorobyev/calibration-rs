@@ -1269,8 +1269,7 @@ class RigHandeyeConfig:
     Grouped configuration, sharing sub-objects with the other rig/hand-eye
     configs. ``camera`` / ``camera_overrides`` select the camera model of
     every rig camera and of individual cameras, as in
-    :class:`RigExtrinsicsConfig`. (``manual_init`` is still
-    Rust-only.)
+    :class:`RigExtrinsicsConfig`.
     """
 
     intrinsics_init: IntrinsicsInitConfig = field(default_factory=IntrinsicsInitConfig)

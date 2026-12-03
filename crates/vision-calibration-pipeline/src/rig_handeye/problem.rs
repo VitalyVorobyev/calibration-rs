@@ -22,8 +22,8 @@ use crate::common::{
     ExportDiagnostics, HandeyeSolution, ProblemKind, VersionedExport, read_schema_version,
 };
 use crate::rig_family::{
-    HandeyePoses, HandeyeStages, RigIntrinsicsManualInit, RigStages, RigStagesState,
-    check_camera_models, handeye_solve_opts, rig_ba_fix, rig_target_residuals, validate_rig_input,
+    HandeyePoses, HandeyeStages, RigStages, RigStagesState, check_camera_models,
+    handeye_solve_opts, rig_ba_fix, rig_target_residuals, validate_rig_input,
     validate_rig_input_config,
 };
 use crate::session::{ProblemState, ProblemType};
@@ -65,19 +65,14 @@ pub type RigHandeyeInput = RigDataset<RobotPoseMeta>;
 pub struct RigHandeyeConfig {
     /// The camera model of every rig camera and the parameters its solves
     /// hold fixed. A tilted (Scheimpflug) sensor's per-camera solve runs a
-    /// multi-start tilt sweep; seed its tilt through `manual_init`.
+    /// multi-start tilt sweep; a run seeds its tilt through
+    /// `step_intrinsics_init_all_with_seed` or the seed of a dataset run.
     #[serde(default)]
     pub camera: CameraConfig,
     /// Cameras whose model differs from `camera`, at most one entry per
     /// camera index.
     #[serde(default)]
     pub camera_overrides: Vec<CameraOverride>,
-    /// Optional manual seeds for the per-camera intrinsics stage. They seed
-    /// `step_intrinsics_init_all` and `run_calibration` alike;
-    /// `step_intrinsics_init_all_with_seed` takes an explicit seed that
-    /// overrides this one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub manual_init: Option<RigIntrinsicsManualInit>,
     /// Per-camera linear-initialization stage settings
     /// (`step_intrinsics_init_all`). The linear stage fits only the
     /// distortion terms each camera's solves estimate.
@@ -462,7 +457,7 @@ impl ProblemType for RigHandeyeProblem {
     }
 
     fn schema_version() -> u32 {
-        4
+        5
     }
 
     fn validate_input(input: &Self::Input) -> Result<(), Error> {
@@ -749,7 +744,7 @@ mod tests {
     #[test]
     fn problem_name_and_version() {
         assert_eq!(RigHandeyeProblem::name(), "rig_handeye_v2");
-        assert_eq!(RigHandeyeProblem::schema_version(), 4);
+        assert_eq!(RigHandeyeProblem::schema_version(), 5);
     }
 
     fn make_dummy_output() -> HandeyeEstimate {

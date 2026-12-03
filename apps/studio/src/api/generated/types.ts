@@ -235,152 +235,6 @@ export type RobotPoseConfig =
  */
 export type LaserlineResidualType = "point_to_plane" | "line_dist_normalized";
 /**
- * Serializable distortion model parameters.
- */
-export type DistortionParams =
-  | {
-      type: "none";
-    }
-  | {
-      /**
-       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
-       */
-      iters: number;
-      /**
-       * Radial coefficient k1.
-       */
-      k1: number;
-      /**
-       * Radial coefficient k2.
-       */
-      k2: number;
-      /**
-       * Radial coefficient k3.
-       */
-      k3: number;
-      /**
-       * Tangential coefficient p1.
-       */
-      p1: number;
-      /**
-       * Tangential coefficient p2.
-       */
-      p2: number;
-      type: "brown_conrady5";
-    }
-  | {
-      /**
-       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
-       */
-      iters: number;
-      /**
-       * Numerator radial coefficient k1.
-       */
-      k1: number;
-      /**
-       * Numerator radial coefficient k2.
-       */
-      k2: number;
-      /**
-       * Numerator radial coefficient k3.
-       */
-      k3: number;
-      /**
-       * Denominator radial coefficient k4.
-       */
-      k4: number;
-      /**
-       * Denominator radial coefficient k5.
-       */
-      k5: number;
-      /**
-       * Denominator radial coefficient k6.
-       */
-      k6: number;
-      /**
-       * Tangential coefficient p1.
-       */
-      p1: number;
-      /**
-       * Tangential coefficient p2.
-       */
-      p2: number;
-      type: "rational";
-    }
-  | {
-      /**
-       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
-       */
-      iters: number;
-      /**
-       * Radial coefficient k1.
-       */
-      k1: number;
-      /**
-       * Radial coefficient k2.
-       */
-      k2: number;
-      /**
-       * Radial coefficient k3.
-       */
-      k3: number;
-      /**
-       * Tangential coefficient p1.
-       */
-      p1: number;
-      /**
-       * Tangential coefficient p2.
-       */
-      p2: number;
-      /**
-       * Thin-prism coefficient s1 (x correction, r²).
-       */
-      s1: number;
-      /**
-       * Thin-prism coefficient s2 (x correction, r⁴).
-       */
-      s2: number;
-      /**
-       * Thin-prism coefficient s3 (y correction, r²).
-       */
-      s3: number;
-      /**
-       * Thin-prism coefficient s4 (y correction, r⁴).
-       */
-      s4: number;
-      type: "thin_prism";
-    }
-  | {
-      /**
-       * Division distortion coefficient.
-       */
-      lambda: number;
-      type: "division";
-    }
-  | {
-      /**
-       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
-       */
-      iters: number;
-      /**
-       * Coefficient of `r²`.
-       */
-      k1: number;
-      /**
-       * Coefficient of `r⁴`.
-       */
-      k2: number;
-      /**
-       * Coefficient of `r⁶`.
-       */
-      k3: number;
-      /**
-       * Coefficient of `r⁸`.
-       */
-      k4: number;
-      type: "kannala_brandt4";
-    };
-/**
  * How image paths for a camera are listed.
  */
 export type ImagePattern =
@@ -687,6 +541,152 @@ export type SeedLens =
        * Sensor tilt, radians; zero for a frontal mount.
        */
       sensor: ScheimpflugParams;
+    };
+/**
+ * Serializable distortion model parameters.
+ */
+export type DistortionParams =
+  | {
+      type: "none";
+    }
+  | {
+      /**
+       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
+       */
+      iters: number;
+      /**
+       * Radial coefficient k1.
+       */
+      k1: number;
+      /**
+       * Radial coefficient k2.
+       */
+      k2: number;
+      /**
+       * Radial coefficient k3.
+       */
+      k3: number;
+      /**
+       * Tangential coefficient p1.
+       */
+      p1: number;
+      /**
+       * Tangential coefficient p2.
+       */
+      p2: number;
+      type: "brown_conrady5";
+    }
+  | {
+      /**
+       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
+       */
+      iters: number;
+      /**
+       * Numerator radial coefficient k1.
+       */
+      k1: number;
+      /**
+       * Numerator radial coefficient k2.
+       */
+      k2: number;
+      /**
+       * Numerator radial coefficient k3.
+       */
+      k3: number;
+      /**
+       * Denominator radial coefficient k4.
+       */
+      k4: number;
+      /**
+       * Denominator radial coefficient k5.
+       */
+      k5: number;
+      /**
+       * Denominator radial coefficient k6.
+       */
+      k6: number;
+      /**
+       * Tangential coefficient p1.
+       */
+      p1: number;
+      /**
+       * Tangential coefficient p2.
+       */
+      p2: number;
+      type: "rational";
+    }
+  | {
+      /**
+       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
+       */
+      iters: number;
+      /**
+       * Radial coefficient k1.
+       */
+      k1: number;
+      /**
+       * Radial coefficient k2.
+       */
+      k2: number;
+      /**
+       * Radial coefficient k3.
+       */
+      k3: number;
+      /**
+       * Tangential coefficient p1.
+       */
+      p1: number;
+      /**
+       * Tangential coefficient p2.
+       */
+      p2: number;
+      /**
+       * Thin-prism coefficient s1 (x correction, r²).
+       */
+      s1: number;
+      /**
+       * Thin-prism coefficient s2 (x correction, r⁴).
+       */
+      s2: number;
+      /**
+       * Thin-prism coefficient s3 (y correction, r²).
+       */
+      s3: number;
+      /**
+       * Thin-prism coefficient s4 (y correction, r⁴).
+       */
+      s4: number;
+      type: "thin_prism";
+    }
+  | {
+      /**
+       * Division distortion coefficient.
+       */
+      lambda: number;
+      type: "division";
+    }
+  | {
+      /**
+       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
+       */
+      iters: number;
+      /**
+       * Coefficient of `r²`.
+       */
+      k1: number;
+      /**
+       * Coefficient of `r⁴`.
+       */
+      k2: number;
+      /**
+       * Coefficient of `r⁶`.
+       */
+      k3: number;
+      /**
+       * Coefficient of `r⁸`.
+       */
+      k4: number;
+      type: "kannala_brandt4";
     };
 /**
  * Serializable projection model parameters.
@@ -1918,7 +1918,6 @@ export interface StudioApiTypes {
   RigHandeyeLaserlineConfig?: RigHandeyeLaserlineConfig;
   RigHandeyeLaserlineExport?: RigHandeyeLaserlineExport;
   RigHandeyeLaserlinePerCamStats?: RigHandeyeLaserlinePerCamStats;
-  RigIntrinsicsManualInit?: RigIntrinsicsManualInit;
   RigLaserlineDeviceConfig?: RigLaserlineDeviceConfig;
   RigLaserlineDeviceExport?: RigLaserlineDeviceExport;
   RingCenter?: RingCenter;
@@ -2786,7 +2785,8 @@ export interface RigHandeyeConfig {
   /**
    * The camera model of every rig camera and the parameters its solves
    * hold fixed. A tilted (Scheimpflug) sensor's per-camera solve runs a
-   * multi-start tilt sweep; seed its tilt through `manual_init`.
+   * multi-start tilt sweep; a run seeds its tilt through
+   * `step_intrinsics_init_all_with_seed` or the seed of a dataset run.
    */
   camera?: CameraConfig;
   /**
@@ -2813,13 +2813,6 @@ export interface RigHandeyeConfig {
    * Per-camera refinement stage settings (`step_intrinsics_optimize_all`).
    */
   intrinsics_optimize: IntrinsicsOptimizeConfig;
-  /**
-   * Optional manual seeds for the per-camera intrinsics stage. They seed
-   * `step_intrinsics_init_all` and `run_calibration` alike;
-   * `step_intrinsics_init_all_with_seed` takes an explicit seed that
-   * overrides this one.
-   */
-  manual_init?: RigIntrinsicsManualInit | null;
   /**
    * Rig stage settings (`step_rig_init`, `step_rig_optimize`): the
    * reference camera, and the scope and loss of the rig bundle
@@ -2876,81 +2869,6 @@ export interface HandeyeOptimizeConfig {
    * Robot-pose refinement settings for the final hand-eye BA.
    */
   robot_poses: RobotPoseConfig;
-}
-/**
- * Manual seeds for the **per-camera intrinsics stage** of a rig
- * calibration.
- *
- * All fields are `Option<T>`. When `per_cam_intrinsics` is `Some`, Zhang's
- * auto-fit is skipped for *every* camera; per-camera target poses are then
- * recovered from per-camera homographies using the seeded intrinsics. When
- * `None`, each camera is auto-initialized.
- *
- * When intrinsics are seeded but distortion is not, distortion starts at
- * zero; when intrinsics are auto-initialized, the fitted distortion is used
- * unless distortion is seeded. Each distortion seed is a value in its
- * camera's own distortion model: its kind must equal that camera's
- * configured distortion kind (a typed error otherwise) and it is used as
- * given.
- *
- * `per_cam_sensors` seeds the tilt of each camera with a Scheimpflug
- * sensor (a seeded tilt skips the tilt sweep of the linear stage); a camera
- * with an untilted sensor takes only a zero tilt.
- *
- * Per-camera vectors must have one entry per camera.
- */
-export interface RigIntrinsicsManualInit {
-  /**
-   * Per-camera distortion seeds, each of the kind its camera's model names.
-   */
-  per_cam_distortion?: DistortionParams[] | null;
-  /**
-   * Per-camera intrinsics seeds. `None` runs Zhang's method per camera.
-   */
-  per_cam_intrinsics?: FxFyCxCy[] | null;
-  /**
-   * Per-camera sensor tilt seeds (Scheimpflug cameras; zero for the
-   * others).
-   */
-  per_cam_sensors?: ScheimpflugParams[] | null;
-}
-/**
- * Standard pinhole intrinsics: focal lengths and principal point in pixels.
- *
- * The pixel grid is assumed orthogonal, so `K` carries no skew term.
- */
-export interface FxFyCxCy {
-  /**
-   * Principal point X coordinate in pixels.
-   */
-  cx: number;
-  /**
-   * Principal point Y coordinate in pixels.
-   */
-  cy: number;
-  /**
-   * Focal length in pixels along X.
-   */
-  fx: number;
-  /**
-   * Focal length in pixels along Y.
-   */
-  fy: number;
-}
-/**
- * Scheimpflug tilt parameters (OpenCV-compatible).
- */
-export interface ScheimpflugParams {
-  /**
-   * Tilt around X axis in radians. OpenCV's spelling of the tilt
-   * parameters, `tau_x`, is accepted on input.
-   */
-  tilt_x: number;
-  /**
-   * Tilt around Y axis in radians. OpenCV's spelling of the tilt
-   * parameters, `tau_y`, is accepted on input.
-   */
-  tilt_y: number;
 }
 /**
  * Configuration for rig laserline calibration.
@@ -3816,6 +3734,44 @@ export interface CameraParams {
    * Sensor model parameters.
    */
   sensor: SensorParams;
+}
+/**
+ * Standard pinhole intrinsics: focal lengths and principal point in pixels.
+ *
+ * The pixel grid is assumed orthogonal, so `K` carries no skew term.
+ */
+export interface FxFyCxCy {
+  /**
+   * Principal point X coordinate in pixels.
+   */
+  cx: number;
+  /**
+   * Principal point Y coordinate in pixels.
+   */
+  cy: number;
+  /**
+   * Focal length in pixels along X.
+   */
+  fx: number;
+  /**
+   * Focal length in pixels along Y.
+   */
+  fy: number;
+}
+/**
+ * Scheimpflug tilt parameters (OpenCV-compatible).
+ */
+export interface ScheimpflugParams {
+  /**
+   * Tilt around X axis in radians. OpenCV's spelling of the tilt
+   * parameters, `tau_x`, is accepted on input.
+   */
+  tilt_x: number;
+  /**
+   * Tilt around Y axis in radians. OpenCV's spelling of the tilt
+   * parameters, `tau_y`, is accepted on input.
+   */
+  tilt_y: number;
 }
 /**
  * An image a run left out, with the reason.
