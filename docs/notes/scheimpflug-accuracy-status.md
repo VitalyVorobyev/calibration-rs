@@ -7,6 +7,16 @@ same e-ink display and both captures use the same six camera units. Each
 line points to the note that holds the evidence. *Measured* means a number a
 harness produced; *hypothesis* means not tested.
 
+> **Superseded captures (2026-12-04).** The two captures above used display
+> targets that were not aligned to the display's pixel grid, and the ring-grid
+> one was declared at the wrong metric scale (its true pitch is 0.57 of the
+> declared one, measured against the robot's translations and the plane of
+> sharp focus). Their pixel results stand; their millimetre and micrometre
+> results do not. Their fit baselines are removed. The accepted set is now the
+> captures with pixel-aligned targets (`tilted_coded_*`, `tilted_plain_*`,
+> `rtv3s_rg_small_*`, `rtv3s_rg_large_*`, `rtv3s_pb_a_*`) and the machined
+> plate (`ipgs_*`).
+
 ## What is delivered
 
 | | before | after | where |
