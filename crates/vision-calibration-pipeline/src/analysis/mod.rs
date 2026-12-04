@@ -118,7 +118,8 @@ pub use cross_validation::{
 mod focus;
 pub use focus::{
     DepthOfField, FocusDiagnostic, FocusFit, FocusImageLine, FocusJackknife,
-    FocusJackknifeCovariance, FocusOptions, FocusViewStats, fit_focus,
+    FocusJackknifeCovariance, FocusLens, FocusOptions, FocusTilt, FocusTiltEstimate,
+    FocusViewStats, fit_focus,
 };
 mod next_view;
 pub use next_view::{

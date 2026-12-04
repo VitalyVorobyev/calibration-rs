@@ -85,6 +85,54 @@ class FitFocusTest(unittest.TestCase):
         ]:
             self.assertEqual(outcome.to_payload(), expected)
 
+    def test_sensor_tilt_from_the_plane(self) -> None:
+        lens = vc.FocusLens(pixel_pitch_m=5e-6, pupil_magnification=1.5, pupil_magnification_sigma=0.1)
+        focus = vc.fit_focus(
+            _with_blur(self.dataset),
+            self.result.camera,
+            self.result.cam_se3_target,
+            view_jackknife=True,
+            lens=lens,
+        )
+        assert isinstance(focus, vc.FittedFocus)
+        tilt = focus.sensor_tilt
+        assert isinstance(tilt, vc.FocusTiltEstimate)
+        # Untilted and without distortion: the pixel scale along the hinge
+        # (perpendicular to the plane's slope) is |(fx·h_x, fy·h_y)|.
+        k = self.result.camera.intrinsics
+        px, py, _ = PLANE
+        h = (py / math.hypot(px, py), -px / math.hypot(px, py))
+        c = lens.pixel_pitch_m * math.hypot(k.fx * h[0], k.fy * h[1]) / lens.pupil_magnification
+        a, b = c * px, c * py
+        self.assertAlmostEqual(tilt.tilt_x, math.atan(b), delta=1e-6)
+        self.assertAlmostEqual(tilt.tilt_y, math.asin(-a / math.sqrt(1 + a * a + b * b)), delta=1e-6)
+        self.assertGreater(tilt.covariance[0][0], 0.0)
+        jackknife = focus.view_jackknife
+        assert isinstance(jackknife, vc.FocusJackknifeCovariance)
+        assert isinstance(jackknife.sensor_tilt, vc.FocusTiltEstimate)
+        self.assertEqual(jackknife.sensor_tilt.tilt_x, tilt.tilt_x)
+        # The payload round-trips and a mapping is accepted for the lens.
+        same = vc.fit_focus(
+            _with_blur(self.dataset),
+            self.result.camera,
+            self.result.cam_se3_target,
+            view_jackknife=True,
+            lens=lens.to_payload(),
+        )
+        self.assertEqual(same.to_payload(), focus.to_payload())
+        self.assertEqual(vc.NotCrossedFocusTilt().to_payload(), {"status": "not_crossed"})
+        without = vc.fit_focus(_with_blur(self.dataset), self.result.camera, self.result.cam_se3_target)
+        assert isinstance(without, vc.FocusFit)
+        self.assertIsNone(without.sensor_tilt)
+        self.assertNotIn("sensor_tilt", without.to_payload())
+        with self.assertRaises(ValueError):
+            vc.fit_focus(
+                _with_blur(self.dataset),
+                self.result.camera,
+                self.result.cam_se3_target,
+                lens=vc.FocusLens(pixel_pitch_m=-1.0, pupil_magnification=1.0),
+            )
+
     def test_reports_why_there_is_no_fit(self) -> None:
         focus = vc.fit_focus(self.dataset, self.result.camera, self.result.cam_se3_target)
         self.assertIsInstance(focus, vc.NoBlurFocus)

@@ -635,6 +635,10 @@ fn compare_camera_models(
 ///     none.
 /// view_jackknife:
 ///     Whether to add the delete-one-view jackknife covariance.
+/// lens:
+///     Serde payload of `FocusLens` (the pixel pitch and the pupil
+///     magnification with its σ) for the sensor tilt the plane implies;
+///     `None` for none.
 ///
 /// Returns
 /// -------
@@ -647,10 +651,11 @@ fn compare_camera_models(
 ///     If the pose count differs from the view count, the camera or a pose
 ///     is not finite, the projection is not a pinhole, the sensor faces
 ///     away, some blur points state a variance of their width and others
-///     do not, or the blur limit is not finite and positive.
+///     do not, the blur limit is not finite and positive, or the lens data
+///     are not finite and positive (a non-negative σ).
 /// TypeError
 ///     If a payload has the wrong shape.
-#[pyfunction(signature = (input, camera, cam_se3_target, blur_limit_px=None, view_jackknife=false))]
+#[pyfunction(signature = (input, camera, cam_se3_target, blur_limit_px=None, view_jackknife=false, lens=None))]
 fn fit_focus(
     py: Python<'_>,
     input: &Bound<'_, PyAny>,
@@ -658,8 +663,9 @@ fn fit_focus(
     cam_se3_target: &Bound<'_, PyAny>,
     blur_limit_px: Option<f64>,
     view_jackknife: bool,
+    lens: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    use vision_calibration::analysis::FocusOptions;
+    use vision_calibration::analysis::{FocusLens, FocusOptions};
     use vision_calibration::core::{CameraParams, Iso3};
     use vision_calibration::planar_intrinsics::PlanarIntrinsicsInput;
 
@@ -673,7 +679,9 @@ fn fit_focus(
     let input: PlanarIntrinsicsInput = session::parse_checked(input, "input")?;
     let camera: CameraParams = session::parse_checked(camera, "camera")?;
     let poses: Vec<Iso3> = session::parse_checked(cam_se3_target, "cam_se3_target")?;
-    let opts = FocusOptions::new(blur_limit_px, view_jackknife);
+    let lens: Option<FocusLens> = session::parse_optional_checked(lens, "lens")?;
+    let mut opts = FocusOptions::new(blur_limit_px, view_jackknife);
+    opts.lens = lens;
     let diagnostic = py
         .detach(|| vision_calibration::analysis::fit_focus(&input, &camera, &poses, &opts))
         .map_err(|err| value_err(format!("invalid input: {err}")))?;

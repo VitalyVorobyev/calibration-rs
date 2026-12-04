@@ -1781,8 +1781,8 @@ class FeatureResidualHistogram(TypedDict):
     """Mean error (pixels). `0.0` when `count == 0`."""
 
 
-class FocusDiagnostic_Fitted(TypedDict):
-    """The model was fitted and determines the plane of sharp focus."""
+class _FocusDiagnostic_FittedRequired(TypedDict):
+    """The keys of `FocusDiagnostic_Fitted` that every payload has."""
 
     blur_scale_px_m: float
     """The blur per unit defocus `κ`, px·m (> 0)."""
@@ -1868,26 +1868,23 @@ class FocusDiagnostic_Fitted(TypedDict):
     """One entry per input view, in input order."""
 
 
+class FocusDiagnostic_Fitted(_FocusDiagnostic_FittedRequired, total=False):
+    """The model was fitted and determines the plane of sharp focus."""
+
+    sensor_tilt: FocusTilt | None
+    """The sensor tilt the plane of sharp focus implies, when
+    `FocusOptions::lens` gives the data it needs; `None` otherwise.
+    """
+
+
 class FocusDiagnostic_NoBlur(TypedDict):
     """No point of the dataset carries a blur."""
 
     status: Literal["no_blur"]
 
 
-class FocusDiagnostic_NotCrossed(TypedDict):
-    """The model was fitted, but no view has points on both sides of the
-    plane of sharp focus.
-
-    The plane's direction across the sensor normal is determined as in
-    a crossed fit, with its covariance: the component `π − (π·n)·n` and
-    the image line's angle `θ`, the direction in which the focus
-    recedes. Its position along the normal (`π·n`, so the in-focus
-    distance, the image line's offset `ρ` and the depth of field) is
-    held only by the per-image offsets summing to zero: a blur level
-    common to every image, which a detector can have, moves it, and the
-    covariance does not include that. Views that cross the plane (a
-    target tilted through it) determine the position.
-    """
+class _FocusDiagnostic_NotCrossedRequired(TypedDict):
+    """The keys of `FocusDiagnostic_NotCrossed` that every payload has."""
 
     blur_scale_px_m: float
     """The blur per unit defocus `κ`, px·m (> 0)."""
@@ -1973,6 +1970,27 @@ class FocusDiagnostic_NotCrossed(TypedDict):
     """One entry per input view, in input order."""
 
 
+class FocusDiagnostic_NotCrossed(_FocusDiagnostic_NotCrossedRequired, total=False):
+    """The model was fitted, but no view has points on both sides of the
+    plane of sharp focus.
+
+    The plane's direction across the sensor normal is determined as in
+    a crossed fit, with its covariance: the component `π − (π·n)·n` and
+    the image line's angle `θ`, the direction in which the focus
+    recedes. Its position along the normal (`π·n`, so the in-focus
+    distance, the image line's offset `ρ` and the depth of field) is
+    held only by the per-image offsets summing to zero: a blur level
+    common to every image, which a detector can have, moves it, and the
+    covariance does not include that. Views that cross the plane (a
+    target tilted through it) determine the position.
+    """
+
+    sensor_tilt: FocusTilt | None
+    """The sensor tilt the plane of sharp focus implies, when
+    `FocusOptions::lens` gives the data it needs; `None` otherwise.
+    """
+
+
 class FocusDiagnostic_TooFewPoints(TypedDict):
     """Too few blur points for the parameters: the five of the model plus
     one offset per view with at least three blur points but one (the
@@ -2010,13 +2028,8 @@ none.
 """
 
 
-class FocusFit(TypedDict):
-    """The focus model fitted to a calibrated dataset's blur.
-
-    Planes are written `p·X = 1` with `p` in 1/m and `X` in the camera
-    frame, metres; the in-focus distance along a ray `r` is `1 / (π·r)` in
-    units of `r`'s length.
-    """
+class _FocusFitRequired(TypedDict):
+    """The keys of `FocusFit` that every payload has."""
 
     blur_scale_px_m: float
     """The blur per unit defocus `κ`, px·m (> 0)."""
@@ -2101,6 +2114,20 @@ class FocusFit(TypedDict):
     """One entry per input view, in input order."""
 
 
+class FocusFit(_FocusFitRequired, total=False):
+    """The focus model fitted to a calibrated dataset's blur.
+
+    Planes are written `p·X = 1` with `p` in 1/m and `X` in the camera
+    frame, metres; the in-focus distance along a ray `r` is `1 / (π·r)` in
+    units of `r`'s length.
+    """
+
+    sensor_tilt: FocusTilt | None
+    """The sensor tilt the plane of sharp focus implies, when
+    `FocusOptions::lens` gives the data it needs; `None` otherwise.
+    """
+
+
 class FocusImageLine(TypedDict):
     """The image line where the plane of sharp focus is at infinity.
 
@@ -2122,8 +2149,8 @@ class FocusImageLine(TypedDict):
     """`ρ`, pixels."""
 
 
-class FocusJackknife_Estimated(TypedDict):
-    """The jackknife covariance."""
+class _FocusJackknife_EstimatedRequired(TypedDict):
+    """The keys of `FocusJackknife_Estimated` that every payload has."""
 
     covariance: tuple[tuple[float, float, float, float, float] | list[float], tuple[float, float, float, float, float] | list[float], tuple[float, float, float, float, float] | list[float], tuple[float, float, float, float, float] | list[float], tuple[float, float, float, float, float] | list[float]] | list[tuple[float, float, float, float, float] | list[float]]
     """Covariance of `(π_x, π_y, π_z, κ, σ0²)`, in their units."""
@@ -2141,6 +2168,16 @@ class FocusJackknife_Estimated(TypedDict):
     status: Literal["estimated"]
     views: int
     """Views left out in turn."""
+
+
+class FocusJackknife_Estimated(_FocusJackknife_EstimatedRequired, total=False):
+    """The jackknife covariance."""
+
+    sensor_tilt: FocusTiltEstimate | None
+    """The fit's sensor tilt with its covariance from the jackknife's,
+    propagated as the stated one is; `None` when the fit has no
+    estimated tilt.
+    """
 
 
 class FocusJackknife_TooFewViews(TypedDict):
@@ -2181,10 +2218,8 @@ leaves out.
 """
 
 
-class FocusJackknifeCovariance(TypedDict):
-    """The view jackknife's covariance of the focus model and of what is
-    derived from it.
-    """
+class _FocusJackknifeCovarianceRequired(TypedDict):
+    """The keys of `FocusJackknifeCovariance` that every payload has."""
 
     covariance: tuple[tuple[float, float, float, float, float] | list[float], tuple[float, float, float, float, float] | list[float], tuple[float, float, float, float, float] | list[float], tuple[float, float, float, float, float] | list[float], tuple[float, float, float, float, float] | list[float]] | list[tuple[float, float, float, float, float] | list[float]]
     """Covariance of `(π_x, π_y, π_z, κ, σ0²)`, in their units."""
@@ -2203,6 +2238,40 @@ class FocusJackknifeCovariance(TypedDict):
     """Views left out in turn."""
 
 
+class FocusJackknifeCovariance(_FocusJackknifeCovarianceRequired, total=False):
+    """The view jackknife's covariance of the focus model and of what is
+    derived from it.
+    """
+
+    sensor_tilt: FocusTiltEstimate | None
+    """The fit's sensor tilt with its covariance from the jackknife's,
+    propagated as the stated one is; `None` when the fit has no
+    estimated tilt.
+    """
+
+
+class FocusLens(TypedDict):
+    """The sensor and lens data that turn the plane of sharp focus into a
+    sensor tilt (see `FocusFit::sensor_tilt`).
+    """
+
+    pixel_pitch_m: float
+    """The sensor's pixel pitch, metres (finite, positive): the datasheet
+    value, 6.9e-6 for a 6.9 µm pixel. Square pixels are assumed.
+    """
+
+    pupil_magnification: float
+    """The lens's pupil magnification `m_p`, the exit pupil's diameter over
+    the entrance pupil's (finite, positive; 1 for a thin lens). The
+    tilt's size is inversely proportional to it.
+    """
+
+    pupil_magnification_sigma: float
+    """The standard deviation of `m_p` (finite, non-negative), carried into
+    the tilt's covariance.
+    """
+
+
 class FocusOptions(TypedDict, total=False):
     """Options of `fit_focus`."""
 
@@ -2214,6 +2283,12 @@ class FocusOptions(TypedDict, total=False):
     field.
     """
 
+    lens: FocusLens | None
+    """The sensor and lens data that turn the plane of sharp focus into the
+    sensor tilt it implies (`FocusFit::sensor_tilt`); `None` (the
+    default) computes no tilt. Neither datum can be read from the images.
+    """
+
     view_jackknife: bool
     """Whether to estimate the covariance a second way, by leaving out one
     view at a time and refitting (`FocusFit::view_jackknife`). Default
@@ -2221,6 +2296,64 @@ class FocusOptions(TypedDict, total=False):
     the right one when the detector's blur errors are independent within
     an image. Real detectors' are not (see `FocusFit::covariance`).
     """
+
+
+class FocusTilt_Estimated(TypedDict):
+    """The tilt, with its covariance."""
+
+    covariance: tuple[tuple[float, float] | list[float], tuple[float, float] | list[float]] | list[tuple[float, float] | list[float]]
+    """Covariance of `(tilt_x, tilt_y)`, rad²: the plane's (stated or view
+    jackknife, as the field carrying it says) and the pupil
+    magnification's, propagated to first order. Conditional on the
+    calibration, the pixel pitch and the target's metric scale.
+    """
+
+    status: Literal["estimated"]
+    tilt_x: float
+    """The tilt about the sensor's `x` axis, radians."""
+
+    tilt_y: float
+    """The tilt about the sensor's `y` axis, radians."""
+
+
+class FocusTilt_NotCrossed(TypedDict):
+    """No view crosses the plane of sharp focus
+    (`FocusDiagnostic::NotCrossed`):
+    the plane's position along the sensor normal rests on the views'
+    common blur level, and the tilt's size moves with it.
+    """
+
+    status: Literal["not_crossed"]
+
+
+FocusTilt: TypeAlias = FocusTilt_Estimated | FocusTilt_NotCrossed
+"""The sensor tilt the plane of sharp focus implies, or why there is none."""
+
+
+class FocusTiltEstimate(TypedDict):
+    """A sensor tilt implied by the plane of sharp focus.
+
+    `tilt_x`, `tilt_y` are the Scheimpflug sensor's angles as the camera
+    model takes them (whatever the calibrated camera's sensor), with sensor
+    normal `n ∝ (−c·π_x, −c·π_y, 1)`, `c = v0/m_p`: `v0` the pixel pitch
+    times the camera's pixel scale along the tilt's hinge at the axis, `m_p`
+    the pupil magnification. It is the tilt to the lens's axis as the focus
+    sees it; comparing it with a calibrated tilt checks that the calibrated
+    frame's axis is the lens's.
+    """
+
+    covariance: tuple[tuple[float, float] | list[float], tuple[float, float] | list[float]] | list[tuple[float, float] | list[float]]
+    """Covariance of `(tilt_x, tilt_y)`, rad²: the plane's (stated or view
+    jackknife, as the field carrying it says) and the pupil
+    magnification's, propagated to first order. Conditional on the
+    calibration, the pixel pitch and the target's metric scale.
+    """
+
+    tilt_x: float
+    """The tilt about the sensor's `x` axis, radians."""
+
+    tilt_y: float
+    """The tilt about the sensor's `y` axis, radians."""
 
 
 class FocusViewStats(TypedDict):
@@ -7544,7 +7677,12 @@ __all__ = [
     "FocusJackknife_Estimated",
     "FocusJackknife_TooFewViews",
     "FocusJackknife_Undetermined",
+    "FocusLens",
     "FocusOptions",
+    "FocusTilt",
+    "FocusTiltEstimate",
+    "FocusTilt_Estimated",
+    "FocusTilt_NotCrossed",
     "FocusViewStats",
     "FoldScore",
     "FrameKind",

@@ -1,4 +1,33 @@
 {
+  "$defs": {
+    "FocusLens": {
+      "additionalProperties": false,
+      "description": "The sensor and lens data that turn the plane of sharp focus into a\nsensor tilt (see [`FocusFit::sensor_tilt`](super::FocusFit::sensor_tilt)).",
+      "properties": {
+        "pixel_pitch_m": {
+          "description": "The sensor's pixel pitch, metres (finite, positive): the datasheet\nvalue, 6.9e-6 for a 6.9 µm pixel. Square pixels are assumed.",
+          "format": "double",
+          "type": "number"
+        },
+        "pupil_magnification": {
+          "description": "The lens's pupil magnification `m_p`, the exit pupil's diameter over\nthe entrance pupil's (finite, positive; 1 for a thin lens). The\ntilt's size is inversely proportional to it.",
+          "format": "double",
+          "type": "number"
+        },
+        "pupil_magnification_sigma": {
+          "description": "The standard deviation of `m_p` (finite, non-negative), carried into\nthe tilt's covariance.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "pixel_pitch_m",
+        "pupil_magnification",
+        "pupil_magnification_sigma"
+      ],
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Options of [`fit_focus`].",
@@ -11,6 +40,17 @@
         "number",
         "null"
       ]
+    },
+    "lens": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FocusLens"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The sensor and lens data that turn the plane of sharp focus into the\nsensor tilt it implies ([`FocusFit::sensor_tilt`]); `None` (the\ndefault) computes no tilt. Neither datum can be read from the images."
     },
     "view_jackknife": {
       "default": false,

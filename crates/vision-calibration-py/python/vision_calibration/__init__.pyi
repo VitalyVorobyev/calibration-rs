@@ -173,6 +173,10 @@ from .focus import (
     FocusImageLine as FocusImageLine,
     FocusJackknife as FocusJackknife,
     FocusJackknifeCovariance as FocusJackknifeCovariance,
+    FocusLens as FocusLens,
+    FocusTilt as FocusTilt,
+    FocusTiltEstimate as FocusTiltEstimate,
+    NotCrossedFocusTilt as NotCrossedFocusTilt,
     TooFewViewsJackknife as TooFewViewsJackknife,
     UndeterminedJackknife as UndeterminedJackknife,
     NoBlurFocus as NoBlurFocus,
@@ -391,6 +395,7 @@ def fit_focus(
     cam_se3_target: Sequence[Pose | Mapping[str, Any]],
     blur_limit_px: float | None = None,
     view_jackknife: bool = False,
+    lens: FocusLens | Mapping[str, Any] | None = None,
 ) -> FocusDiagnostic: ...
 
 

@@ -89,14 +89,18 @@
 //! several times short; [`FocusOptions::view_jackknife`] measures the
 //! scatter over the views instead.
 //!
-//! # What it does not give
+//! # The sensor tilt
 //!
-//! The lens tilt that the plane of sharp focus implies needs two metric
-//! data this fit does not have: the projection centre's distance to the
-//! sensor (the focal length in pixels times the pixel pitch) and the lens's
-//! pupil magnification. The plane, its line in the image and the depth of
-//! field need neither. The calibration's own uncertainty (camera and poses)
-//! is not propagated: the covariance is conditional on them.
+//! The plane of sharp focus is the image of the sensor plane, so it fixes
+//! the sensor's tilt to the lens: its direction with no further datum, its
+//! size with two the images do not give, the pixel pitch and the lens's
+//! pupil magnification ([`FocusOptions::lens`]). With them the fit reports
+//! the tilt in the camera model's Scheimpflug angles
+//! ([`FocusFit::sensor_tilt`]), an estimate independent of the lens
+//! distortion through which a calibration determines its tilt. The plane,
+//! its line in the image and the depth of field need neither datum. The
+//! calibration's own uncertainty (camera and poses) is not propagated: the
+//! covariance is conditional on them.
 
 use nalgebra::{DMatrix, DVector, Matrix3, SMatrix, Vector3};
 use serde::{Deserialize, Serialize};
@@ -106,6 +110,9 @@ use vision_calibration_core::{
 };
 
 use crate::Error;
+
+mod tilt;
+pub use tilt::{FocusLens, FocusTilt, FocusTiltEstimate};
 
 /// The fewest blur points a view needs to enter the fit: its offset takes
 /// one, so a view with fewer carries next to nothing.
@@ -150,6 +157,11 @@ pub struct FocusOptions {
     /// the right one when the detector's blur errors are independent within
     /// an image. Real detectors' are not (see [`FocusFit::covariance`]).
     pub view_jackknife: bool,
+    /// The sensor and lens data that turn the plane of sharp focus into the
+    /// sensor tilt it implies ([`FocusFit::sensor_tilt`]); `None` (the
+    /// default) computes no tilt. Neither datum can be read from the images.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lens: Option<FocusLens>,
 }
 
 impl FocusOptions {
@@ -159,7 +171,15 @@ impl FocusOptions {
         Self {
             blur_limit_px,
             view_jackknife,
+            lens: None,
         }
+    }
+
+    /// These options, with the sensor tilt the plane of sharp focus implies
+    /// for `lens`.
+    pub fn with_lens(mut self, lens: FocusLens) -> Self {
+        self.lens = Some(lens);
+        self
     }
 }
 
@@ -271,6 +291,10 @@ pub struct FocusFit {
     /// The delete-one-view jackknife of the covariance, when
     /// [`FocusOptions::view_jackknife`] asks for it; `None` otherwise.
     pub view_jackknife: Option<FocusJackknife>,
+    /// The sensor tilt the plane of sharp focus implies, when
+    /// [`FocusOptions::lens`] gives the data it needs; `None` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensor_tilt: Option<FocusTilt>,
 }
 
 /// The delete-one-view jackknife of the focus fit, or why there is none.
@@ -323,6 +347,11 @@ pub struct FocusJackknifeCovariance {
     /// The fit's depth of field with its covariances from the jackknife's,
     /// propagated as the stated ones are.
     pub depth_of_field: Option<DepthOfField>,
+    /// The fit's sensor tilt with its covariance from the jackknife's,
+    /// propagated as the stated one is; `None` when the fit has no
+    /// estimated tilt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensor_tilt: Option<FocusTiltEstimate>,
 }
 
 /// The image line where the plane of sharp focus is at infinity.
@@ -463,6 +492,9 @@ pub fn fit_focus(
             "the blur limit must be finite and positive, got {limit}"
         )));
     }
+    if let Some(lens) = &opts.lens {
+        lens.validate()?;
+    }
     if camera.projection.kind() != ProjectionKind::Pinhole {
         return Err(Error::invalid_input(
             "the focus model needs a pinhole projection (the defocus law is the perspective one)",
@@ -577,7 +609,7 @@ pub fn fit_focus(
     let jackknife = opts
         .view_jackknife
         .then(|| view_jackknife(&geometry, &obs, &weights, &solution, &column, opts));
-    let fit = solution.into_fit(
+    let mut fit = solution.into_fit(
         &geometry,
         &obs,
         &view_points,
@@ -589,11 +621,40 @@ pub fn fit_focus(
             view_jackknife: jackknife,
         },
     );
-    Ok(if fit.views.iter().any(|v| v.crosses_focus) {
+    let crossed = fit.views.iter().any(|v| v.crosses_focus);
+    if let Some(lens) = &opts.lens {
+        add_sensor_tilt(&mut fit, &geometry.pixel_map, lens, crossed);
+    }
+    Ok(if crossed {
         FocusDiagnostic::Fitted(fit)
     } else {
         FocusDiagnostic::NotCrossed(fit)
     })
+}
+
+/// Fill the fit's sensor tilt, and the view jackknife's, for `lens`. Without
+/// a crossing view the tilt is [`FocusTilt::NotCrossed`].
+fn add_sensor_tilt(fit: &mut FocusFit, pixel_map: &Matrix3<Real>, lens: &FocusLens, crossed: bool) {
+    if !crossed {
+        fit.sensor_tilt = Some(FocusTilt::NotCrossed);
+        return;
+    }
+    let pi = Vector3::from(fit.plane_inv_m);
+    let cov_pi = |cov: &[[Real; 5]; 5]| Matrix3::from_fn(|i, j| cov[i][j]);
+    fit.sensor_tilt = Some(FocusTilt::Estimated(tilt::sensor_tilt(
+        pixel_map,
+        &pi,
+        &cov_pi(&fit.covariance),
+        lens,
+    )));
+    if let Some(FocusJackknife::Estimated(jk)) = &mut fit.view_jackknife {
+        jk.sensor_tilt = Some(tilt::sensor_tilt(
+            pixel_map,
+            &pi,
+            &cov_pi(&jk.covariance),
+            lens,
+        ));
+    }
 }
 
 /// The seed and Levenberg–Marquardt fit of the model; `start` replaces the
@@ -1078,6 +1139,7 @@ impl Solution {
             residual_rms_px: (total_ss / obs.len() as Real).sqrt(),
             views,
             view_jackknife: inputs.view_jackknife,
+            sensor_tilt: None,
         }
     }
 }
@@ -1172,6 +1234,7 @@ fn view_jackknife(
         depth_of_field: opts
             .blur_limit_px
             .and_then(|limit| depth_of_field(limit, &pi, th[0], th[4], &geometry.normal(), &cov5)),
+        sensor_tilt: None,
     })
 }
 
