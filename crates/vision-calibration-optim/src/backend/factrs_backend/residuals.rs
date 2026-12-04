@@ -56,14 +56,19 @@ impl<const D: usize, T: Numeric> IrBlocks<T> for VectorVar<D, T> {
 }
 
 /// Splits a fused camera variable into its intrinsics, projection,
-/// distortion and sensor blocks (each present only when non-empty).
+/// distortion and sensor blocks (each present only when non-empty), then
+/// the camera's blur shift when the variable carries one past the model's
+/// parameters.
 fn push_camera<const N: usize, T: Numeric>(
     model: CameraModelSpec,
     camera: &VectorVar<N, T>,
     out: &mut Vec<DVector<T>>,
 ) {
-    let (camera, _) = CameraBlocks::from_flat(model, camera.0.as_slice());
+    let (camera, shift) = CameraBlocks::from_flat(model, camera.0.as_slice());
     out.extend(camera.blocks().map(DVector::from_column_slice));
+    if !shift.is_empty() {
+        out.push(DVector::from_column_slice(shift));
+    }
 }
 
 /// Defines a residual over a fused camera variable followed by chain
@@ -326,6 +331,8 @@ macro_rules! dispatch_camera_dim {
             13 => $mk!(13),
             14 => $mk!(14),
             15 => $mk!(15),
+            16 => $mk!(16),
+            17 => $mk!(17),
             n => unreachable!("compile rejects a fused camera of {n} parameters"),
         }
     };
@@ -499,5 +506,11 @@ pub(super) fn build_factor(kernel: Kernel, keys: &[Key], loss: RobustLoss) -> Fa
             }
         }};
     }
-    dispatch_camera_dim!(camera_dim(model), mk)
+    // A blur-shifted reprojection carries the camera's 2-D shift in the
+    // fused camera variable (compile fuses it there).
+    let shift_dim = match kernel.factor() {
+        FactorKind::ReprojPoint { blur: Some(_), .. } => 2,
+        _ => 0,
+    };
+    dispatch_camera_dim!(camera_dim(model) + shift_dim, mk)
 }

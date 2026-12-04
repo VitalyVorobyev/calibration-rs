@@ -21,21 +21,23 @@ use crate::Error;
 use crate::backend::{BackendSolveOptions, SolveReport};
 use crate::factors::reprojection_model::se3_exp;
 use crate::ir::{FixedMask, HandeyeMode, ManifoldKind, ProblemIR, RobustLoss};
+use crate::params::blur_shift::solved_rig_blur_shifts;
 use crate::params::cover::{add_cover_block, solved_cover};
 use crate::params::pose_se3::iso3_to_se3_dvec;
 use crate::problems::handeye_chain::{
     self, ChainInit, RobotSolve, SolvedChain, ViewChain, se3_array,
 };
 use crate::problems::rig_extrinsics::{
-    ReprojectionSums, camera_models, check_cover_estimable, resolve_camera_fix, solved_pose,
+    ReprojectionSums, camera_models, check_cover_estimable, resolve_camera_fix,
+    rig_blur_shift_blocks, solved_pose,
 };
 use crate::problems::robot_poses::{RobotPoseSigma, RobotRefinement, Weighting};
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vision_calibration_core::{
-    CameraFix, CameraModelSpec, CameraParams, FixedParams, Handeye, Iso3, Real, RigDataset,
-    RigView, TargetCover, Uncertainty,
+    BlurShift, CameraFix, CameraModelSpec, CameraParams, FixedParams, Handeye, Iso3, Pt2, Real,
+    RigDataset, RigView, TargetCover, Uncertainty,
 };
 
 /// Per-view robot metadata required by hand-eye calibration.
@@ -225,6 +227,11 @@ pub struct HandeyeParams {
     /// thickness is estimated when the solve options say so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// Each camera's blur shift, one per camera, if feature centres are
+    /// modelled as moving with their blur: estimated when the solve options
+    /// say so, held otherwise. Every feature then needs a blur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<Vec<BlurShift>>,
 }
 impl HandeyeParams {
     /// A [`HandeyeParams`] with the given fields.
@@ -238,7 +245,15 @@ impl HandeyeParams {
             cam_se3_rig,
             handeye,
             target_cover: None,
+            blur_shift: None,
         }
+    }
+
+    /// These parameters with each camera's feature centres shifted by its
+    /// `shift` per pixel of blur, one per camera (`None`: no shift).
+    pub fn with_blur_shift(mut self, shift: Option<Vec<BlurShift>>) -> Self {
+        self.blur_shift = shift;
+        self
     }
 
     /// These parameters with the target seen through `cover` (`None`: an
@@ -293,6 +308,12 @@ pub struct HandeyeSolveOptions {
     /// see.
     #[serde(default)]
     pub estimate_cover_thickness: bool,
+    /// Estimate each camera's blur shift of the initial parameters
+    /// (otherwise they are held). Requires blur shifts, a blur on every
+    /// feature and, per camera, blur widths that vary by at least
+    /// [`vision_calibration_core::MIN_BLUR_SPREAD`] of their mean.
+    #[serde(default)]
+    pub estimate_blur_shift: bool,
 }
 
 impl Default for HandeyeSolveOptions {
@@ -308,6 +329,7 @@ impl Default for HandeyeSolveOptions {
             estimate_robot_sigma: false,
             discount_view_scatter: false,
             estimate_cover_thickness: false,
+            estimate_blur_shift: false,
         }
     }
 }
@@ -463,12 +485,20 @@ pub fn optimize_handeye(
         .as_ref()
         .map(|cover| solved_cover(&solution.params, cover))
         .transpose()?;
+    let blur_shift = match initial.blur_shift {
+        Some(_) => Some(solved_rig_blur_shifts(
+            &solution.params,
+            dataset.data.num_cameras,
+        )?),
+        None => None,
+    };
 
     let params = HandeyeParams {
         cameras,
         cam_se3_rig: handeye_chain::inverse_poses(&rig_se3_cam),
         handeye: HandeyeSolution::new(dataset.mode, handeye, target),
         target_cover,
+        blur_shift,
     };
     let (mean_reproj_error, per_cam_reproj_errors) = compute_handeye_reproj_error(
         &dataset,
@@ -516,7 +546,13 @@ fn compute_handeye_reproj_error(
                 }
                 HandeyeMode::EyeToHand => cam_se3_rig[cam_idx] * handeye * robot_pose * view_target,
             };
-            for (pt3, pt2) in obs.points_3d.iter().zip(obs.points_2d.iter()) {
+            let shift = params.blur_shift.as_ref().map(|s| s[cam_idx]);
+            for (pt_idx, (pt3, pt2)) in obs.points_3d.iter().zip(obs.points_2d.iter()).enumerate() {
+                // The prediction is the projection plus the blur shift.
+                let shift_px = match (shift, obs.blur(pt_idx)) {
+                    (Some(shift), Some(blur)) => shift.shift_px(blur.sigma_px()),
+                    _ => [0.0, 0.0],
+                };
                 // A covered point is seen where its ray leaves the cover.
                 let seen = match params.target_cover.as_ref() {
                     Some(cover) => cover.exit_point_in_view(&cam_se3_target, pt3),
@@ -538,9 +574,10 @@ fn compute_handeye_reproj_error(
                         cam_se3_rig[cam_idx].transform_point(&p_rig)
                     }
                 };
-                let error = models[cam_idx]
-                    .project_point(&p_camera)
-                    .map(|proj| (proj - *pt2).norm());
+                let error = models[cam_idx].project_point(&p_camera).map(|proj| {
+                    let predicted = Pt2::new(proj.x + shift_px[0], proj.y + shift_px[1]);
+                    (predicted - *pt2).norm()
+                });
                 sums.add(cam_idx, error);
             }
         }
@@ -613,6 +650,14 @@ fn build_handeye_ir(
         fix_handeye: opts.fix_handeye,
     }
     .add_blocks(&mut ir, &mut initial_map)?;
+    let mut blocks = blocks;
+    blocks.blur_shift = rig_blur_shift_blocks(
+        &mut ir,
+        &mut initial_map,
+        &dataset.data,
+        initial.blur_shift.as_deref(),
+        opts.estimate_blur_shift,
+    )?;
 
     // 2. The target pose, then the residuals.
     let target_id = ir.add_param_block("target", 7, ManifoldKind::SE3, FixedMask::all_free(), None);

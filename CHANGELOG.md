@@ -23,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calibration takes a given thickness only, and the laser and
   single-camera hand-eye workflows refuse a cover. Without a cover,
   results are unchanged.
+- **Feature centres that move with blur.** The planar intrinsics, rig
+  extrinsics and rig hand-eye calibrations can model a blur shift: each
+  feature's observed centre moves by `σ·c` px with its measured blur width
+  `σ`, `c = (u, v)` estimated per camera (`target.blur_shift = {}`,
+  `TargetConfig::blur_shift` with `BlurShiftConfig`; `BlurShift` in core).
+  Each camera's solve adds the shift last, from its converged camera; a rig
+  or hand-eye bundle adjustment refines the shifts when it refines the
+  intrinsics. The exports carry `blur_shift` (one per camera for a rig) with
+  standard deviations under `blur_shift.u` / `blur_shift.v`
+  (`cam<i>.blur_shift.u` / `.v` in a rig); residuals are against the
+  shifted prediction. Features without a blur, or blur widths that vary by
+  less than 5 % of their mean (where the shift is a principal-point shift),
+  are refused before any work (`Error::MissingBlur`,
+  `Error::BlurShiftUnobservable`); the joint laser calibration refuses the
+  shift. Without it, results are unchanged.
 - **Ring-centre covariance.** With photometric centres, the ring-grid
   detector can state each centre's error covariance and the calibration
   weights each marker by it: `covariance = {}` under `[detector.ringgrid]`

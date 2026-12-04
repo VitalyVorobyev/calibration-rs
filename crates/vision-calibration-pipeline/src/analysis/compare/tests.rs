@@ -127,6 +127,7 @@ fn planar_of(
         target_cover: None,
         diagnostics: residuals(1, capture, views),
         uncertainty,
+        blur_shift: None,
     }
 }
 
@@ -552,6 +553,7 @@ fn rig(order: [&str; 2], reference: &str, mount: Iso3, var: f64) -> RigExtrinsic
         target_cover: None,
         diagnostics: residuals(2, capture, 4),
         uncertainty: covariance(&names, &variances, None),
+        blur_shift: None,
     }
 }
 
@@ -672,6 +674,7 @@ fn handeye_rig(reference: &str, gripper_se3_left: Iso3) -> RigHandeyeExport {
         target_cover: None,
         diagnostics: residuals(2, next_capture(), 4),
         uncertainty: covariance(&names, &variances, None),
+        blur_shift: None,
     }
 }
 

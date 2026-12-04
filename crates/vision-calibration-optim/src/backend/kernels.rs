@@ -57,9 +57,11 @@ impl Kernel {
                 uv,
                 sqrt_info,
                 cover,
+                blur,
             } => {
+                let blur_sigma = blur.map(|b| b.sigma_px);
                 let r = match cover {
-                    None => reproj_residual(*model, chain, params, *pw, *uv, sqrt_info),
+                    None => reproj_residual(*model, chain, params, *pw, *uv, sqrt_info, blur_sigma),
                     Some(cover) => reproj_covered_residual(
                         *model,
                         chain,
@@ -68,6 +70,7 @@ impl Kernel {
                         *uv,
                         sqrt_info,
                         cover.refractive_index,
+                        blur_sigma,
                     ),
                 };
                 DVector::from_column_slice(r.as_slice())

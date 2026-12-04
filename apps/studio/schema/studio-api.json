@@ -789,6 +789,32 @@
       ],
       "type": "object"
     },
+    "BlurShift": {
+      "additionalProperties": false,
+      "description": "The shift of a feature's observed centre per pixel of its blur width:\na feature of blur width `σ` px is observed `σ·(u, v)` px from the\nprojection of its target point.\n\nDimensionless (pixels of shift per pixel of blur). Finite by\nconstruction.\n\n# Example\n\n```\nuse vision_calibration_core::BlurShift;\n\nlet shift = BlurShift::new(0.01, -0.12).unwrap();\nassert_eq!(shift.shift_px(2.0), [0.02, -0.24]);\nassert!(BlurShift::new(f64::NAN, 0.0).is_err());\n```",
+      "properties": {
+        "u": {
+          "description": "Shift along the image `u` axis per pixel of blur width.",
+          "format": "double",
+          "type": "number"
+        },
+        "v": {
+          "description": "Shift along the image `v` axis per pixel of blur width.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "u",
+        "v"
+      ],
+      "type": "object"
+    },
+    "BlurShiftConfig": {
+      "additionalProperties": false,
+      "description": "The blur shift of a target's features: each feature's observed centre\nmoves by `σ·c` with its blur width `σ`, `c` estimated per camera; see\n[`TargetConfig::blur_shift`].\n\nIn JSON / TOML: `{}`. It has no options yet.",
+      "type": "object"
+    },
     "CalibrateArgs": {
       "additionalProperties": false,
       "description": "Calibrate the project as it is on disk and write the run as its next\n`runs/run-NNN/` (export, quality report, record, the HTML report, and\n`notes` when given). `config_patch` changes the configuration for this\nrun only, over the project's, and is recorded with it; `redetect`\ndetects every image again instead of reading the detection cache. Every\nfile the project names must lie inside a root. Its events are the\nlibrary's progress reports; a cancelled run writes nothing and ends the\njob `cancelled`.",
@@ -7224,7 +7250,7 @@
               "$ref": "#/definitions/TargetConfig"
             }
           ],
-          "description": "The target beyond its points: a transparent cover over the pattern\nof a given thickness, which `step_optimize` models. One camera's\nviews do not determine the thickness (each view's pose takes up\nalmost all of its effect), so an estimated thickness is an error\nhere; estimate it with a rig. Default: none."
+          "description": "The target beyond its points: a transparent cover over the pattern\nof a given thickness, which `step_optimize` models. One camera's\nviews do not determine the thickness (each view's pose takes up\nalmost all of its effect), so an estimated thickness is an error\nhere; estimate it with a rig. With `blur_shift`, `step_optimize`\nends with a joint solve of the camera, the poses and the camera's\nblur shift. Default: none."
         }
       },
       "required": [
@@ -7237,6 +7263,17 @@
     "PlanarIntrinsicsExport": {
       "description": "Export format for planar intrinsics calibration.",
       "properties": {
+        "blur_shift": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BlurShift"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The camera's blur shift, when the config models one: a feature of\nblur width `σ` is predicted at its projection plus `σ·(u, v)` px. Its\nstandard deviations are `blur_shift.u` and `blur_shift.v` in\n`uncertainty`; the residuals and errors are against the shifted\nprediction. Absent without a blur shift."
+        },
         "cam_se3_target": {
           "description": "Per-view target poses (`cam_se3_target`).",
           "items": {
@@ -9902,6 +9939,16 @@
     "RigExtrinsicsExport": {
       "description": "Export format for rig extrinsics calibration.",
       "properties": {
+        "blur_shift": {
+          "description": "Each camera's blur shift, one per camera, when the config models\none: a feature of blur width `σ` is predicted at its projection plus\n`σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`\nand `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the\nbundle adjustment held them); the residuals and errors are against\nthe shifted prediction. Absent without a blur shift.",
+          "items": {
+            "$ref": "#/definitions/BlurShift"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "cam_se3_rig": {
           "description": "Per-camera extrinsics: `cam_se3_rig` (T_C_R).\nTransform from rig frame to camera frame.",
           "items": {
@@ -10096,6 +10143,16 @@
     "RigHandeyeExport": {
       "description": "Export format for rig hand-eye calibration.",
       "properties": {
+        "blur_shift": {
+          "description": "Each camera's blur shift, one per camera, when the config models\none: a feature of blur width `σ` is predicted at its projection plus\n`σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`\nand `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the\nbundle adjustment held them); the residuals and errors are against\nthe shifted prediction. Absent without a blur shift.",
+          "items": {
+            "$ref": "#/definitions/BlurShift"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "cam_se3_rig": {
           "description": "Per-camera extrinsics: `cam_se3_rig` (T_C_R).\nTransform from rig frame to camera frame.",
           "items": {
@@ -13459,8 +13516,19 @@
     },
     "TargetConfig": {
       "additionalProperties": false,
-      "description": "The calibration target beyond its nominal points: what the cameras see\nof it. Default: the pattern seen directly.\n\nThe `target` group of the configs of the workflows that support it.",
+      "description": "The calibration target beyond its nominal points: what the cameras see\nof it. Default: the pattern seen directly, each feature observed where\nits point projects.\n\nThe `target` group of the configs of the workflows that support it.",
       "properties": {
+        "blur_shift": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BlurShiftConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Model each feature's observed centre as shifted by its blur: every\ncamera gets a shift `c = (u, v)` per pixel of blur width, and a\nfeature of blur width `σ` is predicted at its projection plus `σ·c`.\nThe shift is a property of the camera with this target and detector,\nnot of the camera model: it is estimated by each camera's solve and\nexported beside the cameras (`blur_shift`), with its standard\ndeviation in the covariance (`blur_shift.u`, `blur_shift.v`).\n\nEvery feature needs a measured blur (ring-grid photometric centres\nand chessboard corners carry one), and a camera's blur widths must\nvary by at least 5 % of their mean: at one common blur the shift is\na principal-point shift. Either failure is an error before any\nsolve. Default: none, every feature observed where its point\nprojects."
+        },
         "cover": {
           "anyOf": [
             {

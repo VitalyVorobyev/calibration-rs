@@ -180,6 +180,7 @@ fn scheimpflug_case(engine: SolverBackend) {
                 uv: [uv.x, uv.y],
                 sqrt_info: crate::ir::ReprojSqrtInfo::IDENTITY,
                 cover: None,
+                blur: None,
             };
             let residual = ResidualBlock {
                 params: vec![cam_id, dist_id, sensor_id, pose_id],

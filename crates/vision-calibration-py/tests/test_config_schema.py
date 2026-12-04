@@ -217,6 +217,34 @@ class TargetCoverSchemaTest(unittest.TestCase):
             vc.TargetCoverSpec.from_payload({"thickness": {"kind": "guess"}})
 
 
+class BlurShiftSchemaTest(unittest.TestCase):
+    def test_blur_shift_payload_matches_serde_and_roundtrips(self) -> None:
+        config = vc.RigExtrinsicsConfig()
+        config.target.blur_shift = vc.BlurShiftConfig()
+        payload = config.to_payload()
+        self.assertEqual(payload["target"], {"blur_shift": {}})
+        back = vc.RigExtrinsicsConfig.from_mapping(payload)
+        self.assertEqual(back.target.blur_shift, vc.BlurShiftConfig())
+        both = vc.PlanarIntrinsicsConfig.from_mapping(
+            {
+                "target": {
+                    "cover": vc.TargetCoverSpec.given(0.0015).to_payload(),
+                    "blur_shift": {},
+                }
+            }
+        )
+        self.assertEqual(set(both.to_payload()["target"]), {"cover", "blur_shift"})
+        with self.assertRaises(ValueError):
+            vc.BlurShiftConfig.from_payload({"estimate": True})
+
+    def test_blur_shift_result_reads_the_export(self) -> None:
+        shift = vc.BlurShift.from_payload({"u": 0.1, "v": -0.2})
+        assert shift is not None
+        self.assertEqual(shift.shift_px(2.0), (0.2, -0.4))
+        self.assertEqual(shift.to_payload(), {"u": 0.1, "v": -0.2})
+        self.assertIsNone(vc.BlurShift.from_payload(None))
+
+
 class SolverConfigSchemaTest(unittest.TestCase):
     def test_solver_has_no_robust_loss(self) -> None:
         with self.assertRaises(ValueError):

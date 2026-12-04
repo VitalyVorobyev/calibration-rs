@@ -15,6 +15,7 @@ use crate::backend::covariance::{
     Coordinate, FamilyNoise, ParamUncertainty, SecondOrder, UnavailableReason,
 };
 use crate::ir::{CameraModelSpec, HandeyeMode, ManifoldKind, ParamBlock, ProblemIR};
+use crate::params::blur_shift::BLUR_SHIFT_BLOCK;
 use crate::params::camera::camera_block_labels;
 use crate::params::cover::COVER_BLOCK;
 use crate::params::pose_se3::se3_dvec_to_iso3;
@@ -369,7 +370,7 @@ fn fixed_labels(ir: &ProblemIR, labels: &[BlockLabels]) -> Vec<String> {
 
 /// Labels for the blocks of a single-camera planar IR (the camera blocks of
 /// a camera of model `camera`, `pose/<view>`, a laserline's `plane_n`,
-/// `plane_d`, and a target cover's `cover`).
+/// `plane_d`, a target cover's `cover`, and the camera's `blur_shift`).
 pub(crate) fn planar_block_labels(block: &ParamBlock, camera: CameraModelSpec) -> BlockLabels {
     if let Some(labels) = camera_block_labels(&block.name, camera, str::to_string) {
         return labels;
@@ -378,6 +379,7 @@ pub(crate) fn planar_block_labels(block: &ParamBlock, camera: CameraModelSpec) -
         "plane_n" => BlockLabels::shared(PLANE_NORMAL, &PLANE_NORMAL_LABELS),
         "plane_d" => BlockLabels::shared(PLANE_DISTANCE, &[PLANE_DISTANCE]),
         COVER_BLOCK => BlockLabels::shared(COVER_THICKNESS, &[COVER_THICKNESS]),
+        BLUR_SHIFT_BLOCK => BlockLabels::shared(BLUR_SHIFT, &BLUR_SHIFT_LABELS),
         name => {
             let view = name
                 .strip_prefix("pose/")
@@ -505,6 +507,11 @@ fn per_camera_second_order(
 /// The thickness of a target's transparent cover, metres.
 pub(crate) const COVER_THICKNESS: &str = "target.cover_thickness";
 
+/// A camera's blur shift, pixels of shift per pixel of blur width, along
+/// the image `u` and `v` axes.
+const BLUR_SHIFT: &str = "blur_shift";
+const BLUR_SHIFT_LABELS: [&str; 2] = ["blur_shift.u", "blur_shift.v"];
+
 /// A laser plane's unit normal, reported by its three components (the
 /// covariance of a unit vector has rank 2), and its signed distance.
 const PLANE_NORMAL: &str = "plane.normal";
@@ -549,8 +556,8 @@ impl RigLabelling<'_> {
     /// reported as `cam_se3_rig`), `handeye`, `target` (`target_ref` in the
     /// laserline IR), `rig_pose/<view>`,
     /// `robot_delta/<view>`, each camera's laser plane `plane_n/<i>`,
-    /// `plane_d/<i>` (in that camera's frame), and a target cover's
-    /// thickness `cover`.
+    /// `plane_d/<i>` (in that camera's frame), a target cover's
+    /// thickness `cover`, and each camera's blur shift `blur_shift/<i>`.
     fn block(&self, block: &ParamBlock, solution: &BackendSolution) -> BlockLabels {
         let (kind, index) = match block.name.split_once('/') {
             Some((kind, index)) => (
@@ -613,6 +620,7 @@ impl RigLabelling<'_> {
             }
             ("handeye", None) => BlockLabels::shared_pose(&handeye),
             (COVER_BLOCK, None) => BlockLabels::shared(COVER_THICKNESS, &[COVER_THICKNESS]),
+            (BLUR_SHIFT_BLOCK, Some(_)) => camera(BLUR_SHIFT, &BLUR_SHIFT_LABELS),
             ("target" | "target_ref", None) => BlockLabels::shared_pose(target),
             ("plane_n", Some(_)) => camera(PLANE_NORMAL, &PLANE_NORMAL_LABELS),
             ("plane_d", Some(_)) => camera(PLANE_DISTANCE, &[PLANE_DISTANCE]),

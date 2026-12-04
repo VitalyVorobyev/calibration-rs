@@ -12,8 +12,11 @@ use crate::Error;
 use crate::backend::{self, BackendSolveOptions, SolveReport};
 use crate::ir::ReprojSqrtInfo;
 use crate::ir::{
-    FactorKind, FixedMask, ManifoldKind, ProblemIR, ReprojChain, ResidualBlock, RobustLoss,
-    SensorKind,
+    FactorKind, FixedMask, ManifoldKind, ParamId, ProblemIR, ReprojChain, ResidualBlock,
+    RobustLoss, SensorKind,
+};
+use crate::params::blur_shift::{
+    BLUR_SHIFT_BLOCK, add_blur_shift_block, check_blur_shift_views, coupling, solved_blur_shift,
 };
 pub use crate::params::camera::CameraBounds;
 use crate::params::camera::{CameraBlockInput, add_camera_blocks, camera_spec, unpack_camera};
@@ -23,10 +26,10 @@ use crate::uncertainty;
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    BrownConrady5, CameraFix, CameraModel, CameraParams, CorrespondenceView, FixedParams, FxFyCxCy,
-    Iso3, ParameterCovariance, PinholeCamera, PlanarDataset, Real, TargetCover, Uncertainty,
-    compute_mean_reproj_error, make_pinhole_camera, mean_finite_reproj_error,
-    pinhole_camera_params,
+    BlurShift, BrownConrady5, CameraFix, CameraModel, CameraParams, CorrespondenceView,
+    FixedParams, FxFyCxCy, Iso3, ParameterCovariance, PinholeCamera, PlanarDataset, Real,
+    TargetCover, Uncertainty, View, blur_shifted_view, compute_mean_reproj_error,
+    make_pinhole_camera, mean_finite_reproj_error, pinhole_camera_params,
 };
 
 /// Optimization result for planar intrinsics.
@@ -47,6 +50,11 @@ pub struct PlanarIntrinsicsParams {
     /// of the refraction, so its thickness is not observable here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// The camera's blur shift, if its feature centres are modelled as
+    /// moving with their blur: estimated when the solve options say so,
+    /// held otherwise. Every feature then needs a blur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<BlurShift>,
 }
 
 impl PlanarIntrinsicsParams {
@@ -63,7 +71,15 @@ impl PlanarIntrinsicsParams {
             camera,
             cam_se3_target,
             target_cover: None,
+            blur_shift: None,
         })
+    }
+
+    /// These parameters with the camera's feature centres shifted by
+    /// `shift` per pixel of blur (`None`: no shift).
+    pub fn with_blur_shift(mut self, shift: Option<BlurShift>) -> Self {
+        self.blur_shift = shift;
+        self
     }
 
     /// These parameters with the target seen through `cover` (`None`: an
@@ -173,6 +189,12 @@ pub struct PlanarIntrinsicsSolveOptions {
     /// Optional box bounds on intrinsics and tilt. `None` ⇒ unbounded.
     #[serde(default)]
     pub bounds: Option<CameraBounds>,
+    /// Estimate the initial parameters' blur shift (otherwise it is held).
+    /// Requires a blur shift, a blur on every feature and blur widths that
+    /// vary by at least [`vision_calibration_core::MIN_BLUR_SPREAD`] of
+    /// their mean.
+    #[serde(default)]
+    pub estimate_blur_shift: bool,
 }
 
 /// IR options of one planar solve, with the fix lists already resolved.
@@ -184,6 +206,8 @@ pub(crate) struct PlanarIrOptions<'a> {
     pub bounds: Option<&'a CameraBounds>,
     /// The cover the target is seen through, held fixed.
     pub cover: Option<&'a TargetCover>,
+    /// The camera's blur shift and whether it is estimated.
+    pub blur_shift: Option<(&'a BlurShift, bool)>,
 }
 
 /// Build the backend-agnostic IR and initial values for a planar solve of
@@ -247,6 +271,19 @@ pub(crate) fn build_planar_reprojection_ir(
     let cover = opts
         .cover
         .map(|cover| add_cover_block(&mut ir, &mut initial_map, cover, false));
+    let shift_id = match opts.blur_shift {
+        Some((shift, estimate)) => {
+            check_blur_shift_views(dataset.views.iter().map(|v| &v.obs), estimate, "camera")?;
+            Some(add_blur_shift_block(
+                &mut ir,
+                &mut initial_map,
+                BLUR_SHIFT_BLOCK,
+                shift,
+                estimate,
+            ))
+        }
+        None => None,
+    };
 
     for (view_idx, view) in dataset.views.iter().enumerate() {
         let pose_id = pose_ids[view_idx];
@@ -264,11 +301,14 @@ pub(crate) fn build_planar_reprojection_ir(
                 uv: [uv.x, uv.y],
                 sqrt_info: ReprojSqrtInfo::for_point(&view.obs, point_idx),
                 cover: cover.map(|(_, refraction)| refraction),
+                blur: shift_id.map(|_| coupling(&view.obs, point_idx)),
             };
-            let params = match cover {
-                Some((cover_id, _)) => camera_blocks.with(&[pose_id, cover_id]),
-                None => camera_blocks.with(&[pose_id]),
-            };
+            let chain: Vec<ParamId> = shift_id
+                .into_iter()
+                .chain([pose_id])
+                .chain(cover.map(|(id, _)| id))
+                .collect();
+            let params = camera_blocks.with(&chain);
             ir.add_residual_block(ResidualBlock {
                 params,
                 loss: opts.robust_loss,
@@ -300,6 +340,7 @@ pub(crate) fn build_planar_intrinsics_ir(
             fix_poses: &opts.fix_poses,
             bounds: opts.bounds.as_ref(),
             cover: initial.target_cover.as_ref(),
+            blur_shift: blur_shift_opts(initial, opts)?,
         },
     )
 }
@@ -357,6 +398,7 @@ pub(crate) fn optimize_planar_intrinsics_with_cov(
             fix_poses: &opts.fix_poses,
             bounds: opts.bounds.as_ref(),
             cover: initial.target_cover.as_ref(),
+            blur_shift: blur_shift_opts(initial, &opts)?,
         },
     )?;
     let solution = if compute_covariance {
@@ -376,6 +418,21 @@ pub(crate) fn optimize_planar_intrinsics_with_cov(
         poses.push(se3_dvec_to_iso3(block.as_view())?);
     }
 
+    let blur_shift = match initial.blur_shift {
+        Some(_) => Some(solved_blur_shift(&solution.params, BLUR_SHIFT_BLOCK)?),
+        None => None,
+    };
+    // The errors below are of the observations against the prediction, the
+    // projection plus the blur shift.
+    let shifted;
+    let scored = match &blur_shift {
+        Some(shift) => {
+            shifted = shifted_dataset(dataset, shift)?;
+            &shifted
+        }
+        None => dataset,
+    };
+
     // The sensor is identity or Scheimpflug (compiled from its tilt angles),
     // both invertible by construction; only a general homography can fail.
     let camera_model = camera
@@ -386,13 +443,13 @@ pub(crate) fn optimize_planar_intrinsics_with_cov(
     let mean_reproj_error = if spec.sensor == SensorKind::Identity {
         compute_mean_reproj_error(
             &camera_model,
-            posed_views(dataset, &poses),
+            posed_views(scored, &poses),
             initial.target_cover.as_ref(),
         )?
     } else {
         mean_finite_reproj_error(
             &camera_model,
-            posed_views(dataset, &poses),
+            posed_views(scored, &poses),
             initial.target_cover.as_ref(),
         )
         .unwrap_or(f64::INFINITY)
@@ -413,12 +470,47 @@ pub(crate) fn optimize_planar_intrinsics_with_cov(
         .collect();
     let last_iterate_covariance = uncertainty::labelled_last_iterate(&ir, &solution, &labels);
     Ok(PlanarIntrinsicsEstimate {
-        params: PlanarIntrinsicsParams::new(camera, poses)?.with_target_cover(initial.target_cover),
+        params: PlanarIntrinsicsParams::new(camera, poses)?
+            .with_target_cover(initial.target_cover)
+            .with_blur_shift(blur_shift),
         report: solution.solve_report,
         mean_reproj_error,
         uncertainty: uncertainty::labelled(&ir, &solution.uncertainty, &solution.noise, &labels),
         last_iterate_covariance,
     })
+}
+
+/// The blur shift of a planar solve and whether it is estimated.
+///
+/// # Errors
+///
+/// [`Error::InvalidInput`] when the options estimate a shift the initial
+/// parameters do not have.
+fn blur_shift_opts<'a>(
+    initial: &'a PlanarIntrinsicsParams,
+    opts: &PlanarIntrinsicsSolveOptions,
+) -> Result<Option<(&'a BlurShift, bool)>, Error> {
+    match (&initial.blur_shift, opts.estimate_blur_shift) {
+        (Some(shift), estimate) => Ok(Some((shift, estimate))),
+        (None, true) => Err(Error::invalid_input(
+            "estimating a blur shift needs one in the initial parameters",
+        )),
+        (None, false) => Ok(None),
+    }
+}
+
+/// `dataset` with each observation moved by `−σ·c`: its residuals against
+/// a projection are the residuals against the projection plus the shift.
+pub(crate) fn shifted_dataset(
+    dataset: &PlanarDataset,
+    shift: &BlurShift,
+) -> Result<PlanarDataset, Error> {
+    let views = dataset
+        .views
+        .iter()
+        .map(|view| View::new(blur_shifted_view(&view.obs, shift), view.meta.clone()))
+        .collect();
+    Ok(PlanarDataset::new(views)?)
 }
 
 /// The posed views of `dataset`, each with its solved `cam_se3_target`.
@@ -463,6 +555,7 @@ mod tests {
                 uv: [0.0, 0.0],
                 sqrt_info: ReprojSqrtInfo::IDENTITY,
                 cover: None,
+                blur: None,
             },
             residual_dim: 2,
         };

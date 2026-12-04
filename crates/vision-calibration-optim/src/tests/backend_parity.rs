@@ -152,6 +152,7 @@ fn planar_problem(
                         uv: [px.x, px.y],
                         sqrt_info: crate::ir::ReprojSqrtInfo::IDENTITY,
                         cover: None,
+                        blur: None,
                     },
                     residual_dim: 2,
                 });

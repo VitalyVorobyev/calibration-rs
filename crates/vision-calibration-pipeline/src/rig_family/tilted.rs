@@ -631,6 +631,7 @@ fn optimize_bad_scheimpflug_camera_against_good_rig(
         fix_rig_poses: (0..num_views).collect(),
         // A basin search: the rig bundle adjustment after it models a cover.
         estimate_cover_thickness: false,
+        estimate_blur_shift: false,
     };
     let Ok(result) = optimize_rig_extrinsics_warm_start(
         dataset,

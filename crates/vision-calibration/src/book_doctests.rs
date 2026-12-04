@@ -9,6 +9,9 @@ struct Architecture;
 #[doc = include_str!("../../../book/src/autodiff.md")]
 struct Autodiff;
 
+#[doc = include_str!("../../../book/src/blur_shift.md")]
+struct BlurShift;
+
 #[doc = include_str!("../../../book/src/camera_matrix.md")]
 struct CameraMatrix;
 

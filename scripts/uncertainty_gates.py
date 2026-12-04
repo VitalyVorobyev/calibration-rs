@@ -115,6 +115,9 @@ GATES: list[Gate] = [
     ("vision-mvg", "triangulation_cov", (), 20),
     ("vision-calibration-pipeline", "lib", ("analysis::cross_validation",), 20),
     ("vision-calibration-pipeline", "residual_map_end_to_end", (), 10),
+    # 200 tilted planar solves with a free blur shift: 1.5 s on 12 local
+    # cores (~15 s CPU).
+    ("vision-calibration-optim", "blur_shift", (), 5),
     ("vision-calibration-pipeline", "lib", ("analysis::focus",), 5),
 ]
 

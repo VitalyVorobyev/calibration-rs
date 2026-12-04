@@ -1,5 +1,25 @@
 {
   "$defs": {
+    "BlurShift": {
+      "description": "The shift of a feature's observed centre per pixel of its blur width:\na feature of blur width `σ` px is observed `σ·(u, v)` px from the\nprojection of its target point.\n\nDimensionless (pixels of shift per pixel of blur). Finite by\nconstruction.\n\n# Example\n\n```\nuse vision_calibration_core::BlurShift;\n\nlet shift = BlurShift::new(0.01, -0.12).unwrap();\nassert_eq!(shift.shift_px(2.0), [0.02, -0.24]);\nassert!(BlurShift::new(f64::NAN, 0.0).is_err());\n```",
+      "properties": {
+        "u": {
+          "description": "Shift along the image `u` axis per pixel of blur width.",
+          "format": "double",
+          "type": "number"
+        },
+        "v": {
+          "description": "Shift along the image `v` axis per pixel of blur width.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "u",
+        "v"
+      ],
+      "type": "object"
+    },
     "CameraParams": {
       "description": "Serializable camera parameters for building a runtime model.",
       "properties": {
@@ -1352,6 +1372,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Export format for rig extrinsics calibration.",
   "properties": {
+    "blur_shift": {
+      "description": "Each camera's blur shift, one per camera, when the config models\none: a feature of blur width `σ` is predicted at its projection plus\n`σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`\nand `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the\nbundle adjustment held them); the residuals and errors are against\nthe shifted prediction. Absent without a blur shift.",
+      "items": {
+        "$ref": "#/$defs/BlurShift"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "cam_se3_rig": {
       "description": "Per-camera extrinsics: `cam_se3_rig` (T_C_R).\nTransform from rig frame to camera frame.",
       "items": {

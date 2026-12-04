@@ -223,7 +223,7 @@ pub mod common {
     /// manifest's).
     pub mod config {
         pub use vision_calibration_pipeline::common::config::{
-            CameraConfig, CameraOverride, HandeyeInitConfig, IntrinsicsInitConfig,
+            BlurShiftConfig, CameraConfig, CameraOverride, HandeyeInitConfig, IntrinsicsInitConfig,
             IntrinsicsOptimizeConfig, RigConfig, RobotPoseConfig, RobotPosePrior, SolverConfig,
             TargetConfig,
         };
@@ -529,8 +529,8 @@ pub mod rig_handeye_laserline {
 /// live in [`analysis`], not here.
 pub mod core {
     pub use vision_calibration_core::{
-        AnyDistortion, AnyProjection, AnySensor, BrownConrady5, CalibratedRig, Camera, CameraFix,
-        CameraModel, CameraModelSpec, CameraParams, CameraProject, CombinationTerm,
+        AnyDistortion, AnyProjection, AnySensor, BlurShift, BrownConrady5, CalibratedRig, Camera,
+        CameraFix, CameraModel, CameraModelSpec, CameraParams, CameraProject, CombinationTerm,
         CorrespondenceView, DistortionKind, DistortionModel, DistortionParams, Division,
         Equidistant, FixedParams, FrameKind, FrameRef, FxFyCxCy, Handeye, HomographySensor,
         IdentitySensor, ImageManifest, IntrinsicsModel, Iso3, KannalaBrandt4, LaserPlane, Mat3,

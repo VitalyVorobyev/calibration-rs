@@ -7,7 +7,7 @@ use crate::Error;
 use crate::planar_family::{validate_planar_views, validate_view_points};
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraParams, Iso3, PlanarDataset, SensorKind, TargetCover, Uncertainty,
+    BlurShift, CameraParams, Iso3, PlanarDataset, SensorKind, TargetCover, Uncertainty,
     compute_planar_target_residuals,
 };
 use vision_calibration_optim::{
@@ -18,7 +18,7 @@ use crate::common::config::{
     CameraConfig, CameraInitOptions, IntrinsicsInitConfig, SolverConfig, TargetConfig,
 };
 use crate::common::{
-    ExportDiagnostics, ProblemKind, VersionedExport, one_camera_target_residuals,
+    ExportDiagnostics, ProblemKind, VersionedExport, apply_blur_shift, one_camera_target_residuals,
     read_schema_version,
 };
 use crate::session::{ProblemState, ProblemType};
@@ -121,7 +121,9 @@ pub struct PlanarIntrinsicsConfig {
     /// of a given thickness, which `step_optimize` models. One camera's
     /// views do not determine the thickness (each view's pose takes up
     /// almost all of its effect), so an estimated thickness is an error
-    /// here; estimate it with a rig. Default: none.
+    /// here; estimate it with a rig. With `blur_shift`, `step_optimize`
+    /// ends with a joint solve of the camera, the poses and the camera's
+    /// blur shift. Default: none.
     #[serde(default, skip_serializing_if = "TargetConfig::is_default")]
     pub target: TargetConfig,
 
@@ -193,6 +195,7 @@ impl PlanarIntrinsicsConfig {
             fix: self.camera.fix.clone(),
             fix_poses: self.optimize.fix_poses.clone(),
             bounds: None,
+            estimate_blur_shift: false,
         }
     }
 }
@@ -226,6 +229,13 @@ pub struct PlanarIntrinsicsExport {
     /// the configured thickness; absent without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// The camera's blur shift, when the config models one: a feature of
+    /// blur width `σ` is predicted at its projection plus `σ·(u, v)` px. Its
+    /// standard deviations are `blur_shift.u` and `blur_shift.v` in
+    /// `uncertainty`; the residuals and errors are against the shifted
+    /// prediction. Absent without a blur shift.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<BlurShift>,
     /// Residuals and the image manifest: evidence for viewers and
     /// debugging, not part of the result.
     #[serde(default)]
@@ -277,7 +287,10 @@ impl ProblemType for PlanarIntrinsicsProblem {
     }
 
     fn validate_input_config(input: &Self::Input, config: &Self::Config) -> Result<(), Error> {
-        crate::planar_family::check_fix_poses(&config.optimize.fix_poses, input.num_views())
+        crate::planar_family::check_fix_poses(&config.optimize.fix_poses, input.num_views())?;
+        config
+            .target
+            .check_blur_shift_views(0, input.views.iter().map(|v| &v.obs))
     }
 
     fn export(
@@ -289,12 +302,17 @@ impl ProblemType for PlanarIntrinsicsProblem {
         // out of an optimizer that ran on `input`); surface it as a typed
         // error rather than panicking.
         let cam = output.params.build_camera()?;
-        let target = compute_planar_target_residuals(
+        let mut target = compute_planar_target_residuals(
             &cam,
             input,
             &output.params.cam_se3_target,
             output.params.target_cover.as_ref(),
         )?;
+        if let Some(shift) = output.params.blur_shift {
+            apply_blur_shift(&mut target, &[shift], |view, _| {
+                input.views.get(view).map(|v| &v.obs)
+            });
+        }
         let per_feature_residuals = one_camera_target_residuals(target);
         Ok(PlanarIntrinsicsExport {
             kind: ProblemKind::PlanarIntrinsics,
@@ -304,6 +322,7 @@ impl ProblemType for PlanarIntrinsicsProblem {
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: vec![output.mean_reproj_error],
             target_cover: output.params.target_cover,
+            blur_shift: output.params.blur_shift,
             // Callers that have the images fill `image_manifest`; the
             // pipeline never has image paths.
             diagnostics: ExportDiagnostics {
@@ -784,6 +803,7 @@ mod tests {
             mean_reproj_error: 0.0,
             per_cam_reproj_errors: vec![0.0],
             target_cover: None,
+            blur_shift: None,
             diagnostics: ExportDiagnostics::default(),
             uncertainty: Uncertainty::default(),
         };

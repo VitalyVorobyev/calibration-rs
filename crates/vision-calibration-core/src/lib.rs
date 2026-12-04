@@ -136,9 +136,9 @@ pub use residuals::{
     compute_rig_reprojection_stats_per_camera, compute_rig_target_residuals,
 };
 pub use types::{
-    CalibratedRig, CombinationTerm, CorrespondenceView, FeatureResidualHistogram, FrameKind,
-    FrameRef, Handeye, ImageManifest, LaserFeatureResidual, LaserLineTrace, LaserPlane, NoiseLevel,
-    ParameterCovariance, PerFeatureResiduals, PixelRect, PointBlur, PointCovariance,
+    BlurShift, CalibratedRig, CombinationTerm, CorrespondenceView, FeatureResidualHistogram,
+    FrameKind, FrameRef, Handeye, ImageManifest, LaserFeatureResidual, LaserLineTrace, LaserPlane,
+    NoiseLevel, ParameterCovariance, PerFeatureResiduals, PixelRect, PointBlur, PointCovariance,
     REPROJECTION_HISTOGRAM_EDGES_PX, ReprojectionStats, ResidualKind, ResidualNoise, RobotFrame,
     RobotPose, SecondOrderError, TargetCover, TargetFeatureResidual, Uncertainty,
     UncertaintyUnavailable, ViewCovariance,
@@ -147,6 +147,12 @@ pub use types::{
 // scalar for the optimizer's residuals. Outside the semver promise.
 #[doc(hidden)]
 pub use types::cover_exit_point;
+// Workspace-internal: the blur shift's spread check and the residual helpers
+// the optimizer and the workflows share. Outside the semver promise.
+#[doc(hidden)]
+pub use types::{
+    BlurSpread, MIN_BLUR_SPREAD, blur_shifted_residual, blur_shifted_view, blur_sigmas,
+};
 // Workspace-internal: the input check that every view states a covariance or
 // none does. Hidden from the docs and outside the semver promise.
 #[doc(hidden)]

@@ -38,6 +38,37 @@ pub enum Error {
         without: usize,
     },
 
+    /// A blur shift is modelled but some features of a camera carry no
+    /// blur: the shift of a feature without a measured blur is unknown.
+    #[error(
+        "camera {camera}: a blur shift needs the blur of every feature, and {without} of {total} \
+         features have none"
+    )]
+    MissingBlur {
+        /// The camera, by index in the input (0 for a single camera).
+        camera: usize,
+        /// Its features without a blur.
+        without: usize,
+        /// Its features.
+        total: usize,
+    },
+
+    /// A camera's feature blur widths vary too little to estimate its blur
+    /// shift: at one common blur width the shift is a principal-point
+    /// shift.
+    #[error(
+        "camera {camera}: the feature blur widths vary by {relative_spread:.4} of their mean, \
+         below {min}; a blur shift is then a principal-point shift and cannot be estimated"
+    )]
+    BlurShiftUnobservable {
+        /// The camera, by index in the input (0 for a single camera).
+        camera: usize,
+        /// The blur widths' standard deviation over their mean.
+        relative_spread: f64,
+        /// The least relative spread an estimate accepts.
+        min: f64,
+    },
+
     /// A required resource (input, state, output) was not yet set in the session.
     #[error("session resource not available: {resource}")]
     NotAvailable {

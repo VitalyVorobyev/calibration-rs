@@ -94,8 +94,8 @@ use serde::{Deserialize, Serialize};
 use nalgebra::{Matrix2x6, Matrix6, SVector, Vector2, Vector3, Vector6};
 
 use vision_calibration_core::{
-    Camera, CameraParams, CameraProject, DistortionModel, FxFyCxCy, IntrinsicsModel, Iso3,
-    ProjectionModel, Pt2, Pt3, ReprojectionStats, RigDataset, SensorModel, TargetCover,
+    BlurShift, Camera, CameraParams, CameraProject, DistortionModel, FxFyCxCy, IntrinsicsModel,
+    Iso3, ProjectionModel, Pt2, Pt3, ReprojectionStats, RigDataset, SensorModel, TargetCover,
     TargetFeatureResidual, View, compute_rig_target_residuals,
 };
 use vision_calibration_linear::planar_pose::estimate_planar_pose_from_bearings;
@@ -140,6 +140,7 @@ pub use quality::{
 };
 
 use crate::Error;
+use crate::common::apply_blur_shift;
 use crate::planar_intrinsics::PlanarIntrinsicsExport;
 use crate::rig_extrinsics::RigExtrinsicsExport;
 use crate::rig_family::rig_camera_models;
@@ -362,6 +363,9 @@ pub struct RigStageReprojection {
     /// The target's cover after the rig BA; `None` without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// Each camera's blur shift after the rig BA; `None` without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<Vec<BlurShift>>,
 }
 impl RigStageReprojection {
     /// A [`RigStageReprojection`] with the given fields.
@@ -375,7 +379,15 @@ impl RigStageReprojection {
             cam_se3_rig,
             rig_se3_target,
             target_cover: None,
+            blur_shift: None,
         }
+    }
+
+    /// This rig stage with each camera's features shifted by its blur
+    /// shift.
+    pub fn with_blur_shift(mut self, blur_shift: Option<Vec<BlurShift>>) -> Self {
+        self.blur_shift = blur_shift;
+        self
     }
 
     /// This rig stage with the target seen through `target_cover`.
@@ -400,7 +412,8 @@ impl RigStageReprojection {
             state.rig_ba_cam_se3_rig.clone().ok_or_else(missing)?,
             state.rig_ba_rig_se3_target.clone().ok_or_else(missing)?,
         )
-        .with_target_cover(state.rig.rig_ba_target_cover))
+        .with_target_cover(state.rig.rig_ba_target_cover)
+        .with_blur_shift(state.rig.rig_ba_blur_shift.clone()))
     }
 }
 
@@ -909,6 +922,11 @@ fn rig_constrained_residuals<M>(
             );
         }
     }
+    if let Some(shifts) = &export.blur_shift {
+        apply_blur_shift(&mut out, shifts, |view, camera| {
+            rig_obs(dataset, view, camera)
+        });
+    }
     Ok(out)
 }
 
@@ -918,14 +936,33 @@ fn rig_stage_residuals<M>(
     dataset: &RigDataset<M>,
     rig_stage: &RigStageReprojection,
 ) -> Result<Vec<TargetFeatureResidual>, Error> {
-    compute_rig_target_residuals(
+    let mut out = compute_rig_target_residuals(
         &rig_camera_models(&rig_stage.cameras)?,
         dataset,
         &rig_stage.cam_se3_rig,
         &rig_stage.rig_se3_target,
         rig_stage.target_cover.as_ref(),
-    )
-    .map_err(Error::from)
+    )?;
+    if let Some(shifts) = &rig_stage.blur_shift {
+        apply_blur_shift(&mut out, shifts, |view, camera| {
+            rig_obs(dataset, view, camera)
+        });
+    }
+    Ok(out)
+}
+
+/// The observations of `camera` in `view` of `dataset`, if it saw the
+/// target there.
+fn rig_obs<M>(
+    dataset: &RigDataset<M>,
+    view: usize,
+    camera: usize,
+) -> Option<&vision_calibration_core::CorrespondenceView> {
+    dataset
+        .views
+        .get(view)
+        .and_then(|v| v.obs.cameras.get(camera))
+        .and_then(Option::as_ref)
 }
 
 #[cfg(test)]

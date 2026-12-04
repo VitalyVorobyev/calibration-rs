@@ -350,6 +350,7 @@ fn refine(
         fix: variant_fix(v),
         fix_poses: Vec::new(),
         bounds: None,
+        estimate_blur_shift: false,
     };
     Ok(optimize_planar_intrinsics(
         dataset,
@@ -372,6 +373,7 @@ fn pose_only(
         fix: CameraFix::all(spec),
         fix_poses: Vec::new(),
         bounds: None,
+        estimate_blur_shift: false,
     };
     Ok(optimize_planar_intrinsics(
         dataset,

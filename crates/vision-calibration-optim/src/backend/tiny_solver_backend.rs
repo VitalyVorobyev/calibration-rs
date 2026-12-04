@@ -871,6 +871,7 @@ mod tests {
             uv,
             sqrt_info: ReprojSqrtInfo::IDENTITY.weighted(w),
             cover: None,
+            blur: None,
         };
         let he = ReprojChain::Handeye {
             base_se3_gripper: robot_se3,
