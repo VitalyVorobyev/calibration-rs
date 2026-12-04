@@ -16,6 +16,11 @@ units of ``r``'s length.
     focus = vc.fit_focus(dataset, result.camera, result.cam_se3_target, 1.5)
     if isinstance(focus, vc.FocusFit):
         print(1.0 / focus.plane_inv_m[2], "m in focus on the axis")
+
+Given the pixel pitch and the lens's pupil magnification
+(:class:`FocusLens`), the fit also reports the sensor tilt the plane of sharp
+focus implies (:data:`FocusTilt`), an estimate independent of the lens
+distortion through which a calibration determines its tilt.
 """
 
 from __future__ import annotations
@@ -32,9 +37,13 @@ __all__ = [
     "FocusImageLine",
     "FocusJackknife",
     "FocusJackknifeCovariance",
+    "FocusLens",
+    "FocusTilt",
+    "FocusTiltEstimate",
     "FocusViewStats",
     "NoBlurFocus",
     "NotCrossedFocus",
+    "NotCrossedFocusTilt",
     "TooFewPointsFocus",
     "TooFewViewsJackknife",
     "UndeterminedFocus",
@@ -198,6 +207,115 @@ class FocusViewStats:
         }
 
 
+# ─── The sensor tilt ─────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class FocusLens:
+    """The sensor and lens data that turn the plane of sharp focus into a
+    sensor tilt; neither can be read from the images.
+
+    The tilt the plane implies has sensor normal ``n ∝ (−c·π_x, −c·π_y, 1)``,
+    ``c = v0/m_p``: ``v0`` the pixel pitch times the camera's pixel scale at
+    the image of the axis along the tilt's hinge, ``m_p`` the pupil
+    magnification. Its direction needs neither datum, its size both; the
+    plane carries the target's metric scale, so a target ``λ`` times its
+    stated size reads as a ``c`` ``λ`` times too small.
+    """
+
+    pixel_pitch_m: float
+    """The sensor's pixel pitch, metres (finite, positive; square pixels)."""
+    pupil_magnification: float
+    """The pupil magnification ``m_p``, the exit pupil's diameter over the
+    entrance pupil's (finite, positive; 1 for a thin lens)."""
+    pupil_magnification_sigma: float = 0.0
+    """The standard deviation of ``m_p`` (finite, non-negative), carried into
+    the tilt's covariance."""
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> FocusLens:
+        return cls(
+            pixel_pitch_m=float(payload["pixel_pitch_m"]),
+            pupil_magnification=float(payload["pupil_magnification"]),
+            pupil_magnification_sigma=float(payload["pupil_magnification_sigma"]),
+        )
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "pixel_pitch_m": self.pixel_pitch_m,
+            "pupil_magnification": self.pupil_magnification,
+            "pupil_magnification_sigma": self.pupil_magnification_sigma,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FocusTiltEstimate:
+    """A sensor tilt implied by the plane of sharp focus
+    (``status == "estimated"``).
+
+    ``tilt_x``, ``tilt_y`` are the Scheimpflug sensor's angles as the camera
+    model takes them, whatever the calibrated camera's sensor. It is the tilt
+    to the lens's axis as the focus sees it: comparing it with a calibrated
+    tilt checks that the calibrated frame's axis is the lens's.
+    """
+
+    tilt_x: float
+    """The tilt about the sensor's ``x`` axis, radians."""
+    tilt_y: float
+    """The tilt about the sensor's ``y`` axis, radians."""
+    covariance: Matrix
+    """Covariance of ``(tilt_x, tilt_y)``, 2 × 2, rad²: the plane's (stated,
+    or the view jackknife's where the jackknife carries it) and the pupil
+    magnification's, to first order; conditional on the calibration, the
+    pixel pitch and the target's metric scale."""
+    status: ClassVar[Literal["estimated"]] = "estimated"
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> FocusTiltEstimate:
+        return cls(
+            tilt_x=float(payload["tilt_x"]),
+            tilt_y=float(payload["tilt_y"]),
+            covariance=_matrix(payload["covariance"]),
+        )
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "tilt_x": self.tilt_x,
+            "tilt_y": self.tilt_y,
+            "covariance": _rows(self.covariance),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class NotCrossedFocusTilt:
+    """No view crosses the plane of sharp focus: the plane's position along
+    the sensor normal rests on the views' common blur level, and the tilt's
+    size moves with it."""
+
+    status: ClassVar[Literal["not_crossed"]] = "not_crossed"
+
+    def to_payload(self) -> dict[str, Any]:
+        return {"status": self.status}
+
+
+FocusTilt: TypeAlias = FocusTiltEstimate | NotCrossedFocusTilt
+"""The sensor tilt the plane of sharp focus implies, or why there is none."""
+
+
+def _tilt_from_payload(payload: Mapping[str, Any]) -> FocusTilt:
+    status = payload["status"]
+    if status == "estimated":
+        return FocusTiltEstimate.from_payload(payload)
+    if status == "not_crossed":
+        return NotCrossedFocusTilt()
+    raise ValueError(f"unknown focus tilt status: {status!r}")
+
+
+def _tilt_estimate_from_payload(payload: Mapping[str, Any]) -> FocusTiltEstimate:
+    return FocusTiltEstimate.from_payload(payload)
+
+
 # ─── The view jackknife ──────────────────────────────────────────────────────
 
 
@@ -222,6 +340,9 @@ class FocusJackknifeCovariance:
     """The fit's image line with its covariance from the jackknife's."""
     depth_of_field: DepthOfField | None
     """The fit's depth of field with its covariances from the jackknife's."""
+    sensor_tilt: FocusTiltEstimate | None = None
+    """The fit's sensor tilt with its covariance from the jackknife's;
+    ``None`` when the fit has no estimated tilt."""
     status: ClassVar[Literal["estimated"]] = "estimated"
 
     @classmethod
@@ -231,10 +352,11 @@ class FocusJackknifeCovariance:
             covariance=_matrix(payload["covariance"]),
             image_line=_optional(payload.get("image_line"), FocusImageLine.from_payload),
             depth_of_field=_optional(payload.get("depth_of_field"), DepthOfField.from_payload),
+            sensor_tilt=_optional(payload.get("sensor_tilt"), _tilt_estimate_from_payload),
         )
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "status": self.status,
             "views": self.views,
             "covariance": _rows(self.covariance),
@@ -243,6 +365,9 @@ class FocusJackknifeCovariance:
                 None if self.depth_of_field is None else self.depth_of_field.to_payload()
             ),
         }
+        if self.sensor_tilt is not None:
+            payload["sensor_tilt"] = self.sensor_tilt.to_payload()
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,6 +470,9 @@ class FocusFit:
     view_jackknife: FocusJackknife | None
     """The delete-one-view jackknife of the covariance, when asked for;
     ``None`` otherwise."""
+    sensor_tilt: FocusTilt | None = None
+    """The sensor tilt the plane of sharp focus implies, when the lens data
+    were given; ``None`` otherwise."""
     status: ClassVar[Literal["fitted", "not_crossed"]]
 
     @classmethod
@@ -370,10 +498,11 @@ class FocusFit:
                 for v in cast(list[Any], payload["views"])
             ],
             view_jackknife=_optional(payload.get("view_jackknife"), _jackknife_from_payload),
+            sensor_tilt=_optional(payload.get("sensor_tilt"), _tilt_from_payload),
         )
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "status": self.status,
             "plane_inv_m": tuple(self.plane_inv_m),
             "blur_scale_px_m": self.blur_scale_px_m,
@@ -395,6 +524,9 @@ class FocusFit:
                 None if self.view_jackknife is None else self.view_jackknife.to_payload()
             ),
         }
+        if self.sensor_tilt is not None:
+            payload["sensor_tilt"] = self.sensor_tilt.to_payload()
+        return payload
 
 
 @dataclass(frozen=True, slots=True)

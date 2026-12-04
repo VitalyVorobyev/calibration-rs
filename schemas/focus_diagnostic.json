@@ -172,6 +172,17 @@
           "minItems": 3,
           "type": "array"
         },
+        "sensor_tilt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FocusTilt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sensor tilt the plane of sharp focus implies, when\n[`FocusOptions::lens`] gives the data it needs; `None` otherwise."
+        },
         "stated_weights": {
           "description": "Whether the points were weighted by the inverse variance of their\n`σ` from their stated blur covariance (true), or equally (false: no\npoint's covariance gives its `σ` a variance, so the noise scale is\nin px). A dataset where some points state one and others do not is\nan error.",
           "type": "boolean"
@@ -355,6 +366,17 @@
           ],
           "description": "The fit's image line with its covariance from the jackknife's,\npropagated as the stated one is."
         },
+        "sensor_tilt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FocusTiltEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The fit's sensor tilt with its covariance from the jackknife's,\npropagated as the stated one is; `None` when the fit has no\nestimated tilt."
+        },
         "views": {
           "description": "Views left out in turn.",
           "format": "uint",
@@ -367,6 +389,74 @@
         "covariance",
         "image_line",
         "depth_of_field"
+      ],
+      "type": "object"
+    },
+    "FocusTilt": {
+      "description": "The sensor tilt the plane of sharp focus implies, or why there is none.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FocusTiltEstimate",
+          "description": "The tilt, with its covariance.",
+          "properties": {
+            "status": {
+              "const": "estimated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No view crosses the plane of sharp focus\n([`FocusDiagnostic::NotCrossed`](super::FocusDiagnostic::NotCrossed)):\nthe plane's position along the sensor normal rests on the views'\ncommon blur level, and the tilt's size moves with it.",
+          "properties": {
+            "status": {
+              "const": "not_crossed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FocusTiltEstimate": {
+      "description": "A sensor tilt implied by the plane of sharp focus.\n\n`tilt_x`, `tilt_y` are the Scheimpflug sensor's angles as the camera\nmodel takes them (whatever the calibrated camera's sensor), with sensor\nnormal `n ∝ (−c·π_x, −c·π_y, 1)`, `c = v0/m_p`: `v0` the pixel pitch\ntimes the camera's pixel scale along the tilt's hinge at the axis, `m_p`\nthe pupil magnification. It is the tilt to the lens's axis as the focus\nsees it; comparing it with a calibrated tilt checks that the calibrated\nframe's axis is the lens's.",
+      "properties": {
+        "covariance": {
+          "description": "Covariance of `(tilt_x, tilt_y)`, rad²: the plane's (stated or view\njackknife, as the field carrying it says) and the pupil\nmagnification's, propagated to first order. Conditional on the\ncalibration, the pixel pitch and the target's metric scale.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "tilt_x": {
+          "description": "The tilt about the sensor's `x` axis, radians.",
+          "format": "double",
+          "type": "number"
+        },
+        "tilt_y": {
+          "description": "The tilt about the sensor's `y` axis, radians.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tilt_x",
+        "tilt_y",
+        "covariance"
       ],
       "type": "object"
     },

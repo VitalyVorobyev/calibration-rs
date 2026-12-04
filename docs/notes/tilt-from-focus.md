@@ -73,7 +73,17 @@ cargo run … -- --registry <any> --out <dir> --parts synth,centroid \
    unit, and with the unexplained ±0.5° unit-to-unit disagreement as its
    σ; (c) **not a replacement**. Details and what would settle the open
    points below.
-5. **Hypothesis (i) tested** ([tilt-bias.md](tilt-bias.md)): refitting
+5. **The tilt from the plane** (derived; exact for a tilt about one sensor
+   axis, pinned by the library tests): in the calibrated camera frame
+   `π_⊥ = −g/v0`, `π_z = m_p·(1/F − 1/v0)`, `g` the sensor's slope to the
+   lens plane and `v0` the pixel pitch times the pixel scale at the axis
+   along the hinge; the library's tilt has normal `(−c·π_x, −c·π_y, 1)`,
+   `c = v0/m_p`. Six cameras of a second tilted rig, two patterns at
+   identical poses (`tilted_coded_cam0…5`, `tilted_plain_cam0…5`): see
+   *Two patterns, six cameras*. The magnitudes match at `m_p` 2.30 with a
+   6 % unit spread; the **direction differs** by −14 … +7° of azimuth, the
+   same per unit on both patterns and on the first rig (measured).
+6. **Hypothesis (i) tested** ([tilt-bias.md](tilt-bias.md)): refitting
    the route jointly with a defocus/depth law moves every camera's tilt
    towards its focus tilt (correlation with the gap +0.74 … +0.95) but
    closes only 13–51 % of the τx gap (by the law) and none of the
@@ -366,6 +376,96 @@ aperture at fixed poses separates a defocus-coupled shift (it moves with
 `g`) from a pupil (depth) term (it does not); views through focus at one
 image position cannot.
 
+## Two patterns, six cameras (2026-12-04, measured)
+
+Data: `tilted_coded_cam0…5` (coded rings, 20 views each) and
+`tilted_plain_cam0…5` (plain rings, 11–19 views), the same poses; blur
+from ringgrid 0.19 photometric centres; the library's `fit_focus` with the
+view jackknife, at each entry's seeded calibration. Harness: bench example
+`tilt_focus_study` (`focus`, `policies`); raw tables outside the
+repository.
+
+**The fit.** All 12 entries `Fitted`, every view crossing the plane.
+Explained variance 0.91–0.95 (coded), 0.78–0.93 (plain); noise scale
+3.5–8.3; jackknife/stated σ of `π_y` 0.5–1.6. The residual has structure:
++0.5–0.7 px mean at blur σ > 4 px, +0.1–0.3 at 2–4 px, +0.3–0.5 on the
+bottom image rows, +0.2 before focus against ≈ 0 beyond. The plain pattern
+loses its blur above ≈ 3.3 px (the detector rejects σ > R/4 in photometric
+mode). Refitting with only σ < 2 px or σ < 3 px moves `π` by ≤ 1 jackknife
+σ and the implied `m_p` mean by 0.1 % (2.303 → 2.305, 2.306): the
+large-blur misfit, and with it any non-linearity of the detector's width
+at large blur (backlog point 2), does not move the tilt.
+
+**Patterns agree on the direction, not quite on the depth.** `π_⊥` agrees
+within 0.4–2.5 σ per camera; `π_z` differs by up to 5.5 σ (0.6 %);
+χ²(3) of the difference 2.9–69 with the jackknife covariances.
+
+**Lens constant.** Matching the focus tilt's size to the distortion
+tilt's gives `m_p` 2.10–2.49 per entry: weighted mean 2.303 ± 0.009,
+unit spread sd 0.14 (6 %), χ² 232 on 11 dof (a real spread); coded and
+plain agree per camera within 1–2 σ. This is a fit, so the mean
+comparison of sizes is circular; the per-unit spread is the test. At
+`m_p` 2.30 the focus `τx` is −5.0 … −5.5° against the distortion −5.05 …
+−5.51°, within ±1.6 σ with the `m_p` σ.
+
+**Direction.** Focus azimuth minus distortion azimuth per camera
+(coded/plain): +4.4/+4.6, −2.0/−2.3, +5.9/+6.6, +3.4/+3.3, −2.6/−3.6,
+−13.1/−14.1°, σ 0.3–0.5°; the first rig's capture gave +4.2, −2.6, +6.0,
++3.6, −2.1, −14.4°. In `tilt_y` up to 1.2° (5–39 σ). A stable per-unit
+property, not noise and not the pattern (measured). Rotating the
+calibrated frame against the lens moves the camera's tilt by the rotation
+and the focus tilt by 2 % of it (measured, thick-lens synthetic), so the
+difference says the calibrated frame's axis is not the lens's by up to
+≈ 1.2° per unit, or that the distortion route's direction is biased
+(hypothesis; the lens rotated 180° in its mount decides it).
+
+**Conflicts on `m_p`, unresolved.**
+
+- The tilt's aspect law `fy/fx = cos τ_s cos τ_d + m_p sin τ_s sin τ_d`
+  (derived, scale-free) gives `m_p` 1.67–1.90 from the measured `fy/fx`
+  1.0079–1.0102; `m_p` 2.30 predicts 1.017–1.020. The blur-gradient centre
+  bias is a near-gauge of `fy` (hypothesis: it biases the aspect).
+- The first rig's capture (`scheimpflug_rig_ringgrid_cam0…5`) gave `m_p`
+  ≈ 1.30–1.35: its declared target scale is wrong (measured, 2026-12-04).
+  The robot measures it: the camera's motion between views with the same
+  robot rotation, against the robot's (20–100 mm), gives `s` = 0.571
+  (per camera 0.570–0.573, pair sd 0.011–0.016), and a rigid eye-in-hand
+  fit with a free scale 0.569 (jackknife σ 0.002, translation RMS 1.2–1.4
+  mm at the minimum, 24 mm at `s` = 1). The same tests on the new captures
+  give 0.99–1.00 (pure translations) and 0.98 (hand-eye). So the board's
+  pitch is ≈ 4.57 mm, not the declared 8 mm. Rescaled, its plane matches
+  this capture's per camera (`π_z` within 0.7 %, mean ratio 0.572 against
+  the robot's 0.571) and `m_p` becomes 2.35 ± 0.016, with the same per-unit
+  pattern (cam0 and cam3 low, 2.15; the others 2.43–2.52).
+- The nominal 8 mm cannot fix `m_p` through `π_z`: the implied `F` is
+  7.6–7.7 mm.
+
+**The tilt in a calibration** (step 4; held-out RMS on sharp markers
+σ < 1.5 px, 5 folds by image index with the pose re-solved from scratch,
+and the cross-target score, each pattern's fit on the other pattern's
+views). Policies: (a) distortion tilt, as now; (b) the focus tilt of the
+training folds fixed (camera moved to it through the exact gauge
+`K·H(τ) = K₂·H(τ₂)·R`, then p1 p2 and the rest free); (c) tilt zero, p1
+p2 free. Per-unit log ratio of mean squared error against (a), mean ± sem
+over the 12 entries, as an RMS ratio:
+
+| policy | held-out | cross-target | units better (held-out) |
+|---|---|---|---|
+| (c) untilted | 1.025 ± 0.016 | 1.019 ± 0.016 | 3/12 (cam5 +16 %, cam1 −6 %) |
+| (b) `m_p` 1.30 | 1.052 ± 0.010 | 1.046 ± 0.012 | 0/12 |
+| (b) `m_p` 1.55 | 1.006 ± 0.008 | 1.005 ± 0.007 | 5/12 |
+| (b) `m_p` 1.78 | 0.994 ± 0.007 | 0.993 ± 0.007 | 6/12 |
+| (b) `m_p` 2.00 | 0.993 ± 0.005 | 0.992 ± 0.005 | 8/12 |
+| (b) `m_p` 2.30 | 0.999 ± 0.002 | 0.998 ± 0.003 | 6/12 |
+| (b) `m_p` 2.60 | 1.007 ± 0.003 | 1.008 ± 0.004 | 3/12 |
+
+The tilt is worth keeping (c is 2.5 % worse, up to 16 % on one unit); the
+focus tilt fixed is no better than the distortion tilt within 1 σ at any
+`m_p` in 1.8–2.3, and `m_p` 1.3 is rejected by the held-out reprojection
+(+5 %, no unit better). So a focus prior cannot gain more than ≈ 1 % RMS
+here (measured upper bound: the fixed tilt is the strongest prior). Fold
+scatter of the tilt: 0.03–0.07° for (a), 0.002–0.02° for (b).
+
 ## Verdict
 
 - **Can blur determine the tilt?** It determines the plane of sharp focus
@@ -383,6 +483,13 @@ image position cannot.
   datasheet or a reference unit and a σ of 0.5° until the disagreement is
   explained. **(c) Replacement — no**: it needs `m_p` (or a calibrated
   reference) and has a systematic of its own size.
+- **Second rig (2026-12-04)**: the library now reports the tilt
+  (`FocusOptions::lens`); the size matches the distortion route at `m_p`
+  2.30 (2.35 on the first capture once its target scale is corrected;
+  6 % unit spread, the same pattern), the direction differs per unit by
+  −14 … +7° of azimuth, stably. Recommendation: keep the distortion tilt; use the focus
+  tilt as the independent check it is; no prior or focus factor (≤ 1 %
+  held-out gain available, `m_p` itself unsettled between 1.7 and 2.3).
 - **Required capture**: blur well above the in-focus blur over the field
   (a wide aperture, depth of field small against the depth range), depth
   variation within views, coverage of the rows the PoF crosses — what this
@@ -444,8 +551,15 @@ blur covariance, not a robust fit; every point weighted or none, a mix an
 error. It reports `π`,
 `κ`, `σ0²` with covariance, the image line where the focus reaches
 infinity and the depth-of-field wedge (*Depth of field* in
-[scheimpflug-literature.md](scheimpflug-literature.md)); not the tilt,
-which needs `v0` and `m_p`. Pinned by its tests: the exact thick lens
+[scheimpflug-literature.md](scheimpflug-literature.md)), and, given the
+pixel pitch and `m_p` with its σ (`FocusOptions::lens`, 2026-12-04), the
+tilt (`FocusFit::sensor_tilt`, with the jackknife's covariance on
+`view_jackknife`; `NotCrossed` when no view crosses the plane). The tilt
+tests: the thick lens at `m_p` 0.8–2.2 about either axis and 11.5° × 5.7°
+at `m_p` 1 (error ≤ 2e-6 rad), null tilt, the frame rotated against the
+lens (2 % of the rotation), Monte-Carlo σ (scatter/stated 0.99–1.04;
+scatter/jackknife 0.96–1.01 where the stated σ is 2× short). Pinned by
+its tests: the exact thick lens
 (`m_p` 1 and 0.8 at 5.2°/6.4°, and 11.5° × 5.7°, noise-free:
 `|Δπ|/|π|` ≤ 1e-5, `κ` +0.01 % (+0.12 % at 11.5°), residual RMS
 ≤ 1.1e-4 px; with the pupil square to `n` instead these were 0.10–0.31 %,
@@ -465,6 +579,4 @@ a per-image blur gradient and a random common level where the stated σ is
 blur comes from chessboard and PuzzleBoard corners (`measure_blur`) and,
 from ringgrid 0.19, from every photometric ring centre (the ring-grid blur
 this note measured outside the library with ringgrid 0.18). What is left is listed
-under backlog `CAL-TILT-FOCUS`: the producers, what the detector's width
-is, the camera frame taken for the lens frame, two-view fits, and the tilt
-check and the factor, both needing `m_p`.
+under backlog `CAL-TILT-FOCUS`.
