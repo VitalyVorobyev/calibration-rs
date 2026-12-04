@@ -35,7 +35,7 @@ from .models import (
 )
 from ._generated_types import ProjectionUnavailable, RobustLoss
 from .compare import ComparedRun, ModelComparison, RunComparison, _compared_run_payload
-from .focus import FocusDiagnostic, _focus_diagnostic_from_payload
+from .focus import FocusDiagnostic, FocusLens, _focus_diagnostic_from_payload
 from .maps import DistortionMap, ProjectionDifference, ResidualMap
 from .types import ProgressCallback
 
@@ -555,6 +555,7 @@ def fit_focus(
     cam_se3_target: Sequence[Pose | Mapping[str, Any]],
     blur_limit_px: float | None = None,
     view_jackknife: bool = False,
+    lens: FocusLens | Mapping[str, Any] | None = None,
 ) -> FocusDiagnostic:
     """The plane of sharp focus and the depth of field, fitted to the blur the
     views' points carry, with the calibrated camera and poses held.
@@ -568,7 +569,8 @@ def fit_focus(
     oblique view of the entrance pupil), ``σ0²`` the optical in-focus blur,
     ``1/12`` the pixel's area integration and ``δ`` one offset per view
     (summing to zero). The lens tilt the plane implies needs the pixel pitch
-    and the pupil magnification and is not part of the result.
+    and the pupil magnification: given them as ``lens``, the result carries
+    it as ``sensor_tilt``.
 
     The stated covariance takes the blur errors within an image as
     independent; on real detectors it has been measured up to 3× short.
@@ -592,6 +594,14 @@ def fit_focus(
         Whether to add the delete-one-view jackknife covariance
         (``view_jackknife`` in the result), at the cost of one refit per
         view.
+    lens:
+        The pixel pitch and the lens's pupil magnification with its σ
+        (:class:`~vision_calibration.FocusLens`), for the sensor tilt the
+        plane implies (``sensor_tilt`` in the result: a
+        :class:`~vision_calibration.FocusTiltEstimate` in the camera model's
+        Scheimpflug angles, or
+        :class:`~vision_calibration.NotCrossedFocusTilt` when no view
+        crosses the plane); ``None`` for none.
 
     Returns
     -------
@@ -614,7 +624,8 @@ def fit_focus(
         If the pose count differs from the view count, the camera or a pose
         is not finite, the projection is not a pinhole, the sensor faces
         away, some blur points state a variance of their width and others
-        do not, or the blur limit is not finite and positive.
+        do not, the blur limit is not finite and positive, or the lens data
+        are not finite and positive (a non-negative σ).
 
     Example
     -------
@@ -629,6 +640,7 @@ def fit_focus(
         _poses_payload(cam_se3_target),
         blur_limit_px,
         view_jackknife,
+        _dataclass_payload(lens),
     )
     return _focus_diagnostic_from_payload(cast(Mapping[str, Any], payload))
 

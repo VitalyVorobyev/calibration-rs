@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   σ̂₀ instead of an RMS in pixels, and a robust loss's scale is in units of
   each marker's σ. It needs `center_method = "photometric"`: with ellipse
   centres it is an error raised before detection. Off by default.
+- **Sensor tilt from focus.** Given the pixel pitch and the lens's pupil
+  magnification with its σ (`FocusOptions::lens`, a `FocusLens`;
+  `lens=vc.FocusLens(...)` in Python), `fit_focus` reports the sensor tilt
+  the plane of sharp focus implies, in the camera model's Scheimpflug
+  angles with its covariance (`FocusFit::sensor_tilt`, a `FocusTilt`; the
+  view jackknife carries it again with its own covariance). It is an
+  estimate independent of the lens distortion through which a calibration
+  determines its tilt, so comparing the two checks the calibration. Without
+  the lens data the result is unchanged.
 - **Ring-marker blur.** Every photometric ring centre carries the blur its
   fit measured in `Feature::blur` (and `Features.blur_psf_px`,
   `Features.blur_cov` in Python), in the same form as a corner's measured

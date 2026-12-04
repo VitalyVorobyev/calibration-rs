@@ -93,13 +93,48 @@ For a rig, call it once per camera with that camera's poses (`cam_se3_rig · rig
 
 The σ are those of the blur fit with the camera and poses held: the calibration's own uncertainty is not added. They agree with the scatter over noise draws only when the blur errors within an image are independent, as the detector's covariance states. On real captures they need not be: the scatter of the plane over the images has been measured at up to 3 times the stated σ. Treat the stated covariance as a lower bound and ask for the view jackknife, which leaves out one image at a time, refits, and takes the covariance from how the estimate moves. In a simulation with a random blur gradient per image and a common blur level that the model does not have, the stated σ was 2 to 5 times short of the scatter and the jackknife's within 7 %. The jackknife is noisy with few images and errs high when a single image carries a direction alone (the only one that crosses the plane, say).
 
-## What It Does Not Give
+## The Sensor Tilt
 
-The plane of sharp focus fixes the tilt of the lens relative to the sensor only through two numbers it does not contain: the distance from the projection centre to the sensor (the focal length in pixels times the pixel pitch), and the lens's pupil magnification, the ratio of its exit to its entrance pupil. So `fit_focus` reports the plane, its direction in the image and the depth of field, which need neither, and not a lens tilt. A calibration never reads the result: it is a diagnostic you ask for.
+The plane of sharp focus is the image of the sensor plane through the lens, so it fixes how the sensor is tilted against the lens: the Scheimpflug condition read backwards. Its direction needs nothing more; its size needs two numbers the images do not contain, the sensor's pixel pitch and the lens's pupil magnification `m_p` (the exit pupil's diameter over the entrance pupil's; 1 for a thin lens). Give them in `FocusLens` and the fit reports **`sensor_tilt`**, the tilt in the camera model's Scheimpflug angles, with its covariance:
+
+```rust,no_run
+use vision_calibration::analysis::{FocusDiagnostic, FocusLens, FocusOptions, FocusTilt, fit_focus};
+use vision_calibration::planar_intrinsics::{PlanarIntrinsicsExport, PlanarIntrinsicsInput};
+# fn main() -> anyhow::Result<()> {
+# let input: PlanarIntrinsicsInput = unimplemented!("views whose points carry blur");
+# let export: PlanarIntrinsicsExport = unimplemented!("their planar calibration");
+
+// A 6.9 µm pixel; a pupil magnification of 2.0 ± 0.2.
+let options = FocusOptions::new(None, true).with_lens(FocusLens::new(6.9e-6, 2.0, 0.2));
+if let FocusDiagnostic::Fitted(fit) = fit_focus(&input, &export.camera, &export.cam_se3_target, &options)? {
+    if let Some(FocusTilt::Estimated(tilt)) = fit.sensor_tilt {
+        let c = tilt.covariance;
+        println!("tilt from focus: x {:.3}° ± {:.3}°, y {:.3}° ± {:.3}°",
+            tilt.tilt_x.to_degrees(), c[0][0].sqrt().to_degrees(),
+            tilt.tilt_y.to_degrees(), c[1][1].sqrt().to_degrees());
+    }
+}
+# Ok(())
+# }
+```
+
+With the plane `π·X = 1` and `c = v0 / m_p`, the sensor normal is `n ∝ (−c·π_x, −c·π_y, 1)`. Here `v0` is the pixel pitch times the camera's pixel scale at the image of the optical axis, along the line about which the sensor is tilted (`f_x` times the pitch for a tilt about `x`). For a paraxial thick lens tilted about one sensor axis the relation is exact. The tilt's direction is independent of `m_p` and of the pitch; its size scales with `c`.
+
+A calibration determines a tilted camera's tilt from the image geometry, which a tilt shares with a principal-point offset and with decentering distortion; the focus measures it from the blur, which does not. Comparing the two checks the calibration. The focus tilt is the sensor's tilt to the lens's own axis, so the comparison also shows whether the calibrated frame's axis is the lens's: rotating the calibrated frame against the lens moves the calibrated tilt by the rotation and the focus tilt by a few per cent of it.
+
+Three things limit it:
+
+- **The pupil magnification** is rarely on a datasheet. The tilt's size is inversely proportional to it; its σ in `FocusLens` is carried into the covariance, along the tilt only.
+- **The target's metric scale.** The plane is measured in the target's units: a target 1 % larger than its stated size reads as a tilt 1 % smaller.
+- **The covariance is conditional** on the calibration, the pixel pitch and the target's scale, like the plane's. Where the jackknife is asked for, `view_jackknife` carries the tilt again with the jackknife's covariance; prefer it.
+
+When no view crosses the plane, `sensor_tilt` is `FocusTilt::NotCrossed`: the plane's position along the sensor normal, and with it the tilt's size, rests on the views' common blur level. Without `FocusLens` there is no `sensor_tilt`. A calibration never reads the result: it is a diagnostic you ask for.
+
+## Limits
 
 The fit takes a pinhole projection and rejects a fisheye one: the law is derived for a perspective projection. A curved field of focus shows as structure in the residuals, largest at the image corners, and a raised noise scale.
 
-In Python, `vision_calibration.fit_focus(dataset, camera, cam_se3_target, blur_limit_px=None, view_jackknife=False)` returns the same result as one class per outcome: `vc.FittedFocus` or `vc.NotCrossedFocus` (both `vc.FocusFit`, with the same fields as the Rust struct), or the reason there is no fit (`vc.NoBlurFocus`, `vc.TooFewPointsFocus`, `vc.UndeterminedFocus`). Each class's `status` is its tag in the JSON form, which `to_payload()` gives:
+In Python, `vision_calibration.fit_focus(dataset, camera, cam_se3_target, blur_limit_px=None, view_jackknife=False, lens=None)` returns the same result as one class per outcome: `vc.FittedFocus` or `vc.NotCrossedFocus` (both `vc.FocusFit`, with the same fields as the Rust struct), or the reason there is no fit (`vc.NoBlurFocus`, `vc.TooFewPointsFocus`, `vc.UndeterminedFocus`). Each class's `status` is its tag in the JSON form, which `to_payload()` gives:
 
 ```python
 focus = vc.fit_focus(dataset, result.camera, result.cam_se3_target, blur_limit_px=1.5)
@@ -110,3 +145,5 @@ if isinstance(focus, vc.FocusFit):
 else:
     print("no fit:", focus.status)
 ```
+
+With `lens=vc.FocusLens(pixel_pitch_m=6.9e-6, pupil_magnification=2.0, pupil_magnification_sigma=0.2)`, a fit's `sensor_tilt` is a `vc.FocusTiltEstimate` (`tilt_x`, `tilt_y`, `covariance`) or a `vc.NotCrossedFocusTilt`.

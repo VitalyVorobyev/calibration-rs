@@ -575,6 +575,234 @@ fn recovers_the_plane_at_a_large_tilt() {
     }
 }
 
+// ─── The sensor tilt ────────────────────────────────────────────────────────
+
+/// The fit with the lens data of `lens` (its pitch, `m_p` exact).
+fn tilt_fit(lens: &Lens, scene: &Scene, data: &PlanarDataset, jackknife: bool) -> FocusFit {
+    let opts =
+        FocusOptions::new(None, jackknife).with_lens(FocusLens::new(lens.pitch, lens.mp, 0.0));
+    fitted(fit_focus(data, &scene.camera, &scene.poses, &opts).unwrap())
+}
+
+fn estimated(tilt: Option<FocusTilt>) -> FocusTiltEstimate {
+    match tilt {
+        Some(FocusTilt::Estimated(t)) => t,
+        other => panic!("no tilt: {other:?}"),
+    }
+}
+
+/// Noise-free thick-lens blur: the focus tilt is the calibrated camera's
+/// tilt, for a tilt about either axis and pupil magnifications from 0.8 to
+/// 2.2 (the camera model is exact there), and for an oblique tilt at
+/// `m_p = 1`. Without the lens data there is no tilt.
+#[test]
+fn focus_tilt_is_the_thick_lens_tilt() {
+    for (mp, tau) in [
+        (1.0, [-0.09, 0.0]),
+        (0.8, [-0.09, 0.0]),
+        (1.3, [-0.09, 0.0]),
+        (2.2, [-0.2, 0.0]),
+        (1.6, [0.0, 0.12]),
+        (1.0, [-0.2, 0.1]),
+    ] {
+        let lens = Lens::new(0.008, mp, 0.25, tau, 6.9e-6, 2.0, [364.0, 271.0]);
+        let scene = lens_scene(&lens, 0.7, 20, 7);
+        let data = dataset(&scene, &[], &|s| 0.02 + 0.03 * s, None);
+        let want = lens.tilt_d();
+        let got = estimated(tilt_fit(&lens, &scene, &data, false).sensor_tilt);
+        let err = [got.tilt_x - want[0], got.tilt_y - want[1]];
+        println!(
+            "m_p {mp} τ_s {tau:?}: camera tilt {want:.5?}, focus tilt error {:.2e} {:.2e} rad",
+            err[0], err[1]
+        );
+        assert!(err[0].abs() < 1e-5 && err[1].abs() < 1e-5, "{err:?}");
+        let plain = fitted(
+            fit_focus(&data, &scene.camera, &scene.poses, &FocusOptions::default()).unwrap(),
+        );
+        assert!(plain.sensor_tilt.is_none());
+    }
+}
+
+/// An untilted lens: the focus tilt is zero, whatever the pupil
+/// magnification.
+#[test]
+fn focus_tilt_of_an_untilted_lens_is_zero() {
+    for mp in [0.8, 2.0] {
+        let lens = Lens::new(0.008, mp, 0.25, [0.0, 0.0], 6.9e-6, 2.0, [364.0, 271.0]);
+        let scene = lens_scene(&lens, 0.7, 20, 7);
+        let data = dataset(&scene, &[], &|s| 0.02 + 0.03 * s, None);
+        let got = estimated(tilt_fit(&lens, &scene, &data, false).sensor_tilt);
+        assert!(
+            got.tilt_x.abs() < 1e-5 && got.tilt_y.abs() < 1e-5,
+            "{got:?}"
+        );
+    }
+}
+
+/// The calibrated frame rotated against the lens by `δ` (exact for a
+/// camera without distortion: `K·H(τ) = K₂·H(τ + δ)·R`, the poses rotated
+/// by `R`): the camera's tilt moves by `δ`, the focus tilt by a few per
+/// cent of it. The focus tilt is the tilt to the lens's axis.
+#[test]
+fn focus_tilt_is_the_tilt_to_the_lens_axis() {
+    let lens = Lens::new(0.008, 1.3, 0.25, [-0.09, 0.0], 6.9e-6, 2.0, [364.0, 271.0]);
+    let scene = lens_scene(&lens, 0.7, 20, 7);
+    let tau = lens.tilt_d();
+    for delta in [[0.01, 0.0], [0.0, -0.015], [0.01, 0.01]] {
+        let to = [tau[0] + delta[0], tau[1] + delta[1]];
+        let k = &scene.camera.intrinsics;
+        let kmat = Matrix3::new(k.fx, 0.0, k.cx, 0.0, k.fy, k.cy, 0.0, 0.0, 1.0);
+        let h = |t: [f64; 2]| {
+            let camera = scene
+                .camera
+                .clone()
+                .with_sensor(SensorParams::from_values(SensorKind::Scheimpflug, &t).unwrap());
+            match camera.build().unwrap().sensor {
+                vision_calibration_core::AnySensor::Homography(s) => s.h,
+                _ => unreachable!(),
+            }
+        };
+        // K₂ = K·H(τ)·H(τ₂)⁻¹·R(τ₂)ᵀR(τ)… written as K·H(τ)·Rᵀ·H(τ₂)⁻¹ with
+        // R = R(τ₂)ᵀR(τ): upper triangular without skew.
+        let rot = tilt_rotation(to).transpose() * tilt_rotation(tau);
+        let k2 = kmat * h(tau) * rot.transpose() * h(to).try_inverse().unwrap();
+        let k2 = k2 / k2[(2, 2)];
+        assert!(k2[(0, 1)].abs() < 1e-9 && k2[(1, 0)].abs() < 1e-9 && k2[(2, 0)].abs() < 1e-12);
+        let camera = CameraParams::new(
+            ProjectionParams::Pinhole,
+            DistortionParams::None,
+            SensorParams::from_values(SensorKind::Scheimpflug, &to).unwrap(),
+            FxFyCxCy {
+                fx: k2[(0, 0)],
+                fy: k2[(1, 1)],
+                cx: k2[(0, 2)],
+                cy: k2[(1, 2)],
+            },
+        );
+        // A rotation of about a degree: far from the 180° where a matrix's
+        // quaternion is ill-conditioned.
+        let q =
+            UnitQuaternion::from_rotation_matrix(&nalgebra::Rotation3::from_matrix_unchecked(rot));
+        let rotated = Scene {
+            camera,
+            poses: scene
+                .poses
+                .iter()
+                .map(|p| {
+                    Iso3::from_parts(Translation3::from(q * p.translation.vector), q * p.rotation)
+                })
+                .collect(),
+            points: scene.points.clone(),
+            sigma: scene.sigma.clone(),
+            pof: q * scene.pof,
+            kappa: scene.kappa,
+            s0sq: scene.s0sq,
+        };
+        // Same pixels.
+        let (m1, m2) = (
+            scene.camera.build().unwrap(),
+            rotated.camera.build().unwrap(),
+        );
+        let x = scene.poses[3] * scene.points[17];
+        let (p1, p2) = (
+            m1.project_point(&x).unwrap(),
+            m2.project_point(&(rotated.poses[3] * scene.points[17]))
+                .unwrap(),
+        );
+        assert!((p1 - p2).norm() < 1e-8);
+        let data = dataset(&rotated, &[], &|s| 0.02 + 0.03 * s, None);
+        let got = estimated(tilt_fit(&lens, &rotated, &data, false).sensor_tilt);
+        let moved = [got.tilt_x - tau[0], got.tilt_y - tau[1]];
+        let share = moved[0].hypot(moved[1]) / delta[0].hypot(delta[1]);
+        println!(
+            "frame rotated by {delta:?}: focus tilt moved {:.2e} {:.2e}, {share:.3} of δ",
+            moved[0], moved[1]
+        );
+        assert!(share < 0.05, "{share}");
+    }
+}
+
+/// A fit whose views all lie beyond the plane has no tilt; the jackknife
+/// carries the tilt with its own covariance; invalid lens data is an error
+/// before any work.
+#[test]
+fn focus_tilt_reasons_and_jackknife() {
+    let (scene, _) = tilted_model_scene(0.5, 20);
+    let data = dataset(&scene, &[], &|s| 0.02 + 0.03 * s, None);
+    let lens = FocusLens::new(7e-6, 1.0, 0.1);
+    let opts = FocusOptions::default().with_lens(lens);
+    let FocusDiagnostic::NotCrossed(fit) =
+        fit_focus(&data, &scene.camera, &scene.poses, &opts).unwrap()
+    else {
+        panic!("crossed")
+    };
+    assert_eq!(fit.sensor_tilt, Some(FocusTilt::NotCrossed));
+
+    let studied = studied_lens(1.0);
+    let scene = lens_scene(&studied, 0.7, 12, 7);
+    let mut rng = Rng(3);
+    let data = dataset(&scene, &[], &|s| 0.02 + 0.03 * s, Some(&mut rng));
+    let fit = tilt_fit(&studied, &scene, &data, true);
+    let tilt = estimated(fit.sensor_tilt);
+    let Some(FocusJackknife::Estimated(jk)) = fit.view_jackknife else {
+        panic!("{:?}", fit.view_jackknife)
+    };
+    let jk_tilt = jk.sensor_tilt.unwrap();
+    assert_eq!((jk_tilt.tilt_x, jk_tilt.tilt_y), (tilt.tilt_x, tilt.tilt_y));
+    assert!(jk_tilt.covariance[0][0] > 0.0 && jk_tilt.covariance != tilt.covariance);
+
+    // The wire form: the options and the fit round-trip with the tilt.
+    let opts = FocusOptions::new(None, true).with_lens(FocusLens::new(6.9e-6, 2.3, 0.15));
+    let j = serde_json::to_string(&opts).unwrap();
+    assert_eq!(
+        j,
+        r#"{"blur_limit_px":null,"view_jackknife":true,"lens":{"pixel_pitch_m":6.9e-6,"pupil_magnification":2.3,"pupil_magnification_sigma":0.15}}"#
+    );
+    assert_eq!(serde_json::from_str::<FocusOptions>(&j).unwrap(), opts);
+    let diagnostic = fit_focus(&data, &scene.camera, &scene.poses, &opts).unwrap();
+    let j = serde_json::to_string(&diagnostic).unwrap();
+    assert!(
+        j.contains(r#""sensor_tilt":{"status":"estimated","tilt_x":"#),
+        "{j}"
+    );
+    let back: FocusDiagnostic = serde_json::from_str(&j).unwrap();
+    assert_eq!(serde_json::to_string(&back).unwrap(), j);
+    let j = serde_json::to_string(&FocusTilt::NotCrossed).unwrap();
+    assert_eq!(j, r#"{"status":"not_crossed"}"#);
+    assert_eq!(
+        serde_json::from_str::<FocusTilt>(&j).unwrap(),
+        FocusTilt::NotCrossed
+    );
+
+    // The pupil magnification's σ enters the size of the tilt only: along
+    // the tilt, `(σ_m/m_p)·tan τ`, about.
+    let wide = FocusOptions::default().with_lens(FocusLens::new(studied.pitch, 1.0, 0.1));
+    let wide_tilt = estimated(
+        fitted(fit_focus(&data, &scene.camera, &scene.poses, &wide).unwrap()).sensor_tilt,
+    );
+    let added = wide_tilt.covariance[0][0] - tilt.covariance[0][0];
+    let want = (0.1 * tilt.tilt_x.tan() * tilt.tilt_x.cos().powi(2)).powi(2);
+    assert!((added / want - 1.0).abs() < 0.02, "{added} vs {want}");
+
+    let invalid = |lens: FocusLens| {
+        matches!(
+            fit_focus(
+                &data,
+                &scene.camera,
+                &scene.poses,
+                &FocusOptions::default().with_lens(lens)
+            ),
+            Err(Error::InvalidInput { .. })
+        )
+    };
+    for bad in [0.0, -1e-6, f64::NAN, f64::INFINITY] {
+        assert!(invalid(FocusLens::new(bad, 1.0, 0.0)));
+        assert!(invalid(FocusLens::new(7e-6, bad, 0.0)));
+    }
+    assert!(invalid(FocusLens::new(7e-6, 1.0, -0.1)));
+    assert!(invalid(FocusLens::new(7e-6, 1.0, f64::NAN)));
+}
+
 /// Blur generated by the model itself on a distorted camera, its local
 /// scale in closed form (radial `k1`: tangential `1 + k1·r²`, radial
 /// `1 + 3·k1·r²`): recovered to rounding, so the scale enters as derived.
@@ -1078,14 +1306,16 @@ fn monte_carlo_sigma_agrees() {
     let (scene, _) = tilted_model_scene(1.0, 20);
     let sd = |s: f64| 0.02 + 0.03 * s;
     let draws = 1000;
-    let opts = FocusOptions::new(Some(1.5), false);
+    // The sensor tilt with an exact pupil magnification: its σ is the
+    // plane's, propagated.
+    let opts = FocusOptions::new(Some(1.5), false).with_lens(FocusLens::new(7e-6, 1.0, 0.0));
 
     for inject in [true, false] {
         let mut rng = Rng(if inject { 101 } else { 202 });
         // Quantities: π (3), κ, σ0², the offsets of the first and the last
-        // view, line θ, ρ, ε, near-plane z.
-        let mut values: Vec<Vec<f64>> = vec![Vec::new(); 11];
-        let mut sigmas: Vec<Vec<f64>> = vec![Vec::new(); 11];
+        // view, line θ, ρ, ε, near-plane z, tilt_x, tilt_y.
+        let mut values: Vec<Vec<f64>> = vec![Vec::new(); 13];
+        let mut sigmas: Vec<Vec<f64>> = vec![Vec::new(); 13];
         let mut z_offsets = Vec::new();
         let mut noise_scales = Vec::new();
         for _ in 0..draws {
@@ -1099,6 +1329,7 @@ fn monte_carlo_sigma_agrees() {
             let fit = fitted(fit_focus(&data, &scene.camera, &scene.poses, &opts).unwrap());
             let line = fit.image_line.unwrap();
             let dof = fit.depth_of_field.unwrap();
+            let tilt = estimated(fit.sensor_tilt);
             let c = fit.covariance;
             let v = fit.views[0];
             // The last view's offset is minus the sum of the others.
@@ -1118,6 +1349,8 @@ fn monte_carlo_sigma_agrees() {
                     dof.defocus_limit_sigma_inv_m.powi(2),
                 ),
                 (dof.near_plane_inv_m[2], dof.near_plane_covariance[2][2]),
+                (tilt.tilt_x, tilt.covariance[0][0]),
+                (tilt.tilt_y, tilt.covariance[1][1]),
             ];
             for (k, (value, var)) in row.into_iter().enumerate() {
                 values[k].push(value);
@@ -1129,7 +1362,8 @@ fn monte_carlo_sigma_agrees() {
             noise_scales.push(fit.noise_scale);
         }
         let names = [
-            "π_x", "π_y", "π_z", "κ", "σ0²", "δ_0", "δ_19", "θ", "ρ", "ε", "near_z",
+            "π_x", "π_y", "π_z", "κ", "σ0²", "δ_0", "δ_19", "θ", "ρ", "ε", "near_z", "tilt_x",
+            "tilt_y",
         ];
         for k in 0..names.len() {
             let ratio = ratio(&values[k], &sigmas[k]);
@@ -1172,12 +1406,14 @@ fn monte_carlo_view_jackknife_covers_correlated_blur() {
         .collect();
     let sd = |s: f64| 0.02 + 0.03 * s;
     let draws = 300;
-    let opts = FocusOptions::new(Some(1.5), true);
+    let opts = FocusOptions::new(Some(1.5), true).with_lens(FocusLens::new(7e-6, 1.0, 0.0));
     let mut rng = Rng(303);
-    let names = ["π_x", "π_y", "π_z", "κ", "σ0²", "θ", "ρ", "ε"];
-    let mut values: Vec<Vec<f64>> = vec![Vec::new(); 8];
-    let mut stated: Vec<Vec<f64>> = vec![Vec::new(); 8];
-    let mut jackknifed: Vec<Vec<f64>> = vec![Vec::new(); 8];
+    let names = [
+        "π_x", "π_y", "π_z", "κ", "σ0²", "θ", "ρ", "ε", "tilt_x", "tilt_y",
+    ];
+    let mut values: Vec<Vec<f64>> = vec![Vec::new(); 10];
+    let mut stated: Vec<Vec<f64>> = vec![Vec::new(); 10];
+    let mut jackknifed: Vec<Vec<f64>> = vec![Vec::new(); 10];
     for _ in 0..draws {
         let offsets: Vec<f64> = (0..views).map(|_| 0.03 * rng.normal()).collect();
         let mut data = dataset(&scene, &offsets, &sd, Some(&mut rng));
@@ -1201,6 +1437,7 @@ fn monte_carlo_view_jackknife_covers_correlated_blur() {
         let (c, jc) = (fit.covariance, j.covariance);
         let (line, j_line) = (fit.image_line.unwrap(), j.image_line.unwrap());
         let (dof, j_dof) = (fit.depth_of_field.unwrap(), j.depth_of_field.unwrap());
+        let (tilt, j_tilt) = (estimated(fit.sensor_tilt), j.sensor_tilt.unwrap());
         let row = [
             (fit.plane_inv_m[0], c[0][0], jc[0][0]),
             (fit.plane_inv_m[1], c[1][1], jc[1][1]),
@@ -1222,6 +1459,8 @@ fn monte_carlo_view_jackknife_covers_correlated_blur() {
                 dof.defocus_limit_sigma_inv_m.powi(2),
                 j_dof.defocus_limit_sigma_inv_m.powi(2),
             ),
+            (tilt.tilt_x, tilt.covariance[0][0], j_tilt.covariance[0][0]),
+            (tilt.tilt_y, tilt.covariance[1][1], j_tilt.covariance[1][1]),
         ];
         for (k, (value, var, j_var)) in row.into_iter().enumerate() {
             values[k].push(value);

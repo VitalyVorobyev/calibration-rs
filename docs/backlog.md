@@ -351,55 +351,35 @@ Each model follows AGENTS.md §10 (a camera model).
   library, JSON round-trips, typed errors for a prior on a fixed parameter
   or a non-positive σ.
 - [ ] CAL-TILT-FOCUS - Tie the Scheimpflug tilt to the plane of sharp
-  focus (`notes/tilt-from-focus.md`). The blur observation (`PointBlur`,
-  chessboard and PuzzleBoard corners with `measure_blur`) and the
-  diagnostic `analysis::fit_focus` are built. Open:
-  (1) **Producers.** Photometric ring centres carry their blur (ringgrid
-  0.19, `σ²[1 + a, b, 1 − a]`, `J C Jᵀ`; its `cov` holds within one image,
-  which the fit's per-image offset already takes). ChArUco corners wait for
-  calib-targets to measure blur on a marker board.
-  (2) **What the detector's width is.** `κ = D·f/4` and the quadrature law
-  are for PSF second moments; the corner estimator (and ringgrid's) reports
-  the Gaussian whose blurred edges best match the image. A synthetic that
-  renders disc PSFs through the detector would show how that width maps to
-  the second moment, hence whether `κ` reads as `D` and whether the mapping
-  bends the law (hypothesis: a constant factor, which leaves `π` alone).
-  (3) **Camera frame = lens frame.** The pupil is placed in the calibrated
-  camera frame's `z = 0` plane; without distortion the two frames differ by
-  a gauge, and the ±0.5° between the two tilt routes (below) may be this
-  assumption. Decide it with the thick-lens synthetic with the lens frame
-  rotated against the calibrated one.
+  focus (`notes/tilt-from-focus.md`). Built: the blur observation
+  (`PointBlur`; corners with `measure_blur`, photometric ring centres from
+  ringgrid 0.19), `analysis::fit_focus`, and the tilt the plane implies
+  (`FocusOptions::lens`, `FocusFit::sensor_tilt`). The frame question is
+  settled (the focus tilt is the tilt to the lens axis; a frame rotation
+  moves it by 2 %), and the detector's width does not move the tilt (a
+  blur cut at 2 px moves the implied `m_p` by 0.1 %). Measured on
+  `tilted_coded_cam0…5` / `tilted_plain_cam0…5`: sizes match at `m_p`
+  2.30 (6 % unit spread), directions differ per unit by −14 … +7° of
+  azimuth, stably; a fixed focus tilt gains ≤ 1 % held-out RMS, so no
+  prior and no focus factor. Open:
+  (1) **Producers.** ChArUco corners wait for calib-targets to measure blur
+  on a marker board.
+  (2) **`m_p` disagrees between routes**: 2.30 from matching sizes, 1.7–1.9
+  from the tilt's aspect law `fy/fx`, ≈ 1.30 on the first rig's capture
+  whose `π` is 1.77× smaller at the same plane angle (hypothesis: a target
+  scale error in that capture; its hand-eye or the display's measured pitch
+  decides it; the aspect may carry the blur-gradient bias on `fy`).
+  (3) **The direction gap** (up to 1.2° in `tilt_y` per unit): a calibrated
+  frame off the lens axis or a biased distortion route; one unit with its
+  lens rotated 180° in the mount decides it.
   (4) **Two views.** Two-view fits come back `Undetermined` (hypothesis:
-  the seed's free quadratic in the regressors is rank-deficient for two
-  planar views; check the rank of its normal matrix).
-  (5) **The tilt from the focus**, blocked on the pupil magnification `m_p`
-  (CAL-TILT-PUPIL) or the datasheet: the independent check (the tilt
-  implied by `π` for a stated pitch and `m_p`, `a ∝ π + e_z/v0`,
-  `v0 = f'·pitch`, with its σ from the view jackknife, against the fitted
-  tilt), then, only once the ±0.5° is explained, an opt-in focus residual
-  (`FactorKind` arm, both backends, the covariance family map) linking `π`
-  to the tilt through `v0` and `m_p` given as priors with σ. Not a
-  replacement for the distortion route. Gates: the exact thick-lens
-  synthetic (the pipeline's `analysis::focus` tests carry it) on both
-  backends, Monte-Carlo σ, null tilt, field curvature detected; the
-  six-camera comparison. Reopen with the datasheet values (pitch, focal
-  length, f-number, pupil magnification) or a capture at two focus
-  settings. Published precedents for the factor's form (a thin-lens blur
-  term in the reprojection cost, Kumar & Ahuja 2014; a `(u, v, ρ)` feature,
-  Labussière et al. 2020) are in `notes/scheimpflug-literature.md`.
-  Evidence, from ring-grid blur measured with ringgrid 0.18 (before the
-  library pinned it): on six ring-grid cameras the 5-parameter focus model
-  explains 91–96 % of the blur variance and the PoF's sign agrees with the
-  distortion tilt on all six, but the two routes disagree by ±0.5° per
-  unit, which neither model explains (a defocus/depth law in the distortion
-  route closes 13–51 % of the `τx` gap and none of the direction gap,
-  `notes/tilt-bias.md`); the noise scale was 4–6 there (the per-image blur
-  residual is view-correlated) and the fold jackknife 0.8–3× the stated σ
-  of `π_y`. The blur-gradient centre bias stays in the points (ringgrid
-  rejected a detector-side correction, its ALGO-018/019, and the bias is a
-  near-gauge of `fy` and the poses); a caller that needs the aspect ratio
-  subtracts `0.62·∇(σ²)` with the fitted model's gradient
-  (`notes/scheimpflug-literature.md`, *The blur field of a planar target*).
+  the seed's free quadratic is rank-deficient for two planar views; check
+  the rank of its normal matrix). Not met on real data (≥ 11 views).
+  (5) **`κ` as the pupil**: whether the detector's width maps to the PSF's
+  second moment by a constant (a disc-PSF render through the detector);
+  it scales `κ` and the pupil diameter only.
+  Published precedents for a focus term (Kumar & Ahuja 2014; Labussière et
+  al. 2020) are in `notes/scheimpflug-literature.md`.
 - [ ] CAL-BLUR-STUDY - Does the measured corner blur improve a
   calibration? A study on the private PuzzleBoard entries with
   `measure_blur`, then on captures with corners and rings at identical

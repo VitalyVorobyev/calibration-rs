@@ -853,8 +853,11 @@ pub mod synthetic {
 ///   [`DepthOfField`](analysis::DepthOfField),
 ///   [`FocusViewStats`](analysis::FocusViewStats) and, on request, a
 ///   [`FocusJackknife`](analysis::FocusJackknife)
-///   ([`FocusJackknifeCovariance`](analysis::FocusJackknifeCovariance)), or
-///   why there is none).
+///   ([`FocusJackknifeCovariance`](analysis::FocusJackknifeCovariance)) and,
+///   given a [`FocusLens`](analysis::FocusLens), the sensor tilt the plane
+///   implies, a [`FocusTilt`](analysis::FocusTilt)
+///   ([`FocusTiltEstimate`](analysis::FocusTiltEstimate)); or why there is
+///   none).
 /// - Dense diagnostic maps over an [`ImageGrid`](analysis::ImageGrid): the
 ///   lens and sensor displacement of a camera,
 ///   [`distortion_map`](analysis::distortion_map) (a
@@ -914,16 +917,16 @@ pub mod analysis {
         CheckStatus, CompareRunsOptions, ComparedRun, ConfigChange, CovarianceStatus,
         CrossValidationOptions, DataOverlap, DataRelation, DepthOfField, DifferenceTest,
         ExclusionChanges, FocusDiagnostic, FocusFit, FocusImageLine, FocusJackknife,
-        FocusJackknifeCovariance, FocusOptions, FocusViewStats, FoldScore, HeldOutScore, JointTest,
-        Measurement, ModelComparison, ModelOutcome, ModelScore, NoTest, ParameterComparison,
-        ParameterDifference, PlaneDifference, PoseDifference, PredictedRigUncertainty,
-        PredictedUncertainty, ProjectionComparison, ProjectionUnavailable, QualityCheck,
-        QualityReport, QualityThresholds, RankedCandidate, RankedRobotPose, RefusalReason,
-        RelationRefusal, ReportOptions, ResidualMap, ResidualMapOptions, RunComparison,
-        RunDifference, RunEvidence, RunSide, Unit, Verdict, assess, candidate_poses,
-        compare_camera_models, compare_runs, fit_focus, html_report, predict_with_robot_poses,
-        predict_with_views, rank_candidates, rank_robot_poses, residual_map,
-        run_projection_difference,
+        FocusJackknifeCovariance, FocusLens, FocusOptions, FocusTilt, FocusTiltEstimate,
+        FocusViewStats, FoldScore, HeldOutScore, JointTest, Measurement, ModelComparison,
+        ModelOutcome, ModelScore, NoTest, ParameterComparison, ParameterDifference,
+        PlaneDifference, PoseDifference, PredictedRigUncertainty, PredictedUncertainty,
+        ProjectionComparison, ProjectionUnavailable, QualityCheck, QualityReport,
+        QualityThresholds, RankedCandidate, RankedRobotPose, RefusalReason, RelationRefusal,
+        ReportOptions, ResidualMap, ResidualMapOptions, RunComparison, RunDifference, RunEvidence,
+        RunSide, Unit, Verdict, assess, candidate_poses, compare_camera_models, compare_runs,
+        fit_focus, html_report, predict_with_robot_poses, predict_with_views, rank_candidates,
+        rank_robot_poses, residual_map, run_projection_difference,
     };
 
     pub use vision_calibration_core::{
