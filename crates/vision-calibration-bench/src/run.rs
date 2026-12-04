@@ -60,6 +60,7 @@ pub mod tier_b {
     };
     // Named at module scope so `DetectedScheimpflugCamera` can carry the seed;
     // the seeded route's step functions are the planar ones imported above.
+    use vision_calibration::common::config::TargetConfig;
     use vision_calibration::common::{IntrinsicsManualInit, RigIntrinsicsManualInit};
     use vision_calibration::session::CalibrationSession;
     use vision_calibration::single_cam_handeye::{
@@ -418,10 +419,13 @@ pub mod tier_b {
         start.elapsed().as_millis() as u64
     }
 
-    /// The planar-intrinsics configuration `entry` runs with: the defaults on
-    /// the entry's solver backend.
+    /// The planar-intrinsics configuration `entry` runs with: the defaults
+    /// with the entry's overrides, on its solver backend.
     pub fn planar_intrinsics_config(entry: &BenchEntry) -> PlanarIntrinsicsConfig {
         let mut config = PlanarIntrinsicsConfig::default();
+        if let Some(overrides) = &entry.planar_intrinsics {
+            overrides.apply_to(&mut config);
+        }
         config.solver.backend = entry.solver_backend();
         config
     }
@@ -741,12 +745,14 @@ pub mod tier_b {
     ///
     /// `label` only affects progress logging (`entry.id` from
     /// [`run_scheimpflug_intrinsics`], or a per-cell label from the
-    /// basin study).
+    /// basin study). `target` is the config's `target` group (the entry's
+    /// override, or the default).
     pub fn solve_scheimpflug_seeded(
         dataset: PlanarDataset,
         seed: IntrinsicsManualInit,
         label: &str,
         backend: SolverBackend,
+        target: TargetConfig,
     ) -> Result<ScheimpflugSeededSolve> {
         let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
         session.set_input(dataset).context("set_input failed")?;
@@ -755,6 +761,7 @@ pub mod tier_b {
         config.solver.max_iters = 120;
         config.solver.backend = backend;
         config.optimize.reprojection_loss = RobustLoss::Huber { scale: 1.0 };
+        config.target = target;
         session.set_config(config).context("set_config failed")?;
 
         progress_label(label, "seeded scheimpflug init");
@@ -806,6 +813,11 @@ pub mod tier_b {
             detected.seed,
             &entry.id,
             entry.solver_backend(),
+            entry
+                .planar_intrinsics
+                .as_ref()
+                .and_then(|o| o.target.clone())
+                .unwrap_or_default(),
         )
         .with_context(|| format!("entry `{}`: seeded solve failed", entry.id))?;
         let export = solve.export;
