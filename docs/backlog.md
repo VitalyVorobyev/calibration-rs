@@ -364,11 +364,12 @@ Each model follows AGENTS.md §10 (a camera model).
   prior and no focus factor. Open:
   (1) **Producers.** ChArUco corners wait for calib-targets to measure blur
   on a marker board.
-  (2) **`m_p` disagrees between routes**: 2.30 from matching sizes, 1.7–1.9
-  from the tilt's aspect law `fy/fx`, ≈ 1.30 on the first rig's capture
-  whose `π` is 1.77× smaller at the same plane angle (hypothesis: a target
-  scale error in that capture; its hand-eye or the display's measured pitch
-  decides it; the aspect may carry the blur-gradient bias on `fy`).
+  (2) **`m_p` disagrees between routes**: 2.30–2.35 from matching sizes
+  (both captures, the first after correcting its target scale), 1.7–1.9
+  from the tilt's aspect law `fy/fx` (hypothesis: the blur-gradient bias
+  on `fy`). The first capture's declared board scale is 1.75× too large
+  (robot motion: `s` = 0.571); its registry entries need the measured
+  pitch.
   (3) **The direction gap** (up to 1.2° in `tilt_y` per unit): a calibrated
   frame off the lens axis or a biased distortion route; one unit with its
   lens rotated 180° in the mount decides it.
