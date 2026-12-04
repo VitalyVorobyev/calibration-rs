@@ -162,9 +162,10 @@ Two captures of the same six tilted cameras at identical robot poses, one
 with a coded hex ring grid (`tilted_coded_*`) and one with a plain rect ring
 grid (`tilted_plain_*`), both drawn on whole display pixels. Held-out RMS in
 px, 5 folds by view; *sharp* is blur σ < 1.5 px. All rows were measured by
-two separately written implementations (a study harness and the library).
+two separately written implementations (a study harness and the library). *Best, sharp* is the sharp
+markers under the best model of the row.
 
-| stage | capture | no term | cover 1.5 mm | blur shift | both | both, sharp |
+| stage | capture | no term | cover 1.5 mm | blur shift | both | best, sharp |
 |---|---|---|---|---|---|---|
 | per camera | coded | 0.165 | – | 0.143 | – | 0.113 |
 | per camera | plain | 0.143 | – | 0.108 | – | 0.083 |
