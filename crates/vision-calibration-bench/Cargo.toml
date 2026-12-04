@@ -41,6 +41,11 @@ required-features = ["tier-b"]
 test = true
 
 [[example]]
+name = "blur_shift_study"
+# Reads private registry entries through the detection cache.
+required-features = ["tier-b"]
+
+[[example]]
 name = "tilt_identifiability"
 # Its tests pin the study's analytic findings.
 test = true
