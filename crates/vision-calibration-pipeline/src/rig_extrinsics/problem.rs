@@ -5,7 +5,9 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::{CameraParams, Iso3, NoMeta, RigDataset, TargetCover, Uncertainty};
+use vision_calibration_core::{
+    BlurShift, CameraParams, Iso3, NoMeta, RigDataset, TargetCover, Uncertainty,
+};
 use vision_calibration_optim::RigExtrinsicsEstimate;
 
 use crate::common::config::{
@@ -140,6 +142,14 @@ pub struct RigExtrinsicsExport {
     /// without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// Each camera's blur shift, one per camera, when the config models
+    /// one: a feature of blur width `σ` is predicted at its projection plus
+    /// `σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`
+    /// and `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the
+    /// bundle adjustment held them); the residuals and errors are against
+    /// the shifted prediction. Absent without a blur shift.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<Vec<BlurShift>>,
     /// Residuals and the image manifest: evidence for viewers and
     /// debugging, not part of the result.
     #[serde(default)]
@@ -309,6 +319,7 @@ impl ProblemType for RigExtrinsicsProblem {
             &cam_se3_rig,
             &rig_se3_target,
             params.target_cover.as_ref(),
+            params.blur_shift.as_deref(),
         )?;
         Ok(RigExtrinsicsExport {
             kind: ProblemKind::RigExtrinsics,
@@ -319,6 +330,7 @@ impl ProblemType for RigExtrinsicsProblem {
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),
             target_cover: params.target_cover,
+            blur_shift: params.blur_shift.clone(),
             // Callers that have the images fill `image_manifest`; the
             // pipeline never has image paths.
             diagnostics: ExportDiagnostics::new(per_feature_residuals),

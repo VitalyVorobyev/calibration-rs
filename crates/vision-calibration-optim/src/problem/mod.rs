@@ -773,6 +773,7 @@ impl Problem {
                 uv,
                 sqrt_info,
                 cover: None,
+                blur: None,
             },
             TargetPoint::Block(_) => FactorKind::ReprojFreePoint {
                 model: spec,
@@ -782,7 +783,9 @@ impl Problem {
             },
         };
         let at_initial = match point {
-            TargetPoint::Known(_) => reproj_residual(spec, &ir_chain, &values, pw, uv, &sqrt_info),
+            TargetPoint::Known(_) => {
+                reproj_residual(spec, &ir_chain, &values, pw, uv, &sqrt_info, None)
+            }
             TargetPoint::Block(_) => {
                 reproj_free_point_residual(spec, &ir_chain, &values, uv, &sqrt_info)
             }

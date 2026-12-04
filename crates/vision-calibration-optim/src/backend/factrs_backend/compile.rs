@@ -4,7 +4,8 @@
 //! nine parameter blocks. Blocks that always travel together fuse into one
 //! factrs variable:
 //!
-//! - a camera's `(intrinsics, distortion, sensor)` blocks → `VectorVar<N>`;
+//! - a camera's `(intrinsics, distortion, sensor)` blocks, and its blur
+//!   shift when its reprojections carry one → `VectorVar<N>`;
 //! - a laser plane's `(plane_normal, plane_distance)` blocks → [`PlaneVar`].
 //!
 //! The widest factor (laser + rig hand-eye + robot correction) then has six
@@ -218,6 +219,13 @@ pub(super) fn compile(
         let ids: Vec<usize> = residual.params.iter().map(|p| p.0).collect();
         let slots = residual.factor.param_layout();
         let n_cam = match &residual.factor {
+            // The blur shift is per camera and every reprojection of a
+            // shifted camera carries it: it fuses into the camera variable.
+            FactorKind::ReprojPoint {
+                model,
+                blur: Some(_),
+                ..
+            } => model.num_cam_blocks() + 1,
             FactorKind::ReprojPoint { model, .. }
             | FactorKind::ReprojFreePoint { model, .. }
             | FactorKind::LaserPointToPlane { model, .. }

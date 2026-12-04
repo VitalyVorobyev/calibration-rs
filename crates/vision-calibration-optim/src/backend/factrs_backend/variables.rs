@@ -18,8 +18,10 @@ use crate::backend::s2;
 
 /// Dimensions a vector variable may take: a target cover's thickness, a 3-D
 /// point, the camera models' sizes (`4 + projection + distortion + sensor`,
-/// every one from 4 to 15) and the 6-D robot-pose correction.
-pub(super) const VECTOR_DIMS: [usize; 14] = [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+/// every one from 4 to 15, and 2 more with a fused blur shift) and the 6-D
+/// robot-pose correction.
+pub(super) const VECTOR_DIMS: [usize; 16] =
+    [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 
 /// Run `$body` with `$N` bound to the `usize` constant equal to `$n`, one of
 /// [`VECTOR_DIMS`]; `$fallback` handles any other value.
@@ -80,6 +82,14 @@ macro_rules! with_vector_dim {
             }
             15 => {
                 const $N: usize = 15;
+                $body
+            }
+            16 => {
+                const $N: usize = 16;
+                $body
+            }
+            17 => {
+                const $N: usize = 17;
                 $body
             }
             _ => $fallback,

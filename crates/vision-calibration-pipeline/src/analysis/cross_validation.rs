@@ -39,8 +39,8 @@
 use serde::{Deserialize, Serialize};
 
 use vision_calibration_core::{
-    CameraFix, CameraParams, CameraProject, INTRINSICS_PARAM_NAMES, NoMeta, PlanarDataset,
-    ReprojectionStats, RunControl, View, compute_planar_target_residuals,
+    BlurShift, CameraFix, CameraParams, CameraProject, INTRINSICS_PARAM_NAMES, NoMeta,
+    PlanarDataset, ReprojectionStats, RunControl, View, compute_planar_target_residuals,
 };
 use vision_calibration_optim::{
     PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions, SolveTermination,
@@ -49,6 +49,7 @@ use vision_calibration_optim::{
 
 use super::seed_view_pose;
 use crate::Error;
+use crate::common::apply_blur_shift;
 use crate::common::config::CameraConfig;
 use crate::planar_intrinsics::{
     PlanarIntrinsicsConfig, PlanarIntrinsicsInput, PlanarIntrinsicsProblem, run_calibration,
@@ -430,6 +431,8 @@ impl Failure {
 /// A planar fit: its camera, its training errors and whether it converged.
 struct Fit {
     camera: CameraParams,
+    /// The camera's blur shift, when the config models one.
+    blur_shift: Option<BlurShift>,
     training_errors: Vec<f64>,
     converged: bool,
 }
@@ -447,14 +450,21 @@ fn fit(
     run_calibration(&mut session)?;
     let output = session.require_output()?;
     let camera = output.params.camera.clone();
-    let residuals = compute_planar_target_residuals(
+    let input = session.require_input()?;
+    let mut residuals = compute_planar_target_residuals(
         &camera.build()?,
-        session.require_input()?,
+        input,
         &output.params.cam_se3_target,
         output.params.target_cover.as_ref(),
     )?;
+    if let Some(shift) = output.params.blur_shift {
+        apply_blur_shift(&mut residuals, &[shift], |view, _| {
+            input.views.get(view).map(|v| &v.obs)
+        });
+    }
     Ok(Fit {
         camera,
+        blur_shift: output.params.blur_shift,
         training_errors: finite_errors(residuals.iter().map(|r| r.error_px)),
         converged: converged(output.report.termination),
     })
@@ -478,10 +488,12 @@ struct HeldOutView {
 }
 
 /// Seed `view`'s pose from `camera` alone, solve it with every camera
-/// parameter fixed, and measure each point's pixel error.
+/// parameter (and the blur shift, when there is one) fixed, and measure each
+/// point's pixel error against the prediction.
 fn score_held_out_view(
     view: &View<NoMeta>,
     camera: &CameraParams,
+    blur_shift: Option<BlurShift>,
     config: &PlanarIntrinsicsConfig,
     control: &RunControl,
 ) -> Result<HeldOutView, Error> {
@@ -491,12 +503,15 @@ fn score_held_out_view(
         .ok_or_else(|| Error::numerical("the held-out view's pose could not be seeded"))?;
     let dataset = PlanarDataset::new(vec![view.clone()])?;
     let cover = config.target.initial_cover();
-    let initial = PlanarIntrinsicsParams::new(camera.clone(), vec![seed])?.with_target_cover(cover);
+    let initial = PlanarIntrinsicsParams::new(camera.clone(), vec![seed])?
+        .with_target_cover(cover)
+        .with_blur_shift(blur_shift);
     let opts = PlanarIntrinsicsSolveOptions {
         robust_loss: config.optimize.reprojection_loss,
         fix: CameraFix::all(config.camera.model),
         fix_poses: Vec::new(),
         bounds: None,
+        estimate_blur_shift: false,
     };
     let solved = optimize_planar_intrinsics(
         &dataset,
@@ -507,11 +522,18 @@ fn score_held_out_view(
     let pose = solved.params.cam_se3_target[0];
     let mut errors = Vec::with_capacity(obs.len());
     let mut unprojected = 0;
-    for (p3d, p2d) in obs.points_3d.iter().zip(&obs.points_2d) {
+    for (i, (p3d, p2d)) in obs.points_3d.iter().zip(&obs.points_2d).enumerate() {
         let seen = cover.map_or(*p3d, |c| c.exit_point_in_view(&pose, p3d));
+        let [du, dv] = match (blur_shift, obs.blur(i)) {
+            (Some(shift), Some(blur)) => shift.shift_px(blur.sigma_px()),
+            _ => [0.0, 0.0],
+        };
         let error = model
             .project_camera_point(&(pose * seen).coords)
-            .map(|projected| (projected.coords - p2d.coords).norm())
+            .map(|projected| {
+                let e = projected.coords - p2d.coords;
+                (e.x + du).hypot(e.y + dv)
+            })
             .filter(|e| e.is_finite());
         match error {
             Some(e) => errors.push(e),
@@ -559,8 +581,14 @@ fn score_candidate(
         let mut fold_errors = Vec::new();
         let mut converged = fold_fit.converged;
         for &v in held_out {
-            let scored = score_held_out_view(&input.views[v], &fold_fit.camera, config, control)
-                .map_err(Failure::at(Some(f)))?;
+            let scored = score_held_out_view(
+                &input.views[v],
+                &fold_fit.camera,
+                fold_fit.blur_shift,
+                config,
+                control,
+            )
+            .map_err(Failure::at(Some(f)))?;
             per_view_rms_px[v] = rms(&scored.errors);
             unprojected_points += scored.unprojected;
             converged &= scored.converged;

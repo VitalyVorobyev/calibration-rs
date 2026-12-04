@@ -16,7 +16,8 @@
 
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraFix, CameraModelSpec, FixedParams, ProjectionKind, RunControl, SensorKind, TargetCover,
+    BlurSpread, CameraFix, CameraModelSpec, CorrespondenceView, FixedParams, MIN_BLUR_SPREAD,
+    ProjectionKind, RunControl, SensorKind, TargetCover,
 };
 use vision_calibration_dataset::TargetCoverSpec;
 use vision_calibration_linear::handeye::HandeyeMethod;
@@ -838,7 +839,8 @@ pub(crate) fn default_true() -> bool {
 }
 
 /// The calibration target beyond its nominal points: what the cameras see
-/// of it. Default: the pattern seen directly.
+/// of it. Default: the pattern seen directly, each feature observed where
+/// its point projects.
 ///
 /// The `target` group of the configs of the workflows that support it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -852,17 +854,77 @@ pub struct TargetConfig {
     /// on the target. Default: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<TargetCoverSpec>,
+    /// Model each feature's observed centre as shifted by its blur: every
+    /// camera gets a shift `c = (u, v)` per pixel of blur width, and a
+    /// feature of blur width `σ` is predicted at its projection plus `σ·c`.
+    /// The shift is a property of the camera with this target and detector,
+    /// not of the camera model: it is estimated by each camera's solve and
+    /// exported beside the cameras (`blur_shift`), with its standard
+    /// deviation in the covariance (`blur_shift.u`, `blur_shift.v`).
+    ///
+    /// Every feature needs a measured blur (ring-grid photometric centres
+    /// and chessboard corners carry one), and a camera's blur widths must
+    /// vary by at least 5 % of their mean: at one common blur the shift is
+    /// a principal-point shift. Either failure is an error before any
+    /// solve. Default: none, every feature observed where its point
+    /// projects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<BlurShiftConfig>,
 }
 
 impl TargetConfig {
     /// A target seen through `cover`.
     pub fn with_cover(cover: TargetCoverSpec) -> Self {
-        Self { cover: Some(cover) }
+        Self {
+            cover: Some(cover),
+            blur_shift: None,
+        }
     }
 
-    /// Whether this is the default: the pattern seen directly.
+    /// This target with each feature's observed centre shifted by its blur
+    /// (see [`Self::blur_shift`]).
+    pub fn with_blur_shift(mut self, blur_shift: BlurShiftConfig) -> Self {
+        self.blur_shift = Some(blur_shift);
+        self
+    }
+
+    /// Whether this is the default: the pattern seen directly, each feature
+    /// observed where its point projects.
     pub fn is_default(&self) -> bool {
-        self.cover.is_none()
+        self.cover.is_none() && self.blur_shift.is_none()
+    }
+
+    /// Check that camera `camera`'s views can carry a blur shift, when the
+    /// config models one: every feature has a blur, and the blur widths vary
+    /// by at least [`MIN_BLUR_SPREAD`] of their mean.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::MissingBlur`] or [`crate::Error::BlurShiftUnobservable`].
+    pub(crate) fn check_blur_shift_views<'a>(
+        &self,
+        camera: usize,
+        views: impl IntoIterator<Item = &'a CorrespondenceView>,
+    ) -> Result<(), crate::Error> {
+        if self.blur_shift.is_none() {
+            return Ok(());
+        }
+        let spread = BlurSpread::of(views);
+        if spread.without_blur > 0 {
+            return Err(crate::Error::MissingBlur {
+                camera,
+                without: spread.without_blur,
+                total: spread.without_blur + spread.with_blur,
+            });
+        }
+        if spread.relative < MIN_BLUR_SPREAD {
+            return Err(crate::Error::BlurShiftUnobservable {
+                camera,
+                relative_spread: spread.relative,
+                min: MIN_BLUR_SPREAD,
+            });
+        }
+        Ok(())
     }
 
     /// Validate the cover, if any.
@@ -906,6 +968,24 @@ impl TargetConfig {
             )));
         }
         Ok(())
+    }
+}
+
+/// The blur shift of a target's features: each feature's observed centre
+/// moves by `σ·c` with its blur width `σ`, `c` estimated per camera; see
+/// [`TargetConfig::blur_shift`].
+///
+/// In JSON / TOML: `{}`. It has no options yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct BlurShiftConfig {}
+
+impl BlurShiftConfig {
+    /// Estimate each camera's blur shift.
+    pub fn new() -> Self {
+        Self {}
     }
 }
 

@@ -11,8 +11,8 @@
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraFix, CameraProject, CorrespondenceView, DistortionKind, PlanarDataset, SensorKind,
-    SensorParams, View,
+    BlurShift, CameraFix, CameraProject, CorrespondenceView, DistortionKind, PlanarDataset,
+    SensorKind, SensorParams, View,
 };
 use vision_calibration_optim::{
     BackendSolveOptions, CameraBounds, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
@@ -273,7 +273,7 @@ pub fn step_optimize(
     // Run optimization
     let solved = match config.camera.model.sensor {
         SensorKind::Identity => {
-            optimize_planar_intrinsics(&input, &initial, config.solve_opts(), backend_opts)
+            optimize_planar_intrinsics(&input, &initial, config.solve_opts(), backend_opts.clone())
                 .map_err(Error::from)
         }
         SensorKind::Scheimpflug => optimize_tilted(
@@ -281,10 +281,17 @@ pub fn step_optimize(
             &initial,
             &config,
             session.state.initial_sensor_manual,
-            backend_opts,
+            backend_opts.clone(),
         ),
         other => Err(unsupported_sensor(other)),
     };
+    // With a blur shift, a last joint solve from the converged camera and
+    // poses adds each camera's shift; the solve before it (the tilt
+    // multi-start for a tilted sensor) is the one without the term.
+    let solved = solved.and_then(|r| match config.target.blur_shift {
+        Some(_) => refine_blur_shift(&input, &r, &config, backend_opts),
+        None => Ok(r),
+    });
     let result = match solved {
         Ok(r) => r,
         Err(e) => {
@@ -306,12 +313,39 @@ pub fn step_optimize(
     session.set_output(result);
 
     // Log success
+    let shift = session
+        .output()
+        .and_then(|o| o.params.blur_shift)
+        .map(|c| format!(", blur_shift=({:.4}, {:.4})", c.u(), c.v()))
+        .unwrap_or_default();
     session.log_success_with_notes(
         "optimize",
-        format!("cost={final_cost:.2e}, reproj_err={mean_reproj_error:.3}px"),
+        format!("cost={final_cost:.2e}, reproj_err={mean_reproj_error:.3}px{shift}"),
     );
 
     Ok(step_result)
+}
+
+/// The joint solve of the camera, the poses and the camera's blur shift,
+/// from `solved` (the solve without the shift) and a zero shift, under the
+/// config's loss and fix lists. Its covariance includes the shift.
+fn refine_blur_shift(
+    dataset: &PlanarDataset,
+    solved: &PlanarIntrinsicsEstimate,
+    config: &PlanarIntrinsicsConfig,
+    backend_opts: BackendSolveOptions,
+) -> Result<PlanarIntrinsicsEstimate, Error> {
+    let initial = solved.params.clone().with_blur_shift(Some(BlurShift::ZERO));
+    let opts = PlanarIntrinsicsSolveOptions {
+        estimate_blur_shift: true,
+        ..config.solve_opts()
+    };
+    Ok(optimize_planar_intrinsics(
+        dataset,
+        &initial,
+        opts,
+        backend_opts,
+    )?)
 }
 
 /// Every distortion coefficient of `kind` except the low-order radial terms
@@ -352,6 +386,7 @@ fn optimize_tilted(
         fix: config.camera.fix.clone(),
         fix_poses,
         bounds: None,
+        estimate_blur_shift: false,
     };
 
     if !trust_seed_tilt {
@@ -390,6 +425,7 @@ fn optimize_tilted(
         fix: CameraFix::all(model),
         fix_poses: Vec::new(),
         bounds: None,
+        estimate_blur_shift: false,
     };
     // A1: intrinsics and tilt held; the low-order radial terms free.
     let mut low_order_radial_free = CameraFix::all(model);
@@ -399,6 +435,7 @@ fn optimize_tilted(
         fix: low_order_radial_free,
         fix_poses: Vec::new(),
         bounds: None,
+        estimate_blur_shift: false,
     };
     let pre_iters = (max_iters / 2).max(60);
     // Short pose-only pre-adapt budget: just enough to orient poses to each k1

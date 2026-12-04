@@ -408,6 +408,7 @@ impl ProblemType for RigLaserlineDeviceProblem {
             &upstream.cam_se3_rig,
             &upstream.rig_se3_target,
             None,
+            None,
         )?;
 
         let laser = compute_rig_laserline_feature_residuals(

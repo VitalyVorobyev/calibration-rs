@@ -741,6 +741,7 @@ pub(crate) fn camera_solve_opts(
         fix: camera.fix.clone(),
         fix_poses: Vec::new(),
         bounds: None,
+        estimate_blur_shift: false,
     }
 }
 

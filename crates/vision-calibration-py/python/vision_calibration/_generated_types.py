@@ -19,6 +19,41 @@ from __future__ import annotations
 from typing import Any, Literal, TypeAlias, TypedDict
 
 
+class BlurShift(TypedDict):
+    """The shift of a feature's observed centre per pixel of its blur width:
+    a feature of blur width `σ` px is observed `σ·(u, v)` px from the
+    projection of its target point.
+
+    Dimensionless (pixels of shift per pixel of blur). Finite by
+    construction.
+
+    # Example
+
+    ```
+    use vision_calibration_core::BlurShift;
+
+    let shift = BlurShift::new(0.01, -0.12).unwrap();
+    assert_eq!(shift.shift_px(2.0), [0.02, -0.24]);
+    assert!(BlurShift::new(f64::NAN, 0.0).is_err());
+    ```
+    """
+
+    u: float
+    """Shift along the image `u` axis per pixel of blur width."""
+
+    v: float
+    """Shift along the image `v` axis per pixel of blur width."""
+
+
+BlurShiftConfig: TypeAlias = dict[str, Any]
+"""The blur shift of a target's features: each feature's observed centre
+moves by `σ·c` with its blur width `σ`, `c` estimated per camera; see
+`TargetConfig::blur_shift`.
+
+In JSON / TOML: `{}`. It has no options yet.
+"""
+
+
 class _CalibratedRunRequired(TypedDict):
     """The keys of `CalibratedRun` that every payload has."""
 
@@ -753,7 +788,8 @@ class CorrespondenceView(_CorrespondenceViewRequired, total=False):
 
     Within one calibration input either every view carries covariances or
     none does. The blur is a measurement carried with the points: any point
-    may have one or not, and no calibration reads it.
+    may have one or not; a calibration reads it only to model a
+    `BlurShift`, which needs it on every point.
 
     # Example
 
@@ -3774,7 +3810,9 @@ class PlanarIntrinsicsConfig(_PlanarIntrinsicsConfigRequired, total=False):
     of a given thickness, which `step_optimize` models. One camera's
     views do not determine the thickness (each view's pose takes up
     almost all of its effect), so an estimated thickness is an error
-    here; estimate it with a rig. Default: none.
+    here; estimate it with a rig. With `blur_shift`, `step_optimize`
+    ends with a joint solve of the camera, the poses and the camera's
+    blur shift. Default: none.
     """
 
 
@@ -3817,6 +3855,14 @@ class _PlanarIntrinsicsExportRequired(TypedDict):
 
 class PlanarIntrinsicsExport(_PlanarIntrinsicsExportRequired, total=False):
     """Export format for planar intrinsics calibration."""
+
+    blur_shift: BlurShift | None
+    """The camera's blur shift, when the config models one: a feature of
+    blur width `σ` is predicted at its projection plus `σ·(u, v)` px. Its
+    standard deviations are `blur_shift.u` and `blur_shift.v` in
+    `uncertainty`; the residuals and errors are against the shifted
+    prediction. Absent without a blur shift.
+    """
 
     target_cover: TargetCover | None
     """The transparent cover over the target the calibration modelled, of
@@ -5118,6 +5164,15 @@ class _RigExtrinsicsExportRequired(TypedDict):
 class RigExtrinsicsExport(_RigExtrinsicsExportRequired, total=False):
     """Export format for rig extrinsics calibration."""
 
+    blur_shift: list[BlurShift] | None
+    """Each camera's blur shift, one per camera, when the config models
+    one: a feature of blur width `σ` is predicted at its projection plus
+    `σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`
+    and `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the
+    bundle adjustment held them); the residuals and errors are against
+    the shifted prediction. Absent without a blur shift.
+    """
+
     target_cover: TargetCover | None
     """The transparent cover over the target the calibration modelled, its
     thickness given or estimated (the standard deviation of an estimated
@@ -5270,6 +5325,15 @@ class _RigHandeyeExportRequired(TypedDict):
 
 class RigHandeyeExport(_RigHandeyeExportRequired, total=False):
     """Export format for rig hand-eye calibration."""
+
+    blur_shift: list[BlurShift] | None
+    """Each camera's blur shift, one per camera, when the config models
+    one: a feature of blur width `σ` is predicted at its projection plus
+    `σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`
+    and `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the
+    bundle adjustment held them); the residuals and errors are against
+    the shifted prediction. Absent without a blur shift.
+    """
 
     target_cover: TargetCover | None
     """The transparent cover over the target the calibration modelled, its
@@ -7128,9 +7192,27 @@ class SolverConfig(_SolverConfigRequired, total=False):
 
 class TargetConfig(TypedDict, total=False):
     """The calibration target beyond its nominal points: what the cameras see
-    of it. Default: the pattern seen directly.
+    of it. Default: the pattern seen directly, each feature observed where
+    its point projects.
 
     The `target` group of the configs of the workflows that support it.
+    """
+
+    blur_shift: BlurShiftConfig | None
+    """Model each feature's observed centre as shifted by its blur: every
+    camera gets a shift `c = (u, v)` per pixel of blur width, and a
+    feature of blur width `σ` is predicted at its projection plus `σ·c`.
+    The shift is a property of the camera with this target and detector,
+    not of the camera model: it is estimated by each camera's solve and
+    exported beside the cameras (`blur_shift`), with its standard
+    deviation in the covariance (`blur_shift.u`, `blur_shift.v`).
+
+    Every feature needs a measured blur (ring-grid photometric centres
+    and chessboard corners carry one), and a camera's blur widths must
+    vary by at least 5 % of their mean: at one common blur the shift is
+    a principal-point shift. Either failure is an error before any
+    solve. Default: none, every feature observed where its point
+    projects.
     """
 
     cover: TargetCoverSpec | None
@@ -7740,6 +7822,8 @@ pairing token and its images do. Serialized as `{ token = "0012" }` or
 
 
 __all__ = [
+    "BlurShift",
+    "BlurShiftConfig",
     "CalibratedRun",
     "CalibrationConfig",
     "CalibrationConfig_LaserlineDevice",

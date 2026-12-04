@@ -297,6 +297,26 @@ Each model follows AGENTS.md §10 (a camera model).
   takes up (`notes/target-cover.md`). Find it (board shape fitted with the
   cover free, or the plate turned over) before an estimate is trusted
   beyond its stated σ.
+- [ ] CAL-BLUR-SHIFT-FOLLOWUPS - The blur-coupled centre shift (ADR 0037)
+  beyond its first workflows. (a) A given or transferred shift: hold one
+  capture's `c` in another of the same camera, target and detector
+  (`BlurShiftConfig` grows a given value), and measure on the tilted rigs
+  whether a transferred `c` keeps the held-out gain. (b) The laser workflows
+  and the single-camera hand-eye (no `target` group yet); the joint laser
+  config refuses the shift. (c) A usefulness check: `MIN_BLUR_SPREAD` only
+  guards the gauge; untilted ring-grid captures (relative spread
+  0.06–0.13) pass it and get a `c` that trades with the principal point
+  (σ 0.05–0.2, one camera's `cy` moved 6.8 of its plain σ;
+  `notes/blur-shift.md`). Decide between a higher bound, a quality-report
+  warning on the `c`–principal-point correlation, or nothing, with a
+  capture whose focus is varied on purpose. (d) The stated σ(c) is 2–5×
+  the 5-fold jackknife on the tilted captures and down to 0.3× it on the
+  machined plate; check both against a split-capture repeat before reading
+  σ(c) as a repeatability. (e) The machined plate (`ipgs_cam1..2`,
+  untilted) gets a significant `c` and a 6–13 % held-out gain while its
+  principal point moves 2–7 σ: find whether the photometric ring centre has
+  a blur-proportional bias on any optics (a synthetic render through the
+  detector) or the term takes up another field.
 - [ ] CAL-TARGET-OFFSETS - A non-ideal target: per-point in-plane offsets of
   the board geometry, opt-in. Evidence (`notes/display-target-residual.md`):
   on a displayed PuzzleBoard, offsets of 34 µm RMS shared by six cameras

@@ -1,5 +1,10 @@
 {
   "$defs": {
+    "BlurShiftConfig": {
+      "additionalProperties": false,
+      "description": "The blur shift of a target's features: each feature's observed centre\nmoves by `σ·c` with its blur width `σ`, `c` estimated per camera; see\n[`TargetConfig::blur_shift`].\n\nIn JSON / TOML: `{}`. It has no options yet.",
+      "type": "object"
+    },
     "CameraConfig": {
       "additionalProperties": false,
       "description": "The camera model a workflow calibrates, and which of its parameters stay\nfixed.\n\nThe model names one kind per slot — projection, distortion and sensor —\nso a tilted (Scheimpflug) sensor is a value of `model.sensor`, not a\nseparate workflow. Behaviour that depends on the sensor (default fix\nlists, the linear stage's tangential terms, the tilt multi-start) follows\nfrom the model.",
@@ -740,8 +745,19 @@
     },
     "TargetConfig": {
       "additionalProperties": false,
-      "description": "The calibration target beyond its nominal points: what the cameras see\nof it. Default: the pattern seen directly.\n\nThe `target` group of the configs of the workflows that support it.",
+      "description": "The calibration target beyond its nominal points: what the cameras see\nof it. Default: the pattern seen directly, each feature observed where\nits point projects.\n\nThe `target` group of the configs of the workflows that support it.",
       "properties": {
+        "blur_shift": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlurShiftConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Model each feature's observed centre as shifted by its blur: every\ncamera gets a shift `c = (u, v)` per pixel of blur width, and a\nfeature of blur width `σ` is predicted at its projection plus `σ·c`.\nThe shift is a property of the camera with this target and detector,\nnot of the camera model: it is estimated by each camera's solve and\nexported beside the cameras (`blur_shift`), with its standard\ndeviation in the covariance (`blur_shift.u`, `blur_shift.v`).\n\nEvery feature needs a measured blur (ring-grid photometric centres\nand chessboard corners carry one), and a camera's blur widths must\nvary by at least 5 % of their mean: at one common blur the shift is\na principal-point shift. Either failure is an error before any\nsolve. Default: none, every feature observed where its point\nprojects."
+        },
         "cover": {
           "anyOf": [
             {

@@ -285,7 +285,8 @@ impl PointBlur {
 ///
 /// Within one calibration input either every view carries covariances or
 /// none does. The blur is a measurement carried with the points: any point
-/// may have one or not, and no calibration reads it.
+/// may have one or not; a calibration reads it only to model a
+/// [`BlurShift`](crate::BlurShift), which needs it on every point.
 ///
 /// # Example
 ///

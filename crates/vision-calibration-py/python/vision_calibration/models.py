@@ -527,27 +527,64 @@ class TargetCoverSpec:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class BlurShiftConfig:
+    """Model each feature's observed centre as moved by ``σ·c`` px with its
+    blur width ``σ`` (the feature's blur, which the ring-grid detector
+    measures), ``c`` estimated per camera.
+
+    The shift at the mean blur is a principal-point shift, so ``c`` is
+    estimated from how the blur widths vary across a camera's features:
+    every feature needs a blur, and the widths must vary by at least 5 % of
+    their mean; otherwise the calibration refuses before any work. It has
+    no options yet.
+    """
+
+    def to_payload(self) -> dict[str, Any]:
+        return {}
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> "BlurShiftConfig":
+        if payload:
+            raise ValueError(f"unknown BlurShiftConfig fields: {sorted(payload)}")
+        return cls()
+
+
 @dataclass(slots=True)
 class TargetConfig:
     """The target beyond its points (the ``target`` group of the rig and
-    planar configs): a transparent ``cover`` over the pattern, or none
-    (default)."""
+    planar configs): a transparent ``cover`` over the pattern, and a
+    ``blur_shift`` of the feature centres, or neither (default)."""
 
     cover: TargetCoverSpec | None = None
+    blur_shift: BlurShiftConfig | None = None
 
     def to_payload(self) -> dict[str, Any]:
-        return {} if self.cover is None else {"cover": self.cover.to_payload()}
+        payload: dict[str, Any] = {}
+        if self.cover is not None:
+            payload["cover"] = self.cover.to_payload()
+        if self.blur_shift is not None:
+            payload["blur_shift"] = self.blur_shift.to_payload()
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "TargetConfig":
         cfg = cls()
         for key, value in mapping.items():
-            if key != "cover":
-                raise ValueError(f"unknown TargetConfig field: {key}")
-            if value is None or isinstance(value, TargetCoverSpec):
-                cfg.cover = value
+            if key == "cover":
+                if value is None or isinstance(value, TargetCoverSpec):
+                    cfg.cover = value
+                else:
+                    cfg.cover = TargetCoverSpec.from_payload(cast(Mapping[str, Any], value))
+            elif key == "blur_shift":
+                if value is None or isinstance(value, BlurShiftConfig):
+                    cfg.blur_shift = value
+                else:
+                    cfg.blur_shift = BlurShiftConfig.from_payload(
+                        cast(Mapping[str, Any], value)
+                    )
             else:
-                cfg.cover = TargetCoverSpec.from_payload(cast(Mapping[str, Any], value))
+                raise ValueError(f"unknown TargetConfig field: {key}")
         return cfg
 
 
@@ -580,6 +617,39 @@ class TargetCover:
             thickness_m=float(payload["thickness_m"]),
             refractive_index=float(payload["refractive_index"]),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class BlurShift:
+    """A camera's blur shift: a feature of blur width ``σ`` px is observed
+    ``σ·(u, v)`` px from the projection of its target point. Their standard
+    deviations are ``blur_shift.u`` / ``blur_shift.v`` in a planar result's
+    covariance, ``cam<i>.blur_shift.u`` / ``.v`` in a rig's."""
+
+    u: float
+    v: float
+
+    def shift_px(self, sigma_px: float) -> tuple[float, float]:
+        """The shift of a feature of blur width ``sigma_px``, ``(du, dv)`` px."""
+        return (self.u * sigma_px, self.v * sigma_px)
+
+    def to_payload(self) -> dict[str, Any]:
+        return {"u": float(self.u), "v": float(self.v)}
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any] | None) -> "BlurShift | None":
+        if payload is None:
+            return None
+        return cls(u=float(payload["u"]), v=float(payload["v"]))
+
+
+def _blur_shifts_from_payload(payload: Any) -> "list[BlurShift] | None":
+    if payload is None:
+        return None
+    return [
+        cast(BlurShift, BlurShift.from_payload(cast(Mapping[str, Any], s)))
+        for s in cast(list[Any], payload)
+    ]
 
 
 @dataclass(slots=True)
@@ -1176,7 +1246,7 @@ class PlanarIntrinsicsConfig:
             "camera": self.camera.to_payload(),
             "optimize": self.optimize.to_payload(),
         }
-        if self.target.cover is not None:
+        if self.target.cover is not None or self.target.blur_shift is not None:
             payload["target"] = self.target.to_payload()
         return payload
 
@@ -1321,7 +1391,7 @@ class RigExtrinsicsConfig:
             "rig": self.rig.to_payload(),
             "solver": self.solver.to_payload(),
         }
-        if self.target.cover is not None:
+        if self.target.cover is not None or self.target.blur_shift is not None:
             payload["target"] = self.target.to_payload()
         return payload
 
@@ -1447,7 +1517,7 @@ class RigHandeyeConfig:
             "solver": self.solver.to_payload(),
             "handeye_optimize": self.handeye_optimize.to_payload(),
         }
-        if self.target.cover is not None:
+        if self.target.cover is not None or self.target.blur_shift is not None:
             payload["target"] = self.target.to_payload()
         return payload
 
@@ -2696,6 +2766,9 @@ class PlanarIntrinsicsExport(_ExportResiduals):
     target_cover: TargetCover | None = None
     """The cover over the target the calibration modelled; ``None``
     without one."""
+    blur_shift: BlurShift | None = None
+    """The camera's blur shift when the config modelled one; ``None``
+    otherwise. The residuals are against the shifted prediction."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -2720,6 +2793,9 @@ class PlanarIntrinsicsExport(_ExportResiduals):
             ],
             target_cover=TargetCover.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("target_cover"))
+            ),
+            blur_shift=BlurShift.from_payload(
+                cast(Mapping[str, Any] | None, payload.get("blur_shift"))
             ),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
@@ -2909,6 +2985,9 @@ class RigExtrinsicsExport(_ExportResiduals):
     target_cover: TargetCover | None = None
     """The cover over the target the calibration modelled; ``None``
     without one."""
+    blur_shift: list[BlurShift] | None = None
+    """Each camera's blur shift when the config modelled one; ``None``
+    otherwise."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -2928,6 +3007,7 @@ class RigExtrinsicsExport(_ExportResiduals):
             target_cover=TargetCover.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("target_cover"))
             ),
+            blur_shift=_blur_shifts_from_payload(payload.get("blur_shift")),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -2954,6 +3034,9 @@ class RigHandeyeExport(_ExportResiduals):
     target_cover: TargetCover | None = None
     """The cover over the target the calibration modelled; ``None``
     without one."""
+    blur_shift: list[BlurShift] | None = None
+    """Each camera's blur shift when the config modelled one; ``None``
+    otherwise."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -2983,6 +3066,11 @@ class RigHandeyeExport(_ExportResiduals):
                 if self.target_cover is None
                 else {"target_cover": self.target_cover.to_payload()}
             ),
+            **(
+                {}
+                if self.blur_shift is None
+                else {"blur_shift": [s.to_payload() for s in self.blur_shift]}
+            ),
         }
 
     @classmethod
@@ -3010,6 +3098,7 @@ class RigHandeyeExport(_ExportResiduals):
             target_cover=TargetCover.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("target_cover"))
             ),
+            blur_shift=_blur_shifts_from_payload(payload.get("blur_shift")),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),

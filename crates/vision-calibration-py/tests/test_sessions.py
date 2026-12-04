@@ -347,6 +347,19 @@ class TargetCoverSessionTest(unittest.TestCase):
             vc.PlanarIntrinsicsSession().set_config(config)
 
 
+class BlurShiftSessionTest(unittest.TestCase):
+    def test_features_without_a_blur_are_refused(self) -> None:
+        # The synthetic rig's features carry no blur: a blur shift is
+        # refused before any work, naming the camera.
+        config = vc.RigExtrinsicsConfig()
+        config.target.blur_shift = vc.BlurShiftConfig()
+        session = vc.RigExtrinsicsSession()
+        session.set_input(observation("synth_rig"))
+        session.set_config(config)
+        with self.assertRaisesRegex(ValueError, "camera 0"):
+            session.run_calibration()
+
+
 class RigHandeyeSessionTest(unittest.TestCase):
     def test_three_stages_run(self) -> None:
         session = vc.RigHandeyeSession()

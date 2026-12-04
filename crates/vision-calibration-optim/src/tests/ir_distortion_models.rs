@@ -177,6 +177,7 @@ fn rational_case(engine: SolverBackend) {
                 uv: [uv.x, uv.y],
                 sqrt_info: crate::ir::ReprojSqrtInfo::IDENTITY,
                 cover: None,
+                blur: None,
             };
             ir.add_residual_block(ResidualBlock {
                 params: vec![cam_id, dist_id, pose_id],
@@ -311,6 +312,7 @@ fn division_case(engine: SolverBackend) {
                 uv: [uv.x, uv.y],
                 sqrt_info: crate::ir::ReprojSqrtInfo::IDENTITY,
                 cover: None,
+                blur: None,
             };
             ir.add_residual_block(ResidualBlock {
                 params: vec![cam_id, dist_id, pose_id],

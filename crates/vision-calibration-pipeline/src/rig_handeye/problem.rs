@@ -5,7 +5,9 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::{CameraParams, Iso3, RigDataset, TargetCover, Uncertainty};
+use vision_calibration_core::{
+    BlurShift, CameraParams, Iso3, RigDataset, TargetCover, Uncertainty,
+};
 use vision_calibration_optim::{
     HandeyeDataset, HandeyeEstimate, HandeyeMode, HandeyeSolveOptions, RobotPoseMeta,
     RobotRefinement, RobustLoss, handeye_observer_se3_target,
@@ -214,6 +216,15 @@ pub struct RigHandeyeExport {
     /// without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+
+    /// Each camera's blur shift, one per camera, when the config models
+    /// one: a feature of blur width `σ` is predicted at its projection plus
+    /// `σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`
+    /// and `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the
+    /// bundle adjustment held them); the residuals and errors are against
+    /// the shifted prediction. Absent without a blur shift.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<Vec<BlurShift>>,
 
     /// Mean reprojection error (pixels).
     pub mean_reproj_error: f64,
@@ -432,6 +443,26 @@ impl HandeyeStages for RigHandeyeProblem {
             Some(initial)
         }
     }
+    /// The rig stage's blur shifts, when the config models one.
+    fn blur_shift(
+        config: &RigHandeyeConfig,
+        state: &RigHandeyeState,
+    ) -> Result<Option<Vec<BlurShift>>, Error> {
+        match config.target.blur_shift {
+            Some(_) => state
+                .rig
+                .rig_ba_blur_shift
+                .clone()
+                .map(Some)
+                .ok_or_else(|| {
+                    Error::not_available(
+                        "blur shifts from the rig BA (call step_rig_optimize with the blur shift \
+                     configured)",
+                    )
+                }),
+            None => Ok(None),
+        }
+    }
     fn handeye_dataset(
         input: &RigHandeyeInput,
         mode: HandeyeMode,
@@ -469,6 +500,8 @@ impl HandeyeStages for RigHandeyeProblem {
             &refine.robot_poses,
         );
         opts.estimate_cover_thickness = config.target.estimates_cover_thickness();
+        // The shifts move with the cameras, as in the rig BA.
+        opts.estimate_blur_shift = config.target.blur_shift.is_some() && refine.refine_intrinsics;
         opts
     }
     fn record_handeye_optimize(
@@ -559,6 +592,7 @@ impl ProblemType for RigHandeyeProblem {
             &cam_se3_rig,
             &rig_se3_target,
             params.target_cover.as_ref(),
+            params.blur_shift.as_deref(),
         )?;
         Ok(RigHandeyeExport {
             kind: ProblemKind::RigHandeye,
@@ -569,6 +603,7 @@ impl ProblemType for RigHandeyeProblem {
             handeye: solution,
             robot_refinement: output.robot_refinement.clone(),
             target_cover: params.target_cover,
+            blur_shift: params.blur_shift.clone(),
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),
             // Callers that have the images fill `image_manifest`; the

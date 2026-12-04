@@ -57,6 +57,8 @@ from .models import (
     CoverThickness,
     EstimateCoverThickness,
     GivenCoverThickness,
+    BlurShift,
+    BlurShiftConfig,
     TargetConfig,
     TargetCover,
     TargetCoverSpec,

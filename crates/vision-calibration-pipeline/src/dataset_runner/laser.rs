@@ -1460,6 +1460,7 @@ mod tests {
             target_cover: None,
             diagnostics: Default::default(),
             uncertainty: Default::default(),
+            blur_shift: None,
         }
     }
 

@@ -1696,6 +1696,7 @@ pub mod tier_b {
                 fix: CameraFix::all(tilted_bc5_model()),
                 fix_poses: Vec::new(),
                 bounds: None,
+                estimate_blur_shift: false,
             },
             BackendSolveOptions {
                 max_iters: 30,
@@ -1710,6 +1711,7 @@ pub mod tier_b {
             fix: tilted_bc5_fix(&["cx", "cy"], &["k3", "p1", "p2"]),
             fix_poses: Vec::new(),
             bounds: None,
+            estimate_blur_shift: false,
         };
         let stage_b = optimize_planar_intrinsics(
             dataset,
@@ -1880,6 +1882,7 @@ pub mod tier_b {
             fix: config.fix,
             fix_poses: Vec::new(),
             bounds: None,
+            estimate_blur_shift: false,
         };
         let robust = optimize_planar_intrinsics(
             dataset,

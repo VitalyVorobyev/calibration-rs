@@ -114,6 +114,8 @@ pub(crate) fn calib_err(context: &str, err: vision_calibration::Error) -> PyErr 
         Error::InvalidInput { .. }
         | Error::InsufficientData { .. }
         | Error::MixedBlurCovariance { .. }
+        | Error::MissingBlur { .. }
+        | Error::BlurShiftUnobservable { .. }
         | Error::NotAvailable { .. }
         | Error::Optim(vision_calibration::optim::Error::InvalidInput { .. })
         | Error::Linear(vision_calibration::init::Error::DegenerateViews { .. }) => {

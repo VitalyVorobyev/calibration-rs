@@ -141,6 +141,7 @@ fn all_factors() -> Vec<FactorKind> {
                     uv: [684.2, 341.7],
                     sqrt_info,
                     cover: None,
+                    blur: None,
                 });
             }
         }

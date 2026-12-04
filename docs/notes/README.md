@@ -102,6 +102,10 @@ evidence behind ADR 0011.
   over the pattern: exact refraction at the model's camera centre, what a
   rig observes and a camera does not, gauges, synthetic and Monte-Carlo
   evidence, and the held-out effect on device-optimized captures.
+- [Blur shift](blur-shift.md) — a feature-centre bias proportional to
+  the measured blur, per camera: gauge against the principal point,
+  synthetic and Monte-Carlo evidence, held-out effect on tilted captures
+  and negative controls, hold vs refine in the rig BA.
 - [Hand-eye](hand-eye.md) — closed-form init (Tsai–Lenz, Park–Martin,
   Daniilidis, Shah AX=ZB) + joint BA; motion-diversity identifiability,
   the methods' rotation-poor comparison, base-frame gauge, 180°-safe

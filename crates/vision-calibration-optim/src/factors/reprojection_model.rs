@@ -191,8 +191,12 @@ fn handeye_chain_transform<T: RealField>(
 /// Reprojection residual of a camera model and pose chain.
 ///
 /// `params` is the full IR-ordered block list: the camera blocks of `model`
-/// (`[intrinsics, projection?, distortion?, sensor?]`) followed by the
-/// chain blocks.
+/// (`[intrinsics, projection?, distortion?, sensor?]`), the camera's blur
+/// shift `[u, v]` when `blur_sigma` is given, then the chain blocks.
+///
+/// With `blur_sigma = Some(σ)` the prediction is the projection plus
+/// `σ·(u, v)`; without it the residual is the plain reprojection, the same
+/// arithmetic as before the shift existed.
 pub(crate) fn reproj_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &ReprojChain,
@@ -200,10 +204,13 @@ pub(crate) fn reproj_residual<T: RealField>(
     pw: [f64; 3],
     uv: [f64; 2],
     sqrt_info: &ReprojSqrtInfo,
+    blur_sigma: Option<f64>,
 ) -> SVector<T, 2> {
-    let (camera, chain_blocks) = CameraBlocks::split(model, params);
+    let (camera, blocks) = CameraBlocks::split(model, params);
+    let (shift, chain_blocks) = split_blur_shift(blocks, blur_sigma);
     let p_camera = reproj_chain_transform(chain, chain_blocks, pw);
     let (u_proj, v_proj) = camera.project(&p_camera);
+    let (u_proj, v_proj) = add_blur_shift(u_proj, v_proj, shift);
 
     let u_meas = T::from_f64(uv[0]).unwrap();
     let v_meas = T::from_f64(uv[1]).unwrap();
@@ -211,15 +218,49 @@ pub(crate) fn reproj_residual<T: RealField>(
     SVector::<T, 2>::new(r0, r1)
 }
 
+/// A blur-shift block with its feature's blur width, px.
+type BlurShiftTerm<'a, T> = Option<(&'a DVector<T>, f64)>;
+
+/// The blur shift block and its feature's width, split off the blocks after
+/// the camera's when the factor has one.
+fn split_blur_shift<T: RealField>(
+    blocks: &[DVector<T>],
+    blur_sigma: Option<f64>,
+) -> (BlurShiftTerm<'_, T>, &[DVector<T>]) {
+    match blur_sigma {
+        None => (None, blocks),
+        Some(sigma) => {
+            let (shift, rest) = blocks
+                .split_first()
+                .expect("a blur-shifted reprojection has its shift block after the camera");
+            (Some((shift, sigma)), rest)
+        }
+    }
+}
+
+/// The projection moved by `σ·(u, v)`; unchanged without a shift.
+fn add_blur_shift<T: RealField>(u: T, v: T, shift: BlurShiftTerm<'_, T>) -> (T, T) {
+    match shift {
+        None => (u, v),
+        Some((c, sigma)) => {
+            let sigma = T::from_f64(sigma).unwrap();
+            (u + c[0].clone() * sigma.clone(), v + c[1].clone() * sigma)
+        }
+    }
+}
+
 /// Reprojection residual of a target point seen through a transparent
-/// cover: `params` is the camera blocks of `model`, the chain blocks, then
-/// the cover's thickness (a 1-D block, metres).
+/// cover: `params` is the camera blocks of `model`, the blur shift when
+/// `blur_sigma` is given, the chain blocks, then the cover's thickness (a
+/// 1-D block, metres).
 ///
 /// The camera centre in the target frame comes from the chain at the
 /// current parameters, so the refraction is evaluated at the model's own
 /// geometry and every pose block reaches the residual through it as well as
 /// through the transform. The chain is affine (`p ↦ R p + o`), so it is
-/// read once at the origin and the three unit vectors.
+/// read once at the origin and the three unit vectors. The blur shift moves
+/// the projection of the exit point.
+#[allow(clippy::too_many_arguments)] // the factor's data, each one value
 pub(crate) fn reproj_covered_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &ReprojChain,
@@ -228,8 +269,10 @@ pub(crate) fn reproj_covered_residual<T: RealField>(
     uv: [f64; 2],
     sqrt_info: &ReprojSqrtInfo,
     refractive_index: f64,
+    blur_sigma: Option<f64>,
 ) -> SVector<T, 2> {
     let (camera, blocks) = CameraBlocks::split(model, params);
+    let (shift, blocks) = split_blur_shift(blocks, blur_sigma);
     let (thickness, chain_blocks) = blocks
         .split_last()
         .expect("a covered reprojection ends with its cover-thickness block");
@@ -249,6 +292,7 @@ pub(crate) fn reproj_covered_residual<T: RealField>(
     let exit = cover_exit_point(&pw_t, &centre, thickness[0].clone(), refractive_index);
     let p_camera = rotation * exit + origin;
     let (u_proj, v_proj) = camera.project(&p_camera);
+    let (u_proj, v_proj) = add_blur_shift(u_proj, v_proj, shift);
     let u_meas = T::from_f64(uv[0]).unwrap();
     let v_meas = T::from_f64(uv[1]).unwrap();
     let [r0, r1] = sqrt_info.apply(u_meas - u_proj, v_meas - v_proj);
@@ -347,6 +391,7 @@ mod tests {
             pw,
             uv,
             &ReprojSqrtInfo::IDENTITY,
+            None,
         );
         let r2 = reproj_residual(
             CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Identity),
@@ -355,6 +400,7 @@ mod tests {
             pw,
             uv,
             &ReprojSqrtInfo::IDENTITY,
+            None,
         );
 
         let diff = (r1[0] - r2[0]).abs();
@@ -377,6 +423,7 @@ mod tests {
             PW,
             UV,
             &W,
+            None,
         );
         let r_zerodist = reproj_residual(
             CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Identity),
@@ -385,6 +432,7 @@ mod tests {
             PW,
             UV,
             &W,
+            None,
         );
         assert_eq!(
             r_nodist, r_zerodist,
@@ -406,6 +454,7 @@ mod tests {
             PW,
             UV,
             &W,
+            None,
         );
         let r_zerodist = reproj_residual(
             CameraModelSpec::pinhole(DistortionKind::Rational8, SensorKind::Identity),
@@ -414,6 +463,7 @@ mod tests {
             PW,
             UV,
             &W,
+            None,
         );
         assert_eq!(
             r_nodist, r_zerodist,
@@ -435,6 +485,7 @@ mod tests {
             PW,
             UV,
             &W,
+            None,
         );
         let r_zerodist = reproj_residual(
             CameraModelSpec::pinhole(DistortionKind::ThinPrism9, SensorKind::Identity),
@@ -443,6 +494,7 @@ mod tests {
             PW,
             UV,
             &W,
+            None,
         );
         assert_eq!(
             r_nodist, r_zerodist,
@@ -464,6 +516,7 @@ mod tests {
             PW,
             UV,
             &W,
+            None,
         );
         let r_zerodist = reproj_residual(
             CameraModelSpec::pinhole(DistortionKind::Division1, SensorKind::Identity),
@@ -472,6 +525,7 @@ mod tests {
             PW,
             UV,
             &W,
+            None,
         );
         assert_eq!(
             r_nodist, r_zerodist,
@@ -529,6 +583,7 @@ mod tests {
                 PW,
                 UV,
                 &W,
+                None,
             );
             let r_sch = reproj_residual(
                 CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Scheimpflug),
@@ -537,6 +592,7 @@ mod tests {
                 PW,
                 UV,
                 &W,
+                None,
             );
             assert!(
                 (r_pin[0] - r_sch[0]).abs() < 1e-10 && (r_pin[1] - r_sch[1]).abs() < 1e-10,
@@ -570,6 +626,7 @@ mod tests {
                 PW,
                 UV,
                 &W,
+                None,
             );
             let r_delta = reproj_residual(
                 CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Identity),
@@ -588,6 +645,7 @@ mod tests {
                 PW,
                 UV,
                 &W,
+                None,
             );
             assert!(
                 (r_he[0] - r_delta[0]).abs() < 1e-12 && (r_he[1] - r_delta[1]).abs() < 1e-12,
@@ -604,7 +662,15 @@ mod tests {
         let spec = CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Identity);
         let params = [intr, dist, poses[0].clone()];
         let at = |uv, sqrt_info: &ReprojSqrtInfo| {
-            reproj_residual(spec, &ReprojChain::SinglePose, &params, PW, uv, sqrt_info)
+            reproj_residual(
+                spec,
+                &ReprojChain::SinglePose,
+                &params,
+                PW,
+                uv,
+                sqrt_info,
+                None,
+            )
         };
         // At uv = 0 the residual is −proj, so uv − proj is reconstructed
         // exactly.
@@ -659,7 +725,15 @@ mod tests {
             dual(&poses[0], Some(6)),
         ];
         let at = |sqrt_info: &ReprojSqrtInfo| {
-            reproj_residual(spec, &ReprojChain::SinglePose, &params, PW, UV, sqrt_info)
+            reproj_residual(
+                spec,
+                &ReprojChain::SinglePose,
+                &params,
+                PW,
+                UV,
+                sqrt_info,
+                None,
+            )
         };
         let e = at(&ReprojSqrtInfo::IDENTITY);
         let r = at(&whitened);

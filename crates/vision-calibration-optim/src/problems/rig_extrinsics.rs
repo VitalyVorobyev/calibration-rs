@@ -10,6 +10,9 @@ use crate::backend::{self, BackendSolveOptions, SolveReport};
 use crate::ir::ReprojSqrtInfo;
 use crate::ir::{FactorKind, FixedMask, ManifoldKind, ProblemIR, ReprojChain, ResidualBlock};
 use crate::ir::{ParamId, RobustLoss};
+use crate::params::blur_shift::{
+    add_rig_blur_shift_blocks, coupling, shifted_rig_dataset, solved_rig_blur_shifts,
+};
 use crate::params::camera::{CameraBlockInput, add_camera_blocks, camera_spec, unpack_camera};
 use crate::params::cover::{add_cover_block, solved_cover};
 use crate::params::pose_se3::{iso3_to_se3_dvec, se3_dvec_to_iso3};
@@ -18,8 +21,8 @@ use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vision_calibration_core::{
-    CameraFix, CameraModel, CameraModelSpec, CameraParams, FixedParams, Iso3, NoMeta, Pt3,
-    RigDataset, TargetCover, Uncertainty,
+    BlurShift, CameraFix, CameraModel, CameraModelSpec, CameraParams, FixedParams, Iso3, NoMeta,
+    Pt3, RigDataset, TargetCover, Uncertainty,
 };
 
 /// Dataset type for rig extrinsics optimization.
@@ -39,6 +42,11 @@ pub struct RigExtrinsicsParams {
     /// thickness is estimated when the solve options say so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// Each camera's blur shift, one per camera, if feature centres are
+    /// modelled as moving with their blur: estimated when the solve options
+    /// say so, held otherwise. Every feature then needs a blur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<Vec<BlurShift>>,
 }
 impl RigExtrinsicsParams {
     /// A [`RigExtrinsicsParams`] with the given fields.
@@ -52,7 +60,15 @@ impl RigExtrinsicsParams {
             cam_se3_rig,
             rig_se3_target,
             target_cover: None,
+            blur_shift: None,
         }
+    }
+
+    /// These parameters with each camera's feature centres shifted by its
+    /// `shift` per pixel of blur, one per camera (`None`: no shift).
+    pub fn with_blur_shift(mut self, shift: Option<Vec<BlurShift>>) -> Self {
+        self.blur_shift = shift;
+        self
     }
 
     /// These parameters with the target seen through `cover` (`None`: an
@@ -117,6 +133,36 @@ pub struct RigExtrinsicsSolveOptions {
     /// see.
     #[serde(default)]
     pub estimate_cover_thickness: bool,
+    /// Estimate each camera's blur shift of the initial parameters
+    /// (otherwise they are held). Requires blur shifts, a blur on every
+    /// feature and, per camera, blur widths that vary by at least
+    /// [`vision_calibration_core::MIN_BLUR_SPREAD`] of their mean.
+    #[serde(default)]
+    pub estimate_blur_shift: bool,
+}
+
+/// The blur-shift blocks of a rig problem: one per camera, or none.
+///
+/// # Errors
+///
+/// [`Error::InvalidInput`] when the shift is estimated without initial
+/// shifts, or [`add_rig_blur_shift_blocks`] refuses them.
+pub(crate) fn rig_blur_shift_blocks<M>(
+    ir: &mut ProblemIR,
+    initial_map: &mut HashMap<String, DVector<f64>>,
+    dataset: &RigDataset<M>,
+    shifts: Option<&[BlurShift]>,
+    estimate: bool,
+) -> Result<Option<Vec<ParamId>>, Error> {
+    match shifts {
+        Some(shifts) => {
+            add_rig_blur_shift_blocks(ir, initial_map, dataset, shifts, estimate).map(Some)
+        }
+        None if estimate => Err(Error::invalid_input(
+            "estimating blur shifts needs them in the initial parameters",
+        )),
+        None => Ok(None),
+    }
 }
 
 /// Checks that a cover's thickness can be estimated: there is a cover, and
@@ -317,7 +363,8 @@ fn build_rig_extrinsics_ir(
         initial_map.insert(key, iso3_to_se3_dvec(&cam_se3_rig.inverse()));
     }
 
-    // 3. The target cover's thickness, then per-view rig poses + residuals.
+    // 3. The target cover's thickness and the cameras' blur shifts, then
+    // per-view rig poses + residuals.
     let cover = initial.target_cover.as_ref().map(|cover| {
         add_cover_block(
             &mut ir,
@@ -326,6 +373,13 @@ fn build_rig_extrinsics_ir(
             opts.estimate_cover_thickness,
         )
     });
+    let shift_ids = rig_blur_shift_blocks(
+        &mut ir,
+        &mut initial_map,
+        dataset,
+        initial.blur_shift.as_deref(),
+        opts.estimate_blur_shift,
+    )?;
     for (view_idx, view) in dataset.views.iter().enumerate() {
         let fixed = if opts.fix_rig_poses.contains(&view_idx) {
             FixedMask::all_fixed(7)
@@ -338,12 +392,13 @@ fn build_rig_extrinsics_ir(
 
         for (cam_idx, cam_obs) in view.obs.cameras.iter().enumerate() {
             let Some(obs) = cam_obs else { continue };
-            let params = match cover {
-                Some((cover_id, _)) => {
-                    camera_blocks[cam_idx].with(&[extr_ids[cam_idx], rig_pose_id, cover_id])
-                }
-                None => camera_blocks[cam_idx].with(&[extr_ids[cam_idx], rig_pose_id]),
-            };
+            let shift_id = shift_ids.as_ref().map(|ids| ids[cam_idx]);
+            let chain: Vec<ParamId> = shift_id
+                .into_iter()
+                .chain([extr_ids[cam_idx], rig_pose_id])
+                .chain(cover.map(|(id, _)| id))
+                .collect();
+            let params = camera_blocks[cam_idx].with(&chain);
             for (pt_idx, (pw, uv)) in obs.points_3d.iter().zip(&obs.points_2d).enumerate() {
                 ir.add_residual_block(ResidualBlock {
                     params: params.clone(),
@@ -355,6 +410,7 @@ fn build_rig_extrinsics_ir(
                         uv: [uv.x, uv.y],
                         sqrt_info: ReprojSqrtInfo::for_point(obs, pt_idx),
                         cover: cover.map(|(_, refraction)| refraction),
+                        blur: shift_id.map(|_| coupling(obs, pt_idx)),
                     },
                     residual_dim: 2,
                 });
@@ -450,9 +506,22 @@ fn optimize_rig_extrinsics_with_cov(
         .as_ref()
         .map(|cover| solved_cover(&solution.params, cover))
         .transpose()?;
+    let blur_shift = match initial.blur_shift {
+        Some(_) => Some(solved_rig_blur_shifts(
+            &solution.params,
+            dataset.num_cameras,
+        )?),
+        None => None,
+    };
+    // The errors are of the observations against the prediction, the
+    // projection plus the blur shift.
+    let scored = match &blur_shift {
+        Some(shifts) => shifted_rig_dataset(&dataset, shifts)?,
+        None => dataset,
+    };
 
     let (mean_reproj_error, per_cam_reproj_errors) = rig_reprojection_errors(
-        &dataset,
+        &scored,
         &cameras,
         &cam_se3_rig,
         &rig_se3_target,
@@ -461,7 +530,7 @@ fn optimize_rig_extrinsics_with_cov(
 
     let labels = RigLabelling {
         cameras: &specs,
-        multi_camera: dataset.num_cameras > 1,
+        multi_camera: scored.num_cameras > 1,
         handeye_mode: None,
     }
     .labels(&ir, &solution);
@@ -473,6 +542,7 @@ fn optimize_rig_extrinsics_with_cov(
             cam_se3_rig,
             rig_se3_target,
             target_cover,
+            blur_shift,
         },
         uncertainty,
         report: solution.solve_report,

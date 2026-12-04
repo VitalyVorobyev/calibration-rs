@@ -8,13 +8,14 @@
 
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraParams, DistortionParams, FxFyCxCy, Iso3, Real, RigDataset, ScheimpflugParams,
+    BlurShift, CameraParams, DistortionParams, FxFyCxCy, Iso3, Real, RigDataset, ScheimpflugParams,
     SensorKind, TargetCover,
 };
 use vision_calibration_linear::extrinsics::estimate_extrinsics_from_cam_target_poses;
 use vision_calibration_optim::{
-    PlanarIntrinsicsParams, RigExtrinsicsEstimate, RigExtrinsicsParams, RigExtrinsicsSolveOptions,
-    SolveTermination, optimize_rig_extrinsics,
+    BackendSolveOptions, PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions,
+    RigExtrinsicsEstimate, RigExtrinsicsParams, RigExtrinsicsSolveOptions, RobustLoss,
+    SolveTermination, optimize_planar_intrinsics, optimize_rig_extrinsics,
 };
 
 use super::tilted::TiltedRecovery;
@@ -30,7 +31,7 @@ use crate::common::config::{
 use crate::common::{
     IntrinsicsInitOptions, IntrinsicsOptimizeOptions, RigInitOptions, RigOptimizeOptions,
 };
-use crate::planar_family::{Provenance, optimize_camera};
+use crate::planar_family::{Provenance, camera_solve_opts, optimize_camera};
 use crate::session::{CalibrationSession, ProblemType};
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -187,6 +188,10 @@ pub struct RigIntrinsicsOptimizeResult {
     /// Per camera, why its solver stopped; `None` when that is unknown.
     #[serde(default)]
     pub per_cam_terminations: Vec<Option<SolveTermination>>,
+    /// Each camera's blur shift from its own views, when the config models
+    /// one; `None` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<Vec<BlurShift>>,
 }
 
 /// Typed return value of the rig extrinsics initialization (`step_rig_init`,
@@ -226,6 +231,10 @@ pub struct RigOptimizeResult {
     /// estimated when the config says so); `None` without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// Each camera's blur shift after the bundle adjustment, when the config
+    /// models one; `None` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<Vec<BlurShift>>,
 }
 
 impl RigOptimizeResult {
@@ -241,6 +250,7 @@ impl RigOptimizeResult {
             iterations: estimate.report.num_iters,
             termination: estimate.report.termination,
             target_cover: estimate.params.target_cover,
+            blur_shift: estimate.params.blur_shift.clone(),
         }
     }
 }
@@ -276,6 +286,14 @@ pub(crate) struct RigStagesState {
     /// before the rig BA.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rig_ba_target_cover: Option<TargetCover>,
+    /// Each camera's blur shift from its own views; `None` without a blur
+    /// shift or before the per-camera stage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur_shift: Option<Vec<BlurShift>>,
+    /// Each camera's blur shift after the rig BA; `None` without a blur
+    /// shift or before the rig BA.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig_ba_blur_shift: Option<Vec<BlurShift>>,
 }
 
 impl RigStagesState {
@@ -321,7 +339,10 @@ pub(crate) trait RigStages: ProblemType {
 }
 
 /// The target of a problem whose config has no `target` group.
-static PLAIN_TARGET: TargetConfig = TargetConfig { cover: None };
+static PLAIN_TARGET: TargetConfig = TargetConfig {
+    cover: None,
+    blur_shift: None,
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Stages
@@ -487,7 +508,7 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
         &mut per_cam_reproj_errors,
         &mut per_cam_terminations,
         &mut cam_se3_target,
-        backend_opts,
+        backend_opts.clone(),
         P::rig_config(config).reference_camera_idx,
     )?;
 
@@ -495,10 +516,35 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
     // the linear rig init and the joint bundle adjustments.
     guard_percam_reproj_errors(&per_cam_reproj_errors)?;
 
+    // With a blur shift, each camera's last solve adds its shift, from the
+    // converged camera and poses of the solves above.
+    let blur_shift = match P::target_config(config).blur_shift {
+        Some(_) => Some(
+            (0..input.num_cameras)
+                .map(|cam_idx| {
+                    backend_opts.control.check()?;
+                    refine_camera_blur_shift(
+                        input,
+                        cam_idx,
+                        &mut optimized_cameras[cam_idx],
+                        &mut per_cam_reproj_errors[cam_idx],
+                        &mut cam_se3_target,
+                        &P::camera_for(config, cam_idx),
+                        reprojection_loss,
+                        target_cover,
+                        backend_opts.clone(),
+                    )
+                })
+                .collect::<Result<Vec<_>, Error>>()?,
+        ),
+        None => None,
+    };
+
     let stages = P::stages_mut(&mut session.state);
     stages.cameras = Some(optimized_cameras.clone());
     stages.cam_se3_target = Some(cam_se3_target.clone());
     stages.per_cam_reproj_errors = Some(per_cam_reproj_errors.clone());
+    stages.blur_shift = blur_shift.clone();
 
     let avg_error: f64 =
         per_cam_reproj_errors.iter().sum::<f64>() / per_cam_reproj_errors.len() as f64;
@@ -512,7 +558,59 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
         per_cam_reproj_errors,
         per_cam_terminations,
         cam_se3_target,
+        blur_shift,
     })
+}
+
+/// Camera `cam_idx`'s blur shift: a joint solve of the camera, its poses
+/// and the shift on its own views, from the camera and poses of its solve
+/// without the shift and a zero shift. Updates the camera, its poses and
+/// its reprojection error in place.
+///
+/// # Errors
+///
+/// [`Error::Numerical`] naming the camera when the solve fails.
+#[allow(clippy::too_many_arguments)] // one camera's state and its solve settings
+fn refine_camera_blur_shift<M>(
+    input: &RigDataset<M>,
+    cam_idx: usize,
+    camera: &mut CameraParams,
+    reproj_error: &mut f64,
+    cam_se3_target: &mut [Vec<Option<Iso3>>],
+    camera_config: &CameraConfig,
+    reprojection_loss: RobustLoss,
+    target_cover: Option<TargetCover>,
+    backend_opts: BackendSolveOptions,
+) -> Result<BlurShift, Error> {
+    let cam_views = camera_views(input, cam_idx);
+    let (dataset, valid_indices) = views_to_planar_dataset(&cam_views)
+        .map_err(|e| Error::numerical(format!("camera {cam_idx} has insufficient views: {e}")))?;
+    let poses = valid_indices
+        .iter()
+        .map(|&global_idx| {
+            cam_se3_target[global_idx][cam_idx]
+                .ok_or_else(|| Error::not_available("pose for camera view"))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let initial = PlanarIntrinsicsParams::new(camera.clone(), poses)
+        .map_err(|e| Error::numerical(format!("camera {cam_idx}: {e}")))?
+        .with_target_cover(target_cover)
+        .with_blur_shift(Some(BlurShift::ZERO));
+    let opts = PlanarIntrinsicsSolveOptions {
+        estimate_blur_shift: true,
+        ..camera_solve_opts(camera_config, reprojection_loss)
+    };
+    let result = optimize_planar_intrinsics(&dataset, &initial, opts, backend_opts)
+        .map_err(|e| Error::numerical(format!("camera {cam_idx} blur shift: {e}")))?;
+    for (local_idx, &global_idx) in valid_indices.iter().enumerate() {
+        cam_se3_target[global_idx][cam_idx] = Some(result.params.cam_se3_target[local_idx]);
+    }
+    *camera = result.params.camera;
+    *reproj_error = result.mean_reproj_error;
+    result
+        .params
+        .blur_shift
+        .ok_or_else(|| Error::numerical(format!("camera {cam_idx}: the solve lost its shift")))
 }
 
 /// Initialize the rig extrinsics from the seeds, or by the linear fit of
@@ -671,8 +769,18 @@ pub(crate) fn optimize_rig<P: RigStages>(
         .collect();
 
     let target = P::target_config(config);
+    let blur_shift = match target.blur_shift {
+        Some(_) => Some(stages.blur_shift.clone().ok_or_else(|| {
+            Error::not_available(
+                "per-camera blur shifts (call step_intrinsics_optimize_all with the blur shift \
+                 configured)",
+            )
+        })?),
+        None => None,
+    };
     let initial = RigExtrinsicsParams::new(cameras, cam_se3_rig.clone(), rig_se3_target)
-        .with_target_cover(target.initial_cover());
+        .with_target_cover(target.initial_cover())
+        .with_blur_shift(blur_shift);
     let solve_opts = RigExtrinsicsSolveOptions {
         robust_loss: rig.reprojection_loss,
         fix,
@@ -682,6 +790,10 @@ pub(crate) fn optimize_rig<P: RigStages>(
         // slightly worsens the fit (`docs/notes/rig-extrinsics.md` §Gauge).
         fix_rig_poses: Vec::new(),
         estimate_cover_thickness: target.estimates_cover_thickness(),
+        // The shifts move with the cameras: refined when the bundle
+        // adjustment refines the intrinsics (the shift at the mean blur is a
+        // principal-point shift), held at the per-camera estimates otherwise.
+        estimate_blur_shift: target.blur_shift.is_some() && rig.refine_intrinsics,
     };
     let backend_opts =
         solver.step_backend_options(session.control(), opts.max_iters, opts.verbosity);
@@ -698,6 +810,7 @@ pub(crate) fn optimize_rig<P: RigStages>(
     stages.rig_ba_reproj_error = Some(output.mean_reproj_error);
     stages.rig_ba_per_cam_reproj_errors = Some(output.per_cam_reproj_errors.clone());
     stages.rig_ba_target_cover = output.params.target_cover;
+    stages.rig_ba_blur_shift = output.params.blur_shift.clone();
     Ok(output)
 }
 

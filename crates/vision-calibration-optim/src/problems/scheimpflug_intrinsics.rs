@@ -213,6 +213,7 @@ fn frozen_pp_opts(
         fix,
         fix_poses: final_opts.fix_poses.clone(),
         bounds: Some(bounds),
+        estimate_blur_shift: final_opts.estimate_blur_shift,
     }
 }
 
@@ -225,6 +226,7 @@ fn with_tilt(initial: &PlanarIntrinsicsParams, tilt: ScheimpflugParams) -> Plana
             .with_sensor(SensorParams::Scheimpflug { params: tilt }),
         cam_se3_target: initial.cam_se3_target.clone(),
         target_cover: initial.target_cover,
+        blur_shift: initial.blur_shift,
     }
 }
 

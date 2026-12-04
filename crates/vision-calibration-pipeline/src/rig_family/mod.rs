@@ -34,6 +34,7 @@ pub(crate) use stages::{
 };
 
 use crate::Error;
+use crate::common::apply_blur_shift;
 use crate::common::config::{
     CameraConfig, CameraOverride, IntrinsicsInitConfig, RigConfig, TargetConfig,
     validate_rig_camera_indices,
@@ -42,10 +43,11 @@ use crate::planar_family::{
     CameraSeed, Provenance, bootstrap_camera, check_distortion_seed, check_sensor_seed,
 };
 use vision_calibration_core::{
-    BrownConrady5, CameraFix, CameraModel, CameraModelSpec, CameraParams, DistortionParams,
-    FeatureResidualHistogram, FxFyCxCy, Iso3, NoMeta, PerFeatureResiduals, PlanarDataset,
-    ProjectionParams, Real, RigDataset, RigView, ScheimpflugParams, SensorKind, SensorParams,
-    TargetCover, View, build_feature_histogram, compute_rig_target_residuals, stated_covariance,
+    BlurShift, BrownConrady5, CameraFix, CameraModel, CameraModelSpec, CameraParams,
+    DistortionParams, FeatureResidualHistogram, FxFyCxCy, Iso3, NoMeta, PerFeatureResiduals,
+    PlanarDataset, ProjectionParams, Real, RigDataset, RigView, ScheimpflugParams, SensorKind,
+    SensorParams, TargetCover, View, build_feature_histogram, compute_rig_target_residuals,
+    stated_covariance,
 };
 use vision_calibration_optim::{LaserResidualRecords, PlanarIntrinsicsParams};
 
@@ -454,17 +456,28 @@ pub(crate) fn validate_rig_input_config(
 
 /// Check that a cover's thickness to be estimated is observable from the
 /// input: some view must show the target to two or more cameras, so that
-/// one target pose is seen from several directions. Checked before any
-/// work, as the bundle adjustment would refuse it only at the rig stage.
+/// one target pose is seen from several directions. With a blur shift,
+/// check every camera's features can carry one. Checked before any work,
+/// as the solves would refuse them only later.
 ///
 /// # Errors
 ///
 /// [`Error::InvalidInput`] when the thickness is estimated and no view has
-/// two cameras.
+/// two cameras; [`Error::MissingBlur`] or [`Error::BlurShiftUnobservable`]
+/// for a camera whose features cannot carry a blur shift.
 pub(crate) fn validate_target_input<M>(
     target: &TargetConfig,
     dataset: &RigDataset<M>,
 ) -> Result<(), Error> {
+    for camera in 0..dataset.num_cameras {
+        target.check_blur_shift_views(
+            camera,
+            dataset
+                .views
+                .iter()
+                .filter_map(|v| v.obs.cameras.get(camera).and_then(Option::as_ref)),
+        )?;
+    }
     if !target.estimates_cover_thickness() {
         return Ok(());
     }
@@ -505,7 +518,9 @@ where
 
 /// The per-feature target residuals of a rig calibration, with their
 /// per-camera histograms: each camera projects the target at
-/// `cam_se3_rig[cam] * rig_se3_target[view]` through its model.
+/// `cam_se3_rig[cam] * rig_se3_target[view]` through its model, seen
+/// through `cover` when there is one, and the prediction moves by each
+/// camera's blur shift when there are shifts.
 ///
 /// # Errors
 ///
@@ -517,14 +532,24 @@ pub(crate) fn rig_target_residuals<M>(
     cam_se3_rig: &[Iso3],
     rig_se3_target: &[Iso3],
     cover: Option<&TargetCover>,
+    blur_shift: Option<&[BlurShift]>,
 ) -> Result<PerFeatureResiduals, Error> {
-    let target = compute_rig_target_residuals(
+    let mut target = compute_rig_target_residuals(
         &rig_camera_models(cameras)?,
         dataset,
         cam_se3_rig,
         rig_se3_target,
         cover,
     )?;
+    if let Some(shifts) = blur_shift {
+        apply_blur_shift(&mut target, shifts, |view, camera| {
+            dataset
+                .views
+                .get(view)
+                .and_then(|v| v.obs.cameras.get(camera))
+                .and_then(Option::as_ref)
+        });
+    }
     let mut residuals = PerFeatureResiduals::default();
     residuals.target_hist_per_cam = Some(per_camera_histograms(dataset.num_cameras, |cam| {
         target

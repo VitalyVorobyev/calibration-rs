@@ -212,6 +212,7 @@ pub fn solve_direct(
         fix: camera_fix(free, kind),
         fix_poses: Vec::new(),
         bounds,
+        estimate_blur_shift: false,
     };
     let est = optimize_planar_intrinsics(dataset, &initial, solve_opts, opts)?;
     let (sigma, cov, unavailable, view_scatter) = read_uncertainty(&est.uncertainty);

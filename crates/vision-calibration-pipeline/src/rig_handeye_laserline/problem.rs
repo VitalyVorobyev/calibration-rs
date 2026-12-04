@@ -332,6 +332,14 @@ impl ProblemType for RigHandeyeLaserlineProblem {
                  cover",
             ));
         }
+        if config.handeye.target.blur_shift.is_some() {
+            // The joint solve's target residuals do not model the shift; a
+            // warm start that did would not match it.
+            return Err(Error::invalid_input(
+                "handeye.target.blur_shift: the joint laser calibration does not support a \
+                 blur shift",
+            ));
+        }
         RigLaserlineDeviceProblem::validate_config(&config.laserline)?;
         config.solver.validate()?;
         crate::common::config::validate_robust_loss(
@@ -409,6 +417,7 @@ pub(crate) fn export_joint(
         &input.handeye_dataset()?,
         &cam_se3_rig,
         &rig_se3_target,
+        None,
         None,
     )?;
 

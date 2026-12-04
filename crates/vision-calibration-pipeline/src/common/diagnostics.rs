@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    ImageManifest, ParameterCovariance, PerFeatureResiduals, TargetFeatureResidual,
-    build_feature_histogram,
+    BlurShift, CorrespondenceView, ImageManifest, ParameterCovariance, PerFeatureResiduals,
+    TargetFeatureResidual, blur_shifted_residual, build_feature_histogram,
 };
 
 /// Evidence about how an export's result was reached: what a viewer or a
@@ -57,4 +57,30 @@ pub(crate) fn one_camera_target_residuals(
     residuals.target = target;
     residuals.target_hist_per_cam = Some(vec![target_hist]);
     residuals
+}
+
+/// Move each residual record's prediction by its camera's blur shift
+/// (`shifts[camera]`): the projection plus `σ·c`, with `σ` the blur of the
+/// record's feature in `obs(view, camera)`. Records of a camera without a
+/// shift, or of a feature without a blur, are left as they are.
+pub(crate) fn apply_blur_shift<'a>(
+    records: &mut [TargetFeatureResidual],
+    shifts: &[BlurShift],
+    obs: impl Fn(usize, usize) -> Option<&'a CorrespondenceView>,
+) {
+    for record in records {
+        let (Some(shift), Some(view)) =
+            (shifts.get(record.camera), obs(record.view, record.camera))
+        else {
+            continue;
+        };
+        if let Some(blur) = view.blur(record.feature) {
+            blur_shifted_residual(
+                record,
+                shift,
+                blur.sigma_px(),
+                view.covariance(record.feature),
+            );
+        }
+    }
 }

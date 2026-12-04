@@ -13,6 +13,7 @@ use crate::ir::{
     CameraModelSpec, CoverRefraction, FactorKind, FixedMask, HandeyeMode, ManifoldKind, ParamId,
     ProblemIR, ReprojChain, ReprojSqrtInfo, ResidualBlock, RobustLoss,
 };
+use crate::params::blur_shift::coupling;
 use crate::params::camera::{CameraBlockIds, CameraBlockInput, add_camera_blocks, unpack_camera};
 use crate::params::pose_se3::iso3_to_se3_dvec;
 use crate::problems::rig_extrinsics::solved_pose;
@@ -49,6 +50,9 @@ pub(crate) struct ChainBlocks {
     pub extr: Vec<ParamId>,
     /// The `handeye` block.
     pub handeye: ParamId,
+    /// Per-camera `blur_shift/<i>` blocks, when the reprojections carry a
+    /// blur shift; [`ChainInit::add_blocks`] leaves them out.
+    pub blur_shift: Option<Vec<ParamId>>,
 }
 
 impl ChainInit<'_> {
@@ -94,6 +98,7 @@ impl ChainInit<'_> {
             cameras,
             extr,
             handeye,
+            blur_shift: None,
         })
     }
 }
@@ -128,9 +133,10 @@ impl ViewChain {
     }
 
     /// Adds a reprojection residual for every target corner of every camera
-    /// that sees it, in camera then point order, each weighted by `weight`
-    /// and seen through the target cover `cover` (its block and refraction)
-    /// when there is one.
+    /// that sees it, in camera then point order, each weighted by `weight`,
+    /// seen through the target cover `cover` (its block and refraction)
+    /// when there is one, and shifted by its camera's blur shift when
+    /// `blocks` has them.
     #[allow(clippy::too_many_arguments)] // the chain, its data and the cover; no natural grouping
     pub(crate) fn add_reprojections(
         &self,
@@ -154,7 +160,12 @@ impl ViewChain {
         };
         for (cam_idx, cam_obs) in cameras.iter().enumerate() {
             let Some(obs) = cam_obs else { continue };
+            let shift_id = blocks.blur_shift.as_ref().map(|ids| ids[cam_idx]);
             let mut params = self.params(blocks, cam_idx, &[]);
+            if let Some(id) = shift_id {
+                // The shift follows the camera's own blocks.
+                params.insert(blocks.cameras[cam_idx].ids().count(), id);
+            }
             params.extend(cover.map(|(id, _)| id));
             for (pt_idx, (pw, uv)) in obs.points_3d.iter().zip(&obs.points_2d).enumerate() {
                 ir.add_residual_block(ResidualBlock {
@@ -167,6 +178,7 @@ impl ViewChain {
                         uv: [uv.x, uv.y],
                         sqrt_info: ReprojSqrtInfo::for_point(obs, pt_idx).weighted(weight),
                         cover: cover.map(|(_, refraction)| refraction),
+                        blur: shift_id.map(|_| coupling(obs, pt_idx)),
                     },
                     residual_dim: 2,
                 });

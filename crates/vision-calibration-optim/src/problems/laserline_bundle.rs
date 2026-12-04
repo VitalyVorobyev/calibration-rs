@@ -962,6 +962,7 @@ fn build_laserline_ir(
                     uv: [pt_2d.x, pt_2d.y],
                     sqrt_info,
                     cover: None,
+                    blur: None,
                 },
                 residual_dim: 2,
             });
