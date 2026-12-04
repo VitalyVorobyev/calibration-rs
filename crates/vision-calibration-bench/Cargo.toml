@@ -41,6 +41,12 @@ required-features = ["tier-b"]
 test = true
 
 [[example]]
+name = "rig_consistency"
+required-features = ["tier-b"]
+# Its tests pin the exact refraction geometry.
+test = true
+
+[[example]]
 name = "tilt_identifiability"
 # Its tests pin the study's analytic findings.
 test = true
