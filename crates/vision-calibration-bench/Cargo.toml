@@ -45,6 +45,10 @@ name = "ringgrid_weighting_study"
 required-features = ["tier-b"]
 
 [[example]]
+name = "tilted_limits"
+required-features = ["tier-b", "laser"]
+
+[[example]]
 name = "tilt_identifiability"
 # Its tests pin the study's analytic findings.
 test = true
