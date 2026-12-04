@@ -118,14 +118,6 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   12 px) and on the private PuzzleBoard entries: saddle counts, RMS and the
   render error. Done when the upscale is dropped (a result change: it moves
   the saddle set) or kept with the measured reason in its rustdoc.
-- [ ] DATA-RINGGRID-BASELINES - Re-freeze the accept baselines of
-  `scheimpflug_rig_ringgrid_cam*` for ringgrid 0.19: with the bump the
-  marker counts roughly double (649–973 → 1508–1783) and the mean residual
-  rises 29–87 %, the added markers being the defocused ones
-  (`notes/ringgrid-bias.md`, *ringgrid 0.19*). Held-out sharp markers move
-  by ±0.006 px. Done when the maintainer reviews the drift and the
-  baselines are re-frozen (`accept --freeze-baselines`) or the bump's
-  defocused markers are shown to be biased.
 - [ ] UQ-RINGGRID-WEIGHT-DEFAULT - Whether `detector.ringgrid.covariance`
   should be the default with photometric centres. On the tilted e-ink
   captures it lowers the held-out sharp-marker RMS on 12 of 12 coded
