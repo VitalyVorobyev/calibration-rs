@@ -425,14 +425,18 @@ difference says the calibrated frame's axis is not the lens's by up to
   (derived, scale-free) gives `m_p` 1.67–1.90 from the measured `fy/fx`
   1.0079–1.0102; `m_p` 2.30 predicts 1.017–1.020. The blur-gradient centre
   bias is a near-gauge of `fy` (hypothesis: it biases the aspect).
-- The first rig's capture gave `m_p` ≈ 1.30 at the same `fx`. Its plane's
-  angle to the sensor (78.5° in the sensor frame, ≈ 73.5° in the camera
-  frame) matches this capture's 73°, while every `π` component is ≈ 1.77×
-  smaller: a target metric scale difference between the two captures, not a
-  focus change (which would change the angle). This capture's hand-eye
-  closes with a 2 mm mean robot correction, which argues its scale is
-  right (hypothesis: the first capture's stated board scale is off; its
-  hand-eye or a measured display pitch decides it).
+- The first rig's capture (`scheimpflug_rig_ringgrid_cam0…5`) gave `m_p`
+  ≈ 1.30–1.35: its declared target scale is wrong (measured, 2026-12-04).
+  The robot measures it: the camera's motion between views with the same
+  robot rotation, against the robot's (20–100 mm), gives `s` = 0.571
+  (per camera 0.570–0.573, pair sd 0.011–0.016), and a rigid eye-in-hand
+  fit with a free scale 0.569 (jackknife σ 0.002, translation RMS 1.2–1.4
+  mm at the minimum, 24 mm at `s` = 1). The same tests on the new captures
+  give 0.99–1.00 (pure translations) and 0.98 (hand-eye). So the board's
+  pitch is ≈ 4.57 mm, not the declared 8 mm. Rescaled, its plane matches
+  this capture's per camera (`π_z` within 0.7 %, mean ratio 0.572 against
+  the robot's 0.571) and `m_p` becomes 2.35 ± 0.016, with the same per-unit
+  pattern (cam0 and cam3 low, 2.15; the others 2.43–2.52).
 - The nominal 8 mm cannot fix `m_p` through `π_z`: the implied `F` is
   7.6–7.7 mm.
 
@@ -481,8 +485,9 @@ scatter of the tilt: 0.03–0.07° for (a), 0.002–0.02° for (b).
   reference) and has a systematic of its own size.
 - **Second rig (2026-12-04)**: the library now reports the tilt
   (`FocusOptions::lens`); the size matches the distortion route at `m_p`
-  2.30 (6 % unit spread), the direction differs per unit by −14 … +7° of
-  azimuth, stably. Recommendation: keep the distortion tilt; use the focus
+  2.30 (2.35 on the first capture once its target scale is corrected;
+  6 % unit spread, the same pattern), the direction differs per unit by
+  −14 … +7° of azimuth, stably. Recommendation: keep the distortion tilt; use the focus
   tilt as the independent check it is; no prior or focus factor (≤ 1 %
   held-out gain available, `m_p` itself unsettled between 1.7 and 2.3).
 - **Required capture**: blur well above the in-focus blur over the field
