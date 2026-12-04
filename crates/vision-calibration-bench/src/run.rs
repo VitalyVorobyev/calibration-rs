@@ -1939,9 +1939,13 @@ pub mod tier_b {
             tilt.compile(),
             estimate.params.camera.intrinsics,
         );
-        let residuals =
-            compute_planar_target_residuals(&camera, dataset, &estimate.params.cam_se3_target)
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let residuals = compute_planar_target_residuals(
+            &camera,
+            dataset,
+            &estimate.params.cam_se3_target,
+            None,
+        )
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
         let stats = intrinsics_stats_from_residuals(&residuals);
         let diff = (stats.mean - estimate.mean_reproj_error).abs();
         anyhow::ensure!(

@@ -217,12 +217,15 @@ pub mod common {
 
     /// Shared config sub-structs embedded by grouped top-level `*Config`
     /// types: the camera model, per-camera linear init and refinement, the
-    /// solver engine, robot-pose refinement, hand-eye linear init, and the
-    /// rig stage.
+    /// solver engine, robot-pose refinement, hand-eye linear init, the rig
+    /// stage, and the target beyond its points (a cover, whose
+    /// [`TargetCoverSpec`](crate::dataset::TargetCoverSpec) is the
+    /// manifest's).
     pub mod config {
         pub use vision_calibration_pipeline::common::config::{
             CameraConfig, CameraOverride, HandeyeInitConfig, IntrinsicsInitConfig,
             IntrinsicsOptimizeConfig, RigConfig, RobotPoseConfig, RobotPosePrior, SolverConfig,
+            TargetConfig,
         };
     }
 }
@@ -535,8 +538,8 @@ pub mod core {
         PlanarDataset, PointBlur, PointCovariance, ProjectionKind, ProjectionModel,
         ProjectionParams, Pt2, Pt3, RationalPolynomial, Ray, Real, ResidualKind, ResidualNoise,
         RigDataset, RigView, RigViewObs, RobotFrame, RobotPose, ScheimpflugParams,
-        SecondOrderError, SensorKind, SensorModel, SensorParams, ThinPrism, Uncertainty,
-        UncertaintyUnavailable, Vec2, Vec3, View, ViewCovariance, distort_to_pixel,
+        SecondOrderError, SensorKind, SensorModel, SensorParams, TargetCover, ThinPrism,
+        Uncertainty, UncertaintyUnavailable, Vec2, Vec3, View, ViewCovariance, distort_to_pixel,
         make_pinhole_camera, pinhole_camera_params, pixel_to_normalized,
     };
 
@@ -563,12 +566,13 @@ pub mod core {
 pub mod dataset {
     pub use vision_calibration_dataset::{
         CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, CornerStrategySpec,
-        DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern,
-        LaserExtractionSpec, LaserScanAxis, ManifestError, PoseColumnMap, PoseConvention,
-        PosePairing, ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec,
-        RinggridDetectorSpec, RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource,
-        RotationFormat, SniffAlternative, SniffError, SniffReport, TargetSpec, TransformConvention,
-        TranslationUnits, ValidationError, sniff_folder, sniff_folder_report, validate,
+        CoverThickness, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec,
+        ImagePattern, LaserExtractionSpec, LaserScanAxis, ManifestError, PoseColumnMap,
+        PoseConvention, PosePairing, ProblemKind, RinggridCenterSpec, RinggridCodingSpec,
+        RinggridCovarianceSpec, RinggridDetectorSpec, RinggridLatticeSpec, RobotPoseFormat,
+        RobotPoseSource, RotationFormat, SniffAlternative, SniffError, SniffReport,
+        TargetCoverSpec, TargetSpec, TransformConvention, TranslationUnits, ValidationError,
+        sniff_folder, sniff_folder_report, validate,
     };
 
     /// Sample datasets: real calibration images with a ready manifest.

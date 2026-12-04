@@ -251,7 +251,8 @@ pub fn step_optimize(
     let initial = session
         .state
         .initial_params(config.camera.model)
-        .ok_or_else(|| Error::not_available("initial params (call step_init first)"))?;
+        .ok_or_else(|| Error::not_available("initial params (call step_init first)"))?
+        .with_target_cover(config.target.initial_cover());
     if !session.state.initialized_for(config.camera.model) {
         let msg = format!(
             "the camera projection ({:?}) or sensor ({:?}) changed since step_init; run \
@@ -414,7 +415,8 @@ fn optimize_tilted(
                 .clone()
                 .with_distortion(with_leading_radial(&initial.camera.distortion, k1_seed)),
             initial.cam_se3_target.clone(),
-        )?;
+        )?
+        .with_target_cover(initial.target_cover);
         // Sub-step A0: adapt poses to the seeded k1, holding k1 and intrinsics
         // fixed. Without this, the Gauss-Newton gradient in A1 is computed with
         // poses biased for k1=0, which can push k1 back toward zero even when

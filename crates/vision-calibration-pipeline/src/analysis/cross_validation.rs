@@ -451,6 +451,7 @@ fn fit(
         &camera.build()?,
         session.require_input()?,
         &output.params.cam_se3_target,
+        output.params.target_cover.as_ref(),
     )?;
     Ok(Fit {
         camera,
@@ -489,7 +490,8 @@ fn score_held_out_view(
     let seed = seed_view_pose(&model, &camera.intrinsics, &obs.points_3d, &obs.points_2d)
         .ok_or_else(|| Error::numerical("the held-out view's pose could not be seeded"))?;
     let dataset = PlanarDataset::new(vec![view.clone()])?;
-    let initial = PlanarIntrinsicsParams::new(camera.clone(), vec![seed])?;
+    let cover = config.target.initial_cover();
+    let initial = PlanarIntrinsicsParams::new(camera.clone(), vec![seed])?.with_target_cover(cover);
     let opts = PlanarIntrinsicsSolveOptions {
         robust_loss: config.optimize.reprojection_loss,
         fix: CameraFix::all(config.camera.model),
@@ -506,8 +508,9 @@ fn score_held_out_view(
     let mut errors = Vec::with_capacity(obs.len());
     let mut unprojected = 0;
     for (p3d, p2d) in obs.points_3d.iter().zip(&obs.points_2d) {
+        let seen = cover.map_or(*p3d, |c| c.exit_point_in_view(&pose, p3d));
         let error = model
-            .project_camera_point(&(pose * p3d).coords)
+            .project_camera_point(&(pose * seen).coords)
             .map(|projected| (projected.coords - p2d.coords).norm())
             .filter(|e| e.is_finite());
         match error {

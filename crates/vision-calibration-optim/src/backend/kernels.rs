@@ -10,7 +10,9 @@
 use nalgebra::{DVector, RealField};
 
 use crate::factors::laserline::{laser_line_distance_residual, laser_point_to_plane_residual};
-use crate::factors::reprojection_model::{reproj_free_point_residual, reproj_residual};
+use crate::factors::reprojection_model::{
+    reproj_covered_residual, reproj_free_point_residual, reproj_residual,
+};
 use crate::ir::{CameraModelSpec, FactorKind};
 
 /// A built-in IR factor, ready to evaluate.
@@ -54,8 +56,20 @@ impl Kernel {
                 pw,
                 uv,
                 sqrt_info,
+                cover,
             } => {
-                let r = reproj_residual(*model, chain, params, *pw, *uv, sqrt_info);
+                let r = match cover {
+                    None => reproj_residual(*model, chain, params, *pw, *uv, sqrt_info),
+                    Some(cover) => reproj_covered_residual(
+                        *model,
+                        chain,
+                        params,
+                        *pw,
+                        *uv,
+                        sqrt_info,
+                        cover.refractive_index,
+                    ),
+                };
                 DVector::from_column_slice(r.as_slice())
             }
             FactorKind::ReprojFreePoint {

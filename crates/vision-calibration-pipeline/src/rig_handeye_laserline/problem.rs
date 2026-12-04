@@ -324,6 +324,14 @@ impl ProblemType for RigHandeyeLaserlineProblem {
 
     fn validate_config(config: &Self::Config) -> Result<(), Error> {
         RigHandeyeProblem::validate_config(&config.handeye)?;
+        if config.handeye.target.cover.is_some() {
+            // The joint solve's target and laser residuals do not model the
+            // cover; a warm start that did would not match it.
+            return Err(Error::invalid_input(
+                "handeye.target.cover: the joint laser calibration does not support a target \
+                 cover",
+            ));
+        }
         RigLaserlineDeviceProblem::validate_config(&config.laserline)?;
         config.solver.validate()?;
         crate::common::config::validate_robust_loss(
@@ -401,6 +409,7 @@ pub(crate) fn export_joint(
         &input.handeye_dataset()?,
         &cam_se3_rig,
         &rig_se3_target,
+        None,
     )?;
 
     let laser_dataset = input.laserline_dataset()?;

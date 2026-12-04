@@ -3,15 +3,25 @@
 
 use crate::{
     CameraProject, CorrespondenceView, Error, FeatureResidualHistogram, Iso3, PlanarDataset,
-    PointCovariance, Pt2, REPROJECTION_HISTOGRAM_EDGES_PX, Real, ReprojectionStats, RigDataset,
-    TargetFeatureResidual, View,
+    PointCovariance, Pt2, Pt3, REPROJECTION_HISTOGRAM_EDGES_PX, Real, ReprojectionStats,
+    RigDataset, TargetCover, TargetFeatureResidual, View,
 };
+
+/// The camera-frame point a camera at `cam_se3_target` images for the
+/// target point `p`: `p` itself, or where its ray leaves `cover`.
+fn seen_in_camera(cam_se3_target: &Iso3, p: &Pt3, cover: Option<&TargetCover>) -> Pt3 {
+    match cover {
+        None => cam_se3_target * p,
+        Some(cover) => cam_se3_target * cover.exit_point_in_view(cam_se3_target, p),
+    }
+}
 
 /// Compute the mean per-point reprojection error of a camera over posed
 /// views, skipping the points that do not project.
 ///
 /// Each view is its correspondences with its pose `cam_se3_target`
-/// (`T_C_T`); the transform chain is `p_cam = T_C_T * p_target`.
+/// (`T_C_T`); the transform chain is `p_cam = T_C_T * p_target`, with each
+/// target point seen through `cover` when there is one.
 ///
 /// # Errors
 ///
@@ -19,8 +29,9 @@ use crate::{
 pub fn compute_mean_reproj_error<'a, C: CameraProject>(
     camera: &C,
     views: impl IntoIterator<Item = (&'a CorrespondenceView, Iso3)>,
+    cover: Option<&TargetCover>,
 ) -> Result<Real, Error> {
-    let (sum, count) = reproj_error_sum(camera, views, false);
+    let (sum, count) = reproj_error_sum(camera, views, cover, false);
     if count == 0 {
         return Err(Error::invalid_input(
             "no valid projections for error computation",
@@ -38,8 +49,9 @@ pub fn compute_mean_reproj_error<'a, C: CameraProject>(
 pub fn mean_finite_reproj_error<'a, C: CameraProject>(
     camera: &C,
     views: impl IntoIterator<Item = (&'a CorrespondenceView, Iso3)>,
+    cover: Option<&TargetCover>,
 ) -> Option<Real> {
-    let (sum, count) = reproj_error_sum(camera, views, true);
+    let (sum, count) = reproj_error_sum(camera, views, cover, true);
     (count > 0).then_some(sum / count as Real)
 }
 
@@ -49,13 +61,14 @@ pub fn mean_finite_reproj_error<'a, C: CameraProject>(
 fn reproj_error_sum<'a, C: CameraProject>(
     camera: &C,
     views: impl IntoIterator<Item = (&'a CorrespondenceView, Iso3)>,
+    cover: Option<&TargetCover>,
     finite_only: bool,
 ) -> (Real, usize) {
     let mut sum = 0.0;
     let mut count = 0usize;
     for (obs, cam_se3_target) in views {
         for (p3d, p2d) in obs.points_3d.iter().zip(obs.points_2d.iter()) {
-            let p_cam = cam_se3_target * p3d;
+            let p_cam = seen_in_camera(&cam_se3_target, p3d, cover);
             let Some(projected) = camera.project_camera_point(&p_cam.coords) else {
                 continue;
             };
@@ -230,6 +243,8 @@ pub fn compute_rig_reprojection_stats_per_camera<C: CameraProject, Meta>(
 /// Convenience wrapper around [`compute_planar_target_residuals_views`] that
 /// accepts a [`PlanarDataset`] directly.
 ///
+/// Each target point is seen through `cover` when there is one.
+///
 /// # Errors
 ///
 /// Returns [`Error::InvalidInput`] if `cam_se3_target.len() != dataset.num_views()`.
@@ -237,8 +252,9 @@ pub fn compute_planar_target_residuals<C: CameraProject>(
     camera: &C,
     dataset: &PlanarDataset,
     cam_se3_target: &[Iso3],
+    cover: Option<&TargetCover>,
 ) -> Result<Vec<TargetFeatureResidual>, Error> {
-    compute_planar_target_residuals_views(camera, &dataset.views, cam_se3_target)
+    compute_planar_target_residuals_views(camera, &dataset.views, cam_se3_target, cover)
 }
 
 /// Like [`compute_planar_target_residuals`] but operates on a generic
@@ -256,6 +272,7 @@ pub fn compute_planar_target_residuals_views<C: CameraProject, Meta>(
     camera: &C,
     views: &[View<Meta>],
     cam_se3_target: &[Iso3],
+    cover: Option<&TargetCover>,
 ) -> Result<Vec<TargetFeatureResidual>, Error> {
     if cam_se3_target.len() != views.len() {
         return Err(Error::invalid_input(format!(
@@ -275,7 +292,7 @@ pub fn compute_planar_target_residuals_views<C: CameraProject, Meta>(
             .zip(view.obs.points_2d.iter())
             .enumerate()
         {
-            let p_cam = pose * p3d;
+            let p_cam = seen_in_camera(&pose, p3d, cover);
             out.push(target_feature_residual(
                 camera.project_camera_point(&p_cam.coords),
                 *p2d,
@@ -322,7 +339,8 @@ fn target_feature_residual(
 ///
 /// `cameras` may be a slice of any concrete camera type implementing
 /// [`CameraProject`] — the standard `PinholeCamera` and Scheimpflug-tilted
-/// `Camera` variants both qualify.
+/// `Camera` variants both qualify. Each target point is seen through
+/// `cover` when there is one.
 ///
 /// # Errors
 ///
@@ -335,6 +353,7 @@ pub fn compute_rig_target_residuals<C, Meta>(
     dataset: &RigDataset<Meta>,
     cam_se3_rig: &[Iso3],
     rig_se3_target: &[Iso3],
+    cover: Option<&TargetCover>,
 ) -> Result<Vec<TargetFeatureResidual>, Error>
 where
     C: CameraProject,
@@ -373,7 +392,7 @@ where
             for (feature_idx, (p3d, p2d)) in
                 obs.points_3d.iter().zip(obs.points_2d.iter()).enumerate()
             {
-                let p_cam = cam_se3_target * p3d;
+                let p_cam = seen_in_camera(&cam_se3_target, p3d, cover);
                 out.push(target_feature_residual(
                     cam.project_camera_point(&p_cam.coords),
                     *p2d,
@@ -561,7 +580,7 @@ mod tests {
             View::without_meta(CorrespondenceView::new(points_3d.clone(), points_2d).unwrap());
         let dataset = PlanarDataset::new(vec![view])?;
 
-        let residuals = compute_planar_target_residuals(&camera, &dataset, &[pose])?;
+        let residuals = compute_planar_target_residuals(&camera, &dataset, &[pose], None)?;
         assert_eq!(residuals.len(), 4);
         for (i, r) in residuals.iter().enumerate() {
             assert_eq!(r.view, 0);
@@ -600,7 +619,7 @@ mod tests {
         let dataset = PlanarDataset::new(vec![view])?;
 
         // 0 poses for 1 view → mismatch.
-        let result = compute_planar_target_residuals(&camera, &dataset, &[]);
+        let result = compute_planar_target_residuals(&camera, &dataset, &[], None);
         assert!(result.is_err());
         Ok(())
     }
@@ -645,7 +664,7 @@ mod tests {
 
         let cameras = [cam0, cam1];
         let residuals =
-            compute_rig_target_residuals(&cameras, &dataset, &cam_se3_rig, &rig_se3_target)?;
+            compute_rig_target_residuals(&cameras, &dataset, &cam_se3_rig, &rig_se3_target, None)?;
         assert_eq!(residuals.len(), 8);
         for r in &residuals {
             assert!(r.projected_px.is_some());
@@ -713,8 +732,13 @@ mod tests {
         };
         let dataset = RigDataset::new(vec![view0, view1], 2)?;
 
-        let residuals =
-            compute_rig_target_residuals(&[cam0, cam1], &dataset, &cam_se3_rig, &rig_se3_target)?;
+        let residuals = compute_rig_target_residuals(
+            &[cam0, cam1],
+            &dataset,
+            &cam_se3_rig,
+            &rig_se3_target,
+            None,
+        )?;
         assert_eq!(residuals.len(), 12);
         // First 4 records are pose=0 cam=0; next 4 are pose=1 cam=0; last 4 are pose=1 cam=1.
         assert_eq!((residuals[0].view, residuals[0].camera), (0, 0));

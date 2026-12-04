@@ -16,6 +16,7 @@ use crate::backend::covariance::{
 };
 use crate::ir::{CameraModelSpec, HandeyeMode, ManifoldKind, ParamBlock, ProblemIR};
 use crate::params::camera::camera_block_labels;
+use crate::params::cover::COVER_BLOCK;
 use crate::params::pose_se3::se3_dvec_to_iso3;
 
 /// How one IR block's coordinates are named.
@@ -367,8 +368,8 @@ fn fixed_labels(ir: &ProblemIR, labels: &[BlockLabels]) -> Vec<String> {
 }
 
 /// Labels for the blocks of a single-camera planar IR (the camera blocks of
-/// a camera of model `camera`, `pose/<view>`, and a laserline's `plane_n`,
-/// `plane_d`).
+/// a camera of model `camera`, `pose/<view>`, a laserline's `plane_n`,
+/// `plane_d`, and a target cover's `cover`).
 pub(crate) fn planar_block_labels(block: &ParamBlock, camera: CameraModelSpec) -> BlockLabels {
     if let Some(labels) = camera_block_labels(&block.name, camera, str::to_string) {
         return labels;
@@ -376,6 +377,7 @@ pub(crate) fn planar_block_labels(block: &ParamBlock, camera: CameraModelSpec) -
     match block.name.as_str() {
         "plane_n" => BlockLabels::shared(PLANE_NORMAL, &PLANE_NORMAL_LABELS),
         "plane_d" => BlockLabels::shared(PLANE_DISTANCE, &[PLANE_DISTANCE]),
+        COVER_BLOCK => BlockLabels::shared(COVER_THICKNESS, &[COVER_THICKNESS]),
         name => {
             let view = name
                 .strip_prefix("pose/")
@@ -500,6 +502,9 @@ fn per_camera_second_order(
     ))
 }
 
+/// The thickness of a target's transparent cover, metres.
+pub(crate) const COVER_THICKNESS: &str = "target.cover_thickness";
+
 /// A laser plane's unit normal, reported by its three components (the
 /// covariance of a unit vector has rank 2), and its signed distance.
 const PLANE_NORMAL: &str = "plane.normal";
@@ -543,8 +548,9 @@ impl RigLabelling<'_> {
     /// (`cam/<i>`, `proj/<i>`, `dist/<i>`, `sensor/<i>`), `extr/<i>` (stored as `rig_se3_cam`,
     /// reported as `cam_se3_rig`), `handeye`, `target` (`target_ref` in the
     /// laserline IR), `rig_pose/<view>`,
-    /// `robot_delta/<view>`, and each camera's laser plane `plane_n/<i>`,
-    /// `plane_d/<i>` (in that camera's frame).
+    /// `robot_delta/<view>`, each camera's laser plane `plane_n/<i>`,
+    /// `plane_d/<i>` (in that camera's frame), and a target cover's
+    /// thickness `cover`.
     fn block(&self, block: &ParamBlock, solution: &BackendSolution) -> BlockLabels {
         let (kind, index) = match block.name.split_once('/') {
             Some((kind, index)) => (
@@ -606,6 +612,7 @@ impl RigLabelling<'_> {
                 }
             }
             ("handeye", None) => BlockLabels::shared_pose(&handeye),
+            (COVER_BLOCK, None) => BlockLabels::shared(COVER_THICKNESS, &[COVER_THICKNESS]),
             ("target" | "target_ref", None) => BlockLabels::shared_pose(target),
             ("plane_n", Some(_)) => camera(PLANE_NORMAL, &PLANE_NORMAL_LABELS),
             ("plane_d", Some(_)) => camera(PLANE_DISTANCE, &[PLANE_DISTANCE]),

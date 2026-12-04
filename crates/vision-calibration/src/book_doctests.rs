@@ -207,6 +207,9 @@ struct StereoRealData;
 #[doc = include_str!("../../../book/src/synthetic.md")]
 struct Synthetic;
 
+#[doc = include_str!("../../../book/src/target_cover.md")]
+struct TargetCover;
+
 #[doc = include_str!("../../../book/src/triangulation.md")]
 struct Triangulation;
 

@@ -5,6 +5,7 @@ use crate::ir::{CameraModelSpec, ReprojChain, ReprojSqrtInfo};
 use nalgebra::{
     DVector, DVectorView, Matrix3, Quaternion, RealField, SVector, UnitQuaternion, Vector3,
 };
+use vision_calibration_core::cover_exit_point;
 
 /// `exp` of an se(3) tangent `[ω, v]`: the rotation `Exp(ω)` and the
 /// translation `V(ω) v`.
@@ -204,6 +205,50 @@ pub(crate) fn reproj_residual<T: RealField>(
     let p_camera = reproj_chain_transform(chain, chain_blocks, pw);
     let (u_proj, v_proj) = camera.project(&p_camera);
 
+    let u_meas = T::from_f64(uv[0]).unwrap();
+    let v_meas = T::from_f64(uv[1]).unwrap();
+    let [r0, r1] = sqrt_info.apply(u_meas - u_proj, v_meas - v_proj);
+    SVector::<T, 2>::new(r0, r1)
+}
+
+/// Reprojection residual of a target point seen through a transparent
+/// cover: `params` is the camera blocks of `model`, the chain blocks, then
+/// the cover's thickness (a 1-D block, metres).
+///
+/// The camera centre in the target frame comes from the chain at the
+/// current parameters, so the refraction is evaluated at the model's own
+/// geometry and every pose block reaches the residual through it as well as
+/// through the transform. The chain is affine (`p ↦ R p + o`), so it is
+/// read once at the origin and the three unit vectors.
+pub(crate) fn reproj_covered_residual<T: RealField>(
+    model: CameraModelSpec,
+    chain: &ReprojChain,
+    params: &[DVector<T>],
+    pw: [f64; 3],
+    uv: [f64; 2],
+    sqrt_info: &ReprojSqrtInfo,
+    refractive_index: f64,
+) -> SVector<T, 2> {
+    let (camera, blocks) = CameraBlocks::split(model, params);
+    let (thickness, chain_blocks) = blocks
+        .split_last()
+        .expect("a covered reprojection ends with its cover-thickness block");
+    let origin = chain_transform(chain, chain_blocks, Vector3::zeros());
+    let column = |i: usize| {
+        let mut e = Vector3::zeros();
+        e[i] = T::one();
+        chain_transform(chain, chain_blocks, e) - origin.clone()
+    };
+    let rotation = Matrix3::from_columns(&[column(0), column(1), column(2)]);
+    let centre = -(rotation.transpose() * origin.clone());
+    let pw_t = Vector3::new(
+        T::from_f64(pw[0]).unwrap(),
+        T::from_f64(pw[1]).unwrap(),
+        T::from_f64(pw[2]).unwrap(),
+    );
+    let exit = cover_exit_point(&pw_t, &centre, thickness[0].clone(), refractive_index);
+    let p_camera = rotation * exit + origin;
+    let (u_proj, v_proj) = camera.project(&p_camera);
     let u_meas = T::from_f64(uv[0]).unwrap();
     let v_meas = T::from_f64(uv[1]).unwrap();
     let [r0, r1] = sqrt_info.apply(u_meas - u_proj, v_meas - v_proj);

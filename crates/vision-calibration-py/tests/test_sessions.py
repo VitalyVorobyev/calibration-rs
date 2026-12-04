@@ -324,6 +324,29 @@ class RigExtrinsicsSessionTest(unittest.TestCase):
             )
 
 
+class TargetCoverSessionTest(unittest.TestCase):
+    def test_a_cover_is_not_invented_on_a_plain_rig(self) -> None:
+        # The synthetic rig has no cover: the estimate is zero within its
+        # stated standard deviation, and the export says what was modelled.
+        config = vc.RigExtrinsicsConfig()
+        config.target.cover = vc.TargetCoverSpec.estimated(0.0)
+        session = vc.RigExtrinsicsSession()
+        session.set_input(observation("synth_rig"))
+        session.set_config(config)
+        session.run_calibration()
+        export = session.export()
+        assert export.target_cover is not None
+        self.assertEqual(export.target_cover.refractive_index, 1.5)
+        sigma = export.uncertainty.std_dev("target.cover_thickness")
+        self.assertLess(abs(export.target_cover.thickness_m), 3.0 * sigma)
+
+    def test_planar_intrinsics_refuses_an_estimated_cover(self) -> None:
+        config = vc.PlanarIntrinsicsConfig()
+        config.target.cover = vc.TargetCoverSpec.estimated(0.0)
+        with self.assertRaises(ValueError):
+            vc.PlanarIntrinsicsSession().set_config(config)
+
+
 class RigHandeyeSessionTest(unittest.TestCase):
     def test_three_stages_run(self) -> None:
         session = vc.RigHandeyeSession()

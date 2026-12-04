@@ -35,7 +35,8 @@ pub(crate) use stages::{
 
 use crate::Error;
 use crate::common::config::{
-    CameraConfig, CameraOverride, IntrinsicsInitConfig, RigConfig, validate_rig_camera_indices,
+    CameraConfig, CameraOverride, IntrinsicsInitConfig, RigConfig, TargetConfig,
+    validate_rig_camera_indices,
 };
 use crate::planar_family::{
     CameraSeed, Provenance, bootstrap_camera, check_distortion_seed, check_sensor_seed,
@@ -43,8 +44,8 @@ use crate::planar_family::{
 use vision_calibration_core::{
     BrownConrady5, CameraFix, CameraModel, CameraModelSpec, CameraParams, DistortionParams,
     FeatureResidualHistogram, FxFyCxCy, Iso3, NoMeta, PerFeatureResiduals, PlanarDataset,
-    ProjectionParams, Real, RigDataset, RigView, ScheimpflugParams, SensorKind, SensorParams, View,
-    build_feature_histogram, compute_rig_target_residuals, stated_covariance,
+    ProjectionParams, Real, RigDataset, RigView, ScheimpflugParams, SensorKind, SensorParams,
+    TargetCover, View, build_feature_histogram, compute_rig_target_residuals, stated_covariance,
 };
 use vision_calibration_optim::{LaserResidualRecords, PlanarIntrinsicsParams};
 
@@ -451,6 +452,35 @@ pub(crate) fn validate_rig_input_config(
     validate_rig_camera_indices(camera_overrides, num_cameras)
 }
 
+/// Check that a cover's thickness to be estimated is observable from the
+/// input: some view must show the target to two or more cameras, so that
+/// one target pose is seen from several directions. Checked before any
+/// work, as the bundle adjustment would refuse it only at the rig stage.
+///
+/// # Errors
+///
+/// [`Error::InvalidInput`] when the thickness is estimated and no view has
+/// two cameras.
+pub(crate) fn validate_target_input<M>(
+    target: &TargetConfig,
+    dataset: &RigDataset<M>,
+) -> Result<(), Error> {
+    if !target.estimates_cover_thickness() {
+        return Ok(());
+    }
+    let shared = dataset
+        .views
+        .iter()
+        .any(|v| v.obs.cameras.iter().flatten().count() >= 2);
+    if !shared {
+        return Err(Error::invalid_input(
+            "target.cover.thickness: estimating it needs views where two or more cameras see \
+             the target; no view has two. Give the thickness (`kind: given`) instead",
+        ));
+    }
+    Ok(())
+}
+
 /// The inverse of each pose: `rig_se3_cam` from `cam_se3_rig` and back.
 pub(crate) fn inverse_poses(poses: &[Iso3]) -> Vec<Iso3> {
     poses.iter().map(|t| t.inverse()).collect()
@@ -486,12 +516,14 @@ pub(crate) fn rig_target_residuals<M>(
     dataset: &RigDataset<M>,
     cam_se3_rig: &[Iso3],
     rig_se3_target: &[Iso3],
+    cover: Option<&TargetCover>,
 ) -> Result<PerFeatureResiduals, Error> {
     let target = compute_rig_target_residuals(
         &rig_camera_models(cameras)?,
         dataset,
         cam_se3_rig,
         rig_se3_target,
+        cover,
     )?;
     let mut residuals = PerFeatureResiduals::default();
     residuals.target_hist_per_cam = Some(per_camera_histograms(dataset.num_cameras, |cam| {

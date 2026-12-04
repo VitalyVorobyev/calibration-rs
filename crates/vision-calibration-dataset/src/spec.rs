@@ -36,6 +36,14 @@ pub struct DatasetSpec {
     /// Calibration-target specification. Tagged enum on `kind`.
     pub target: TargetSpec,
 
+    /// A transparent plane-parallel cover over the target's pattern (the
+    /// front glass of a display showing it, a protective plate), which
+    /// refracts every camera's view of the pattern. Accepted by the
+    /// `rig_extrinsics` and `rig_handeye` topologies, and by
+    /// `planar_intrinsics` with a given thickness; rejected elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCoverSpec>,
+
     /// Detector-stage overrides shared by target families. Defaults
     /// preserve the detector's built-in behavior.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,6 +106,7 @@ impl DatasetSpec {
             version: DATASET_SPEC_VERSION,
             cameras,
             target,
+            target_cover: None,
             detector: None,
             robot_poses: None,
             laser: None,
@@ -113,6 +122,136 @@ impl DatasetSpec {
 
 /// The manifest format version this library reads and writes.
 pub const DATASET_SPEC_VERSION: u32 = 1;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Target cover
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// A transparent plane-parallel cover over a planar target: its thickness,
+/// given or estimated, and its refractive index.
+///
+/// A camera sees each feature through the cover, displaced by refraction
+/// toward its own foot point on the target. Only the part of the
+/// displacement that changes with the viewing angle is observable: its
+/// constant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is
+/// the same as moving the target along its normal, which the target pose
+/// takes up. So the thickness is estimable only where one target pose is
+/// seen from several directions (two or more cameras in one view), and the
+/// index is given, not estimated.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct TargetCoverSpec {
+    /// The cover's thickness: given (held fixed) or estimated from an
+    /// initial value.
+    pub thickness: CoverThickness,
+    /// Refractive index of the cover (≥ 1). Default 1.5, a typical glass or
+    /// acrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ
+    /// by under 0.001 px, so a datasheet value serves; a wrong index changes
+    /// the fitted thickness (by up to about 16 % over that range), not the
+    /// calibration.
+    #[serde(default = "default_refractive_index")]
+    pub refractive_index: f64,
+}
+
+/// Serde default of a cover's refractive index.
+fn default_refractive_index() -> f64 {
+    1.5
+}
+
+impl TargetCoverSpec {
+    /// A cover of known thickness (metres), held fixed, of index 1.5.
+    pub fn given(thickness_m: f64) -> Self {
+        Self {
+            thickness: CoverThickness::Given { thickness_m },
+            refractive_index: default_refractive_index(),
+        }
+    }
+
+    /// A cover whose thickness is estimated from `initial_m` (metres), of
+    /// index 1.5.
+    pub fn estimated(initial_m: f64) -> Self {
+        Self {
+            thickness: CoverThickness::Estimate { initial_m },
+            refractive_index: default_refractive_index(),
+        }
+    }
+
+    /// This cover with refractive index `refractive_index`.
+    pub fn with_refractive_index(mut self, refractive_index: f64) -> Self {
+        self.refractive_index = refractive_index;
+        self
+    }
+
+    /// The thickness the calibration starts from: the given one, or the
+    /// initial value of an estimated one (metres).
+    pub fn initial_thickness_m(&self) -> f64 {
+        match self.thickness {
+            CoverThickness::Given { thickness_m } => thickness_m,
+            CoverThickness::Estimate { initial_m } => initial_m,
+        }
+    }
+
+    /// Whether the thickness is estimated.
+    pub fn is_estimated(&self) -> bool {
+        matches!(self.thickness, CoverThickness::Estimate { .. })
+    }
+
+    /// Check the values: a given thickness finite and non-negative, an
+    /// initial value finite, the index finite and at least 1.
+    ///
+    /// # Errors
+    ///
+    /// The reason, naming the field.
+    pub fn check(&self) -> Result<(), String> {
+        match self.thickness {
+            CoverThickness::Given { thickness_m }
+                if !(thickness_m.is_finite() && thickness_m >= 0.0) =>
+            {
+                return Err(format!(
+                    "thickness.thickness_m must be finite and non-negative, got {thickness_m}"
+                ));
+            }
+            CoverThickness::Estimate { initial_m } if !initial_m.is_finite() => {
+                return Err(format!(
+                    "thickness.initial_m must be finite, got {initial_m}"
+                ));
+            }
+            _ => {}
+        }
+        if !(self.refractive_index.is_finite() && self.refractive_index >= 1.0) {
+            return Err(format!(
+                "refractive_index must be finite and at least 1, got {}",
+                self.refractive_index
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// How a cover's thickness enters the calibration:
+/// `{"kind": "given", "thickness_m": …}` or
+/// `{"kind": "estimate", "initial_m": …}`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum CoverThickness {
+    /// A known thickness in metres (≥ 0), held fixed.
+    #[non_exhaustive]
+    Given {
+        /// The thickness in metres.
+        thickness_m: f64,
+    },
+    /// Estimated, starting from `initial_m` metres; 0 is a fine start.
+    /// The result carries the estimate and its standard deviation.
+    #[non_exhaustive]
+    Estimate {
+        /// The value the solve starts from, in metres.
+        initial_m: f64,
+    },
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Camera source

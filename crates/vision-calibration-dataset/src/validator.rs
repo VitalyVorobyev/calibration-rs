@@ -191,6 +191,7 @@ pub fn validate(spec: &DatasetSpec) -> Result<(), ValidationError> {
     if !spec.unresolved.is_empty() {
         return Err(ValidationError::Unresolved(spec.unresolved.clone()));
     }
+    validate_target_cover(spec)?;
 
     let needs_robot = topology_needs_robot(spec.topology);
     if needs_robot && spec.robot_poses.is_none() {
@@ -282,6 +283,35 @@ pub fn validate_robot_pose_source(spec: &DatasetSpec) -> Result<(), ValidationEr
         return Err(ValidationError::MissingPoseConvention);
     };
     validate_pose_columns(robot, Some(convention.rotation_format))
+}
+
+/// A target cover only on the topologies that model it (a given thickness
+/// only where one camera's views cannot determine it), with valid values.
+fn validate_target_cover(spec: &DatasetSpec) -> Result<(), ValidationError> {
+    let Some(cover) = &spec.target_cover else {
+        return Ok(());
+    };
+    match spec.topology {
+        ProblemKind::RigExtrinsics | ProblemKind::RigHandeye => {}
+        ProblemKind::PlanarIntrinsics => {
+            if cover.is_estimated() {
+                return Err(ValidationError::BadTarget(
+                    "target_cover.thickness: planar_intrinsics cannot estimate a cover's \
+                     thickness (one camera's views do not determine it); give it"
+                        .into(),
+                ));
+            }
+        }
+        topology => {
+            return Err(ValidationError::FieldUnusedByTopology {
+                topology,
+                field: "target_cover".into(),
+            });
+        }
+    }
+    cover
+        .check()
+        .map_err(|reason| ValidationError::BadTarget(format!("target_cover.{reason}")))
 }
 
 fn validate_target(target: &TargetSpec) -> Result<(), ValidationError> {
@@ -752,6 +782,7 @@ mod tests {
                 cols: 6,
                 square_size_m: 0.025,
             },
+            target_cover: None,
             detector: None,
             robot_poses: None,
             laser: None,

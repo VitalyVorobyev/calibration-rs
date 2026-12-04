@@ -1075,6 +1075,26 @@
         }
       ]
     },
+    "TargetCover": {
+      "description": "A transparent plane-parallel cover over a planar target: a layer of\nthickness `thickness_m` and refractive index `refractive_index` lying on\nthe pattern, on the side the cameras see it from, such as the front\nglass of a display a pattern is shown on.\n\nA cover is valid by construction: both values are finite and the index\nis at least 1. The thickness may be negative only as an estimate (the\nanalytic continuation of the refraction through zero); a declared\nthickness is not.",
+      "properties": {
+        "refractive_index": {
+          "description": "Refractive index of the layer (1 is air).",
+          "format": "double",
+          "type": "number"
+        },
+        "thickness_m": {
+          "description": "Thickness of the layer in metres.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "thickness_m",
+        "refractive_index"
+      ],
+      "type": "object"
+    },
     "TargetFeatureResidual": {
       "description": "Reprojection record for a single target feature in a single view.",
       "properties": {
@@ -1372,6 +1392,17 @@
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
+    },
+    "target_cover": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TargetCover"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The transparent cover over the target the calibration modelled, of\nthe configured thickness; absent without a cover."
     },
     "uncertainty": {
       "$ref": "#/$defs/Uncertainty",

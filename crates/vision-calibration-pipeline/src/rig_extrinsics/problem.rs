@@ -5,16 +5,17 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::{CameraParams, Iso3, NoMeta, RigDataset, Uncertainty};
+use vision_calibration_core::{CameraParams, Iso3, NoMeta, RigDataset, TargetCover, Uncertainty};
 use vision_calibration_optim::RigExtrinsicsEstimate;
 
 use crate::common::config::{
     CameraConfig, CameraOverride, IntrinsicsInitConfig, IntrinsicsOptimizeConfig, RigConfig,
-    SolverConfig, rig_camera_for, validate_rig_cameras,
+    SolverConfig, TargetConfig, rig_camera_for, validate_rig_cameras,
 };
 use crate::common::{ExportDiagnostics, ProblemKind, VersionedExport, read_schema_version};
 use crate::rig_family::{
     RigStages, RigStagesState, rig_target_residuals, validate_rig_input, validate_rig_input_config,
+    validate_target_input,
 };
 use crate::session::{ProblemState, ProblemType};
 
@@ -61,6 +62,13 @@ pub struct RigExtrinsicsConfig {
     /// camera index.
     #[serde(default)]
     pub camera_overrides: Vec<CameraOverride>,
+
+    /// The target beyond its points: a transparent cover over the pattern,
+    /// its thickness given or estimated. The per-camera stages hold the
+    /// thickness at its given or initial value; the rig bundle adjustment
+    /// estimates it when asked. Default: none.
+    #[serde(default, skip_serializing_if = "TargetConfig::is_default")]
+    pub target: TargetConfig,
 
     /// Per-camera linear-initialization stage settings
     /// (`step_intrinsics_init_all`). The linear stage fits only the
@@ -126,6 +134,12 @@ pub struct RigExtrinsicsExport {
 
     /// Per-camera reprojection errors (pixels).
     pub per_cam_reproj_errors: Vec<f64>,
+    /// The transparent cover over the target the calibration modelled, its
+    /// thickness given or estimated (the standard deviation of an estimated
+    /// thickness is `target.cover_thickness` in `uncertainty`); absent
+    /// without a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
     /// Residuals and the image manifest: evidence for viewers and
     /// debugging, not part of the result.
     #[serde(default)]
@@ -232,6 +246,9 @@ impl RigStages for RigExtrinsicsProblem {
     fn solver_config(config: &RigExtrinsicsConfig) -> &SolverConfig {
         &config.solver
     }
+    fn target_config(config: &RigExtrinsicsConfig) -> &TargetConfig {
+        &config.target
+    }
     fn stages(state: &RigExtrinsicsState) -> &RigStagesState {
         &state.rig
     }
@@ -269,11 +286,13 @@ impl ProblemType for RigExtrinsicsProblem {
             config.rig.reprojection_loss,
             "rig.reprojection_loss",
         )?;
+        config.target.validate()?;
         validate_rig_cameras(&config.camera, &config.camera_overrides)
     }
 
     fn validate_input_config(input: &Self::Input, config: &Self::Config) -> Result<(), Error> {
-        validate_rig_input_config(&config.rig, &config.camera_overrides, input.num_cameras)
+        validate_rig_input_config(&config.rig, &config.camera_overrides, input.num_cameras)?;
+        validate_target_input(&config.target, input)
     }
 
     fn export(
@@ -284,8 +303,13 @@ impl ProblemType for RigExtrinsicsProblem {
         let params = &output.params;
         let cam_se3_rig = params.cam_se3_rig.clone();
         let rig_se3_target = params.rig_se3_target.clone();
-        let per_feature_residuals =
-            rig_target_residuals(&params.cameras, input, &cam_se3_rig, &rig_se3_target)?;
+        let per_feature_residuals = rig_target_residuals(
+            &params.cameras,
+            input,
+            &cam_se3_rig,
+            &rig_se3_target,
+            params.target_cover.as_ref(),
+        )?;
         Ok(RigExtrinsicsExport {
             kind: ProblemKind::RigExtrinsics,
             schema_version: RigExtrinsicsExport::SCHEMA_VERSION,
@@ -294,6 +318,7 @@ impl ProblemType for RigExtrinsicsProblem {
             rig_se3_target,
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),
+            target_cover: params.target_cover,
             // Callers that have the images fill `image_manifest`; the
             // pipeline never has image paths.
             diagnostics: ExportDiagnostics::new(per_feature_residuals),

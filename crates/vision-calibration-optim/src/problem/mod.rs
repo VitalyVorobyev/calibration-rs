@@ -772,6 +772,7 @@ impl Problem {
                 pw,
                 uv,
                 sqrt_info,
+                cover: None,
             },
             TargetPoint::Block(_) => FactorKind::ReprojFreePoint {
                 model: spec,

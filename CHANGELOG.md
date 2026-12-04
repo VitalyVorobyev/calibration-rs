@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A target behind glass.** The rig extrinsics, rig hand-eye and planar
+  intrinsics calibrations can model a transparent plane-parallel cover over
+  the target (a display's front glass, a protective plate): a `target`
+  group in their configs (`TargetConfig { cover: Option<TargetCoverSpec> }`)
+  or `target_cover` in the dataset manifest. The thickness is given (held
+  fixed) or estimated from an initial value; the refractive index is given
+  (default 1.5). Each camera's view of every feature is refracted at the
+  cover's top surface from that camera's centre. A rig estimates the
+  thickness when two or more cameras see the target in one view, and the
+  export carries the cover it modelled (`target_cover`) with the standard
+  deviation of an estimated thickness (`target.cover_thickness`); a planar
+  calibration takes a given thickness only, and the laser and
+  single-camera hand-eye workflows refuse a cover. Without a cover,
+  results are unchanged.
 - **Ring-centre covariance.** With photometric centres, the ring-grid
   detector can state each centre's error covariance and the calibration
   weights each marker by it: `covariance = {}` under `[detector.ringgrid]`

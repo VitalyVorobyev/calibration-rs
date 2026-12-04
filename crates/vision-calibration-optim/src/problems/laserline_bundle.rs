@@ -961,6 +961,7 @@ fn build_laserline_ir(
                     pw: [pt_3d.x, pt_3d.y, pt_3d.z],
                     uv: [pt_2d.x, pt_2d.y],
                     sqrt_info,
+                    cover: None,
                 },
                 residual_dim: 2,
             });

@@ -346,8 +346,12 @@ impl ProblemType for LaserlineDeviceProblem {
             .camera
             .build()
             .map_err(|e| Error::invalid_input(format!("camera model: {e}")))?;
-        let target =
-            compute_planar_target_residuals_views(&camera, &input.views, &params.cam_se3_target)?;
+        let target = compute_planar_target_residuals_views(
+            &camera,
+            &input.views,
+            &params.cam_se3_target,
+            None,
+        )?;
         let mut per_feature_residuals = one_camera_target_residuals(target);
 
         let laser = compute_laserline_feature_residuals(input, params)?;

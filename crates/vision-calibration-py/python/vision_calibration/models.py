@@ -445,6 +445,143 @@ class RigConfig:
         return cfg
 
 
+@dataclass(frozen=True, slots=True)
+class GivenCoverThickness:
+    """A cover thickness that is known (metres, ≥ 0) and held fixed."""
+
+    thickness_m: float
+
+    def to_payload(self) -> dict[str, Any]:
+        return {"kind": "given", "thickness_m": float(self.thickness_m)}
+
+
+@dataclass(frozen=True, slots=True)
+class EstimateCoverThickness:
+    """A cover thickness estimated from ``initial_m`` metres (0 is a fine
+    start). Observable only where two or more cameras see the target in one
+    view; the result carries the estimate and its standard deviation
+    (``target.cover_thickness``)."""
+
+    initial_m: float = 0.0
+
+    def to_payload(self) -> dict[str, Any]:
+        return {"kind": "estimate", "initial_m": float(self.initial_m)}
+
+
+CoverThickness: TypeAlias = GivenCoverThickness | EstimateCoverThickness
+"""How a cover's thickness enters the calibration: given or estimated."""
+
+
+def _cover_thickness_from_payload(payload: Mapping[str, Any]) -> CoverThickness:
+    kind = payload.get("kind")
+    if kind == "given":
+        return GivenCoverThickness(thickness_m=float(payload["thickness_m"]))
+    if kind == "estimate":
+        return EstimateCoverThickness(initial_m=float(payload["initial_m"]))
+    raise ValueError(f"unknown cover thickness kind: {kind!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class TargetCoverSpec:
+    """A transparent plane-parallel cover over the target's pattern (the
+    front glass of a display, a protective plate): its thickness, given or
+    estimated, and its refractive index.
+
+    Every camera sees each feature displaced by refraction toward its own
+    foot point on the target. The part of that displacement that is the
+    same at every viewing angle is a shift of the target along its normal,
+    which the target pose takes up; so the thickness is estimable only where
+    one target pose is seen from several directions (two or more cameras in
+    a view), and the index (default 1.5) is given, not estimated. The same
+    value is a manifest's ``target_cover``.
+    """
+
+    thickness: CoverThickness
+    refractive_index: float = 1.5
+
+    @classmethod
+    def given(cls, thickness_m: float, refractive_index: float = 1.5) -> "TargetCoverSpec":
+        """A cover of known thickness (metres), held fixed."""
+        return cls(GivenCoverThickness(thickness_m), refractive_index)
+
+    @classmethod
+    def estimated(
+        cls, initial_m: float = 0.0, refractive_index: float = 1.5
+    ) -> "TargetCoverSpec":
+        """A cover whose thickness is estimated from ``initial_m`` metres."""
+        return cls(EstimateCoverThickness(initial_m), refractive_index)
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "thickness": self.thickness.to_payload(),
+            "refractive_index": float(self.refractive_index),
+        }
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> "TargetCoverSpec":
+        return cls(
+            thickness=_cover_thickness_from_payload(
+                cast(Mapping[str, Any], payload["thickness"])
+            ),
+            refractive_index=float(payload.get("refractive_index", 1.5)),
+        )
+
+
+@dataclass(slots=True)
+class TargetConfig:
+    """The target beyond its points (the ``target`` group of the rig and
+    planar configs): a transparent ``cover`` over the pattern, or none
+    (default)."""
+
+    cover: TargetCoverSpec | None = None
+
+    def to_payload(self) -> dict[str, Any]:
+        return {} if self.cover is None else {"cover": self.cover.to_payload()}
+
+    @classmethod
+    def from_mapping(cls, mapping: Mapping[str, Any]) -> "TargetConfig":
+        cfg = cls()
+        for key, value in mapping.items():
+            if key != "cover":
+                raise ValueError(f"unknown TargetConfig field: {key}")
+            if value is None or isinstance(value, TargetCoverSpec):
+                cfg.cover = value
+            else:
+                cfg.cover = TargetCoverSpec.from_payload(cast(Mapping[str, Any], value))
+        return cfg
+
+
+def _target_config_from_value(value: Any) -> TargetConfig:
+    if isinstance(value, TargetConfig):
+        return value
+    return TargetConfig.from_mapping(cast(Mapping[str, Any], value))
+
+
+@dataclass(frozen=True, slots=True)
+class TargetCover:
+    """The cover a calibration modelled: its thickness (metres; estimated or
+    given) and refractive index. An estimated thickness's standard deviation
+    is ``target.cover_thickness`` in the result's covariance."""
+
+    thickness_m: float
+    refractive_index: float
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "thickness_m": float(self.thickness_m),
+            "refractive_index": float(self.refractive_index),
+        }
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any] | None) -> "TargetCover | None":
+        if payload is None:
+            return None
+        return cls(
+            thickness_m=float(payload["thickness_m"]),
+            refractive_index=float(payload["refractive_index"]),
+        )
+
+
 @dataclass(slots=True)
 class CameraModelSpec:
     """Camera model: one kind per slot.
@@ -1029,14 +1166,19 @@ class PlanarIntrinsicsConfig:
     solver: SolverConfig = field(default_factory=lambda: SolverConfig(max_iters=120))
     camera: CameraConfig = field(default_factory=CameraConfig)
     optimize: PlanarOptimizeConfig = field(default_factory=PlanarOptimizeConfig)
+    #: A transparent cover over the target (see :class:`TargetConfig`).
+    target: TargetConfig = field(default_factory=TargetConfig)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "intrinsics_init": self.intrinsics_init.to_payload(),
             "solver": self.solver.to_payload(),
             "camera": self.camera.to_payload(),
             "optimize": self.optimize.to_payload(),
         }
+        if self.target.cover is not None:
+            payload["target"] = self.target.to_payload()
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "PlanarIntrinsicsConfig":
@@ -1066,6 +1208,8 @@ class PlanarIntrinsicsConfig:
                     if isinstance(value, PlanarOptimizeConfig)
                     else PlanarOptimizeConfig.from_mapping(cast(Mapping[str, Any], value))
                 )
+            elif key == "target":
+                cfg.target = _target_config_from_value(value)
             else:
                 raise ValueError(f"unknown PlanarIntrinsicsConfig field: {key}")
         return cfg
@@ -1160,6 +1304,8 @@ class RigExtrinsicsConfig:
     intrinsics_init: IntrinsicsInitConfig = field(default_factory=IntrinsicsInitConfig)
     camera: CameraConfig = field(default_factory=CameraConfig)
     camera_overrides: list[CameraOverride] = field(default_factory=list)
+    #: A transparent cover over the target (see :class:`TargetConfig`).
+    target: TargetConfig = field(default_factory=TargetConfig)
     intrinsics_optimize: IntrinsicsOptimizeConfig = field(
         default_factory=IntrinsicsOptimizeConfig
     )
@@ -1167,7 +1313,7 @@ class RigExtrinsicsConfig:
     solver: SolverConfig = field(default_factory=SolverConfig)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "intrinsics_init": self.intrinsics_init.to_payload(),
             "camera": self.camera.to_payload(),
             "camera_overrides": [o.to_payload() for o in self.camera_overrides],
@@ -1175,6 +1321,9 @@ class RigExtrinsicsConfig:
             "rig": self.rig.to_payload(),
             "solver": self.solver.to_payload(),
         }
+        if self.target.cover is not None:
+            payload["target"] = self.target.to_payload()
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "RigExtrinsicsConfig":
@@ -1208,6 +1357,8 @@ class RigExtrinsicsConfig:
                     if isinstance(value, SolverConfig)
                     else SolverConfig.from_mapping(cast(Mapping[str, Any], value))
                 )
+            elif key == "target":
+                cfg.target = _target_config_from_value(value)
             else:
                 raise ValueError(f"unknown RigExtrinsicsConfig field: {key}")
         return cfg
@@ -1275,6 +1426,8 @@ class RigHandeyeConfig:
     intrinsics_init: IntrinsicsInitConfig = field(default_factory=IntrinsicsInitConfig)
     camera: CameraConfig = field(default_factory=CameraConfig)
     camera_overrides: list[CameraOverride] = field(default_factory=list)
+    #: A transparent cover over the target (see :class:`TargetConfig`).
+    target: TargetConfig = field(default_factory=TargetConfig)
     intrinsics_optimize: IntrinsicsOptimizeConfig = field(
         default_factory=IntrinsicsOptimizeConfig
     )
@@ -1284,7 +1437,7 @@ class RigHandeyeConfig:
     handeye_optimize: HandeyeOptimizeConfig = field(default_factory=HandeyeOptimizeConfig)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "intrinsics_init": self.intrinsics_init.to_payload(),
             "camera": self.camera.to_payload(),
             "camera_overrides": [o.to_payload() for o in self.camera_overrides],
@@ -1294,6 +1447,9 @@ class RigHandeyeConfig:
             "solver": self.solver.to_payload(),
             "handeye_optimize": self.handeye_optimize.to_payload(),
         }
+        if self.target.cover is not None:
+            payload["target"] = self.target.to_payload()
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "RigHandeyeConfig":
@@ -1339,6 +1495,8 @@ class RigHandeyeConfig:
                     if isinstance(value, HandeyeOptimizeConfig)
                     else HandeyeOptimizeConfig.from_mapping(cast(Mapping[str, Any], value))
                 )
+            elif key == "target":
+                cfg.target = _target_config_from_value(value)
             else:
                 raise ValueError(f"unknown RigHandeyeConfig field: {key}")
         return cfg
@@ -2535,6 +2693,9 @@ class PlanarIntrinsicsExport(_ExportResiduals):
     cam_se3_target: list[Pose]
     mean_reproj_error: float
     per_cam_reproj_errors: list[float]
+    target_cover: TargetCover | None = None
+    """The cover over the target the calibration modelled; ``None``
+    without one."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -2557,6 +2718,9 @@ class PlanarIntrinsicsExport(_ExportResiduals):
             per_cam_reproj_errors=[
                 float(v) for v in cast(list[Any], payload["per_cam_reproj_errors"])
             ],
+            target_cover=TargetCover.from_payload(
+                cast(Mapping[str, Any] | None, payload.get("target_cover"))
+            ),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -2742,6 +2906,9 @@ class RigExtrinsicsExport(_ExportResiduals):
     cam_se3_rig: list[Pose]
     mean_reproj_error: float
     per_cam_reproj_errors: list[float]
+    target_cover: TargetCover | None = None
+    """The cover over the target the calibration modelled; ``None``
+    without one."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -2758,6 +2925,9 @@ class RigExtrinsicsExport(_ExportResiduals):
             cam_se3_rig=[Pose.from_payload(cast(Mapping[str, Any], p)) for p in cast(list[Any], payload["cam_se3_rig"])],
             mean_reproj_error=float(payload["mean_reproj_error"]),
             per_cam_reproj_errors=[float(v) for v in cast(list[Any], payload["per_cam_reproj_errors"])],
+            target_cover=TargetCover.from_payload(
+                cast(Mapping[str, Any] | None, payload.get("target_cover"))
+            ),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -2781,6 +2951,9 @@ class RigHandeyeExport(_ExportResiduals):
     per_cam_reproj_errors: list[float]
     rig_se3_target: list[Pose] = field(default_factory=list)
     """Each view's rig-from-target pose, through the hand-eye chain."""
+    target_cover: TargetCover | None = None
+    """The cover over the target the calibration modelled; ``None``
+    without one."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -2805,6 +2978,11 @@ class RigHandeyeExport(_ExportResiduals):
             ),
             "mean_reproj_error": float(self.mean_reproj_error),
             "per_cam_reproj_errors": [float(v) for v in self.per_cam_reproj_errors],
+            **(
+                {}
+                if self.target_cover is None
+                else {"target_cover": self.target_cover.to_payload()}
+            ),
         }
 
     @classmethod
@@ -2829,6 +3007,9 @@ class RigHandeyeExport(_ExportResiduals):
             per_cam_reproj_errors=[
                 float(v) for v in cast(list[Any], payload["per_cam_reproj_errors"])
             ],
+            target_cover=TargetCover.from_payload(
+                cast(Mapping[str, Any] | None, payload.get("target_cover"))
+            ),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),

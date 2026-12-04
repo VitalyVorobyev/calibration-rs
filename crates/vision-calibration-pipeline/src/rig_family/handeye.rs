@@ -10,7 +10,7 @@
 //! here and keep their own documentation and public types.
 
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::{CameraFix, CameraParams, Iso3};
+use vision_calibration_core::{CameraFix, CameraParams, Iso3, TargetCover};
 use vision_calibration_linear::handeye::{
     HandeyeMethod, estimate_eye_in_hand, estimate_eye_to_hand,
 };
@@ -118,6 +118,10 @@ pub struct HandeyeOptimizeResult {
     /// Why the solver stopped; `None` when that is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub termination: Option<SolveTermination>,
+    /// The target's cover after the bundle adjustment (its thickness
+    /// estimated when the config says so); `None` without a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 }
 
 /// A hand-eye solution of one mode: the hand-eye pose and the target pose
@@ -160,6 +164,12 @@ pub(crate) trait HandeyeStages: ProblemType<Output = HandeyeEstimate> {
     ) -> Result<Vec<CameraParams>, Error>;
     /// Each camera's `cam_se3_rig` the bundle adjustment starts from.
     fn cam_se3_rig(state: &Self::State) -> Result<Vec<Iso3>, Error>;
+    /// The target cover the bundle adjustment starts from; none unless the
+    /// problem models a cover. Whether its thickness is estimated is up to
+    /// [`Self::handeye_solve_options`].
+    fn target_cover(_config: &Self::Config, _state: &Self::State) -> Option<TargetCover> {
+        None
+    }
     /// The input as the bundle adjustment's dataset.
     fn handeye_dataset(input: &Self::Input, mode: HandeyeMode) -> Result<HandeyeDataset, Error>;
     /// The bundle adjustment's loss, scope and robot-pose terms.
@@ -232,6 +242,7 @@ pub(crate) fn handeye_solve_opts(
         robot_trans_sigma,
         estimate_robot_sigma,
         discount_view_scatter,
+        estimate_cover_thickness: false,
     }
 }
 
@@ -387,7 +398,8 @@ pub(crate) fn optimize_handeye_stage<P: HandeyeStages>(
         cameras,
         cam_se3_rig,
         HandeyeSolution::new(mode, handeye, target),
-    );
+    )
+    .with_target_cover(P::target_cover(config, &session.state));
     let backend_opts = P::solver_config(config).step_backend_options(
         session.control(),
         opts.max_iters,
@@ -405,14 +417,22 @@ pub(crate) fn optimize_handeye_stage<P: HandeyeStages>(
     let final_cost = output.report.final_cost;
     let termination = output.report.termination;
     let mean_reproj_error = output.mean_reproj_error;
+    let target_cover = output.params.target_cover;
     P::record_handeye_optimize(&mut session.state, final_cost, mean_reproj_error);
     session.set_output(output);
-    session.log_success_with_notes("handeye_optimize", format!("final_cost={final_cost:.2e}"));
+    let cover = target_cover
+        .map(|c| format!(", cover_thickness={:.4}mm", c.thickness_m() * 1e3))
+        .unwrap_or_default();
+    session.log_success_with_notes(
+        "handeye_optimize",
+        format!("final_cost={final_cost:.2e}{cover}"),
+    );
 
     Ok(HandeyeOptimizeResult {
         mean_reproj_error,
         final_cost,
         termination,
+        target_cover,
     })
 }
 
