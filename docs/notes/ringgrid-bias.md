@@ -292,3 +292,138 @@ from it does not. Caveats: the untilted device is a different camera and
 lens, so this bounds the display, not the tilted sensor; and the display
 captures compared are anti-aliased, the tilted ones aliased (snapping moves
 points by a fraction of a display pixel and keeps the mean scale).
+
+## ringgrid 0.19: marker blur and centre-covariance weighting
+
+Measured 2026-12-04 (DETECT-RINGGRID-018 with UQ-RINGGRID-COV). ringgrid
+0.19 reports, per photometric centre, the blur (σ, anisotropy), the
+statistical centre covariance and the blur-gradient displacement `b`; the
+library maps the blur to `Feature::blur` and, opt-in
+(`detector.ringgrid.covariance`), weights each marker by
+`center_error_cov() = Σ_stat + b bᵀ`. Correcting centres by `b` stays
+rejected (above); `b` enters only as uncertainty.
+
+**Method** (the bench example `ringgrid_weighting_study`, a study harness).
+Each private ring-grid entry's views are detected once per arm and dumped:
+(a) ringgrid 0.16 as on main, (b) 0.19 unweighted, (c) 0.19 weighted (the
+registry entry plus `covariance = {}`; same markers and positions as b).
+Each dump is fitted by the seeded Scheimpflug route (BC5 + tilt, Huber 1;
+for c the Huber scale is 1σ, for c3 3σ). The decision metric is held-out:
+5 folds by image index, the route fitted to the other folds, each held-out
+view's pose solved on its *sharp* markers only (blur σ < 1.5 px as b's
+detector measured it; camera held, unweighted, Huber 1 px), and those
+markers scored. "Common markers" are the sharp markers every arm detected;
+each arm is scored against its own detected positions, so the a-vs-b
+comparison mixes calibration and detector change, b-vs-c does not (same
+positions). Plain arm a failed on cam0/4/5 (0, 1 and 0 usable views) and
+ran on 5, 4 and 11 views for cam1–3.
+
+**Measured** (`noise` σ̂₀ is the unit-weight factor of the weighted fit):
+
+**scheimpflug_rig_ringgrid_cam0..5**
+
+| cam | features a / b | mean px a / b / c | RMS px a / b / c | σ̂₀ c | held-out sharp RMS px, common markers a / b / c / c3 | n |
+|---|---|---|---|---|---|---|
+| 0 | 973 / 1760 | 0.136 / 0.178 / 0.197 | 0.158 / 0.209 / 0.268 | 1.79 | 0.0999 / 0.0976 / 0.0951 / 0.0945 | 532 |
+| 1 | 900 / 1687 | 0.076 / 0.141 / 0.150 | 0.091 / 0.176 / 0.215 | 1.23 | 0.0539 / 0.0558 / 0.0515 / 0.0516 | 453 |
+| 2 | 785 / 1717 | 0.102 / 0.156 / 0.175 | 0.120 / 0.187 / 0.244 | 1.41 | 0.0772 / 0.0772 / 0.0733 / 0.0732 | 480 |
+| 3 | 944 / 1783 | 0.101 / 0.150 / 0.160 | 0.119 / 0.183 / 0.217 | 1.41 | 0.0699 / 0.0751 / 0.0667 / 0.0664 | 508 |
+| 4 | 649 / 1565 | 0.131 / 0.169 / 0.188 | 0.149 / 0.198 / 0.254 | 1.61 | 0.0973 / 0.0938 / 0.0907 / 0.0906 | 437 |
+| 5 | 670 / 1508 | 0.112 / 0.146 / 0.164 | 0.128 / 0.173 / 0.221 | 1.51 | 0.0866 / 0.0917 / 0.0861 / 0.0858 | 427 |
+
+**tilted_coded_cam0..5**
+
+| cam | features a / b | mean px a / b / c | RMS px a / b / c | σ̂₀ c | held-out sharp RMS px, common markers a / b / c / c3 | n |
+|---|---|---|---|---|---|---|
+| 0 | 1892 / 2629 | 0.104 / 0.133 / 0.149 | 0.120 / 0.160 / 0.203 | 1.51 | 0.0824 / 0.0849 / 0.0848 / 0.0838 | 889 |
+| 1 | 1942 / 2572 | 0.079 / 0.117 / 0.121 | 0.098 / 0.147 / 0.173 | 1.16 | 0.0582 / 0.0629 / 0.0604 / 0.0596 | 849 |
+| 2 | 1677 / 2523 | 0.101 / 0.152 / 0.170 | 0.117 / 0.187 / 0.253 | 1.44 | 0.0709 / 0.0738 / 0.0706 / 0.0703 | 837 |
+| 3 | 1844 / 2532 | 0.095 / 0.126 / 0.137 | 0.113 / 0.157 / 0.196 | 1.33 | 0.0700 / 0.0724 / 0.0711 / 0.0701 | 878 |
+| 4 | 1415 / 2393 | 0.110 / 0.146 / 0.165 | 0.123 / 0.176 / 0.228 | 1.56 | 0.0901 / 0.0880 / 0.0858 / 0.0857 | 810 |
+| 5 | 1595 / 2337 | 0.090 / 0.116 / 0.128 | 0.104 / 0.142 / 0.177 | 1.41 | 0.0741 / 0.0801 / 0.0760 / 0.0757 | 813 |
+
+**tilted_plain_cam0..5**
+
+| cam | features a / b | mean px a / b / c | RMS px a / b / c | σ̂₀ c | held-out sharp RMS px, common markers a / b / c / c3 | n |
+|---|---|---|---|---|---|---|
+| 0 | — / 3232 | — / 0.126 / 0.132 | — / 0.152 / 0.196 | 2.04 | — / 0.0976 / 0.0956 / 0.0954 | 2265 |
+| 1 | 2121 / 4130 | 0.130 / 0.070 / 0.072 | 0.172 / 0.087 / 0.098 | 1.43 | 0.0910 / 0.0431 / 0.0457 / 0.0466 | 1106 |
+| 2 | 1443 / 4854 | 0.160 / 0.105 / 0.108 | 0.209 / 0.127 / 0.157 | 1.76 | 0.1102 / 0.0682 / 0.0729 / 0.0725 | 841 |
+| 3 | 4299 / 5245 | 0.176 / 0.107 / 0.111 | 0.234 / 0.129 / 0.156 | 1.88 | 0.0932 / 0.0675 / 0.0678 / 0.0681 | 2342 |
+| 4 | — / 4383 | — / 0.160 / 0.171 | — / 0.187 / 0.237 | 2.35 | — / 0.1119 / 0.1104 / 0.1104 | 2998 |
+| 5 | — / 3731 | — / 0.122 / 0.128 | — / 0.147 / 0.180 | 2.18 | — / 0.0920 / 0.0905 / 0.0904 | 2580 |
+
+
+Coded-vs-plain intrinsics agreement (tilted_coded_camK against
+tilted_plain_camK, same six cameras, separate captures; z =
+Δ/√(σ_coded² + σ_plain²), σ the stated σ, view-scatter-inflated):
+
+| param | RMS Δ b | RMS Δ c | c / b | RMS z b | RMS z c | RMS z c3 |
+|---|---:|---:|---:|---:|---:|---:|
+| fx px | 1.81 | 1.39 | 0.77 | 0.63 | 0.74 | 0.66 |
+| fy px | 1.58 | 1.20 | 0.76 | 0.56 | 0.67 | 0.57 |
+| cx px | 2.31 | 1.54 | 0.67 | 1.55 | 1.39 | 1.30 |
+| cy px | 1.31 | 0.85 | 0.65 | 1.33 | 1.58 | 1.14 |
+| k1 | 0.0062 | 0.0048 | 0.77 | 1.07 | 1.54 | 1.38 |
+| k2 | 0.042 | 0.025 | 0.59 | 1.00 | 1.20 | 1.15 |
+| tilt_x rad | 0.0017 | 0.0008 | 0.48 | 0.97 | 0.61 | 0.50 |
+| tilt_y rad | 0.0011 | 0.0007 | 0.64 | 1.27 | 1.03 | 0.92 |
+| pooled z | | | | 1.09 | 1.15 | 1.00 |
+
+Arm a has three camera pairs only (pooled z 2.14).
+
+**Readings.**
+
+- *Measured.* The bump alone (b) adds 1.3–2.4× markers on the tilted
+  coded and Scheimpflug-rig captures (the defocused rows), lets the plain
+  board run on all six cameras (11–19 of 20 views; 0.16: 0–11), and raises
+  the fitted mean residual by 29–87 % on the coded entries, since the added
+  markers are the blurred ones. On the untilted entries
+  (`rtv3s_rg_*`, `ipgs_*`) markers rise 5–64 % and the mean residual
+  moves by −0.008 … +0.008 px.
+- *Measured.* On held-out sharp markers b is within ±0.008 px of a on
+  every coded camera, worse on 8 of 12 (by up to 0.006 px), confounded by
+  the detector change; on the plain cameras a ran on 4–11 views and b
+  beats it by 0.025–0.048 px.
+- *Measured.* Weighting (c against b, identical positions) lowers the
+  held-out sharp RMS on all 12 coded and Scheimpflug-rig cameras (by
+  0.0001–0.0084 px, median 0.003 px) and on 4 of 6 plain ones (worse on
+  plain cam1, +0.0026, and cam2, +0.0047). It reduces the coded–plain
+  disagreement on every parameter, by 23–52 %.
+- *Measured.* The weighted fit's stated σ is about a third smaller and
+  about as honest against the coded–plain scatter (pooled z 1.15 against
+  1.09; 1.00 with Huber 3σ). σ̂₀ is 1.2–2.4: the detector's covariance is
+  short by that factor on these captures, and the view scatter (3–24)
+  still dominates the stated σ.
+- *Measured.* The weighting reaches the rig and hand-eye solves: the
+  `tilted_coded_he_eih`, `tilted_plain_he_eih`, `rtv3s_rg_small` and
+  `ipgs_rig` results change between b and c with identical positions.
+  The laser rig shares the observation path; no private ring-grid laser
+  entry exists to measure it.
+- *Hypothesis.* The weighted gain comes from down-weighting the markers
+  whose `b` is large (blur gradient); a run with `Σ_stat` alone against
+  `Σ_stat + b bᵀ` decides it.
+- *Hypothesis.* σ̂₀ > 1 is the per-image σ offset and the unmodelled
+  print/display error of the e-ink target, not a mis-scaled detector
+  covariance; the same weighting on a precision-print capture with a
+  tilted camera decides it.
+
+**Decision.** The weighting ships opt-in (default off, as for corners):
+it improves held-out accuracy on the tilted coded captures but not on
+every plain one, and the evidence is one rig family. Ellipse centres move
+with the bump too (`tilted_coded_ell_cam0`, `_cam3`: markers 1743 → 2811,
+1731 → 2771; mean 0.389 → 0.448, 0.340 → 0.397 px). Reopen the default
+with a second tilted capture family. The accept baselines of
+`scheimpflug_rig_ringgrid_cam*` fail with the bump (counts 649–973 →
+1508–1783, mean +29 … +87 %); they are not re-frozen here.
+
+**Pinned** by
+`crates/vision-calibration-pipeline/tests/dataset_ringgrid_covariance.rs`:
+a rendered ring-grid calibration whose manifest asks for the covariance
+reports σ̂₀ (fails without the feature), ellipse centres with the
+covariance fail before detection, and a heteroscedastic Monte Carlo
+(blur-dependent covariance across the field, 500 runs, `#[ignore]`,
+in `scripts/uncertainty_gates.py`) where the stated σ of fx, fy, cx, cy,
+k1, k2 is within 10 % of the scatter, mean σ̂₀ within 3 % of 1, and the
+weighted RMSE below the uniform one on every parameter (measured at 2000
+runs: σ ratios 1.00–1.02, σ̂₀ 0.993, weighted/uniform RMSE 0.56–0.83).

@@ -565,10 +565,10 @@ pub mod dataset {
         CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, CornerStrategySpec,
         DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern,
         LaserExtractionSpec, LaserScanAxis, ManifestError, PoseColumnMap, PoseConvention,
-        PosePairing, ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridDetectorSpec,
-        RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, SniffAlternative,
-        SniffError, SniffReport, TargetSpec, TransformConvention, TranslationUnits,
-        ValidationError, sniff_folder, sniff_folder_report, validate,
+        PosePairing, ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec,
+        RinggridDetectorSpec, RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource,
+        RotationFormat, SniffAlternative, SniffError, SniffReport, TargetSpec, TransformConvention,
+        TranslationUnits, ValidationError, sniff_folder, sniff_folder_report, validate,
     };
 
     /// Sample datasets: real calibration images with a ready manifest.
@@ -659,8 +659,8 @@ pub mod detect {
         DetectorConfig, EdgeBitDetail, EllipseDetail, Feature, FeatureBlur, FsDetectionCache,
         GrayImageView, ImageNoise, MarkerDetail, PointRejection, PuzzleboardConfig,
         PuzzleboardDecode, PuzzleboardDetail, RejectedMarker, RejectedPoint, RingCenter,
-        RingDetail, RinggridCenterMethod, RinggridCoding, RinggridConfig, RinggridDetail,
-        RinggridLattice, TargetDetail, reject_ambiguous_detection,
+        RingDetail, RinggridCenterMethod, RinggridCoding, RinggridConfig, RinggridCovariance,
+        RinggridDetail, RinggridLattice, TargetDetail, reject_ambiguous_detection,
     };
 }
 

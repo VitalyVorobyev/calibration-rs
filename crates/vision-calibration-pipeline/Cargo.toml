@@ -55,3 +55,5 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 # Renders the synthetic board images of the corner-covariance end-to-end test.
 calib-targets = { workspace = true }
+# Renders the synthetic ring-grid images of the ring-covariance end-to-end test.
+ringgrid = { workspace = true }

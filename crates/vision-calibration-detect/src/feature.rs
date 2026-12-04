@@ -22,13 +22,17 @@ pub struct Feature {
     pub world_xyz: [f64; 3],
     /// Covariance of `image_xy` as `[xx, xy, yy]` in px², in the image
     /// frame of `image_xy`. Present only when the detector was asked for it
-    /// (`ChessCornersConfig::covariance`) and measured one; `None` otherwise.
+    /// (`ChessCornersConfig::covariance` for a corner,
+    /// `RinggridConfig::covariance` for a photometric ring centre) and
+    /// measured one; `None` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cov_px: Option<[f64; 3]>,
     /// The blur the detector measured at this feature, with its covariance
     /// ([`FeatureBlur`]). Present when the detector was asked to measure one
     /// (`measure_blur` on the chessboard and PuzzleBoard configs) and the
-    /// estimate at this corner was not declined; `None` otherwise.
+    /// estimate at this corner was not declined, and on every photometric
+    /// ring centre (`RinggridCenterMethod::Photometric`), whose fit measures
+    /// it; `None` otherwise.
     ///
     /// A measurement only: no calibration reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,7 +89,12 @@ impl Feature {
 /// PuzzleBoard corners it allows for residuals correlated between
 /// neighbouring pixels, and a combination of `Σ` the print around the
 /// corner constrains weakly (with one edge direction, the width along that
-/// edge) shows as a large variance.
+/// edge) shows as a large variance. For a ring marker it is propagated from
+/// the photometric fit's covariance of its edge width and anisotropy, and
+/// is honest for differences between markers of one image: with print radii
+/// estimated per image, every marker of an image shares one further width
+/// offset it does not contain (about 0.001 px on coded markers, 0.008–0.05
+/// px on plain rings).
 ///
 /// Under a non-Gaussian PSF (a defocus disc, a halo) `Σ` is the covariance
 /// of the Gaussian that blurs the print most like the lens does, not the

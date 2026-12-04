@@ -553,7 +553,7 @@ pub enum RinggridCenterSpec {
 /// The manifest declares its own detector types (this one,
 /// [`ChessCornersDetectorSpec`], [`CornerStrategySpec`],
 /// [`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`],
-/// [`RinggridCenterSpec`]) instead of reusing the
+/// [`RinggridCenterSpec`], [`RinggridCovarianceSpec`]) instead of reusing the
 /// detector crate's: the manifest crate and the detector crate do not depend
 /// on each other, so a manifest is read and validated without the detectors.
 /// The runner maps each to its detector counterpart, which has the same JSON
@@ -584,8 +584,10 @@ pub struct DetectorSpec {
     /// `None` (the default) is off: the measurement costs a few
     /// milliseconds per corner, single-threaded (a 476-corner board adds
     /// about 1–2 s per image), and a calibration does not need it. `true`
-    /// for another target is an error: the ChArUco and ring-grid detectors
-    /// do not measure blur.
+    /// for another target is an error: the ChArUco detector does not
+    /// measure blur, and a ring grid with photometric centres
+    /// (`ringgrid.center_method = "photometric"`) reports each marker's blur
+    /// without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measure_blur: Option<bool>,
 
@@ -623,11 +625,52 @@ pub struct RinggridDetectorSpec {
     /// Floor on the detector's per-marker confidence, dimensionless in
     /// `[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only
     /// markers too weak to fit. The confidence is a product of factors in
-    /// `[0, 1]`, one of them the edge sharpness `1 / (1 + (w / 3 px)²)`, so a
-    /// floor `c` keeps only markers whose outer edge width `w` is at most
-    /// `3 · √(1/c − 1)` px (0.17: 6.6 px).
+    /// `[0, 1]`. With ellipse centres one of them is the edge sharpness
+    /// `1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose outer
+    /// edge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px); with
+    /// photometric centres it is the centre's precision `1 / (1 + σ /
+    /// 0.03 px)`, `σ` its predicted error, so the floor keeps markers with
+    /// `σ` at most `0.03 · (1/c − 1)` px (0.17: 0.15 px).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_confidence: Option<f64>,
+
+    /// Weight each marker by its centre's error covariance. Absent (the
+    /// default) = off: every marker counts alike.
+    ///
+    /// When present, each marker carries the photometric fit's total centre
+    /// error covariance (px²): the fit's statistical covariance, with a
+    /// floor for sharp markers, plus the systematic displacement a blur
+    /// gradient across the marker predicts. A calibration whitens each
+    /// residual by it, so blurred markers count less, and its report gives
+    /// the unit-weight scale factor σ̂₀ instead of an RMS in pixels; a
+    /// robust loss's scale is then in units of each marker's own σ.
+    ///
+    /// Requires `center_method = "photometric"` (ellipse centres carry no
+    /// covariance); a manifest that sets it with ellipse centres is an
+    /// error. It changes neither the markers nor their positions: only
+    /// markers the photometric fit refined are features, and each has a
+    /// covariance (a marker the fit declined, whose edge-based centre is
+    /// biased under blur, is left out with or without it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covariance: Option<RinggridCovarianceSpec>,
+}
+
+/// Per-marker covariance options; see [`RinggridDetectorSpec::covariance`].
+/// The manifest's copy of the detector's ring-centre covariance option (see
+/// [`DetectorSpec`]).
+///
+/// In JSON / TOML: `{}`. It has no options yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct RinggridCovarianceSpec {}
+
+impl RinggridCovarianceSpec {
+    /// Weight each marker by its centre's error covariance.
+    pub fn new() -> Self {
+        Self {}
+    }
 }
 
 impl RinggridDetectorSpec {
@@ -704,8 +747,9 @@ pub struct ChessCornersDetectorSpec {
     ///
     /// Supported by the `chessboard` and `charuco` targets only: the
     /// PuzzleBoard detector runs on an upscaled image, for which no
-    /// covariance is reported, and ring grids have none. A manifest that
-    /// sets it for another target is an error.
+    /// covariance is reported, and a ring grid states its markers' through
+    /// [`RinggridDetectorSpec::covariance`]. A manifest that sets it for
+    /// another target is an error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covariance: Option<CornerCovarianceSpec>,
 }
@@ -1030,6 +1074,33 @@ mod tests {
 
     const RINGGRID: &str = r#"{"kind":"ringgrid","pitch_m":0.02,"rows":5,"long_row_cols":5,
         "marker_outer_radius_m":0.006,"marker_inner_radius_m":0.003,"marker_ring_width_m":0.001"#;
+
+    /// `detector.ringgrid.covariance`: absent is `None` and not written;
+    /// `{}` (an empty TOML table) turns it on and round-trips; an unknown
+    /// option inside it is refused.
+    #[test]
+    fn ringgrid_covariance_is_an_optional_empty_group() {
+        let off: RinggridDetectorSpec =
+            serde_json::from_str(r#"{"center_method":"photometric"}"#).unwrap();
+        assert_eq!(off.covariance, None);
+        assert!(!serde_json::to_string(&off).unwrap().contains("covariance"));
+
+        let json = r#"{"center_method":"photometric","covariance":{}}"#;
+        let on: RinggridDetectorSpec = serde_json::from_str(json).unwrap();
+        assert_eq!(on.covariance, Some(RinggridCovarianceSpec::new()));
+        assert_eq!(serde_json::to_string(&on).unwrap(), json);
+        let toml_on: RinggridDetectorSpec = toml::from_str(
+            r#"
+            center_method = "photometric"
+            covariance = {}
+            "#,
+        )
+        .unwrap();
+        assert_eq!(toml_on, on);
+        assert!(
+            serde_json::from_str::<RinggridDetectorSpec>(r#"{"covariance":{"floor":1}}"#).is_err()
+        );
+    }
 
     /// The detection settings under `detector`: absent reads as `None` and
     /// is not written back; set, they round-trip in JSON and TOML.

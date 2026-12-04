@@ -46,7 +46,7 @@ calib-targets = { version = "0.17.0", default-features = false, features = ["ima
 # The ring-grid detector's own confidence floor, which the dataset form
 # serves. The version of the root workspace's pin (the one
 # `vision-calibration-detect` builds on), so the build holds one `ringgrid`.
-ringgrid = "0.16.0"
+ringgrid = "0.19.1"
 # Seed files written as TOML (`export_seed`), as the library reads them.
 toml = "1"
 

@@ -99,6 +99,9 @@ GATES: list[Gate] = [
     ),
     ("vision-calibration", "bundle_adjust_uncertainty", (), 75),
     ("vision-calibration", "metrology_uncertainty", (), 55),
+    # 500 weighted and uniform planar calibrations through the dataset
+    # runner: 25 s on 12 local cores (100 s CPU).
+    ("vision-calibration-pipeline", "dataset_ringgrid_covariance", (), 60),
     ("vision-calibration-bench", "split_half_honesty", (), 45),
     ("vision-calibration-pipeline", "lib", ("analysis::next_view",), 45),
     ("vision-calibration", "compose_pipeline", (), 40),

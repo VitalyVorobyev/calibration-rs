@@ -69,7 +69,7 @@ Each `[[cameras]]` entry has an `id` (unique; used in pairings and exports) and 
 
 ## Target
 
-`[target]` is tagged by `kind`: `chessboard`, `charuco`, `puzzleboard` or `ringgrid`, with the fields documented in [Calibration Targets and Detection](detection.md). It describes the board only, and an unknown key in it is an error. `[detector]` holds the optional detection settings: `min_features_per_view`, `measure_blur` (chessboard and PuzzleBoard), and the `[detector.chess_corners]` (chessboard and ChArUco) and `[detector.ringgrid]` (`center_method`, `min_confidence`) tables. A setting that would change anything for a target family that does not read it is an error. A detection setting written under `[target]` (`center_method`, `min_confidence`, `measure_blur`) is refused with a message naming its place under `[detector]`, such as `` `target.min_confidence` moved to `detector.ringgrid.min_confidence` ``.
+`[target]` is tagged by `kind`: `chessboard`, `charuco`, `puzzleboard` or `ringgrid`, with the fields documented in [Calibration Targets and Detection](detection.md). It describes the board only, and an unknown key in it is an error. `[detector]` holds the optional detection settings: `min_features_per_view`, `measure_blur` (chessboard and PuzzleBoard), and the `[detector.chess_corners]` (chessboard and ChArUco) and `[detector.ringgrid]` (`center_method`, `min_confidence`, `covariance`) tables. A setting that would change anything for a target family that does not read it is an error. A detection setting written under `[target]` (`center_method`, `min_confidence`, `measure_blur`) is refused with a message naming its place under `[detector]`, such as `` `target.min_confidence` moved to `detector.ringgrid.min_confidence` ``.
 
 ## Robot Poses
 

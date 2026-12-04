@@ -110,6 +110,13 @@ class DetectTargetTest(unittest.TestCase):
         # Under the target, where it used to be, it is refused with its new place.
         with self.assertRaisesRegex(Exception, "detector.ringgrid.min_confidence"):
             vc.detect_target(blank, {**target, "min_confidence": 0.17})
+        # The centre covariance needs photometric centres, checked before
+        # detection; with them it is accepted.
+        with self.assertRaises(vc.RunError) as ctx:
+            vc.detect_target(blank, target, {"ringgrid": {"covariance": {}}})
+        self.assertEqual(ctx.exception.kind, "invalid_target_config")
+        weighted = {"ringgrid": {"center_method": "photometric", "covariance": {}}}
+        self.assertEqual(len(vc.detect_target(blank, target, weighted)), 0)
 
     def test_features_feed_a_session(self) -> None:
         views = []

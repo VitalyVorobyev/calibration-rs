@@ -74,7 +74,9 @@ pub use chessboard::ChessboardConfig;
 #[cfg(feature = "puzzleboard")]
 pub use puzzleboard::PuzzleboardConfig;
 #[cfg(feature = "ringgrid")]
-pub use ringgrid::{RinggridCenterMethod, RinggridCoding, RinggridConfig, RinggridLattice};
+pub use ringgrid::{
+    RinggridCenterMethod, RinggridCoding, RinggridConfig, RinggridCovariance, RinggridLattice,
+};
 
 mod image_view;
 
@@ -91,7 +93,7 @@ pub(crate) mod backend {
     #[cfg(any(feature = "chessboard", feature = "charuco", feature = "puzzleboard"))]
     pub const CALIB_TARGETS: &str = "calib-targets 0.17.0 / chess-corners 2.1.0";
     #[cfg(feature = "ringgrid")]
-    pub const RINGGRID: &str = "ringgrid 0.16.0";
+    pub const RINGGRID: &str = "ringgrid 0.19.1";
 }
 
 /// A calibration target and the detector that finds it. The set is closed:
@@ -177,16 +179,20 @@ impl DetectorConfig {
         }
     }
 
-    /// Whether the config asks for each corner's pixel covariance (only the
-    /// chessboard-like detectors can provide one).
+    /// Whether the config asks for each feature's pixel covariance: a
+    /// corner's (chessboard and ChArUco, `ChessCornersConfig::covariance`)
+    /// or a ring centre's (`RinggridConfig::covariance`). The PuzzleBoard
+    /// detector provides none.
     pub fn requests_covariance(&self) -> bool {
         match self {
             #[cfg(feature = "chessboard")]
             Self::Chessboard(cfg) => cfg.chess_corners.is_some_and(|c| c.covariance.is_some()),
             #[cfg(feature = "charuco")]
             Self::Charuco(cfg) => cfg.chess_corners.is_some_and(|c| c.covariance.is_some()),
+            #[cfg(feature = "ringgrid")]
+            Self::Ringgrid(cfg) => cfg.covariance.is_some(),
             // Reached by the variants of the other detector features;
-            // unreachable when only these two are enabled.
+            // unreachable when only these are enabled.
             #[allow(unreachable_patterns)]
             _ => false,
         }
@@ -219,8 +225,11 @@ impl DetectorConfig {
             // image's own pixels (they were a quarter pixel right and down).
             #[cfg(feature = "puzzleboard")]
             Self::Puzzleboard(_) => Some(1),
-            // The ring grid (no revision yet); unreachable when its feature
-            // is off.
+            // Photometric centres carry their measured blur, and the
+            // covariance on request.
+            #[cfg(feature = "ringgrid")]
+            Self::Ringgrid(_) => Some(1),
+            // No detector feature enabled: an enum without variants.
             #[allow(unreachable_patterns)]
             _ => None,
         }
