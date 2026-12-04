@@ -51,6 +51,16 @@
 //!   ring images with ringgrid (photometric centres) and writes, per dump
 //!   point, the detector's blur-gradient displacement b, σ, the outer
 //!   ellipse axes and the confidence.
+//! - `sterm --dump F --out O [--model a|b|c] [--cross F2 --map α,β]
+//!   [--synth-c LIST --noise px [--seed s]]` a blur-coupled displacement
+//!   `d(σ)` added to the projection inside the per-camera fit (variable
+//!   projection over the term), full fit and 5 folds with held-out views
+//!   (pose re-solved, camera and term held); `--cross` scores F2's views
+//!   with this capture's cameras and term, its σ mapped by `α·σ + β`;
+//!   `--synth-c` first re-renders the dump from its per-camera fit with the
+//!   term `LIST` and Gaussian noise.
+//! - `rigterm --dump F --sterm S --out O [--zero]` the rig stage held out,
+//!   each fold's observations moved by that fold's term from `sterm`.
 //!
 //! Without `--weighted` the detector's centre covariances are dropped
 //! (identical positions, uniform weights).
@@ -94,7 +104,7 @@ use vision_calibration_detect::GrayImageView;
 use vision_calibration_optim::{
     BackendSolveOptions, HandeyeMode, PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions,
     RigExtrinsicsParams, RigExtrinsicsSolveOptions, RobotPoseMeta, RobustLoss,
-    optimize_planar_intrinsics_warm_start, optimize_rig_extrinsics,
+    optimize_planar_intrinsics, optimize_planar_intrinsics_warm_start, optimize_rig_extrinsics,
     optimize_rig_extrinsics_warm_start,
 };
 use vision_calibration_pipeline::dataset_runner::{
@@ -2601,6 +2611,756 @@ fn cmd_rings(registry: &Path, id: &str, dump: &Path, out: &Path) -> Result<()> {
 
 // ───────────────────────────── main ─────────────────────────────
 
+// ───────────────────────────── blur-coupled term ─────────────────────────────
+
+/// Basis of the blur-coupled displacement `d = Σ_j c_j g_j(σ, x, y)` (per
+/// image component), `x, y` the model's projection normalized to the tile
+/// (`(u − 360)/360`, `(v − 270)/270`): model `a` is `g = [σ]`, model `b` is
+/// `g = [σ, σ²]`, model `c` the static terms of degree 2 and 3 (degree 0
+/// and 1 are cx, cy, fx, fy and the poses), `σ·P₂(x, y)` and `σ²·P₂(x, y)`.
+fn sbasis(model: &str, s: f64, at: Pt2) -> Vec<f64> {
+    match model {
+        "b" => vec![s, s * s],
+        "c" => {
+            let (x, y) = ((at.x - 360.0) / 360.0, (at.y - 270.0) / 270.0);
+            let p2 = [1.0, x, y, x * x, x * y, y * y];
+            let mut g = vec![
+                x * x,
+                x * y,
+                y * y,
+                x * x * x,
+                x * x * y,
+                x * y * y,
+                y * y * y,
+            ];
+            g.extend(p2.iter().map(|q| q * s));
+            g.extend(p2.iter().map(|q| q * s * s));
+            g
+        }
+        _ => vec![s],
+    }
+}
+
+fn snb(model: &str) -> usize {
+    sbasis(model, 1.0, Pt2::new(0.0, 0.0)).len()
+}
+
+/// The displacement (px) of a feature of blur `s` projected at `at`; `c` is
+/// laid out `[c_x(0..nb), c_y(0..nb)]`. No blur, no displacement.
+fn sdisp(model: &str, c: &[f64], s: Option<f64>, at: Pt2) -> (f64, f64) {
+    let Some(s) = s else { return (0.0, 0.0) };
+    let g = sbasis(model, s, at);
+    let nb = g.len();
+    let dx = g.iter().zip(&c[..nb]).map(|(a, b)| a * b).sum();
+    let dy = g.iter().zip(&c[nb..2 * nb]).map(|(a, b)| a * b).sum();
+    (dx, dy)
+}
+
+/// The view with each observation moved by `−d` (σ mapped by
+/// `σ' = map.0·σ + map.1`), so that `obs' − proj = obs − (proj + d)`: the
+/// term evaluated with the feature's own blur, at the projection `at` (the
+/// model's projection at the previous iterate; only model `c` reads it).
+/// Uniform weights, blur kept.
+fn shifted(
+    o: &CorrespondenceView,
+    model: &str,
+    c: &[f64],
+    map: (f64, f64),
+    at: Option<&[Pt2]>,
+) -> CorrespondenceView {
+    let p2 = o
+        .points_2d
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let q = at.map_or(*p, |a| a[i]);
+            let s = blur_sigma(o, i).map(|s| map.0 * s + map.1);
+            let (dx, dy) = sdisp(model, c, s, q);
+            Pt2::new(p.x - dx, p.y - dy)
+        })
+        .collect();
+    let mut out = CorrespondenceView::new(o.points_3d.clone(), p2).expect("same lengths");
+    if let Some(b) = o.blurs() {
+        out = out.with_blur(b.to_vec()).expect("same lengths");
+    }
+    out
+}
+
+fn inner_opts() -> BackendSolveOptions {
+    BackendSolveOptions {
+        max_iters: 300,
+        sigma_tolerance: 1e-4,
+        ..BackendSolveOptions::default()
+    }
+}
+
+/// The per-camera stage of one camera on `obs` moved by the term `c`
+/// (Huber 1 px, uniform weights), warm-started; with the covariance when
+/// `cov`. `at`: each view's projections for a position-dependent term.
+#[allow(clippy::too_many_arguments)]
+fn fit_cam(
+    obs: &[&CorrespondenceView],
+    cam: &CameraParams,
+    poses: &[Iso3],
+    fix: &CameraFix,
+    model: &str,
+    c: &[f64],
+    cov: bool,
+    at: Option<&[Vec<Pt2>]>,
+) -> Result<vision_calibration_optim::PlanarIntrinsicsEstimate> {
+    let views = obs
+        .iter()
+        .enumerate()
+        .map(|(k, o)| {
+            let a = at.map(|a| a[k].as_slice());
+            View::without_meta(shifted(o, model, c, (1.0, 0.0), a))
+        })
+        .collect();
+    let ds = PlanarDataset::new(views)?;
+    let params = PlanarIntrinsicsParams::new(cam.clone(), poses.to_vec())?;
+    let opts = PlanarIntrinsicsSolveOptions {
+        robust_loss: RobustLoss::Huber { scale: 1.0 },
+        fix: fix.clone(),
+        fix_poses: Vec::new(),
+        bounds: None,
+    };
+    Ok(if cov {
+        optimize_planar_intrinsics(&ds, &params, opts, inner_opts())?
+    } else {
+        optimize_planar_intrinsics_warm_start(&ds, &params, opts, inner_opts())?
+    })
+}
+
+/// The model's projection of every point of each view (the observation
+/// where a point does not project).
+fn proj_at(
+    cam: &CameraParams,
+    poses: &[Iso3],
+    obs: &[&CorrespondenceView],
+) -> Result<Vec<Vec<Pt2>>> {
+    let m = cam.build()?;
+    Ok(obs
+        .iter()
+        .zip(poses)
+        .map(|(o, pose)| {
+            o.points_3d
+                .iter()
+                .zip(&o.points_2d)
+                .map(|(p3, p2)| m.project_point(&(pose * p3)).unwrap_or(*p2))
+                .collect()
+        })
+        .collect())
+}
+
+/// Residual vector `obs − (proj + d)`, `d` at the projection (x, y per
+/// point; 0 where a point does not project, so the length stays fixed).
+fn term_resid(
+    cam: &CameraParams,
+    poses: &[Iso3],
+    obs: &[&CorrespondenceView],
+    model: &str,
+    c: &[f64],
+) -> Result<Vec<f64>> {
+    let m = cam.build()?;
+    let mut r = Vec::new();
+    for (o, pose) in obs.iter().zip(poses) {
+        for (i, (p3, p2)) in o.points_3d.iter().zip(&o.points_2d).enumerate() {
+            match m.project_point(&(pose * p3)) {
+                Some(px) => {
+                    let (dx, dy) = sdisp(model, c, blur_sigma(o, i), px);
+                    r.push(p2.x - px.x - dx);
+                    r.push(p2.y - px.y - dy);
+                }
+                None => {
+                    r.push(0.0);
+                    r.push(0.0);
+                }
+            }
+        }
+    }
+    Ok(r)
+}
+
+/// A held-out view's pose with the camera and term held: the term at the
+/// model's projection, from the initial pose and then from each solved pose.
+fn term_pose(
+    cam: &CameraParams,
+    o: &CorrespondenceView,
+    model: &str,
+    c: &[f64],
+    map: (f64, f64),
+    init: Iso3,
+) -> Result<Iso3> {
+    let mut pose = init;
+    let rounds = if model == "c" { 3 } else { 1 };
+    for _ in 0..rounds {
+        let at = proj_at(cam, &[pose], &[o])?;
+        let at = (model == "c").then_some(at[0].as_slice());
+        pose = solve_cam_pose(cam, &shifted(o, model, c, map, at), pose)?;
+    }
+    Ok(pose)
+}
+
+/// Huber (1 px) weight per residual pair, repeated for both components.
+fn huber_w(r: &[f64]) -> Vec<f64> {
+    r.chunks(2)
+        .flat_map(|p| {
+            let n = (p[0] * p[0] + p[1] * p[1]).sqrt();
+            let w = if n <= 1.0 { 1.0 } else { 1.0 / n };
+            [w, w]
+        })
+        .collect()
+}
+
+struct TermFit {
+    c: Vec<f64>,
+    cov_c: nalgebra::DMatrix<f64>,
+    est: vision_calibration_optim::PlanarIntrinsicsEstimate,
+    s2: f64,
+    iters: usize,
+}
+
+/// The term fitted with the camera and poses (variable projection: the
+/// per-camera stage re-solved for each `c`, the reduced Jacobian by forward
+/// differences, Gauss–Newton with Huber weights). Its covariance is the
+/// marginal one, `s²·(J_rᵀ W J_r)⁻¹`, with the camera and poses profiled out.
+fn fit_term(
+    obs: &[&CorrespondenceView],
+    cam: &CameraParams,
+    poses: &[Iso3],
+    fix: &CameraFix,
+    model: &str,
+) -> Result<TermFit> {
+    let p = 2 * snb(model);
+    let h = 0.01;
+    let mut c = vec![0.0; p];
+    let mut cur = fit_cam(obs, cam, poses, fix, model, &c, false, None)?;
+    let mut last_a = nalgebra::DMatrix::<f64>::identity(p, p);
+    let mut iters = 0;
+    for it in 0..10 {
+        iters = it + 1;
+        let (cam_k, poses_k) = (&cur.params.camera, &cur.params.cam_se3_target);
+        let at = proj_at(cam_k, poses_k, obs)?;
+        let r0 = term_resid(cam_k, poses_k, obs, model, &c)?;
+        let w = huber_w(&r0);
+        let mut jac = nalgebra::DMatrix::<f64>::zeros(r0.len(), p);
+        for j in 0..p {
+            let mut cj = c.clone();
+            cj[j] += h;
+            let e = fit_cam(obs, cam_k, poses_k, fix, model, &cj, false, Some(&at))?;
+            let rj = term_resid(&e.params.camera, &e.params.cam_se3_target, obs, model, &cj)?;
+            for (i, (a, b)) in rj.iter().zip(&r0).enumerate() {
+                jac[(i, j)] = (a - b) / h;
+            }
+        }
+        let mut jws = jac.clone();
+        for (i, wi) in w.iter().enumerate() {
+            jws.row_mut(i).scale_mut(*wi);
+        }
+        let jwt = jws.transpose();
+        let mut a = &jwt * &jac;
+        let g = &jwt * nalgebra::DVector::from_vec(r0.clone());
+        // A trace of damping: model `c`'s static terms are close to the
+        // camera's own.
+        for j in 0..p {
+            a[(j, j)] *= 1.0 + 1e-9;
+        }
+        last_a = a.clone();
+        let dc = a
+            .cholesky()
+            .context("reduced normal matrix not positive definite")?
+            .solve(&(-g));
+        for j in 0..p {
+            c[j] += dc[j];
+        }
+        let next = fit_cam(obs, cam_k, poses_k, fix, model, &c, false, Some(&at))?;
+        cur = next;
+        if dc.amax() < 1e-5 {
+            break;
+        }
+    }
+    let r = term_resid(
+        &cur.params.camera,
+        &cur.params.cam_se3_target,
+        obs,
+        model,
+        &c,
+    )?;
+    let w = huber_w(&r);
+    let n_par = 8 + 6 * obs.len() + p;
+    let s2 = r.iter().zip(&w).map(|(r, w)| w * r * r).sum::<f64>() / (r.len() - n_par) as f64;
+    let cov_c = last_a
+        .try_inverse()
+        .context("reduced normal matrix singular")?
+        * s2;
+    Ok(TermFit {
+        c,
+        cov_c,
+        est: cur,
+        s2,
+        iters,
+    })
+}
+
+/// Per-point rows of a camera's view under a term (`cond` labels it):
+/// `[cond, cam, view, image, u_obs, v_obs, u_pred, v_pred, σ, psf_xx,
+/// psf_xy, psf_yy, n_x, n_y, n_z, plane_dist_m, depth_m]` with
+/// `pred = proj + d(σ')`, `σ' = map(σ)`; `n` the board normal and
+/// `plane_dist` its distance in the camera frame.
+#[allow(clippy::too_many_arguments)]
+fn term_rows(
+    m: &CameraModel,
+    pose: &Iso3,
+    o: &CorrespondenceView,
+    cond: usize,
+    cam: usize,
+    view: usize,
+    image: usize,
+    model: &str,
+    c: &[f64],
+    map: (f64, f64),
+    rows: &mut Vec<[f64; 17]>,
+) {
+    let n = pose.rotation * Vector3::z();
+    let dist = n.dot(&pose.translation.vector);
+    for (i, (p3, p2)) in o.points_3d.iter().zip(&o.points_2d).enumerate() {
+        let pc = pose * p3;
+        let Some(px) = m.project_point(&pc) else {
+            continue;
+        };
+        let s = blur_sigma(o, i);
+        let (dx, dy) = sdisp(model, c, s.map(|s| map.0 * s + map.1), px);
+        let psf = o.blur(i).map(|b| b.psf_px()).unwrap_or([f64::NAN; 3]);
+        rows.push([
+            cond as f64,
+            cam as f64,
+            view as f64,
+            image as f64,
+            p2.x,
+            p2.y,
+            px.x + dx,
+            px.y + dy,
+            s.unwrap_or(f64::NAN),
+            psf[0],
+            psf[1],
+            psf[2],
+            n.x,
+            n.y,
+            n.z,
+            dist,
+            pc.z,
+        ]);
+    }
+}
+
+const TERM_COLUMNS: [&str; 17] = [
+    "cond",
+    "cam",
+    "view",
+    "image",
+    "u_obs",
+    "v_obs",
+    "u_pred",
+    "v_pred",
+    "sigma_px",
+    "psf_xx",
+    "psf_xy",
+    "psf_yy",
+    "nx",
+    "ny",
+    "nz",
+    "plane_dist_m",
+    "depth_m",
+];
+
+struct Gauss(u64);
+
+impl Gauss {
+    fn next(&mut self) -> f64 {
+        let mut u = || {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((self.0 >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        let (a, b) = (u(), u());
+        (-2.0 * a.ln()).sqrt() * (2.0 * std::f64::consts::PI * b).cos()
+    }
+}
+
+/// A dump re-rendered from its per-camera fit (each camera and view pose of
+/// the per-camera stage), observations at `proj + d(σ; c_true) + noise`,
+/// the measured blur of each feature kept.
+fn term_synth(
+    d: &Dump,
+    full: &RigRun,
+    model: &str,
+    c_true: &[f64],
+    noise: f64,
+    seed: u64,
+) -> Result<Dump> {
+    let ms = models(&full.intr.cameras)?;
+    let mut g = Gauss(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut out = d.clone();
+    for (v, view) in out.input.views.iter_mut().enumerate() {
+        for (c, obs) in view.obs.cameras.iter_mut().enumerate() {
+            let Some(o) = obs.as_mut() else { continue };
+            let Some(pose) = full.intr.cam_se3_target[v][c] else {
+                *obs = None;
+                continue;
+            };
+            let mut p3 = Vec::new();
+            let mut p2 = Vec::new();
+            let mut blur = Vec::new();
+            for (i, p) in o.points_3d.iter().enumerate() {
+                let Some(px) = ms[c].project_point(&(pose * p)) else {
+                    continue;
+                };
+                let (dx, dy) = sdisp(model, c_true, blur_sigma(o, i), px);
+                p3.push(*p);
+                p2.push(Pt2::new(
+                    px.x + dx + noise * g.next(),
+                    px.y + dy + noise * g.next(),
+                ));
+                blur.push(o.blur(i));
+            }
+            let mut nv = CorrespondenceView::new(p3, p2)?;
+            if blur.iter().any(Option::is_some) {
+                nv = nv.with_blur(blur)?;
+            }
+            *o = nv;
+        }
+    }
+    out.id = format!("{}_termsynth", d.id);
+    Ok(out)
+}
+
+fn fit_json(e: &vision_calibration_optim::PlanarIntrinsicsEstimate) -> Value {
+    json!({
+        "camera": camera_json(&e.params.camera),
+        "uncertainty": uncertainty_json(&e.uncertainty),
+        "mean_reproj_error": e.mean_reproj_error,
+    })
+}
+
+/// The blur-coupled term inside the per-camera fit: per camera, the full
+/// fit without and with the term (covariances), the term per training fold
+/// with held-out views scored (pose re-solved, camera and term held), and
+/// optionally the other capture's views scored with this capture's full
+/// cameras and term (`map` puts its σ on this capture's scale).
+#[allow(clippy::too_many_arguments)]
+fn cmd_sterm(
+    dump: &Path,
+    out: &Path,
+    model: &str,
+    cross: Option<(PathBuf, (f64, f64))>,
+    synth: Option<(Vec<f64>, f64, u64)>,
+) -> Result<()> {
+    let mut d = load_dump(dump)?;
+    let cfg = config_for(&d);
+    let fix = cfg.camera.fix.clone();
+    let full = run_rig(
+        rig_dataset(&d, &all_views(&d), false)?,
+        &d.seed,
+        cfg.clone(),
+    )?;
+    let mut truth = Value::Null;
+    if let Some((ct, noise, seed)) = &synth {
+        d = term_synth(&d, &full, model, ct, *noise, *seed)?;
+        truth = json!({
+            "c": ct, "noise_px": noise, "seed": seed,
+            "cameras": full.intr.cameras.iter().map(camera_json).collect::<Vec<_>>(),
+        });
+    }
+    let n_cams = d.input.num_cameras;
+    let mut rows: Vec<[f64; 17]> = Vec::new();
+    let mut per_cam = Vec::new();
+    let mut fulls = Vec::new();
+    for cam in 0..n_cams {
+        let t = Instant::now();
+        let vs: Vec<usize> = all_views(&d)
+            .into_iter()
+            .filter(|&v| {
+                d.input.views[v].obs.cameras[cam].is_some()
+                    && full.intr.cam_se3_target[v][cam].is_some()
+            })
+            .collect();
+        let get = |v: usize| {
+            d.input.views[v].obs.cameras[cam]
+                .as_ref()
+                .expect("filtered")
+        };
+        let init = |v: usize| full.intr.cam_se3_target[v][cam].expect("filtered");
+        let cam0 = &full.intr.cameras[cam];
+        // Full fit, without and with the term.
+        let o_all: Vec<&CorrespondenceView> = vs.iter().map(|&v| get(v)).collect();
+        let p_all: Vec<Iso3> = vs.iter().map(|&v| init(v)).collect();
+        let e0 = fit_cam(
+            &o_all,
+            cam0,
+            &p_all,
+            &fix,
+            model,
+            &vec![0.0; 2 * snb(model)],
+            true,
+            None,
+        )?;
+        let tf = fit_term(
+            &o_all,
+            &e0.params.camera,
+            &e0.params.cam_se3_target,
+            &fix,
+            model,
+        )?;
+        let ec = fit_cam(
+            &o_all,
+            &tf.est.params.camera,
+            &tf.est.params.cam_se3_target,
+            &fix,
+            model,
+            &tf.c,
+            true,
+            Some(&proj_at(
+                &tf.est.params.camera,
+                &tf.est.params.cam_se3_target,
+                &o_all,
+            )?),
+        )?;
+        // Folds.
+        let mut folds = Vec::new();
+        for k in 0..K_FOLDS {
+            let train: Vec<usize> = vs
+                .iter()
+                .copied()
+                .filter(|&v| fold_of(&d, v) != k)
+                .collect();
+            let test: Vec<usize> = vs
+                .iter()
+                .copied()
+                .filter(|&v| fold_of(&d, v) == k)
+                .collect();
+            let o_tr: Vec<&CorrespondenceView> = train.iter().map(|&v| get(v)).collect();
+            let p_tr: Vec<Iso3> = train.iter().map(|&v| init(v)).collect();
+            let zero = vec![0.0; 2 * snb(model)];
+            let f0 = fit_cam(&o_tr, cam0, &p_tr, &fix, model, &zero, false, None)?;
+            let fk = fit_term(
+                &o_tr,
+                &f0.params.camera,
+                &f0.params.cam_se3_target,
+                &fix,
+                model,
+            )?;
+            let m0 = f0.params.camera.build()?;
+            let mk = fk.est.params.camera.build()?;
+            for &v in &test {
+                let o = get(v);
+                if let Ok(p) = solve_cam_pose(&f0.params.camera, o, init(v)) {
+                    term_rows(
+                        &m0,
+                        &p,
+                        o,
+                        0,
+                        cam,
+                        v,
+                        d.image_index[v],
+                        model,
+                        &zero,
+                        (1.0, 0.0),
+                        &mut rows,
+                    );
+                }
+                let pose = term_pose(&fk.est.params.camera, o, model, &fk.c, (1.0, 0.0), init(v));
+                if let Ok(p) = pose {
+                    term_rows(
+                        &mk,
+                        &p,
+                        o,
+                        1,
+                        cam,
+                        v,
+                        d.image_index[v],
+                        model,
+                        &fk.c,
+                        (1.0, 0.0),
+                        &mut rows,
+                    );
+                }
+            }
+            folds.push(json!({
+                "fold": k, "c": fk.c, "c_sigma": (0..fk.c.len()).map(|j| fk.cov_c[(j, j)].sqrt()).collect::<Vec<_>>(),
+                "iters": fk.iters,
+                "camera0": camera_json(&f0.params.camera), "camera_term": camera_json(&fk.est.params.camera),
+            }));
+        }
+        eprintln!(
+            "cam{cam}: c = {:?} ± {:?} ({:.1} s)",
+            tf.c,
+            (0..tf.c.len())
+                .map(|j| tf.cov_c[(j, j)].sqrt())
+                .collect::<Vec<_>>(),
+            t.elapsed().as_secs_f64()
+        );
+        per_cam.push(json!({
+            "cam": cam,
+            "c": tf.c,
+            "c_cov": (0..tf.c.len()).map(|i| (0..tf.c.len()).map(|j| tf.cov_c[(i, j)]).collect::<Vec<_>>()).collect::<Vec<_>>(),
+            "s2": tf.s2, "iters": tf.iters,
+            "no_term": fit_json(&e0), "term": fit_json(&ec),
+            "folds": folds,
+        }));
+        fulls.push((e0, ec, tf.c.clone()));
+    }
+    // Cross-capture scoring.
+    let mut cross_out = Value::Null;
+    if let Some((other, map)) = &cross {
+        let d2 = load_dump(other)?;
+        let full2 = run_rig(
+            rig_dataset(&d2, &all_views(&d2), false)?,
+            &d2.seed,
+            config_for(&d2),
+        )?;
+        let mut crows: Vec<[f64; 17]> = Vec::new();
+        for (cam, (e0, ec, c)) in fulls.iter().enumerate() {
+            let m0 = e0.params.camera.build()?;
+            let mc = ec.params.camera.build()?;
+            let zero = vec![0.0; c.len()];
+            for v in all_views(&d2) {
+                let (Some(o), Some(init)) = (
+                    &d2.input.views[v].obs.cameras[cam],
+                    full2.intr.cam_se3_target[v][cam],
+                ) else {
+                    continue;
+                };
+                if let Ok(p) = solve_cam_pose(&e0.params.camera, o, init) {
+                    term_rows(
+                        &m0,
+                        &p,
+                        o,
+                        10,
+                        cam,
+                        v,
+                        d2.image_index[v],
+                        model,
+                        &zero,
+                        (1.0, 0.0),
+                        &mut crows,
+                    );
+                }
+                for (cond, mp) in [(11, (1.0, 0.0)), (12, *map)] {
+                    if let Ok(p) = term_pose(&ec.params.camera, o, model, c, mp, init) {
+                        term_rows(
+                            &mc,
+                            &p,
+                            o,
+                            cond,
+                            cam,
+                            v,
+                            d2.image_index[v],
+                            model,
+                            c,
+                            mp,
+                            &mut crows,
+                        );
+                    }
+                }
+            }
+        }
+        cross_out = json!({"other": d2.id, "map": [map.0, map.1], "rows": crows});
+    }
+    std::fs::write(
+        out,
+        serde_json::to_vec(&json!({
+            "id": d.id, "model": model, "columns": TERM_COLUMNS,
+            "cameras": per_cam, "rows": rows, "cross": cross_out, "synth_truth": truth,
+        }))?,
+    )?;
+    Ok(())
+}
+
+/// Rig-stage held-out scores with the blur-coupled term fitted per training
+/// fold at the per-camera stage (`sterm` output), applied as an observation
+/// shift before the rig is fitted; `zero` scores without it.
+fn cmd_rigterm(dump: &Path, sterm: &Path, out: &Path, zero: bool) -> Result<()> {
+    let d = load_dump(dump)?;
+    let s: Value = serde_json::from_slice(&std::fs::read(sterm)?)?;
+    let model = s["model"].as_str().unwrap_or("a").to_string();
+    if model == "c" {
+        bail!("rigterm takes a term that does not depend on position (model a or b)");
+    }
+    let cfg = config_for(&d);
+    let full = run_rig(
+        rig_dataset(&d, &all_views(&d), false)?,
+        &d.seed,
+        cfg.clone(),
+    )?;
+    let mut out_rows = Vec::new();
+    for k in 0..K_FOLDS {
+        let cs: Vec<Vec<f64>> = (0..d.input.num_cameras)
+            .map(|c| {
+                if zero {
+                    vec![0.0; 2 * snb(&model)]
+                } else {
+                    s["cameras"][c]["folds"][k]["c"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(Value::as_f64).collect())
+                        .unwrap_or_else(|| vec![0.0; 2 * snb(&model)])
+                }
+            })
+            .collect();
+        let mut dk = d.clone();
+        for view in dk.input.views.iter_mut() {
+            for (c, obs) in view.obs.cameras.iter_mut().enumerate() {
+                if let Some(o) = obs.as_mut() {
+                    *o = shifted(o, &model, &cs[c], (1.0, 0.0), None);
+                }
+            }
+        }
+        let train: Vec<usize> = all_views(&dk)
+            .into_iter()
+            .filter(|&v| fold_of(&dk, v) != k)
+            .collect();
+        let test: Vec<usize> = all_views(&dk)
+            .into_iter()
+            .filter(|&v| fold_of(&dk, v) == k)
+            .collect();
+        let run = run_rig(rig_dataset(&dk, &train, false)?, &dk.seed, cfg.clone())?;
+        let ma = models(&run.intr.cameras)?;
+        let mc = models(&run.rig.cameras)?;
+        for &v in &test {
+            let obs = &dk.input.views[v].obs.cameras;
+            let rp = match solve_rig_pose(
+                &run.rig.cameras,
+                &run.rig.cam_se3_rig,
+                obs,
+                full.rig.rig_se3_target[v],
+            ) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("  view {v}: rig pose failed: {e:#}");
+                    continue;
+                }
+            };
+            for c in 0..dk.input.num_cameras {
+                let Some(o) = &obs[c] else { continue };
+                let pc = run.rig.cam_se3_rig[c] * rp;
+                let pa = solve_cam_pose(&run.intr.cameras[c], o, pc)?;
+                out_rows.push(json!({
+                    "fold": k, "view": v, "image": dk.image_index[v], "cam": c,
+                    "a": view_res(&ma[c], &pa, o),
+                    "c": view_res(&mc[c], &pc, o),
+                }));
+            }
+        }
+        eprintln!("fold {k} done");
+    }
+    std::fs::write(
+        out,
+        serde_json::to_vec(&json!({"id": d.id, "zero": zero, "rows": out_rows}))?,
+    )?;
+    Ok(())
+}
+
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
@@ -2723,6 +3483,44 @@ fn main() -> Result<()> {
                 .unwrap_or(7),
         ),
         Some("cross") => cmd_cross(&req("--a")?, &req("--b")?, &req("--out")?, weighted),
+        Some("sterm") => {
+            let nums = |n: &str| -> Result<Option<Vec<f64>>> {
+                arg(&args, n)
+                    .map(|x| {
+                        x.split(',')
+                            .map(|v| v.parse::<f64>())
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .transpose()
+                    .map_err(Into::into)
+            };
+            let model = arg(&args, "--model").unwrap_or_else(|| "a".into());
+            let cross = match arg(&args, "--cross") {
+                Some(f) => {
+                    let m = nums("--map")?.unwrap_or_else(|| vec![1.0, 0.0]);
+                    Some((PathBuf::from(f), (m[0], m[1])))
+                }
+                None => None,
+            };
+            let synth = match nums("--synth-c")? {
+                Some(c) => Some((
+                    c,
+                    arg(&args, "--noise").context("--noise")?.parse()?,
+                    arg(&args, "--seed")
+                        .map(|x| x.parse())
+                        .transpose()?
+                        .unwrap_or(7),
+                )),
+                None => None,
+            };
+            cmd_sterm(&req("--dump")?, &req("--out")?, &model, cross, synth)
+        }
+        Some("rigterm") => cmd_rigterm(
+            &req("--dump")?,
+            &req("--sterm")?,
+            &req("--out")?,
+            args.iter().any(|a| a == "--zero"),
+        ),
         _ => bail!("usage: detect|rig|handeye|cross (see the module docs)"),
     }
 }
