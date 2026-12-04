@@ -60,6 +60,7 @@ pub use spec::{
     RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
     TransformConvention, TranslationUnits,
 };
+pub use spec::{CoverThickness, TargetCoverSpec};
 #[doc(hidden)]
 pub use validator::validate_robot_pose_source;
 pub use validator::{ValidationError, validate};

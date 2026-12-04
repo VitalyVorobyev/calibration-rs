@@ -17,13 +17,14 @@ use crate::ir::{
 };
 pub use crate::params::camera::CameraBounds;
 use crate::params::camera::{CameraBlockInput, add_camera_blocks, camera_spec, unpack_camera};
+use crate::params::cover::add_cover_block;
 use crate::params::pose_se3::{iso3_to_se3_dvec, se3_dvec_to_iso3};
 use crate::uncertainty;
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
     BrownConrady5, CameraFix, CameraModel, CameraParams, CorrespondenceView, FixedParams, FxFyCxCy,
-    Iso3, ParameterCovariance, PinholeCamera, PlanarDataset, Real, Uncertainty,
+    Iso3, ParameterCovariance, PinholeCamera, PlanarDataset, Real, TargetCover, Uncertainty,
     compute_mean_reproj_error, make_pinhole_camera, mean_finite_reproj_error,
     pinhole_camera_params,
 };
@@ -41,6 +42,11 @@ pub struct PlanarIntrinsicsParams {
         schemars(with = "Vec<vision_calibration_core::Iso3Schema>")
     )]
     pub cam_se3_target: Vec<Iso3>,
+    /// The transparent cover the target is seen through, if any. A planar
+    /// solve holds it fixed: one camera's per-view poses absorb almost all
+    /// of the refraction, so its thickness is not observable here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 }
 
 impl PlanarIntrinsicsParams {
@@ -56,7 +62,15 @@ impl PlanarIntrinsicsParams {
         Ok(Self {
             camera,
             cam_se3_target,
+            target_cover: None,
         })
+    }
+
+    /// These parameters with the target seen through `cover` (`None`: an
+    /// uncovered target).
+    pub fn with_target_cover(mut self, cover: Option<TargetCover>) -> Self {
+        self.target_cover = cover;
+        self
     }
 
     /// Construct from a concrete [`PinholeCamera`] (Brown-Conrady, untilted)
@@ -168,14 +182,17 @@ pub(crate) struct PlanarIrOptions<'a> {
     pub fixed: &'a FixedParams,
     pub fix_poses: &'a [usize],
     pub bounds: Option<&'a CameraBounds>,
+    /// The cover the target is seen through, held fixed.
+    pub cover: Option<&'a TargetCover>,
 }
 
 /// Build the backend-agnostic IR and initial values for a planar solve of
 /// `camera` (any camera model) and one pose per view.
 ///
 /// Blocks are the camera's (`cam`, then `proj`, `dist` and `sensor` for the
-/// kinds that have parameters) and `pose/{i}`, in that order; the covariance
-/// labels rely on these names.
+/// kinds that have parameters), `pose/{i}`, and with a cover its fixed
+/// thickness `cover`, in that order; the covariance labels rely on these
+/// names.
 pub(crate) fn build_planar_reprojection_ir(
     dataset: &PlanarDataset,
     camera: &CameraParams,
@@ -227,6 +244,10 @@ pub(crate) fn build_planar_reprojection_ir(
         pose_ids.push(pose_id);
     }
 
+    let cover = opts
+        .cover
+        .map(|cover| add_cover_block(&mut ir, &mut initial_map, cover, false));
+
     for (view_idx, view) in dataset.views.iter().enumerate() {
         let pose_id = pose_ids[view_idx];
         for (point_idx, (pw, uv)) in view
@@ -242,9 +263,14 @@ pub(crate) fn build_planar_reprojection_ir(
                 pw: [pw.x, pw.y, pw.z],
                 uv: [uv.x, uv.y],
                 sqrt_info: ReprojSqrtInfo::for_point(&view.obs, point_idx),
+                cover: cover.map(|(_, refraction)| refraction),
+            };
+            let params = match cover {
+                Some((cover_id, _)) => camera_blocks.with(&[pose_id, cover_id]),
+                None => camera_blocks.with(&[pose_id]),
             };
             ir.add_residual_block(ResidualBlock {
-                params: camera_blocks.with(&[pose_id]),
+                params,
                 loss: opts.robust_loss,
                 factor,
                 residual_dim: 2,
@@ -273,6 +299,7 @@ pub(crate) fn build_planar_intrinsics_ir(
             fixed: &fixed,
             fix_poses: &opts.fix_poses,
             bounds: opts.bounds.as_ref(),
+            cover: initial.target_cover.as_ref(),
         },
     )
 }
@@ -329,6 +356,7 @@ pub(crate) fn optimize_planar_intrinsics_with_cov(
             fixed: &fixed,
             fix_poses: &opts.fix_poses,
             bounds: opts.bounds.as_ref(),
+            cover: initial.target_cover.as_ref(),
         },
     )?;
     let solution = if compute_covariance {
@@ -356,10 +384,18 @@ pub(crate) fn optimize_planar_intrinsics_with_cov(
     // A tilted sensor is solved as a multi-start whose stages rank
     // candidates by the mean of the finite errors.
     let mean_reproj_error = if spec.sensor == SensorKind::Identity {
-        compute_mean_reproj_error(&camera_model, posed_views(dataset, &poses))?
+        compute_mean_reproj_error(
+            &camera_model,
+            posed_views(dataset, &poses),
+            initial.target_cover.as_ref(),
+        )?
     } else {
-        mean_finite_reproj_error(&camera_model, posed_views(dataset, &poses))
-            .unwrap_or(f64::INFINITY)
+        mean_finite_reproj_error(
+            &camera_model,
+            posed_views(dataset, &poses),
+            initial.target_cover.as_ref(),
+        )
+        .unwrap_or(f64::INFINITY)
     };
     // The ranking above scores a candidate whose points all fail to project
     // as infinitely bad; a result is not allowed to be that candidate.
@@ -377,7 +413,7 @@ pub(crate) fn optimize_planar_intrinsics_with_cov(
         .collect();
     let last_iterate_covariance = uncertainty::labelled_last_iterate(&ir, &solution, &labels);
     Ok(PlanarIntrinsicsEstimate {
-        params: PlanarIntrinsicsParams::new(camera, poses)?,
+        params: PlanarIntrinsicsParams::new(camera, poses)?.with_target_cover(initial.target_cover),
         report: solution.solve_report,
         mean_reproj_error,
         uncertainty: uncertainty::labelled(&ir, &solution.uncertainty, &solution.noise, &labels),
@@ -426,6 +462,7 @@ mod tests {
                 pw: [0.0, 0.0, 0.0],
                 uv: [0.0, 0.0],
                 sqrt_info: ReprojSqrtInfo::IDENTITY,
+                cover: None,
             },
             residual_dim: 2,
         };

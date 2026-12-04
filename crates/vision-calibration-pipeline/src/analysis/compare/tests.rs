@@ -124,6 +124,7 @@ fn planar_of(
         cam_se3_target: Vec::new(),
         mean_reproj_error: 0.1,
         per_cam_reproj_errors: vec![0.1],
+        target_cover: None,
         diagnostics: residuals(1, capture, views),
         uncertainty,
     }
@@ -548,6 +549,7 @@ fn rig(order: [&str; 2], reference: &str, mount: Iso3, var: f64) -> RigExtrinsic
         rig_se3_target: Vec::new(),
         mean_reproj_error: 0.1,
         per_cam_reproj_errors: vec![0.1, 0.1],
+        target_cover: None,
         diagnostics: residuals(2, capture, 4),
         uncertainty: covariance(&names, &variances, None),
     }
@@ -667,6 +669,7 @@ fn handeye_rig(reference: &str, gripper_se3_left: Iso3) -> RigHandeyeExport {
         robot_refinement: None,
         mean_reproj_error: 0.1,
         per_cam_reproj_errors: vec![0.1, 0.1],
+        target_cover: None,
         diagnostics: residuals(2, next_capture(), 4),
         uncertainty: covariance(&names, &variances, None),
     }

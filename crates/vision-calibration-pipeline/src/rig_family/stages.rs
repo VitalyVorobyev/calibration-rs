@@ -8,7 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraParams, DistortionParams, FxFyCxCy, Iso3, Real, RigDataset, ScheimpflugParams, SensorKind,
+    CameraParams, DistortionParams, FxFyCxCy, Iso3, Real, RigDataset, ScheimpflugParams,
+    SensorKind, TargetCover,
 };
 use vision_calibration_linear::extrinsics::estimate_extrinsics_from_cam_target_poses;
 use vision_calibration_optim::{
@@ -24,6 +25,7 @@ use super::{
 use crate::Error;
 use crate::common::config::{
     CameraConfig, IntrinsicsInitConfig, IntrinsicsOptimizeConfig, RigConfig, SolverConfig,
+    TargetConfig,
 };
 use crate::common::{
     IntrinsicsInitOptions, IntrinsicsOptimizeOptions, RigInitOptions, RigOptimizeOptions,
@@ -220,6 +222,10 @@ pub struct RigOptimizeResult {
     /// Why the solver stopped; `None` when that is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub termination: Option<SolveTermination>,
+    /// The target's cover after the bundle adjustment (its thickness
+    /// estimated when the config says so); `None` without a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 }
 
 impl RigOptimizeResult {
@@ -234,6 +240,7 @@ impl RigOptimizeResult {
             final_cost: estimate.report.final_cost,
             iterations: estimate.report.num_iters,
             termination: estimate.report.termination,
+            target_cover: estimate.params.target_cover,
         }
     }
 }
@@ -265,6 +272,10 @@ pub(crate) struct RigStagesState {
     pub rig_ba_reproj_error: Option<f64>,
     /// Mean reprojection error after rig BA, per camera.
     pub rig_ba_per_cam_reproj_errors: Option<Vec<f64>>,
+    /// The target's cover after the rig BA; `None` without a cover or
+    /// before the rig BA.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig_ba_target_cover: Option<TargetCover>,
 }
 
 impl RigStagesState {
@@ -298,11 +309,19 @@ pub(crate) trait RigStages: ProblemType {
     fn rig_config(config: &Self::Config) -> &RigConfig;
     /// The solver engine settings.
     fn solver_config(config: &Self::Config) -> &SolverConfig;
+    /// The target beyond its points (a cover); the plain target unless the
+    /// problem's config has a `target` group.
+    fn target_config(_config: &Self::Config) -> &TargetConfig {
+        &PLAIN_TARGET
+    }
     /// The rig stages' state.
     fn stages(state: &Self::State) -> &RigStagesState;
     /// The rig stages' state, mutably.
     fn stages_mut(state: &mut Self::State) -> &mut RigStagesState;
 }
+
+/// The target of a problem whose config has no `target` group.
+static PLAIN_TARGET: TargetConfig = TargetConfig { cover: None };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Stages
@@ -387,6 +406,7 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
     let config = &session.config;
     let solver = P::solver_config(config);
     let reprojection_loss = P::intrinsics_optimize_config(config).reprojection_loss;
+    let target_cover = P::target_config(config).initial_cover();
 
     let cameras = stages
         .cameras
@@ -424,10 +444,13 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
                     .ok_or_else(|| Error::not_available("initial pose for camera view"))
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        let initial_params =
-            PlanarIntrinsicsParams::new(camera.clone(), initial_poses).map_err(|e| {
+        // A cover is held at its given or initial thickness: one camera's
+        // views do not determine it.
+        let initial_params = PlanarIntrinsicsParams::new(camera.clone(), initial_poses)
+            .map_err(|e| {
                 Error::numerical(format!("failed to build params for camera {cam_idx}: {e}"))
-            })?;
+            })?
+            .with_target_cover(target_cover);
 
         let result = if recover_tilted && camera_config.model.sensor == SensorKind::Scheimpflug {
             tilted.solve(
@@ -647,7 +670,9 @@ pub(crate) fn optimize_rig<P: RigStages>(
         .map(|i| i == rig.reference_camera_idx)
         .collect();
 
-    let initial = RigExtrinsicsParams::new(cameras, cam_se3_rig.clone(), rig_se3_target);
+    let target = P::target_config(config);
+    let initial = RigExtrinsicsParams::new(cameras, cam_se3_rig.clone(), rig_se3_target)
+        .with_target_cover(target.initial_cover());
     let solve_opts = RigExtrinsicsSolveOptions {
         robust_loss: rig.reprojection_loss,
         fix,
@@ -656,6 +681,7 @@ pub(crate) fn optimize_rig<P: RigStages>(
         // own; pinning a rig-from-target pose as well is redundant and
         // slightly worsens the fit (`docs/notes/rig-extrinsics.md` §Gauge).
         fix_rig_poses: Vec::new(),
+        estimate_cover_thickness: target.estimates_cover_thickness(),
     };
     let backend_opts =
         solver.step_backend_options(session.control(), opts.max_iters, opts.verbosity);
@@ -671,13 +697,19 @@ pub(crate) fn optimize_rig<P: RigStages>(
     let stages = P::stages_mut(&mut session.state);
     stages.rig_ba_reproj_error = Some(output.mean_reproj_error);
     stages.rig_ba_per_cam_reproj_errors = Some(output.per_cam_reproj_errors.clone());
+    stages.rig_ba_target_cover = output.params.target_cover;
     Ok(output)
 }
 
 /// The log note of the rig bundle adjustment.
 pub(crate) fn rig_ba_notes(output: &RigExtrinsicsEstimate) -> String {
+    let cover = output
+        .params
+        .target_cover
+        .map(|c| format!(", cover_thickness={:.4}mm", c.thickness_m() * 1e3))
+        .unwrap_or_default();
     format!(
-        "final_cost={:.2e}, mean_reproj_err={:.3}px",
+        "final_cost={:.2e}, mean_reproj_err={:.3}px{cover}",
         output.report.final_cost, output.mean_reproj_error
     )
 }

@@ -163,6 +163,14 @@ what they fit is camera error, not a layer. Whatever cover there is, at
 view angles up to 38° its effect beyond what the pose absorbs is below
 what this data can see.
 
+*Superseded for rigs (ADR 0036, `target-cover.md`).* The H2 fits above
+gave each camera its own pose per view, and a camera's own pose absorbs a
+cover almost entirely (the normal-incidence rise is exactly a pose shift,
+and the angle-dependent rest nearly so). With one target pose per view
+shared by the rig's cameras the cover is observable; the measurements on
+the device-optimized captures are in `target-cover.md`. The conclusion
+stands for a single camera.
+
 **H4, a view-angle-dependent detector bias: not seen** in the form any
 view-angle-only shift takes after the pose (the `a₃` term above). Pixel
 locking (residual against the sub-pixel phase of the detection) is
@@ -228,9 +236,10 @@ signal comes first.
    opt-in, estimated jointly with the calibration (free target points with
    the similarity gauge held) or applied from a file measured once per
    target and display setting. Backlog `CAL-TARGET-OFFSETS`.
-2. **No shape and no cover layer.** Both are consistent across folds when
-   alone and change nothing; with the camera free they become camera-error
-   absorbers. Not worth a parameter, a config field or a covariance block.
+2. **No shape; a cover layer only with shared rig poses** (ADR 0036; the
+   per-camera fits here could not see one). Both are consistent across
+   folds when alone and change nothing; with the camera free they become
+   camera-error absorbers. Not worth a parameter, a config field or a covariance block.
 3. **The camera field** (`CAM-RESIDUAL-FIELD`, ADR 0030) gains as much as
    the offsets, and only in a form that is a camera model: evaluated at
    the projection, orthogonal to the camera's parameters, bounded.

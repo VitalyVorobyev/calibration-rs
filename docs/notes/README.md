@@ -98,6 +98,10 @@ evidence behind ADR 0011.
   an e-ink display, six cameras fitted jointly on held-out captures:
   per-point in-plane offsets, board shape, cover-layer refraction and a
   view-angle shift against the camera's image field; the reachable floor.
+- [Target cover](target-cover.md) — a transparent plane-parallel cover
+  over the pattern: exact refraction at the model's camera centre, what a
+  rig observes and a camera does not, gauges, synthetic and Monte-Carlo
+  evidence, and the held-out effect on device-optimized captures.
 - [Hand-eye](hand-eye.md) — closed-form init (Tsai–Lenz, Park–Martin,
   Daniilidis, Shah AX=ZB) + joint BA; motion-diversity identifiability,
   the methods' rotation-poor comparison, base-frame gauge, 180°-safe

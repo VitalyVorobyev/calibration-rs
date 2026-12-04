@@ -1457,6 +1457,7 @@ mod tests {
             robot_refinement: None,
             mean_reproj_error: 0.5,
             per_cam_reproj_errors: vec![0.5; num_cameras],
+            target_cover: None,
             diagnostics: Default::default(),
             uncertainty: Default::default(),
         }

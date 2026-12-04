@@ -21,12 +21,13 @@ use crate::Error;
 use crate::backend::{BackendSolveOptions, SolveReport};
 use crate::factors::reprojection_model::se3_exp;
 use crate::ir::{FixedMask, HandeyeMode, ManifoldKind, ProblemIR, RobustLoss};
+use crate::params::cover::{add_cover_block, solved_cover};
 use crate::params::pose_se3::iso3_to_se3_dvec;
 use crate::problems::handeye_chain::{
     self, ChainInit, RobotSolve, SolvedChain, ViewChain, se3_array,
 };
 use crate::problems::rig_extrinsics::{
-    ReprojectionSums, camera_models, resolve_camera_fix, solved_pose,
+    ReprojectionSums, camera_models, check_cover_estimable, resolve_camera_fix, solved_pose,
 };
 use crate::problems::robot_poses::{RobotPoseSigma, RobotRefinement, Weighting};
 use nalgebra::DVector;
@@ -34,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vision_calibration_core::{
     CameraFix, CameraModelSpec, CameraParams, FixedParams, Handeye, Iso3, Real, RigDataset,
-    RigView, Uncertainty,
+    RigView, TargetCover, Uncertainty,
 };
 
 /// Per-view robot metadata required by hand-eye calibration.
@@ -220,6 +221,10 @@ pub struct HandeyeParams {
     /// single camera the rig is the camera: `gripper_se3_rig` is
     /// `gripper_se3_cam`, `rig_se3_base` is `cam_se3_base`.
     pub handeye: HandeyeSolution,
+    /// The transparent cover the target is seen through, if any; its
+    /// thickness is estimated when the solve options say so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 }
 impl HandeyeParams {
     /// A [`HandeyeParams`] with the given fields.
@@ -232,7 +237,15 @@ impl HandeyeParams {
             cameras,
             cam_se3_rig,
             handeye,
+            target_cover: None,
         }
+    }
+
+    /// These parameters with the target seen through `cover` (`None`: an
+    /// uncovered target).
+    pub fn with_target_cover(mut self, cover: Option<TargetCover>) -> Self {
+        self.target_cover = cover;
+        self
     }
 }
 
@@ -275,6 +288,11 @@ pub struct HandeyeSolveOptions {
     /// as the corrections resolve it; see [`crate::RobotRefinement::unresolved`].
     #[serde(default)]
     pub discount_view_scatter: bool,
+    /// Estimate the thickness of the initial parameters' target cover
+    /// (otherwise it is held). Requires a cover and a view that two cameras
+    /// see.
+    #[serde(default)]
+    pub estimate_cover_thickness: bool,
 }
 
 impl Default for HandeyeSolveOptions {
@@ -289,6 +307,7 @@ impl Default for HandeyeSolveOptions {
             robot_trans_sigma: 1.0e-3,                     // 1 mm
             estimate_robot_sigma: false,
             discount_view_scatter: false,
+            estimate_cover_thickness: false,
         }
     }
 }
@@ -439,11 +458,17 @@ pub fn optimize_handeye(
     } = handeye_chain::unpack(&solution.params, &specs)?;
     let target = solved_pose(&solution.params, "target")?;
     let robot_refinement = solution.robot_refinement(dataset.num_views())?;
+    let target_cover = initial
+        .target_cover
+        .as_ref()
+        .map(|cover| solved_cover(&solution.params, cover))
+        .transpose()?;
 
     let params = HandeyeParams {
         cameras,
         cam_se3_rig: handeye_chain::inverse_poses(&rig_se3_cam),
         handeye: HandeyeSolution::new(dataset.mode, handeye, target),
+        target_cover,
     };
     let (mean_reproj_error, per_cam_reproj_errors) = compute_handeye_reproj_error(
         &dataset,
@@ -485,18 +510,29 @@ fn compute_handeye_reproj_error(
 
         for (cam_idx, cam_obs) in view.obs.cameras.iter().enumerate() {
             let Some(obs) = cam_obs else { continue };
+            let cam_se3_target = match dataset.mode {
+                HandeyeMode::EyeInHand => {
+                    cam_se3_rig[cam_idx] * handeye_inv * robot_pose.inverse() * view_target
+                }
+                HandeyeMode::EyeToHand => cam_se3_rig[cam_idx] * handeye * robot_pose * view_target,
+            };
             for (pt3, pt2) in obs.points_3d.iter().zip(obs.points_2d.iter()) {
+                // A covered point is seen where its ray leaves the cover.
+                let seen = match params.target_cover.as_ref() {
+                    Some(cover) => cover.exit_point_in_view(&cam_se3_target, pt3),
+                    None => *pt3,
+                };
                 let p_camera = match dataset.mode {
                     HandeyeMode::EyeInHand => {
                         // target -> base -> gripper -> rig -> camera
-                        let p_base = view_target.transform_point(pt3);
+                        let p_base = view_target.transform_point(&seen);
                         let p_gripper = robot_pose.inverse_transform_point(&p_base);
                         let p_rig = handeye_inv.transform_point(&p_gripper);
                         cam_se3_rig[cam_idx].transform_point(&p_rig)
                     }
                     HandeyeMode::EyeToHand => {
                         // target -> gripper -> base -> rig -> camera
-                        let p_gripper = view_target.transform_point(pt3);
+                        let p_gripper = view_target.transform_point(&seen);
                         let p_base = robot_pose.transform_point(&p_gripper);
                         let p_rig = handeye.transform_point(&p_base);
                         cam_se3_rig[cam_idx].transform_point(&p_rig)
@@ -546,6 +582,16 @@ fn build_handeye_ir(
         )));
     }
     initial.handeye.check_mode(dataset.mode)?;
+    if opts.estimate_cover_thickness {
+        check_cover_estimable(
+            initial.target_cover.as_ref(),
+            dataset
+                .data
+                .views
+                .iter()
+                .map(|v| v.obs.cameras.iter().flatten().count()),
+        )?;
+    }
     if !opts.fix_extrinsics.is_empty() && opts.fix_extrinsics.len() != dataset.data.num_cameras {
         return Err(Error::invalid_input(format!(
             "fix_extrinsics len {} must be 0 or num_cameras {}",
@@ -574,6 +620,14 @@ fn build_handeye_ir(
         "target".to_string(),
         iso3_to_se3_dvec(initial.handeye.target_pose()),
     );
+    let cover = initial.target_cover.as_ref().map(|cover| {
+        add_cover_block(
+            &mut ir,
+            &mut initial_map,
+            cover,
+            opts.estimate_cover_thickness,
+        )
+    });
 
     for (view_idx, view) in dataset.data.views.iter().enumerate() {
         let robot_delta_id = opts
@@ -594,6 +648,7 @@ fn build_handeye_ir(
             specs,
             opts.robust_loss,
             1.0,
+            cover,
         );
     }
 

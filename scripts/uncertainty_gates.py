@@ -82,6 +82,9 @@ GATES: list[Gate] = [
     ("vision-calibration", "rig_laser_uncertainty", (), 195),
     ("vision-calibration-optim", "robot_pose_priors", ("estimated_robot_sigma",), 195),
     ("vision-calibration", "triangulation_uncertainty", (), 165),
+    # 200 four-camera rig solves with a cover's thickness free: 252 s on
+    # one thread, 201 s on 12 local cores (the solves are mostly serial).
+    ("vision-calibration-optim", "target_cover", (), 250),
     ("vision-calibration-optim", "uncertainty", (), 160),
     ("vision-calibration", "pose_uncertainty", (), 140),
     ("vision-calibration-optim", "feature_covariance", (), 120),

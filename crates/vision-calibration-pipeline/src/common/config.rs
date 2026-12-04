@@ -16,8 +16,9 @@
 
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraFix, CameraModelSpec, FixedParams, ProjectionKind, RunControl, SensorKind,
+    CameraFix, CameraModelSpec, FixedParams, ProjectionKind, RunControl, SensorKind, TargetCover,
 };
+use vision_calibration_dataset::TargetCoverSpec;
 use vision_calibration_linear::handeye::HandeyeMethod;
 use vision_calibration_linear::prelude::{
     DistortionFitOptions, EquidistantInitOptions, IterativeIntrinsicsOptions,
@@ -834,6 +835,78 @@ impl Default for RigConfig {
 /// Serde default of a flag that is on unless the config says otherwise.
 pub(crate) fn default_true() -> bool {
     true
+}
+
+/// The calibration target beyond its nominal points: what the cameras see
+/// of it. Default: the pattern seen directly.
+///
+/// The `target` group of the configs of the workflows that support it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+#[serde(deny_unknown_fields)]
+pub struct TargetConfig {
+    /// A transparent plane-parallel layer over the pattern, such as the
+    /// front glass of a display the pattern is shown on. Every camera then
+    /// sees each feature displaced by refraction toward its own foot point
+    /// on the target. Default: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<TargetCoverSpec>,
+}
+
+impl TargetConfig {
+    /// A target seen through `cover`.
+    pub fn with_cover(cover: TargetCoverSpec) -> Self {
+        Self { cover: Some(cover) }
+    }
+
+    /// Whether this is the default: the pattern seen directly.
+    pub fn is_default(&self) -> bool {
+        self.cover.is_none()
+    }
+
+    /// Validate the cover, if any.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::InvalidInput`] naming the invalid field.
+    pub fn validate(&self) -> Result<(), crate::Error> {
+        match &self.cover {
+            Some(cover) => cover
+                .check()
+                .map_err(|reason| crate::Error::invalid_input(format!("target.cover.{reason}"))),
+            None => Ok(()),
+        }
+    }
+
+    /// The cover the solves start from: the given thickness, or the initial
+    /// value of an estimated one.
+    pub(crate) fn initial_cover(&self) -> Option<TargetCover> {
+        self.cover.as_ref().map(|c| {
+            TargetCover::new(c.initial_thickness_m(), c.refractive_index)
+                .expect("a validated cover spec is a valid cover")
+        })
+    }
+
+    /// Whether the cover's thickness is estimated.
+    pub(crate) fn estimates_cover_thickness(&self) -> bool {
+        self.cover
+            .as_ref()
+            .is_some_and(TargetCoverSpec::is_estimated)
+    }
+
+    /// `Err` when the thickness is to be estimated: a workflow whose views
+    /// each come from one camera cannot observe it (each view's pose takes
+    /// up almost all of the refraction).
+    pub(crate) fn require_given_thickness(&self, workflow: &str) -> Result<(), crate::Error> {
+        if self.estimates_cover_thickness() {
+            return Err(crate::Error::invalid_input(format!(
+                "target.cover.thickness: {workflow} cannot estimate a cover's thickness (one \
+                 camera's views do not determine it); give it (`kind: given`)"
+            )));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

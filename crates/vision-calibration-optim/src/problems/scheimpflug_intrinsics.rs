@@ -224,6 +224,7 @@ fn with_tilt(initial: &PlanarIntrinsicsParams, tilt: ScheimpflugParams) -> Plana
             .clone()
             .with_sensor(SensorParams::Scheimpflug { params: tilt }),
         cam_se3_target: initial.cam_se3_target.clone(),
+        target_cover: initial.target_cover,
     }
 }
 

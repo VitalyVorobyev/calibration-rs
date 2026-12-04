@@ -121,6 +121,51 @@
         }
       ]
     },
+    "CoverThickness": {
+      "description": "How a cover's thickness enters the calibration:\n`{\"kind\": \"given\", \"thickness_m\": …}` or\n`{\"kind\": \"estimate\", \"initial_m\": …}`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A known thickness in metres (≥ 0), held fixed.",
+          "properties": {
+            "kind": {
+              "const": "given",
+              "type": "string"
+            },
+            "thickness_m": {
+              "description": "The thickness in metres.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "thickness_m"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Estimated, starting from `initial_m` metres; 0 is a fine start.\nThe result carries the estimate and its standard deviation.",
+          "properties": {
+            "initial_m": {
+              "description": "The value the solve starts from, in metres.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "estimate",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "initial_m"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "DatasetManifest": {
       "anyOf": [
         {
@@ -237,6 +282,17 @@
         "target": {
           "$ref": "#/$defs/TargetSpec",
           "description": "Calibration-target specification. Tagged enum on `kind`."
+        },
+        "target_cover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TargetCoverSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A transparent plane-parallel cover over the target's pattern (the\nfront glass of a display showing it, a protective plate), which\nrefracts every camera's view of the pattern. Accepted by the\n`rig_extrinsics` and `rig_handeye` topologies, and by\n`planar_intrinsics` with a given thickness; rejected elsewhere."
         },
         "topology": {
           "$ref": "#/$defs/ProblemKind",
@@ -1016,6 +1072,26 @@
           "type": "object"
         }
       ]
+    },
+    "TargetCoverSpec": {
+      "additionalProperties": false,
+      "description": "A transparent plane-parallel cover over a planar target: its thickness,\ngiven or estimated, and its refractive index.\n\nA camera sees each feature through the cover, displaced by refraction\ntoward its own foot point on the target. Only the part of the\ndisplacement that changes with the viewing angle is observable: its\nconstant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is\nthe same as moving the target along its normal, which the target pose\ntakes up. So the thickness is estimable only where one target pose is\nseen from several directions (two or more cameras in one view), and the\nindex is given, not estimated.",
+      "properties": {
+        "refractive_index": {
+          "default": 1.5,
+          "description": "Refractive index of the cover (≥ 1). Default 1.5, a typical glass or\nacrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ\nby under 0.001 px, so a datasheet value serves; a wrong index changes\nthe fitted thickness (by up to about 16 % over that range), not the\ncalibration.",
+          "format": "double",
+          "type": "number"
+        },
+        "thickness": {
+          "$ref": "#/$defs/CoverThickness",
+          "description": "The cover's thickness: given (held fixed) or estimated from an\ninitial value."
+        }
+      },
+      "required": [
+        "thickness"
+      ],
+      "type": "object"
     },
     "TargetSpec": {
       "description": "Calibration-target metadata: the board's geometry, tagged on `kind`.\nHow its features are detected is [`DetectorSpec`].\n\nAn unknown key is an error; a detection setting written here\n(`center_method`, `min_confidence`, `measure_blur`) is one, with a\nmessage naming its place under `detector`.",

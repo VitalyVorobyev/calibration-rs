@@ -13,8 +13,10 @@
 //! - [`distortion::pack_distortion_params`] / [`distortion::unpack_distortion_params`] - distortion of any kind
 //! - [`pose_se3::iso3_to_se3_dvec`] / [`pose_se3::se3_dvec_to_iso3`] - SE(3) pose conversions
 //! - Laser plane (normal + distance) (currently internal)
+//! - [`cover`] - a target cover's thickness (internal)
 
 pub mod camera;
+pub(crate) mod cover;
 pub mod distortion;
 pub mod intrinsics;
 pub mod laser_plane;

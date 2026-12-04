@@ -192,7 +192,8 @@ fn optimize_scheimpflug_intrinsics_auto_multistart(
                 })
                 .with_intrinsics(init.camera.k),
             init.poses,
-        )?;
+        )?
+        .with_target_cover(initial.target_cover);
         if !seeds.iter().any(|(s, _)| {
             (rig_tilt(&s.camera).tilt_x - rig_tilt(&params.camera).tilt_x).abs() < 1e-4
                 && (rig_tilt(&s.camera).tilt_y - rig_tilt(&params.camera).tilt_y).abs() < 1e-4
@@ -586,7 +587,7 @@ fn score_bad_scheimpflug_seed_against_good_rig(
                 cam_from_rig * context.rig_se3_target[global_idx],
             )
         });
-    mean_finite_reproj_error(&camera, views)
+    mean_finite_reproj_error(&camera, views, None)
 }
 
 fn optimize_bad_scheimpflug_camera_against_good_rig(
@@ -628,6 +629,8 @@ fn optimize_bad_scheimpflug_camera_against_good_rig(
         fix,
         fix_extrinsics,
         fix_rig_poses: (0..num_views).collect(),
+        // A basin search: the rig bundle adjustment after it models a cover.
+        estimate_cover_thickness: false,
     };
     let Ok(result) = optimize_rig_extrinsics_warm_start(
         dataset,
@@ -873,7 +876,7 @@ fn mean_scheimpflug_reproj(dataset: &PlanarDataset, params: &PlanarIntrinsicsPar
         .iter()
         .zip(params.cam_se3_target.iter())
         .map(|(view, pose)| (&view.obs, *pose));
-    mean_finite_reproj_error(&camera, views).unwrap_or(f64::INFINITY)
+    mean_finite_reproj_error(&camera, views, None).unwrap_or(f64::INFINITY)
 }
 
 fn recover_scheimpflug_poses_for_seed(

@@ -122,6 +122,34 @@ impl CalibrationConfig {
         })
     }
 
+    /// This configuration with the manifest's target cover: the config's
+    /// own cover when it has one, else the manifest's. A config and a
+    /// manifest that declare different covers are an error, not a guess.
+    /// A topology whose config has no cover leaves the manifest's to the
+    /// manifest validation, which rejects it.
+    fn with_manifest_cover(mut self, spec: &DatasetSpec) -> Result<Self, Error> {
+        let Some(manifest) = spec.target_cover else {
+            return Ok(self);
+        };
+        let target = match &mut self {
+            Self::PlanarIntrinsics(c) => &mut c.target,
+            Self::RigExtrinsics(c) => &mut c.target,
+            Self::RigHandeye(c) => &mut c.target,
+            _ => return Ok(self),
+        };
+        match target.cover {
+            None => target.cover = Some(manifest),
+            Some(own) if own != manifest => {
+                return Err(Error::invalid_input(format!(
+                    "target.cover: the config's cover ({own:?}) differs from the manifest's \
+                     target_cover ({manifest:?}); declare it in one place"
+                )));
+            }
+            Some(_) => {}
+        }
+        Ok(self)
+    }
+
     /// The manifest topology this configuration applies to.
     pub fn topology(&self) -> ProblemKind {
         match self {
@@ -668,6 +696,7 @@ pub(crate) fn calibrate_dataset_with(
             config: config.topology(),
         });
     }
+    let config = config.with_manifest_cover(spec)?;
     // An invalid config fails here, before any image is read.
     config.validate()?;
     let laser =
@@ -954,6 +983,72 @@ mod tests {
             let back: CalibrationConfig = serde_json::from_value(json).unwrap();
             assert_eq!(back.topology(), topology);
         }
+    }
+
+    fn rig_manifest(topology: &str, cover: serde_json::Value) -> DatasetSpec {
+        serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "topology": topology,
+            "cameras": [
+                { "id": "cam0", "images": { "kind": "glob", "pattern": "missing/a*.png" } },
+                { "id": "cam1", "images": { "kind": "glob", "pattern": "missing/b*.png" } },
+            ],
+            "target": { "kind": "chessboard", "rows": 6, "cols": 8, "square_size_m": 0.02 },
+            "target_cover": cover,
+            "pose_pairing": { "kind": "by_index" },
+        }))
+        .unwrap()
+    }
+
+    /// A manifest's target cover reaches a config without one; a config
+    /// that declares another cover is refused, before any image is read.
+    #[test]
+    fn the_manifest_cover_reaches_the_config_and_a_conflict_is_refused() {
+        use vision_calibration_dataset::TargetCoverSpec;
+        let cover = serde_json::json!({ "thickness": { "kind": "estimate", "initial_m": 0.0 } });
+        let spec = rig_manifest("rig_extrinsics", cover);
+        assert_eq!(spec.target_cover, Some(TargetCoverSpec::estimated(0.0)));
+        let config = CalibrationConfig::default_for(ProblemKind::RigExtrinsics)
+            .with_manifest_cover(&spec)
+            .unwrap();
+        let CalibrationConfig::RigExtrinsics(c) = &config else {
+            unreachable!()
+        };
+        assert_eq!(c.target.cover, Some(TargetCoverSpec::estimated(0.0)));
+
+        let mut own = crate::rig_extrinsics::RigExtrinsicsConfig::default();
+        own.target.cover = Some(TargetCoverSpec::given(0.0015));
+        let err = DatasetRun::new(spec, ".")
+            .config(CalibrationConfig::RigExtrinsics(own))
+            .calibrate()
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("differs from the manifest"),
+            "{err}"
+        );
+    }
+
+    /// A cover on a topology that does not model one, or an estimated
+    /// thickness on a single camera, is refused before any image is read.
+    #[test]
+    fn a_cover_where_it_is_not_modelled_is_refused() {
+        let cover = serde_json::json!({ "thickness": { "kind": "given", "thickness_m": 0.001 } });
+        let mut spec = rig_manifest("rig_laserline_device", cover);
+        spec.upstream_calibration = Some("missing.json".into());
+        let err = vision_calibration_dataset::validate(&spec).unwrap_err();
+        assert!(err.to_string().contains("target_cover"), "{err}");
+
+        let estimate = serde_json::json!({ "thickness": { "kind": "estimate", "initial_m": 0.0 } });
+        let planar: DatasetSpec = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "topology": "planar_intrinsics",
+            "cameras": [{ "id": "cam0", "images": { "kind": "glob", "pattern": "missing/*.png" } }],
+            "target": { "kind": "chessboard", "rows": 6, "cols": 8, "square_size_m": 0.02 },
+            "target_cover": estimate,
+        }))
+        .unwrap();
+        let err = DatasetRun::new(planar, ".").calibrate().unwrap_err();
+        assert!(err.to_string().contains("cannot estimate"), "{err}");
     }
 
     #[test]

@@ -540,6 +540,19 @@ impl ReprojSqrtInfo {
     }
 }
 
+/// A target point seen through a transparent cover over the pattern: the
+/// reprojection projects the point where the refracted ray leaves the
+/// cover ([`vision_calibration_core::TargetCover`]), not the pattern point.
+///
+/// The cover's thickness (metres) is the factor's last parameter block, a
+/// 1-D Euclidean block shared by every covered point of the problem; its
+/// refractive index is data.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CoverRefraction {
+    /// Refractive index of the cover, finite and at least 1.
+    pub refractive_index: f64,
+}
+
 /// One expected parameter slot of a factor: dimension, manifold, and a
 /// diagnostic role name used in validation error messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -563,6 +576,9 @@ pub(crate) enum FactorKind {
     /// then distortion / sensor blocks if their dimensions are non-zero),
     /// followed by the chain blocks implied by `chain`.
     ///
+    /// With a [`cover`](CoverRefraction), the point is seen through it and
+    /// the cover's thickness is a last parameter block.
+    ///
     /// Residual: `L (u_obs − u_proj)`, the 2D pixel error weighed by
     /// `sqrt_info`.
     ReprojPoint {
@@ -578,6 +594,8 @@ pub(crate) enum FactorKind {
         uv: [f64; 2],
         /// Square-root information of the pixel error.
         sqrt_info: ReprojSqrtInfo,
+        /// The transparent cover the point is seen through, if any.
+        cover: Option<CoverRefraction>,
     },
     /// Reprojection of a point that is estimated: as
     /// [`ReprojPoint`](Self::ReprojPoint), with the target-frame point the
@@ -685,9 +703,21 @@ impl FactorKind {
     /// then chain blocks.
     pub fn param_layout(&self) -> Vec<ParamSlotSpec> {
         match self {
-            FactorKind::ReprojPoint { model, chain, .. } => {
+            FactorKind::ReprojPoint {
+                model,
+                chain,
+                cover,
+                ..
+            } => {
                 let mut slots = model.param_slots();
                 slots.extend(chain.param_slots());
+                if cover.is_some() {
+                    slots.push(ParamSlotSpec {
+                        dim: 1,
+                        manifold: ManifoldKind::Euclidean,
+                        role: "cover_thickness",
+                    });
+                }
                 slots
             }
             FactorKind::ReprojFreePoint { model, chain, .. } => {
@@ -940,6 +970,17 @@ impl ProblemIR {
                     ReprojSqrtInfo::Stated { .. } => {}
                 }
             }
+            if let FactorKind::ReprojPoint {
+                cover: Some(cover), ..
+            } = &residual.factor
+                && !(cover.refractive_index.is_finite() && cover.refractive_index >= 1.0)
+            {
+                return Err(Error::invalid_input(format!(
+                    "residual {r_idx}: a cover's refractive index must be finite and at least \
+                     1, got {}",
+                    cover.refractive_index
+                )));
+            }
             if residual.residual_dim != residual.factor.residual_dim() {
                 return Err(Error::invalid_input(format!(
                     "residual {} dim {} does not match factor expectation {}",
@@ -1185,6 +1226,7 @@ mod tests {
                     pw: [0.0; 3],
                     uv: [0.0; 2],
                     sqrt_info: ReprojSqrtInfo::IDENTITY,
+                    cover: None,
                 };
                 let layout = factor.param_layout();
                 let chain_blocks = match chain {
@@ -1240,6 +1282,7 @@ mod tests {
                     pw: [0.1, 0.2, 0.0],
                     uv: [320.0, 240.0],
                     sqrt_info: ReprojSqrtInfo::IDENTITY,
+                    cover: None,
                 };
                 let mut ir = ProblemIR::new();
                 let params = add_blocks_for_layout(&mut ir, &factor.param_layout());
@@ -1293,6 +1336,7 @@ mod tests {
                     pw: [0.0; 3],
                     uv: [0.0; 2],
                     sqrt_info,
+                    cover: None,
                 };
                 let params = add_blocks_for_layout(&mut ir, &factor.param_layout());
                 ir.add_residual_block(ResidualBlock {
@@ -1336,6 +1380,7 @@ mod tests {
             pw: [0.0; 3],
             uv: [0.0; 2],
             sqrt_info: ReprojSqrtInfo::IDENTITY,
+            cover: None,
         };
         let mut ir = ProblemIR::new();
         let mut params = add_blocks_for_layout(&mut ir, &factor.param_layout());
@@ -1363,6 +1408,7 @@ mod tests {
             pw: [0.0; 3],
             uv: [0.0; 2],
             sqrt_info: ReprojSqrtInfo::IDENTITY,
+            cover: None,
         };
         let mut ir = ProblemIR::new();
         let cam = ir.add_param_block("k", 4, ManifoldKind::Euclidean, FixedMask::all_free(), None);

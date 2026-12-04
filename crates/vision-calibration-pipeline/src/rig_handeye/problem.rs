@@ -5,7 +5,7 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::{CameraParams, Iso3, RigDataset, Uncertainty};
+use vision_calibration_core::{CameraParams, Iso3, RigDataset, TargetCover, Uncertainty};
 use vision_calibration_optim::{
     HandeyeDataset, HandeyeEstimate, HandeyeMode, HandeyeSolveOptions, RobotPoseMeta,
     RobotRefinement, RobustLoss, handeye_observer_se3_target,
@@ -15,8 +15,8 @@ use vision_calibration_optim::{HandeyeParams, SolveReport};
 
 use crate::common::config::{
     CameraConfig, CameraOverride, HandeyeInitConfig, IntrinsicsInitConfig,
-    IntrinsicsOptimizeConfig, RigConfig, RobotPoseConfig, SolverConfig, rig_camera_for,
-    validate_rig_cameras,
+    IntrinsicsOptimizeConfig, RigConfig, RobotPoseConfig, SolverConfig, TargetConfig,
+    rig_camera_for, validate_rig_cameras,
 };
 use crate::common::{
     ExportDiagnostics, HandeyeSolution, ProblemKind, VersionedExport, read_schema_version,
@@ -24,7 +24,7 @@ use crate::common::{
 use crate::rig_family::{
     HandeyePoses, HandeyeStages, RigStages, RigStagesState, check_camera_models,
     handeye_solve_opts, rig_ba_fix, rig_target_residuals, validate_rig_input,
-    validate_rig_input_config,
+    validate_rig_input_config, validate_target_input,
 };
 use crate::session::{ProblemState, ProblemType};
 
@@ -73,6 +73,13 @@ pub struct RigHandeyeConfig {
     /// camera index.
     #[serde(default)]
     pub camera_overrides: Vec<CameraOverride>,
+    /// The target beyond its points: a transparent cover over the pattern,
+    /// its thickness given or estimated. The per-camera stages hold the
+    /// thickness at its given or initial value; the rig bundle adjustment
+    /// estimates it when asked, and the hand-eye bundle adjustment refines
+    /// the rig stage's estimate. Default: none.
+    #[serde(default, skip_serializing_if = "TargetConfig::is_default")]
+    pub target: TargetConfig,
     /// Per-camera linear-initialization stage settings
     /// (`step_intrinsics_init_all`). The linear stage fits only the
     /// distortion terms each camera's solves estimate.
@@ -201,6 +208,13 @@ pub struct RigHandeyeExport {
     #[serde(default)]
     pub robot_refinement: Option<RobotRefinement>,
 
+    /// The transparent cover over the target the calibration modelled, its
+    /// thickness given or estimated (the standard deviation of an estimated
+    /// thickness is `target.cover_thickness` in `uncertainty`); absent
+    /// without a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
+
     /// Mean reprojection error (pixels).
     pub mean_reproj_error: f64,
 
@@ -322,6 +336,9 @@ impl RigStages for RigHandeyeProblem {
     fn solver_config(config: &RigHandeyeConfig) -> &SolverConfig {
         &config.solver
     }
+    fn target_config(config: &RigHandeyeConfig) -> &TargetConfig {
+        &config.target
+    }
     fn stages(state: &RigHandeyeState) -> &RigStagesState {
         &state.rig
     }
@@ -399,6 +416,22 @@ impl HandeyeStages for RigHandeyeProblem {
             .clone()
             .ok_or_else(|| Error::not_available("cam_se3_rig from rig BA"))
     }
+    /// The configured cover: a given one as given, an estimated one from
+    /// the rig stage's estimate (its initial value when the rig stage ran
+    /// without it). The config decides, so a cover added, removed or
+    /// changed after the rig stage is not replaced by the stage's.
+    fn target_cover(config: &RigHandeyeConfig, state: &RigHandeyeState) -> Option<TargetCover> {
+        let initial = config.target.initial_cover()?;
+        if config.target.estimates_cover_thickness() {
+            let from_rig = state
+                .rig
+                .rig_ba_target_cover
+                .filter(|c| c.refractive_index() == initial.refractive_index());
+            Some(from_rig.unwrap_or(initial))
+        } else {
+            Some(initial)
+        }
+    }
     fn handeye_dataset(
         input: &RigHandeyeInput,
         mode: HandeyeMode,
@@ -429,12 +462,14 @@ impl HandeyeStages for RigHandeyeProblem {
         } else {
             vec![true; num_cameras]
         };
-        handeye_solve_opts(
+        let mut opts = handeye_solve_opts(
             refine.reprojection_loss,
             fix,
             fix_extrinsics,
             &refine.robot_poses,
-        )
+        );
+        opts.estimate_cover_thickness = config.target.estimates_cover_thickness();
+        opts
     }
     fn record_handeye_optimize(
         state: &mut RigHandeyeState,
@@ -483,11 +518,13 @@ impl ProblemType for RigHandeyeProblem {
             config.handeye_optimize.reprojection_loss,
             "handeye_optimize.reprojection_loss",
         )?;
+        config.target.validate()?;
         validate_rig_cameras(&config.camera, &config.camera_overrides)
     }
 
     fn validate_input_config(input: &Self::Input, config: &Self::Config) -> Result<(), Error> {
-        validate_rig_input_config(&config.rig, &config.camera_overrides, input.num_cameras)
+        validate_rig_input_config(&config.rig, &config.camera_overrides, input.num_cameras)?;
+        validate_target_input(&config.target, input)
     }
 
     fn export(
@@ -516,8 +553,13 @@ impl ProblemType for RigHandeyeProblem {
                 .as_ref()
                 .map(|r| r.deltas.as_slice()),
         );
-        let per_feature_residuals =
-            rig_target_residuals(&params.cameras, input, &cam_se3_rig, &rig_se3_target)?;
+        let per_feature_residuals = rig_target_residuals(
+            &params.cameras,
+            input,
+            &cam_se3_rig,
+            &rig_se3_target,
+            params.target_cover.as_ref(),
+        )?;
         Ok(RigHandeyeExport {
             kind: ProblemKind::RigHandeye,
             schema_version: RigHandeyeExport::SCHEMA_VERSION,
@@ -526,6 +568,7 @@ impl ProblemType for RigHandeyeProblem {
             rig_se3_target: rig_se3_target.clone(),
             handeye: solution,
             robot_refinement: output.robot_refinement.clone(),
+            target_cover: params.target_cover,
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),
             // Callers that have the images fill `image_manifest`; the

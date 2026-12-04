@@ -106,6 +106,7 @@ fn intrinsic_floor_uses_scheimpflug_sensor_when_present() {
         &observed,
         0,
         0,
+        None,
     );
     let mut scheimpflug_floor = Vec::new();
     push_view_residuals(
@@ -116,6 +117,7 @@ fn intrinsic_floor_uses_scheimpflug_sensor_when_present() {
         &observed,
         0,
         0,
+        None,
     );
 
     let pinhole_stats = LevelStats::from_residuals(&pinhole_floor);
@@ -166,7 +168,7 @@ fn intrinsic_floor_recovers_noise_level() {
         let pose_hat =
             intrinsic_floor_view(&camera, &camera.k, &pts3, &noisy).expect("floor pose solves");
         let mut recs = Vec::new();
-        push_view_residuals(&mut recs, &camera, &pose_hat, &pts3, &noisy, v, 0);
+        push_view_residuals(&mut recs, &camera, &pose_hat, &pts3, &noisy, v, 0, None);
         errs.extend(recs.iter().filter_map(|r| r.error_px));
     }
 
@@ -201,7 +203,7 @@ fn constraint_adds_known_error() {
     let pose_hat =
         intrinsic_floor_view(&camera, &camera.k, &pts3, &clean).expect("floor pose solves");
     let mut floor = Vec::new();
-    push_view_residuals(&mut floor, &camera, &pose_hat, &pts3, &clean, 0, 0);
+    push_view_residuals(&mut floor, &camera, &pose_hat, &pts3, &clean, 0, 0, None);
     let floor_stats = LevelStats::from_residuals(&floor);
     assert!(
         floor_stats.mean < 1e-3,
@@ -215,7 +217,16 @@ fn constraint_adds_known_error() {
         &SVector::<f64, 6>::from_column_slice(&[0.010, 0.0, 0.0, 0.0, 0.0, 0.0]),
     );
     let mut constrained = Vec::new();
-    push_view_residuals(&mut constrained, &camera, &perturbed, &pts3, &clean, 0, 0);
+    push_view_residuals(
+        &mut constrained,
+        &camera,
+        &perturbed,
+        &pts3,
+        &clean,
+        0,
+        0,
+        None,
+    );
     let report = LevelReport::from_residuals(ReprojLevel::Handeye, constrained, 1, 1);
     assert!(
         report.overall.mean > floor_stats.mean + 0.5,
@@ -274,8 +285,9 @@ fn rig_handeye_report_with_rig_stage_has_three_levels() {
     )
     .unwrap();
     let cameras = vec![camera.clone(), camera.clone()];
-    let target = compute_rig_target_residuals(&cameras, &dataset, &cam_se3_rig, &rig_se3_target)
-        .expect("residuals");
+    let target =
+        compute_rig_target_residuals(&cameras, &dataset, &cam_se3_rig, &rig_se3_target, None)
+            .expect("residuals");
     let mut per_feature_residuals = PerFeatureResiduals::default();
     per_feature_residuals.target = target;
     let export = RigHandeyeExport {
@@ -291,6 +303,7 @@ fn rig_handeye_report_with_rig_stage_has_three_levels() {
         robot_refinement: None,
         mean_reproj_error: 0.0,
         per_cam_reproj_errors: vec![0.0, 0.0],
+        target_cover: None,
         diagnostics: crate::common::ExportDiagnostics::new(per_feature_residuals),
         uncertainty: Default::default(),
     };
@@ -417,6 +430,7 @@ fn rig_extrinsic_level_reads_the_rig_stage_cameras() {
         &dataset,
         &stage_cam_se3_rig,
         &stage_rig_se3_target,
+        None,
     )
     .unwrap();
     let stage_mean = LevelStats::from_residuals(&stage_residuals).mean;

@@ -140,6 +140,7 @@ fn all_factors() -> Vec<FactorKind> {
                     pw: [0.113, -0.072, 0.004],
                     uv: [684.2, 341.7],
                     sqrt_info,
+                    cover: None,
                 });
             }
         }
