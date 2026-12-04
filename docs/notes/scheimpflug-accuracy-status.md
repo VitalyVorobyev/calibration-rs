@@ -51,8 +51,9 @@ observations, and neither run shows a scale bias.
 - **A displayed target adds a fixed offset per feature** from its pixel
   grid: 34 µm RMS on the PuzzleBoard capture, shared by the cameras in the
   board frame, worth 0.315 → 0.269 px held-out
-  ([display-target-residual](display-target-residual.md)). Board flatness and
-  a cover layer on the display are not detectable.
+  ([display-target-residual](display-target-residual.md)). Board flatness is
+  not detectable. A cover layer is not detectable with per-camera poses, and
+  is with shared rig poses (below, and [target-cover](target-cover.md)).
 - **A tilted camera without distortion is a rotated plain pinhole**, also in
   a rig and in hand-eye; the tilt is observable only through distortion or a
   prior. No reparameterisation changes its uncertainty
@@ -154,6 +155,54 @@ distortion (`k1 k2 p1 p2`), photometric ring centres:
 For the tilted rigs above this narrows the cause: the same detector and
 pipeline reach the floor on untilted optics, so what remains there belongs
 to the tilted optics and their focus gradient.
+
+## Tilted captures with pixel-aligned targets
+
+Two captures of the same six tilted cameras at identical robot poses, one
+with a coded hex ring grid (`tilted_coded_*`) and one with a plain rect ring
+grid (`tilted_plain_*`), both drawn on whole display pixels. Held-out RMS in
+px, 5 folds by view; *sharp* is blur σ < 1.5 px. All rows were measured by
+two separately written implementations (a study harness and the library).
+
+| stage | capture | no term | cover 1.5 mm | blur shift | both | both, sharp |
+|---|---|---|---|---|---|---|
+| per camera | coded | 0.165 | – | 0.143 | – | 0.113 |
+| per camera | plain | 0.143 | – | 0.108 | – | 0.083 |
+| rig | coded | 0.249 | 0.186 | 0.242 | 0.174 | 0.134 |
+| rig | plain | 0.198 | 0.154 | 0.176 | 0.123 | 0.096 |
+
+- **The display has a transparent front layer of about 1.5 mm**
+  (1.51 ± 0.03 and 1.60 ± 0.04 mm estimated on the two captures). One
+  camera's poses absorb its refraction; a rig's shared poses cannot, and
+  without the term the rig rotations are biased by 0.6–2.6 mrad
+  ([target-cover](target-cover.md)). On the uncovered machined plate a free
+  thickness is −0.035 mm at 11 σ, so an estimate also takes up another
+  angle-dependent error: declare a cover only where one exists.
+- **Feature centres shift in proportion to their blur**, along the image
+  axis of the tilt, by −0.08 to −0.34 px per px of blur σ; one camera unit
+  has no shift on either target. Left out, it biases tilt and principal
+  point by up to 4 σ ([blur-shift](blur-shift.md)). The coefficient differs
+  between the two targets on the same cameras (on three cameras like
+  1/ring radius, on two not at all), so it is a nuisance of camera and
+  target, not a camera property. It is not specific to tilted sensors: the
+  untilted plate gains 6–13 % too.
+- **The detector cannot remove the shift yet.** The marker images carry an
+  odd blur component that flips sign across the line of best focus; a skew
+  term in the edge model halves the calibration's blur slope but does not
+  cancel it and worsens coded centres. The illumination-ramp × blur
+  coupling is 4–18 % of the shift.
+- **The focus-derived tilt is a diagnostic, not a prior.** The plane of
+  sharp focus is determined on every camera (0.78–0.95 of blur variance),
+  but the pupil magnification that turns it into a tilt is 2.30–2.35 by
+  size and 1.7–1.9 by the aspect law, and holding the focus tilt gains at
+  most 1 % ([tilt-from-focus](tilt-from-focus.md)).
+- **Weighting by the centre covariance is not a default.** With cover and
+  blur shift on, it lowers the sharp-marker RMS by 5–23 % and raises the
+  all-point RMS by 8–16 %; the stated centre σ is short by ×1.4–3.0, most
+  on sharp markers.
+- **Open**: the cause of the shift. A capture with the target turned 180°
+  in its plane separates a target-side from a camera-side cause; a third
+  ring size or a point target measures the detector's share.
 
 ## What is designed and not built
 

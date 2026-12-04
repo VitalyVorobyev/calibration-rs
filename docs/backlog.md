@@ -122,8 +122,15 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   should be the default with photometric centres. On the tilted e-ink
   captures it lowers the held-out sharp-marker RMS on 12 of 12 coded
   cameras and 4 of 6 plain ones and the coded–plain intrinsics disagreement
-  by 23–52 %, with σ̂₀ 1.2–2.4 (`notes/ringgrid-bias.md`). Reopen the
-  default with a second tilted capture family (a printed target), which
+  by 23–52 %, with σ̂₀ 1.2–2.4 (`notes/ringgrid-bias.md`). Re-measured with
+  the target cover and the blur shift on (`notes/scheimpflug-accuracy-status.md`,
+  "Tilted captures with pixel-aligned targets"): sharp-marker held-out RMS
+  falls 5–23 % but the all-point RMS rises 8–16 %, the tilt moves by up to
+  5.6 σ, and the stated centre σ is short by ×1.4–3.0, most on sharp
+  markers, so the weights trust sharp centres about twice too much in
+  variance. Not a default on this evidence. Reopen with a centre covariance
+  that is honest per blur bin (a sharp-marker floor, or a model-error floor
+  added to it), or a second tilted capture family (a printed target), which
   also decides whether σ̂₀ > 1 is the display or the detector; a default
   change moves results, so it waits for a major release after 1.0.0.
 - [ ] DATA-SUITE-STEREO-DRIFT - Re-freezing the suite images with the
