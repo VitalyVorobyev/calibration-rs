@@ -10,7 +10,18 @@
 //! cargo run --release -p vision-calibration-bench --features tier-b \
 //!     --example blur_shift_study -- --registry R --root DIR planar ID...
 //! cargo run ... -- --registry R --root DIR rig ID...
+//! cargo run ... -- --registry R --root DIR planarw ID...   # weighting
+//! cargo run ... -- --registry R --root DIR planarw-noloss ID...
+//! cargo run ... -- --registry R --root DIR rigw ID...
 //! ```
+//!
+//! The `*w` commands compare an unweighted fit (the detected centre
+//! covariances dropped) with a fit weighted by them, both with the term
+//! (and the given cover at the rig stage), on one detection: the registry
+//! must ask the ring-grid detector for the covariance. Both are scored in
+//! plain pixels; each held-out residual is also whitened by its stated
+//! covariance (`χ²/2` per point, binned by blur σ). One JSON line per
+//! entry and arm, prefixed `JSON `.
 //!
 //! Held-out views are scored with everything calibrated held: each view's
 //! pose (a rig's pose) is solved alone, from the full fit's pose as its
@@ -29,8 +40,8 @@ use vision_calibration_bench::run::tier_b::{
 };
 use vision_calibration_core::{
     BlurShift, CameraFix, CameraModelSpec, CameraParams, CorrespondenceView, DistortionKind, Iso3,
-    NoMeta, PlanarDataset, RigDataset, RigView, RigViewObs, SensorKind, SensorParams, TargetCover,
-    Uncertainty,
+    NoMeta, PlanarDataset, PointCovariance, RigDataset, RigView, RigViewObs, SensorKind,
+    SensorParams, TargetCover, Uncertainty,
 };
 use vision_calibration_dataset::TargetCoverSpec;
 use vision_calibration_optim::{
@@ -90,6 +101,9 @@ fn main() -> Result<()> {
         let out = match cmd.as_str() {
             "planar" => planar(&entry),
             "rig" => rig(&entry),
+            "planarw" => planar_weight(&entry, None),
+            "planarw-noloss" => planar_weight(&entry, Some(RobustLoss::None)),
+            "rigw" => rig_weight(&entry),
             other => bail!("unknown command {other}"),
         };
         match out {
@@ -138,6 +152,47 @@ impl Acc {
     }
 }
 
+/// Blur-σ bin edges of the covariance-honesty table, px.
+const BLUR_BINS: [f64; 3] = [1.0, 1.5, 2.5];
+
+/// Held-out residuals against their stated covariance, per blur bin:
+/// `Σ rᵀΣ⁻¹r / 2`, `Σ |r|²/2`, `Σ tr Σ / 2`, count.
+#[derive(Default, Clone, Copy)]
+struct Chi {
+    chi: [f64; 4],
+    e2: [f64; 4],
+    var: [f64; 4],
+    n: [usize; 4],
+}
+
+impl Chi {
+    fn push(&mut self, e: [f64; 2], cov: &PointCovariance, sigma: f64) {
+        let b = BLUR_BINS.iter().filter(|&&x| sigma >= x).count();
+        let w = cov.whitened_norm(e);
+        self.chi[b] += w * w / 2.0;
+        self.e2[b] += (e[0] * e[0] + e[1] * e[1]) / 2.0;
+        self.var[b] += (cov.xx() + cov.yy()) / 2.0;
+        self.n[b] += 1;
+    }
+    fn add(&mut self, o: &Chi) {
+        for b in 0..4 {
+            self.chi[b] += o.chi[b];
+            self.e2[b] += o.e2[b];
+            self.var[b] += o.var[b];
+            self.n[b] += o.n[b];
+        }
+    }
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({"chi": self.chi, "e2": self.e2, "var": self.var, "n": self.n})
+    }
+}
+
+impl Acc {
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({"sum": self.sum, "n": self.n, "sharp_sum": self.sharp_sum, "sharp_n": self.sharp_n})
+    }
+}
+
 /// The errors of `obs` seen by `camera` at `pose` through `cover`, the
 /// prediction moved by `σ·shift`.
 fn score(
@@ -148,6 +203,19 @@ fn score(
     cover: Option<&TargetCover>,
     acc: &mut Acc,
 ) -> Result<()> {
+    score_chi(camera, pose, obs, shift, cover, acc, &mut Chi::default())
+}
+
+/// [`score`], and each residual against `obs`'s stated covariance, if any.
+fn score_chi(
+    camera: &CameraParams,
+    pose: &Iso3,
+    obs: &CorrespondenceView,
+    shift: Option<BlurShift>,
+    cover: Option<&TargetCover>,
+    acc: &mut Acc,
+    chi: &mut Chi,
+) -> Result<()> {
     let model = camera.build()?;
     for (i, (p3, p2)) in obs.points_3d.iter().zip(&obs.points_2d).enumerate() {
         let seen = cover.map_or(*p3, |c| c.exit_point_in_view(pose, p3));
@@ -156,9 +224,22 @@ fn score(
         };
         let s = blur(obs, i);
         let [du, dv] = shift.map_or([0.0, 0.0], |c| c.shift_px(s));
-        acc.push((uv.x + du - p2.x).hypot(uv.y + dv - p2.y), s);
+        let e = [p2.x - uv.x - du, p2.y - uv.y - dv];
+        acc.push(e[0].hypot(e[1]), s);
+        if let Some(cov) = obs.covariance(i) {
+            chi.push(e, &cov, s);
+        }
     }
     Ok(())
+}
+
+/// `obs` without its stated covariances (positions and blur kept).
+fn strip(obs: &CorrespondenceView) -> Result<CorrespondenceView> {
+    let v = CorrespondenceView::new(obs.points_3d.clone(), obs.points_2d.clone())?;
+    Ok(match obs.blurs() {
+        Some(b) => v.with_blur(b.to_vec())?,
+        None => v,
+    })
 }
 
 fn sd(u: &Uncertainty, label: &str) -> f64 {
@@ -424,6 +505,12 @@ fn without_meta(d: &RigDataset<RobotPoseMeta>) -> Result<RigDataset<NoMeta>> {
 }
 
 fn fit_rig(case: &RigCase, views: &[usize], variant: Variant) -> Result<RigFit> {
+    fit_rig_with(case, views, variant, true)
+}
+
+/// [`fit_rig`]; without `extras`, no covariance solve and no held-shift
+/// variant (the fold fits of the weighting study).
+fn fit_rig_with(case: &RigCase, views: &[usize], variant: Variant, extras: bool) -> Result<RigFit> {
     let mut config = case.config.clone();
     if variant.cover() {
         config.target.cover = Some(TargetCoverSpec::given(COVER_M));
@@ -484,8 +571,12 @@ fn fit_rig(case: &RigCase, views: &[usize], variant: Variant) -> Result<RigFit> 
             held: None,
         })
     };
-    let uncertainty = direct(true)?.uncertainty;
-    let held = if variant.term() {
+    let uncertainty = if extras {
+        direct(true)?.uncertainty
+    } else {
+        Uncertainty::default()
+    };
+    let held = if extras && variant.term() {
         Some(Box::new(direct(false)?))
     } else {
         None
@@ -510,7 +601,24 @@ fn rig_held_out(
     start: &[Iso3],
     acc: &mut [Acc],
 ) -> Result<()> {
+    let mut chi = vec![Chi::default(); acc.len()];
+    rig_held_out_chi(case, fit, views, start, &case.dataset, acc, &mut chi)
+}
+
+/// [`rig_held_out`], scoring the observations of `scored` (the same views
+/// and points, with their stated covariances) and each residual against
+/// its covariance.
+fn rig_held_out_chi(
+    case: &RigCase,
+    fit: &RigFit,
+    views: &[usize],
+    start: &[Iso3],
+    scored: &RigDataset<RobotPoseMeta>,
+    acc: &mut [Acc],
+    chi: &mut [Chi],
+) -> Result<()> {
     let data = without_meta(&subset(&case.dataset, views)?)?;
+    let scored = subset(scored, views)?;
     let n = data.num_cameras;
     let spec_fix = fit
         .cameras
@@ -535,18 +643,19 @@ fn rig_held_out(
         },
         backend(),
     )?;
-    for (view, rig_se3_target) in data.views.iter().zip(&solved.params.rig_se3_target) {
+    for (view, rig_se3_target) in scored.views.iter().zip(&solved.params.rig_se3_target) {
         for (cam, obs) in view.obs.cameras.iter().enumerate() {
             let Some(obs) = obs else { continue };
             let pose = fit.cam_se3_rig[cam] * rig_se3_target;
             let shift = fit.shifts.as_ref().map(|s| s[cam]);
-            score(
+            score_chi(
                 &fit.cameras[cam],
                 &pose,
                 obs,
                 shift,
                 fit.cover.as_ref(),
                 &mut acc[cam],
+                &mut chi[cam],
             )?;
         }
     }
@@ -643,6 +752,288 @@ fn rig(entry: &BenchEntry) -> Result<()> {
                     sd(&full.uncertainty, &format!("cam{cam}.blur_shift.v")),
                 );
             }
+        }
+    }
+    Ok(())
+}
+
+// ─── weighting by the stated centre covariance ─────────────────────────────
+
+fn has_covariances(obs: &CorrespondenceView) -> bool {
+    obs.covariances().is_some()
+}
+
+fn planar_subset(case: &PlanarCase, views: &[usize], weighted: bool) -> Result<PlanarDataset> {
+    let views = views
+        .iter()
+        .map(|&v| {
+            let mut view = case.dataset.views[v].clone();
+            if !weighted {
+                view.obs = strip(&view.obs)?;
+            }
+            Ok(view)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(PlanarDataset::new(views)?)
+}
+
+/// A planar fit with the term, weighted by the stated covariances or not;
+/// `loss` replaces the config's reprojection loss.
+fn fit_planar_w(
+    case: &PlanarCase,
+    views: &[usize],
+    weighted: bool,
+    loss: Option<RobustLoss>,
+) -> Result<PlanarIntrinsicsExport> {
+    let data = planar_subset(case, views, weighted)?;
+    let mut config = case.config.clone();
+    config.target.blur_shift = Some(BlurShiftConfig::new());
+    if let Some(loss) = loss {
+        config.optimize.reprojection_loss = loss;
+    }
+    let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
+    session.set_config(config)?;
+    session.set_input(data)?;
+    match &case.seed {
+        Some(seed) => step_init_with_seed(&mut session, seed.clone(), None)?,
+        None => step_init(&mut session, None)?,
+    };
+    step_optimize(&mut session, None)?;
+    Ok(session.export()?)
+}
+
+/// Held-out errors of `views` under `fit`: each pose solved (weighted as
+/// the fit was) with the camera and the shift held, scored in pixels and
+/// against the stated covariance.
+fn planar_held_out_w(
+    case: &PlanarCase,
+    fit: &PlanarIntrinsicsExport,
+    views: &[usize],
+    start: &[Iso3],
+    weighted: bool,
+    acc: &mut Acc,
+    chi: &mut Chi,
+) -> Result<()> {
+    let data = planar_subset(case, views, weighted)?;
+    let poses = views.iter().map(|&v| start[v]).collect();
+    let initial = PlanarIntrinsicsParams::new(fit.camera.clone(), poses)?
+        .with_target_cover(fit.target_cover)
+        .with_blur_shift(fit.blur_shift);
+    let spec = fit.camera.spec().context("camera spec")?;
+    let solved = optimize_planar_intrinsics(
+        &data,
+        &initial,
+        PlanarIntrinsicsSolveOptions {
+            robust_loss: RobustLoss::Huber { scale: 1.0 },
+            fix: CameraFix::all(spec),
+            ..Default::default()
+        },
+        backend(),
+    )?;
+    for (&v, pose) in views.iter().zip(&solved.params.cam_se3_target) {
+        score_chi(
+            &fit.camera,
+            pose,
+            &case.dataset.views[v].obs,
+            fit.blur_shift,
+            fit.target_cover.as_ref(),
+            acc,
+            chi,
+        )?;
+    }
+    Ok(())
+}
+
+fn camera_json(c: &CameraParams, u: &Uncertainty, prefix: &str) -> serde_json::Value {
+    let k = c.intrinsics;
+    let t = tilt(c);
+    let sd_of = |l: &str| sd(u, &format!("{prefix}{l}"));
+    serde_json::json!({
+        "fx": k.fx, "fy": k.fy, "cx": k.cx, "cy": k.cy, "tilt_x": t.0, "tilt_y": t.1,
+        "s_fx": sd_of("fx"), "s_cx": sd_of("cx"), "s_cy": sd_of("cy"),
+        "s_tilt_x": sd_of("tilt_x"), "s_tilt_y": sd_of("tilt_y"),
+    })
+}
+
+fn planar_weight(entry: &BenchEntry, loss: Option<RobustLoss>) -> Result<()> {
+    let case = planar_case(entry)?;
+    if !case.dataset.views.iter().all(|v| has_covariances(&v.obs)) {
+        bail!("{}: the detection states no centre covariance", entry.id);
+    }
+    let n = case.dataset.views.len();
+    let all: Vec<usize> = (0..n).collect();
+    let (mean, spread, sharp) = blur_stats(case.dataset.views.iter().map(|v| &v.obs));
+    let full_u = fit_planar_w(&case, &all, false, loss)?;
+    let start = full_u.cam_se3_target.clone();
+    let loss_name = if loss.is_some() { "none" } else { "config" };
+    for weighted in [false, true] {
+        let full = if weighted {
+            fit_planar_w(&case, &all, true, loss)?
+        } else {
+            full_u.clone()
+        };
+        let mut acc = Acc::default();
+        let mut chi = Chi::default();
+        let mut folds = Vec::new();
+        for k in 0..K_FOLDS {
+            let train: Vec<usize> = all.iter().copied().filter(|v| v % K_FOLDS != k).collect();
+            let test: Vec<usize> = all.iter().copied().filter(|v| v % K_FOLDS == k).collect();
+            let fit = fit_planar_w(&case, &train, weighted, loss)?;
+            planar_held_out_w(&case, &fit, &test, &start, weighted, &mut acc, &mut chi)?;
+            folds.push(fit.blur_shift.context("no fold shift")?);
+        }
+        let c = full.blur_shift.context("no shift")?;
+        let u = &full.uncertainty;
+        let ju = jackknife(&folds.iter().map(BlurShift::u).collect::<Vec<_>>());
+        let jv = jackknife(&folds.iter().map(BlurShift::v).collect::<Vec<_>>());
+        let arm = if weighted { "w" } else { "u" };
+        println!(
+            "{id} {arm} loss={loss_name}: views {n} blur {mean:.2} spread {spread:.3} sharp {sharp:.2} | \
+             held-out rms {a:.4} sharp {s:.4} | c = ({cu:+.4} ± {su:.4} jk {ju:.4}, {cv:+.4} ± {sv:.4} jk {jv:.4})",
+            id = entry.id,
+            a = acc.rms(),
+            s = acc.sharp_rms(),
+            cu = c.u(),
+            cv = c.v(),
+            su = sd(u, "blur_shift.u"),
+            sv = sd(u, "blur_shift.v"),
+        );
+        let line = serde_json::json!({
+            "stage": "planar", "id": entry.id, "arm": arm, "loss": loss_name, "cam": 0,
+            "views": n, "blur_mean": mean, "blur_spread": spread, "sharp_share": sharp,
+            "acc": acc.json(), "chi": chi.json(),
+            "c": [c.u(), c.v()], "sc": [sd(u, "blur_shift.u"), sd(u, "blur_shift.v")],
+            "jk": [ju, jv], "insample_mean_px": full.mean_reproj_error,
+            "camera": camera_json(&full.camera, u, ""),
+        });
+        println!("JSON {line}");
+    }
+    Ok(())
+}
+
+fn strip_rig(d: &RigDataset<RobotPoseMeta>) -> Result<RigDataset<RobotPoseMeta>> {
+    let views = d
+        .views
+        .iter()
+        .map(|v| {
+            let mut view = v.clone();
+            for obs in view.obs.cameras.iter_mut().flatten() {
+                *obs = strip(obs)?;
+            }
+            Ok(view)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(RigDataset::new(views, d.num_cameras)?)
+}
+
+fn rig_weight(entry: &BenchEntry) -> Result<()> {
+    let spec = dataset_spec(entry)?;
+    let detected = detect_rig_handeye(
+        &spec,
+        &entry.data_root,
+        entry.board.as_ref(),
+        &detection_cache(),
+    )?;
+    let weighted_case = RigCase {
+        dataset: detected.input,
+        config: rig_handeye_config(entry),
+        seed: rig_handeye_intrinsics_seed(entry, &spec)?,
+    };
+    if !weighted_case
+        .dataset
+        .views
+        .iter()
+        .flat_map(|v| v.obs.cameras.iter().flatten())
+        .all(has_covariances)
+    {
+        bail!("{}: the detection states no centre covariance", entry.id);
+    }
+    let plain_case = RigCase {
+        dataset: strip_rig(&weighted_case.dataset)?,
+        config: weighted_case.config.clone(),
+        seed: weighted_case.seed.clone(),
+    };
+    let n = weighted_case.dataset.views.len();
+    let ncam = weighted_case.dataset.num_cameras;
+    let all: Vec<usize> = (0..n).collect();
+    let full_u = fit_rig_with(&plain_case, &all, Variant::Both, true)?;
+    let start = full_u.rig_se3_target.clone();
+    for (arm, case) in [("u", &plain_case), ("w", &weighted_case)] {
+        let full = if arm == "w" {
+            fit_rig_with(case, &all, Variant::Both, true)?
+        } else {
+            RigFit {
+                cameras: full_u.cameras.clone(),
+                cam_se3_rig: full_u.cam_se3_rig.clone(),
+                rig_se3_target: full_u.rig_se3_target.clone(),
+                cover: full_u.cover,
+                shifts: full_u.shifts.clone(),
+                uncertainty: full_u.uncertainty.clone(),
+                held: None,
+            }
+        };
+        let mut acc = vec![Acc::default(); ncam];
+        let mut chi = vec![Chi::default(); ncam];
+        let mut folds: Vec<Vec<BlurShift>> = Vec::new();
+        for k in 0..K_FOLDS {
+            let train: Vec<usize> = all.iter().copied().filter(|v| v % K_FOLDS != k).collect();
+            let test: Vec<usize> = all.iter().copied().filter(|v| v % K_FOLDS == k).collect();
+            let fit = fit_rig_with(case, &train, Variant::Both, false)?;
+            rig_held_out_chi(
+                case,
+                &fit,
+                &test,
+                &start,
+                &weighted_case.dataset,
+                &mut acc,
+                &mut chi,
+            )?;
+            folds.push(fit.shifts.context("no fold shifts")?);
+        }
+        let mut pooled = Acc::default();
+        let mut pooled_chi = Chi::default();
+        for (a, c) in acc.iter().zip(&chi) {
+            pooled.add(a);
+            pooled_chi.add(c);
+        }
+        println!(
+            "{} {arm} both: held-out rms {:.4} sharp {:.4} | per cam (all/sharp) {}",
+            entry.id,
+            pooled.rms(),
+            pooled.sharp_rms(),
+            acc.iter()
+                .map(|a| format!("{:.4}/{:.4}", a.rms(), a.sharp_rms()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        let shifts = full.shifts.as_ref().context("no shifts")?;
+        for cam in 0..ncam {
+            let (mean, spread, sharp) = blur_stats(
+                weighted_case
+                    .dataset
+                    .views
+                    .iter()
+                    .filter_map(|v| v.obs.cameras[cam].as_ref()),
+            );
+            let c = shifts[cam];
+            let su = sd(&full.uncertainty, &format!("cam{cam}.blur_shift.u"));
+            let sv = sd(&full.uncertainty, &format!("cam{cam}.blur_shift.v"));
+            let ju = jackknife(&folds.iter().map(|f| f[cam].u()).collect::<Vec<_>>());
+            let jv = jackknife(&folds.iter().map(|f| f[cam].v()).collect::<Vec<_>>());
+            println!(
+                "{} {arm} both: cam{cam} c = ({:+.4} ± {su:.4} jk {ju:.4}, {:+.4} ± {sv:.4} jk {jv:.4})",
+                entry.id,
+                c.u(),
+                c.v()
+            );
+            let line = serde_json::json!({
+                "stage": "rig", "id": entry.id, "arm": arm, "loss": "config", "cam": cam,
+                "views": n, "blur_mean": mean, "blur_spread": spread, "sharp_share": sharp,
+                "acc": acc[cam].json(), "chi": chi[cam].json(),
+                "c": [c.u(), c.v()], "sc": [su, sv], "jk": [ju, jv],
+                "camera": camera_json(&full.cameras[cam], &full.uncertainty, &format!("cam{cam}.")),
+            });
+            println!("JSON {line}");
         }
     }
     Ok(())
