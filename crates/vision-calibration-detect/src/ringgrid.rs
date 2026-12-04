@@ -1066,9 +1066,8 @@ mod tests {
 
     /// The blur of the renders the photometric tests detect on, px: the fit
     /// declines markers much sharper than this (it models a blurred
-    /// marker), and the detector does not anchor the small plain boards on
-    /// their origin dots at 2 px.
-    const PHOTOMETRIC_BLUR_PX: f32 = 1.5;
+    /// marker).
+    const PHOTOMETRIC_BLUR_PX: f32 = 2.0;
 
     /// Detect on the standard render of `cfg` and check it against the board.
     fn detect_and_check(cfg: &RinggridConfig, min_features: usize) {
@@ -1193,9 +1192,7 @@ mod tests {
     fn plain_board_with_photometric_centres() {
         let mut cfg = config_with(RinggridLattice::Rect, DOTS, (PITCH_M, 6, 7), MARKER);
         // The photometric fit models a blurred marker; see
-        // `photometric_centres_match_or_beat_the_default`. At 2 px of blur
-        // the detector no longer anchors this small plain board on its
-        // origin dots, so the render is blurred by 1.5 px.
+        // `photometric_centres_match_or_beat_the_default`.
         let (img, px_per_m) = render(&cfg, DPI, PHOTOMETRIC_BLUR_PX);
         let base = detect(&cfg, &img).unwrap();
         cfg.center_method = RinggridCenterMethod::Photometric;

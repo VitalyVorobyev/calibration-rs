@@ -126,15 +126,6 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   by ±0.006 px. Done when the maintainer reviews the drift and the
   baselines are re-frozen (`accept --freeze-baselines`) or the bump's
   defocused markers are shown to be biased.
-- [ ] DETECT-RINGGRID-PLAIN-BLUR - On the detector crate's synthetic plain
-  boards (rect 6×7 and 10×12, hex 5×5 and 9×9, frontal, 250 dpi) ringgrid
-  0.19 anchors none at a uniform Gaussian blur of 2 or 2.5 px and all at
-  1.5 px, with ellipse centres; at 1.0 px the photometric fit refines 7 of
-  42 markers. ringgrid 0.16 anchored them at 2 px (the tests rendered
-  there), so this is a regression on synthetic boards, while the real
-  tilted plain captures gain views. The tests render at 1.5 px. Cross-repo (ringgrid): find
-  whether the origin dots or the plain-board labelling fails, and whether
-  the real tilted plain captures lose views to it.
 - [ ] UQ-RINGGRID-WEIGHT-DEFAULT - Whether `detector.ringgrid.covariance`
   should be the default with photometric centres. On the tilted e-ink
   captures it lowers the held-out sharp-marker RMS on 12 of 12 coded
