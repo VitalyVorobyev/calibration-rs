@@ -550,7 +550,8 @@ impl ProblemType for SingleCamHandeyeProblem {
                 .as_ref()
                 .map(|r| r.deltas.as_slice()),
         );
-        let target = compute_planar_target_residuals_views(&model, &input.views, &cam_se3_target)?;
+        let target =
+            compute_planar_target_residuals_views(&model, &input.views, &cam_se3_target, None)?;
         let per_feature_residuals = one_camera_target_residuals(target);
         Ok(SingleCamHandeyeExport {
             kind: ProblemKind::SingleCamHandeye,

@@ -687,7 +687,7 @@ fn mean_reproj_error(
         .iter()
         .zip(poses.iter())
         .map(|(view, pose)| (&view.obs, *pose));
-    mean_finite_reproj_error(&camera, views).unwrap_or(Real::INFINITY)
+    mean_finite_reproj_error(&camera, views, None).unwrap_or(Real::INFINITY)
 }
 
 fn is_better(candidate: &Candidate, current: Option<&Candidate>) -> bool {

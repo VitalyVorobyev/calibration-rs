@@ -27,6 +27,7 @@
 - [Hand-Eye with KUKA Robot](handeye_real_data.md)
 - [Multi-Camera Rig Extrinsics](rig_extrinsics.md)
 - [Multi-Camera Rig Hand-Eye](rig_handeye.md)
+- [A Target Behind Glass](target_cover.md)
 - [Laserline Device Calibration](laserline.md)
 - [Scheimpflug and Laser Rigs](scheimpflug_laser_rigs.md)
 - [Seeding with Prior Knowledge](manual_init.md)

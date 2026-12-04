@@ -40,4 +40,5 @@ schemars = { workspace = true, optional = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+num-dual = { workspace = true }
 serde_json = { workspace = true }

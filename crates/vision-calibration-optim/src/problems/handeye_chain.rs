@@ -10,8 +10,8 @@
 use crate::Error;
 use crate::backend::{self, BackendSolveOptions, SolveReport};
 use crate::ir::{
-    CameraModelSpec, FactorKind, FixedMask, HandeyeMode, ManifoldKind, ParamId, ProblemIR,
-    ReprojChain, ReprojSqrtInfo, ResidualBlock, RobustLoss,
+    CameraModelSpec, CoverRefraction, FactorKind, FixedMask, HandeyeMode, ManifoldKind, ParamId,
+    ProblemIR, ReprojChain, ReprojSqrtInfo, ResidualBlock, RobustLoss,
 };
 use crate::params::camera::{CameraBlockIds, CameraBlockInput, add_camera_blocks, unpack_camera};
 use crate::params::pose_se3::iso3_to_se3_dvec;
@@ -128,7 +128,10 @@ impl ViewChain {
     }
 
     /// Adds a reprojection residual for every target corner of every camera
-    /// that sees it, in camera then point order, each weighted by `weight`.
+    /// that sees it, in camera then point order, each weighted by `weight`
+    /// and seen through the target cover `cover` (its block and refraction)
+    /// when there is one.
+    #[allow(clippy::too_many_arguments)] // the chain, its data and the cover; no natural grouping
     pub(crate) fn add_reprojections(
         &self,
         ir: &mut ProblemIR,
@@ -137,6 +140,7 @@ impl ViewChain {
         specs: &[CameraModelSpec],
         loss: RobustLoss,
         weight: f64,
+        cover: Option<(ParamId, CoverRefraction)>,
     ) {
         let chain = match self.robot_delta {
             Some(_) => ReprojChain::HandeyeRobotDelta {
@@ -150,7 +154,8 @@ impl ViewChain {
         };
         for (cam_idx, cam_obs) in cameras.iter().enumerate() {
             let Some(obs) = cam_obs else { continue };
-            let params = self.params(blocks, cam_idx, &[]);
+            let mut params = self.params(blocks, cam_idx, &[]);
+            params.extend(cover.map(|(id, _)| id));
             for (pt_idx, (pw, uv)) in obs.points_3d.iter().zip(&obs.points_2d).enumerate() {
                 ir.add_residual_block(ResidualBlock {
                     params: params.clone(),
@@ -161,6 +166,7 @@ impl ViewChain {
                         pw: [pw.x, pw.y, pw.z],
                         uv: [uv.x, uv.y],
                         sqrt_info: ReprojSqrtInfo::for_point(obs, pt_idx).weighted(weight),
+                        cover: cover.map(|(_, refraction)| refraction),
                     },
                     residual_dim: 2,
                 });

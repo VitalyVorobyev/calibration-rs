@@ -184,6 +184,39 @@ class RigLaserlineDeviceConfigSchemaTest(unittest.TestCase):
             vc.PlaneOptimizeConfig.from_mapping({"bogus": 1})
 
 
+class TargetCoverSchemaTest(unittest.TestCase):
+    def test_cover_payload_matches_serde_and_roundtrips(self) -> None:
+        config = vc.RigExtrinsicsConfig()
+        self.assertNotIn("target", config.to_payload())
+        config.target.cover = vc.TargetCoverSpec.estimated(0.0)
+        payload = config.to_payload()
+        self.assertEqual(
+            payload["target"],
+            {
+                "cover": {
+                    "thickness": {"kind": "estimate", "initial_m": 0.0},
+                    "refractive_index": 1.5,
+                }
+            },
+        )
+        back = vc.RigExtrinsicsConfig.from_mapping(payload)
+        self.assertEqual(back.target.cover, config.target.cover)
+        given = vc.TargetCoverSpec.from_payload(
+            {"thickness": {"kind": "given", "thickness_m": 0.0011}}
+        )
+        self.assertEqual(given, vc.TargetCoverSpec.given(0.0011))
+        self.assertIsInstance(given.thickness, vc.GivenCoverThickness)
+        for cls in (vc.PlanarIntrinsicsConfig, vc.RigHandeyeConfig):
+            cfg = cls.from_mapping({"target": {"cover": given.to_payload()}})
+            self.assertEqual(cfg.to_payload()["target"]["cover"], given.to_payload())
+
+    def test_unknown_cover_fields_are_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            vc.TargetConfig.from_mapping({"covers": None})
+        with self.assertRaises(ValueError):
+            vc.TargetCoverSpec.from_payload({"thickness": {"kind": "guess"}})
+
+
 class SolverConfigSchemaTest(unittest.TestCase):
     def test_solver_has_no_robust_loss(self) -> None:
         with self.assertRaises(ValueError):

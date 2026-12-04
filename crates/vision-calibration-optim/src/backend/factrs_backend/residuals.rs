@@ -201,6 +201,44 @@ camera_residual! {
 }
 
 camera_residual! {
+    /// Reprojection through a target cover, `[camera, cam_se3_target,
+    /// cover_thickness]`.
+    ReprojSinglePoseCovered: Residual3 { residual3, residual3_values, residual3_jacobian },
+    out = 2,
+    chain = [V2 pose: SE3, V3 cover: VectorVar<1>]
+}
+
+camera_residual! {
+    /// Reprojection through a target cover, `[camera, extrinsics, pose,
+    /// cover_thickness]`.
+    ReprojTwoSe3Covered: Residual4 { residual4, residual4_values, residual4_jacobian },
+    out = 2,
+    chain = [V2 extrinsics: SE3, V3 pose: SE3, V4 cover: VectorVar<1>]
+}
+
+camera_residual! {
+    /// Reprojection through a target cover, `[camera, extrinsics, handeye,
+    /// target, cover_thickness]`.
+    ReprojHandeyeCovered: Residual5 { residual5, residual5_values, residual5_jacobian },
+    out = 2,
+    chain = [V2 extrinsics: SE3, V3 handeye: SE3, V4 target: SE3, V5 cover: VectorVar<1>]
+}
+
+camera_residual! {
+    /// Reprojection through a target cover, `[camera, extrinsics, handeye,
+    /// target, robot_delta, cover_thickness]`.
+    ReprojHandeyeRobotDeltaCovered: Residual6 { residual6, residual6_values, residual6_jacobian },
+    out = 2,
+    chain = [
+        V2 extrinsics: SE3,
+        V3 handeye: SE3,
+        V4 target: SE3,
+        V5 delta: VectorVar<6>,
+        V6 cover: VectorVar<1>
+    ]
+}
+
+camera_residual! {
     /// Laser, `[camera, cam_se3_target, plane]`.
     LaserSinglePose: Residual3 { residual3, residual3_values, residual3_jacobian },
     out = 1,
@@ -311,7 +349,53 @@ pub(super) fn build_factor(kernel: Kernel, keys: &[Key], loss: RobustLoss) -> Fa
         ($n:literal) => {{
             const N: usize = $n;
             match kernel.factor() {
-                FactorKind::ReprojPoint { chain, .. } => match chain {
+                FactorKind::ReprojPoint {
+                    chain,
+                    cover: Some(_),
+                    ..
+                } => match chain {
+                    ReprojChain::SinglePose => FactorBuilder::new3_unchecked(
+                        ReprojSinglePoseCovered::<N, { N + 7 }>::new(model, kernel),
+                        keys[0],
+                        keys[1],
+                        keys[2],
+                    )
+                    .robust(robust)
+                    .build(),
+                    ReprojChain::TwoSe3 | ReprojChain::Rig => FactorBuilder::new4_unchecked(
+                        ReprojTwoSe3Covered::<N, { N + 13 }>::new(model, kernel),
+                        keys[0],
+                        keys[1],
+                        keys[2],
+                        keys[3],
+                    )
+                    .robust(robust)
+                    .build(),
+                    ReprojChain::Handeye { .. } => FactorBuilder::new5_unchecked(
+                        ReprojHandeyeCovered::<N, { N + 19 }>::new(model, kernel),
+                        keys[0],
+                        keys[1],
+                        keys[2],
+                        keys[3],
+                        keys[4],
+                    )
+                    .robust(robust)
+                    .build(),
+                    ReprojChain::HandeyeRobotDelta { .. } => FactorBuilder::new6_unchecked(
+                        ReprojHandeyeRobotDeltaCovered::<N, { N + 25 }>::new(model, kernel),
+                        keys[0],
+                        keys[1],
+                        keys[2],
+                        keys[3],
+                        keys[4],
+                        keys[5],
+                    )
+                    .robust(robust)
+                    .build(),
+                },
+                FactorKind::ReprojPoint {
+                    chain, cover: None, ..
+                } => match chain {
                     ReprojChain::SinglePose => FactorBuilder::new2_unchecked(
                         ReprojSinglePose::<N, { N + 6 }>::new(model, kernel),
                         keys[0],

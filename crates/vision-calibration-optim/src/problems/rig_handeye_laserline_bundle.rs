@@ -791,6 +791,7 @@ fn build_ir(
             specs,
             opts.reprojection_loss,
             opts.reprojection_weight,
+            None,
         );
         let chain = if robot_delta_id.is_some() {
             LaserChain::RigHandeyeRobotDelta {

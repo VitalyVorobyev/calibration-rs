@@ -11,14 +11,15 @@ use crate::ir::ReprojSqrtInfo;
 use crate::ir::{FactorKind, FixedMask, ManifoldKind, ProblemIR, ReprojChain, ResidualBlock};
 use crate::ir::{ParamId, RobustLoss};
 use crate::params::camera::{CameraBlockInput, add_camera_blocks, camera_spec, unpack_camera};
+use crate::params::cover::{add_cover_block, solved_cover};
 use crate::params::pose_se3::{iso3_to_se3_dvec, se3_dvec_to_iso3};
 use crate::uncertainty::{self, RigLabelling};
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vision_calibration_core::{
-    CameraFix, CameraModel, CameraModelSpec, CameraParams, FixedParams, Iso3, NoMeta, RigDataset,
-    Uncertainty,
+    CameraFix, CameraModel, CameraModelSpec, CameraParams, FixedParams, Iso3, NoMeta, Pt3,
+    RigDataset, TargetCover, Uncertainty,
 };
 
 /// Dataset type for rig extrinsics optimization.
@@ -34,6 +35,10 @@ pub struct RigExtrinsicsParams {
     pub cam_se3_rig: Vec<Iso3>,
     /// Per-view target poses in the rig frame (`rig_se3_target`, `T_R_T`).
     pub rig_se3_target: Vec<Iso3>,
+    /// The transparent cover the target is seen through, if any; its
+    /// thickness is estimated when the solve options say so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 }
 impl RigExtrinsicsParams {
     /// A [`RigExtrinsicsParams`] with the given fields.
@@ -46,7 +51,15 @@ impl RigExtrinsicsParams {
             cameras,
             cam_se3_rig,
             rig_se3_target,
+            target_cover: None,
         }
+    }
+
+    /// These parameters with the target seen through `cover` (`None`: an
+    /// uncovered target).
+    pub fn with_target_cover(mut self, cover: Option<TargetCover>) -> Self {
+        self.target_cover = cover;
+        self
     }
 }
 
@@ -99,6 +112,33 @@ pub struct RigExtrinsicsSolveOptions {
     pub fix_extrinsics: Vec<bool>,
     /// View indices to fix (e.g., first view for gauge freedom).
     pub fix_rig_poses: Vec<usize>,
+    /// Estimate the thickness of the initial parameters' target cover
+    /// (otherwise it is held). Requires a cover and a view that two cameras
+    /// see.
+    #[serde(default)]
+    pub estimate_cover_thickness: bool,
+}
+
+/// Checks that a cover's thickness can be estimated: there is a cover, and
+/// some view is seen by two cameras (with one camera per view, each view's
+/// pose absorbs almost all of the refraction and the thickness is not
+/// observable).
+pub(crate) fn check_cover_estimable(
+    cover: Option<&TargetCover>,
+    cameras_per_view: impl IntoIterator<Item = usize>,
+) -> Result<(), Error> {
+    if cover.is_none() {
+        return Err(Error::invalid_input(
+            "estimating a target cover's thickness needs a cover in the initial parameters",
+        ));
+    }
+    if !cameras_per_view.into_iter().any(|n| n >= 2) {
+        return Err(Error::invalid_input(
+            "a target cover's thickness is observable only when two or more cameras see the \
+             target in one view; with one camera per view, give the thickness instead",
+        ));
+    }
+    Ok(())
 }
 
 /// Each camera's model and resolved fixed parameters: `fix` holds one entry
@@ -232,6 +272,16 @@ fn build_rig_extrinsics_ir(
         )));
     }
 
+    if opts.estimate_cover_thickness {
+        check_cover_estimable(
+            initial.target_cover.as_ref(),
+            dataset
+                .views
+                .iter()
+                .map(|v| v.obs.cameras.iter().flatten().count()),
+        )?;
+    }
+
     let mut ir = ProblemIR::new();
     let mut initial_map = HashMap::new();
 
@@ -267,7 +317,15 @@ fn build_rig_extrinsics_ir(
         initial_map.insert(key, iso3_to_se3_dvec(&cam_se3_rig.inverse()));
     }
 
-    // 3. Per-view rig poses + residuals
+    // 3. The target cover's thickness, then per-view rig poses + residuals.
+    let cover = initial.target_cover.as_ref().map(|cover| {
+        add_cover_block(
+            &mut ir,
+            &mut initial_map,
+            cover,
+            opts.estimate_cover_thickness,
+        )
+    });
     for (view_idx, view) in dataset.views.iter().enumerate() {
         let fixed = if opts.fix_rig_poses.contains(&view_idx) {
             FixedMask::all_fixed(7)
@@ -280,7 +338,12 @@ fn build_rig_extrinsics_ir(
 
         for (cam_idx, cam_obs) in view.obs.cameras.iter().enumerate() {
             let Some(obs) = cam_obs else { continue };
-            let params = camera_blocks[cam_idx].with(&[extr_ids[cam_idx], rig_pose_id]);
+            let params = match cover {
+                Some((cover_id, _)) => {
+                    camera_blocks[cam_idx].with(&[extr_ids[cam_idx], rig_pose_id, cover_id])
+                }
+                None => camera_blocks[cam_idx].with(&[extr_ids[cam_idx], rig_pose_id]),
+            };
             for (pt_idx, (pw, uv)) in obs.points_3d.iter().zip(&obs.points_2d).enumerate() {
                 ir.add_residual_block(ResidualBlock {
                     params: params.clone(),
@@ -291,6 +354,7 @@ fn build_rig_extrinsics_ir(
                         pw: [pw.x, pw.y, pw.z],
                         uv: [uv.x, uv.y],
                         sqrt_info: ReprojSqrtInfo::for_point(obs, pt_idx),
+                        cover: cover.map(|(_, refraction)| refraction),
                     },
                     residual_dim: 2,
                 });
@@ -313,6 +377,15 @@ pub(crate) fn solved_pose(
     se3_dvec_to_iso3(block.as_view())
 }
 
+/// The camera-frame point a camera at `cam_se3_target` images for the
+/// target point `p`: `p`, or where its ray leaves `cover`.
+pub(crate) fn seen_in_camera(cam_se3_target: &Iso3, p: &Pt3, cover: Option<&TargetCover>) -> Pt3 {
+    match cover {
+        None => cam_se3_target.transform_point(p),
+        Some(cover) => cam_se3_target.transform_point(&cover.exit_point_in_view(cam_se3_target, p)),
+    }
+}
+
 /// Optimize rig extrinsics using specified backend.
 ///
 /// Each camera keeps its own model, and `opts.fix` is resolved against it.
@@ -321,7 +394,9 @@ pub(crate) fn solved_pose(
 ///
 /// - [`Error::InvalidInput`] when a camera has a general homography sensor,
 ///   `opts.fix` names a parameter a camera's model does not have or has the
-///   wrong length, or the parameter counts do not match the dataset.
+///   wrong length, the parameter counts do not match the dataset, or the
+///   cover's thickness is to be estimated without a cover or without a
+///   view two cameras see.
 /// - Any IR construction or solver backend failure.
 pub fn optimize_rig_extrinsics(
     dataset: RigExtrinsicsDataset,
@@ -370,9 +445,19 @@ fn optimize_rig_extrinsics_with_cov(
     let rig_se3_target = (0..dataset.num_views())
         .map(|i| solved_pose(&solution.params, &format!("rig_pose/{i}")))
         .collect::<Result<Vec<_>, Error>>()?;
+    let target_cover = initial
+        .target_cover
+        .as_ref()
+        .map(|cover| solved_cover(&solution.params, cover))
+        .transpose()?;
 
-    let (mean_reproj_error, per_cam_reproj_errors) =
-        rig_reprojection_errors(&dataset, &cameras, &cam_se3_rig, &rig_se3_target)?;
+    let (mean_reproj_error, per_cam_reproj_errors) = rig_reprojection_errors(
+        &dataset,
+        &cameras,
+        &cam_se3_rig,
+        &rig_se3_target,
+        target_cover.as_ref(),
+    )?;
 
     let labels = RigLabelling {
         cameras: &specs,
@@ -387,6 +472,7 @@ fn optimize_rig_extrinsics_with_cov(
             cameras,
             cam_se3_rig,
             rig_se3_target,
+            target_cover,
         },
         uncertainty,
         report: solution.solve_report,
@@ -396,13 +482,15 @@ fn optimize_rig_extrinsics_with_cov(
 }
 
 /// Mean reprojection error over the rig and per camera, through
-/// `cam_se3_rig · rig_se3_target`; points that do not project to a finite
-/// pixel are skipped, and a camera without a valid point reports zero.
+/// `cam_se3_rig · rig_se3_target`, each point seen through `cover` when
+/// there is one; points that do not project to a finite pixel are skipped,
+/// and a camera without a valid point reports zero.
 fn rig_reprojection_errors(
     dataset: &RigExtrinsicsDataset,
     cameras: &[CameraParams],
     cam_se3_rig: &[Iso3],
     rig_se3_target: &[Iso3],
+    cover: Option<&TargetCover>,
 ) -> Result<(f64, Vec<f64>), Error> {
     let models = camera_models(cameras)?;
     let mut sums = ReprojectionSums::new(dataset.num_cameras);
@@ -411,7 +499,7 @@ fn rig_reprojection_errors(
             let Some(obs) = cam_obs else { continue };
             let cam_se3_target = cam_se3_rig[cam_idx] * rig_se3_target[view_idx];
             for (p3d, p2d) in obs.points_3d.iter().zip(obs.points_2d.iter()) {
-                let p_cam = cam_se3_target.transform_point(p3d);
+                let p_cam = seen_in_camera(&cam_se3_target, p3d, cover);
                 let error = models[cam_idx]
                     .project_point(&p_cam)
                     .map(|projected| (projected - *p2d).norm());

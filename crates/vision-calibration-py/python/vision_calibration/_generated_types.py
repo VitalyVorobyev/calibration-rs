@@ -819,6 +819,32 @@ CovarianceStatus: TypeAlias = CovarianceStatus_Available | CovarianceStatus_Unav
 """Whether a run has a covariance of its estimates."""
 
 
+class CoverThickness_Estimate(TypedDict):
+    """Estimated, starting from `initial_m` metres; 0 is a fine start.
+    The result carries the estimate and its standard deviation.
+    """
+
+    initial_m: float
+    """The value the solve starts from, in metres."""
+
+    kind: Literal["estimate"]
+
+
+class CoverThickness_Given(TypedDict):
+    """A known thickness in metres (≥ 0), held fixed."""
+
+    kind: Literal["given"]
+    thickness_m: float
+    """The thickness in metres."""
+
+
+CoverThickness: TypeAlias = CoverThickness_Given | CoverThickness_Estimate
+"""How a cover's thickness enters the calibration:
+`{"kind": "given", "thickness_m": …}` or
+`{"kind": "estimate", "initial_m": …}`.
+"""
+
+
 class CrossValidationOptions(TypedDict, total=False):
     """How `compare_camera_models` splits the views into folds.
 
@@ -990,6 +1016,14 @@ class DatasetSpec(_DatasetSpecRequired, total=False):
     robot_poses: RobotPoseSource | None
     """Robot-pose source for hand-eye topologies. `None` for
     pure-intrinsics calibrations.
+    """
+
+    target_cover: TargetCoverSpec | None
+    """A transparent plane-parallel cover over the target's pattern (the
+    front glass of a display showing it, a protective plate), which
+    refracts every camera's view of the pattern. Accepted by the
+    `rig_extrinsics` and `rig_handeye` topologies, and by
+    `planar_intrinsics` with a given thickness; rejected elsewhere.
     """
 
     upstream_calibration: str | None
@@ -3735,9 +3769,17 @@ class PlanarIntrinsicsConfig(_PlanarIntrinsicsConfigRequired, total=False):
     runs a multi-start tilt sweep (see `step_optimize`).
     """
 
+    target: TargetConfig
+    """The target beyond its points: a transparent cover over the pattern
+    of a given thickness, which `step_optimize` models. One camera's
+    views do not determine the thickness (each view's pose takes up
+    almost all of its effect), so an estimated thickness is an error
+    here; estimate it with a rig. Default: none.
+    """
 
-class PlanarIntrinsicsExport(TypedDict):
-    """Export format for planar intrinsics calibration."""
+
+class _PlanarIntrinsicsExportRequired(TypedDict):
+    """The keys of `PlanarIntrinsicsExport` that every payload has."""
 
     cam_se3_target: list[Iso3]
     """Per-view target poses (`cam_se3_target`)."""
@@ -3770,6 +3812,15 @@ class PlanarIntrinsicsExport(TypedDict):
     """Covariance of the calibrated parameters: `fx ± σ` (and `tilt_x ± σ`
     for a tilted sensor), correlations, and the noise level the residuals
     imply.
+    """
+
+
+class PlanarIntrinsicsExport(_PlanarIntrinsicsExportRequired, total=False):
+    """Export format for planar intrinsics calibration."""
+
+    target_cover: TargetCover | None
+    """The transparent cover over the target the calibration modelled, of
+    the configured thickness; absent without a cover.
     """
 
 
@@ -5017,9 +5068,16 @@ class RigExtrinsicsConfig(_RigExtrinsicsConfigRequired, total=False):
     camera index.
     """
 
+    target: TargetConfig
+    """The target beyond its points: a transparent cover over the pattern,
+    its thickness given or estimated. The per-camera stages hold the
+    thickness at its given or initial value; the rig bundle adjustment
+    estimates it when asked. Default: none.
+    """
 
-class RigExtrinsicsExport(TypedDict):
-    """Export format for rig extrinsics calibration."""
+
+class _RigExtrinsicsExportRequired(TypedDict):
+    """The keys of `RigExtrinsicsExport` that every payload has."""
 
     cam_se3_rig: list[Iso3]
     """Per-camera extrinsics: `cam_se3_rig` (T_C_R).
@@ -5054,6 +5112,17 @@ class RigExtrinsicsExport(TypedDict):
     uncertainty: Uncertainty
     """Covariance of the calibrated parameters: `fx ± σ`, correlations, and
     the noise level the residuals imply.
+    """
+
+
+class RigExtrinsicsExport(_RigExtrinsicsExportRequired, total=False):
+    """Export format for rig extrinsics calibration."""
+
+    target_cover: TargetCover | None
+    """The transparent cover over the target the calibration modelled, its
+    thickness given or estimated (the standard deviation of an estimated
+    thickness is `target.cover_thickness` in `uncertainty`); absent
+    without a cover.
     """
 
 
@@ -5136,9 +5205,17 @@ class RigHandeyeConfig(_RigHandeyeConfigRequired, total=False):
     camera index.
     """
 
+    target: TargetConfig
+    """The target beyond its points: a transparent cover over the pattern,
+    its thickness given or estimated. The per-camera stages hold the
+    thickness at its given or initial value; the rig bundle adjustment
+    estimates it when asked, and the hand-eye bundle adjustment refines
+    the rig stage's estimate. Default: none.
+    """
 
-class RigHandeyeExport(TypedDict):
-    """Export format for rig hand-eye calibration."""
+
+class _RigHandeyeExportRequired(TypedDict):
+    """The keys of `RigHandeyeExport` that every payload has."""
 
     cam_se3_rig: list[Iso3]
     """Per-camera extrinsics: `cam_se3_rig` (T_C_R).
@@ -5188,6 +5265,17 @@ class RigHandeyeExport(TypedDict):
     uncertainty: Uncertainty
     """Covariance of the calibrated parameters: `fx ± σ`, correlations, and
     the noise level the residuals imply.
+    """
+
+
+class RigHandeyeExport(_RigHandeyeExportRequired, total=False):
+    """Export format for rig hand-eye calibration."""
+
+    target_cover: TargetCover | None
+    """The transparent cover over the target the calibration modelled, its
+    thickness given or estimated (the standard deviation of an estimated
+    thickness is `target.cover_thickness` in `uncertainty`); absent
+    without a cover.
     """
 
 
@@ -7038,6 +7126,72 @@ class SolverConfig(_SolverConfigRequired, total=False):
     """
 
 
+class TargetConfig(TypedDict, total=False):
+    """The calibration target beyond its nominal points: what the cameras see
+    of it. Default: the pattern seen directly.
+
+    The `target` group of the configs of the workflows that support it.
+    """
+
+    cover: TargetCoverSpec | None
+    """A transparent plane-parallel layer over the pattern, such as the
+    front glass of a display the pattern is shown on. Every camera then
+    sees each feature displaced by refraction toward its own foot point
+    on the target. Default: none.
+    """
+
+
+class TargetCover(TypedDict):
+    """A transparent plane-parallel cover over a planar target: a layer of
+    thickness `thickness_m` and refractive index `refractive_index` lying on
+    the pattern, on the side the cameras see it from, such as the front
+    glass of a display a pattern is shown on.
+
+    A cover is valid by construction: both values are finite and the index
+    is at least 1. The thickness may be negative only as an estimate (the
+    analytic continuation of the refraction through zero); a declared
+    thickness is not.
+    """
+
+    refractive_index: float
+    """Refractive index of the layer (1 is air)."""
+
+    thickness_m: float
+    """Thickness of the layer in metres."""
+
+
+class _TargetCoverSpecRequired(TypedDict):
+    """The keys of `TargetCoverSpec` that every payload has."""
+
+    thickness: CoverThickness
+    """The cover's thickness: given (held fixed) or estimated from an
+    initial value.
+    """
+
+
+class TargetCoverSpec(_TargetCoverSpecRequired, total=False):
+    """A transparent plane-parallel cover over a planar target: its thickness,
+    given or estimated, and its refractive index.
+
+    A camera sees each feature through the cover, displaced by refraction
+    toward its own foot point on the target. Only the part of the
+    displacement that changes with the viewing angle is observable: its
+    constant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is
+    the same as moving the target along its normal, which the target pose
+    takes up. So the thickness is estimable only where one target pose is
+    seen from several directions (two or more cameras in one view), and the
+    index is given, not estimated.
+    """
+
+    refractive_index: float
+    """Refractive index of the cover (≥ 1). Default 1.5, a typical glass or
+    acrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ
+    by under 0.001 px, so a datasheet value serves; a wrong index changes
+    the fitted thickness (by up to about 16 % over that range), not the
+    calibration.
+    """
+
+
 class _TargetDetail_CharucoRequired(TypedDict):
     """The keys of `TargetDetail_Charuco` that every payload has."""
 
@@ -7624,6 +7778,9 @@ __all__ = [
     "CovarianceStatus",
     "CovarianceStatus_Available",
     "CovarianceStatus_Unavailable",
+    "CoverThickness",
+    "CoverThickness_Estimate",
+    "CoverThickness_Given",
     "CrossValidationOptions",
     "DataOverlap",
     "DataRelation",
@@ -7899,6 +8056,9 @@ __all__ = [
     "SolveTermination",
     "SolverBackend",
     "SolverConfig",
+    "TargetConfig",
+    "TargetCover",
+    "TargetCoverSpec",
     "TargetDetail",
     "TargetDetail_Charuco",
     "TargetDetail_Chessboard",

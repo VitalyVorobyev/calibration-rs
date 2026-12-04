@@ -7,13 +7,16 @@ use crate::Error;
 use crate::planar_family::{validate_planar_views, validate_view_points};
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraParams, Iso3, PlanarDataset, SensorKind, Uncertainty, compute_planar_target_residuals,
+    CameraParams, Iso3, PlanarDataset, SensorKind, TargetCover, Uncertainty,
+    compute_planar_target_residuals,
 };
 use vision_calibration_optim::{
     PlanarIntrinsicsEstimate, PlanarIntrinsicsSolveOptions, RobustLoss,
 };
 
-use crate::common::config::{CameraConfig, CameraInitOptions, IntrinsicsInitConfig, SolverConfig};
+use crate::common::config::{
+    CameraConfig, CameraInitOptions, IntrinsicsInitConfig, SolverConfig, TargetConfig,
+};
 use crate::common::{
     ExportDiagnostics, ProblemKind, VersionedExport, one_camera_target_residuals,
     read_schema_version,
@@ -114,6 +117,14 @@ pub struct PlanarIntrinsicsConfig {
     #[serde(default)]
     pub camera: CameraConfig,
 
+    /// The target beyond its points: a transparent cover over the pattern
+    /// of a given thickness, which `step_optimize` models. One camera's
+    /// views do not determine the thickness (each view's pose takes up
+    /// almost all of its effect), so an estimated thickness is an error
+    /// here; estimate it with a rig. Default: none.
+    #[serde(default, skip_serializing_if = "TargetConfig::is_default")]
+    pub target: TargetConfig,
+
     /// Linear-initialization stage settings (`step_init`). The linear stage
     /// fits only the distortion terms the camera's solves estimate.
     pub intrinsics_init: IntrinsicsInitConfig,
@@ -131,6 +142,7 @@ impl Default for PlanarIntrinsicsConfig {
     fn default() -> Self {
         Self {
             camera: CameraConfig::default(),
+            target: TargetConfig::default(),
             intrinsics_init: IntrinsicsInitConfig::default(),
             optimize: PlanarOptimizeConfig::default(),
             solver: SolverConfig {
@@ -210,6 +222,10 @@ pub struct PlanarIntrinsicsExport {
     pub mean_reproj_error: f64,
     /// Per-camera reprojection errors (single element for single-camera workflows).
     pub per_cam_reproj_errors: Vec<f64>,
+    /// The transparent cover over the target the calibration modelled, of
+    /// the configured thickness; absent without a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
     /// Residuals and the image manifest: evidence for viewers and
     /// debugging, not part of the result.
     #[serde(default)]
@@ -255,6 +271,8 @@ impl ProblemType for PlanarIntrinsicsProblem {
             config.optimize.reprojection_loss,
             "optimize.reprojection_loss",
         )?;
+        config.target.validate()?;
+        config.target.require_given_thickness("planar intrinsics")?;
         config.camera.validate_single_camera()
     }
 
@@ -271,7 +289,12 @@ impl ProblemType for PlanarIntrinsicsProblem {
         // out of an optimizer that ran on `input`); surface it as a typed
         // error rather than panicking.
         let cam = output.params.build_camera()?;
-        let target = compute_planar_target_residuals(&cam, input, &output.params.cam_se3_target)?;
+        let target = compute_planar_target_residuals(
+            &cam,
+            input,
+            &output.params.cam_se3_target,
+            output.params.target_cover.as_ref(),
+        )?;
         let per_feature_residuals = one_camera_target_residuals(target);
         Ok(PlanarIntrinsicsExport {
             kind: ProblemKind::PlanarIntrinsics,
@@ -280,6 +303,7 @@ impl ProblemType for PlanarIntrinsicsProblem {
             cam_se3_target: output.params.cam_se3_target.clone(),
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: vec![output.mean_reproj_error],
+            target_cover: output.params.target_cover,
             // Callers that have the images fill `image_manifest`; the
             // pipeline never has image paths.
             diagnostics: ExportDiagnostics {
@@ -759,6 +783,7 @@ mod tests {
             cam_se3_target: params.cam_se3_target,
             mean_reproj_error: 0.0,
             per_cam_reproj_errors: vec![0.0],
+            target_cover: None,
             diagnostics: ExportDiagnostics::default(),
             uncertainty: Uncertainty::default(),
         };

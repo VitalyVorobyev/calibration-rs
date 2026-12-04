@@ -278,11 +278,34 @@ Each model follows AGENTS.md §10 (a camera model).
   the solve about 33 % faster but moved the estimated robot σ by up to
   46 %. A stopping rule should be checked for that dependence as well.
 
+- [ ] CAL-TARGET-COVER-FOLLOWUPS - The cover over the target (ADR 0036)
+  beyond the rig and planar workflows. (a) Laser: the line scatters at the
+  cover's top surface, so the laser stages should intersect the camera ray
+  with the plane `t` above the pattern, unrefracted (the scatter is on top
+  of the cover); the rig-consistency study reported a laser plane-fit RMS
+  of 32 µm with that shift against 50 µm without (not re-measured here).
+  Until then the laser workflows refuse a cover. (b) Single-camera
+  hand-eye: the robot
+  chain gives one target pose seen from several directions, so the
+  thickness is observable there too; needs a no-gain test under realistic
+  robot error, since robot error may absorb or mimic it. (c) The
+  next-view planner and the intrinsic-floor reports leave the cover out
+  (per-camera poses absorb it); revisit if a capture shows otherwise.
+  (d) On the uncovered machined plate (`ipgs_rig`, `ipgs_ell_rig`) the
+  estimate is −0.035 mm (11σ, 3σ) with both centre methods and lowers the
+  held-out RMS by 9 % (photometric): an angle-dependent error the thickness
+  takes up (`notes/target-cover.md`). Find it (board shape fitted with the
+  cover free, or the plate turned over) before an estimate is trusted
+  beyond its stated σ.
 - [ ] CAL-TARGET-OFFSETS - A non-ideal target: per-point in-plane offsets of
   the board geometry, opt-in. Evidence (`notes/display-target-residual.md`):
   on a displayed PuzzleBoard, offsets of 34 µm RMS shared by six cameras
-  take the held-out residual from 0.315 to 0.269 px; a board shape and a
-  cover layer gain nothing and are left out. Design: a target geometry
+  take the held-out residual from 0.315 to 0.269 px; a board shape gains
+  nothing and is left out (the cover layer that study ruled out with
+  per-camera poses shows with shared rig poses: ADR 0036). The offsets go
+  in the configs' `target` group next to the cover and compose with it
+  (offsets move the pattern points, the cover maps them to the exit
+  point). Design: a target geometry
   value in core (nominal points plus an offset per point id, board frame,
   metres) that every planar workflow reads instead of the bare points,
   so the offsets reach all problem types without solver changes; two

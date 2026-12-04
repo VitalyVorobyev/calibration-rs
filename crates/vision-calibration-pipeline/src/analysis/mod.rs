@@ -95,8 +95,8 @@ use nalgebra::{Matrix2x6, Matrix6, SVector, Vector2, Vector3, Vector6};
 
 use vision_calibration_core::{
     Camera, CameraParams, CameraProject, DistortionModel, FxFyCxCy, IntrinsicsModel, Iso3,
-    ProjectionModel, Pt2, Pt3, ReprojectionStats, RigDataset, SensorModel, TargetFeatureResidual,
-    View, compute_rig_target_residuals,
+    ProjectionModel, Pt2, Pt3, ReprojectionStats, RigDataset, SensorModel, TargetCover,
+    TargetFeatureResidual, View, compute_rig_target_residuals,
 };
 use vision_calibration_linear::planar_pose::estimate_planar_pose_from_bearings;
 use vision_geometry::pnp;
@@ -359,6 +359,9 @@ pub struct RigStageReprojection {
     pub cam_se3_rig: Vec<Iso3>,
     /// Per-view target poses `rig_se3_target` (`T_R_T`) from rig BA.
     pub rig_se3_target: Vec<Iso3>,
+    /// The target's cover after the rig BA; `None` without a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 }
 impl RigStageReprojection {
     /// A [`RigStageReprojection`] with the given fields.
@@ -371,7 +374,14 @@ impl RigStageReprojection {
             cameras,
             cam_se3_rig,
             rig_se3_target,
+            target_cover: None,
         }
+    }
+
+    /// This rig stage with the target seen through `target_cover`.
+    pub fn with_target_cover(mut self, target_cover: Option<TargetCover>) -> Self {
+        self.target_cover = target_cover;
+        self
     }
 
     /// The rig stage a rig-hand-eye session holds once `step_rig_optimize`
@@ -389,7 +399,8 @@ impl RigStageReprojection {
             state.rig.cameras.clone().ok_or_else(missing)?,
             state.rig_ba_cam_se3_rig.clone().ok_or_else(missing)?,
             state.rig_ba_rig_se3_target.clone().ok_or_else(missing)?,
-        ))
+        )
+        .with_target_cover(state.rig.rig_ba_target_cover))
     }
 }
 
@@ -594,6 +605,8 @@ where
                 &obs.points_2d,
                 view_idx,
                 cam_idx,
+                // A free per-camera pose absorbs a cover's refraction.
+                None,
             );
         }
     }
@@ -795,7 +808,7 @@ where
         let Some(pose) = intrinsic_floor_view(camera, k, p3d, p2d) else {
             continue;
         };
-        push_view_residuals(&mut out, camera, &pose, p3d, p2d, view_idx, cam_idx);
+        push_view_residuals(&mut out, camera, &pose, p3d, p2d, view_idx, cam_idx, None);
     }
     out
 }
@@ -817,18 +830,20 @@ where
         let Some(pose) = intrinsic_floor_view(camera, k, p3d, p2d) else {
             continue;
         };
-        push_view_residuals(&mut out, camera, &pose, p3d, p2d, view_idx, cam_idx);
+        push_view_residuals(&mut out, camera, &pose, p3d, p2d, view_idx, cam_idx, None);
     }
     out
 }
 
-/// Reproject one view's corners under `cam_se3_target` and push one
-/// [`TargetFeatureResidual`] per corner with the given `pose` / `camera` index.
+/// Reproject one view's corners under `cam_se3_target`, seen through
+/// `cover` when there is one, and push one [`TargetFeatureResidual`] per
+/// corner with the given `pose` / `camera` index.
 ///
 /// `TargetFeatureResidual` is `#[non_exhaustive]` in the core crate, so it cannot
 /// be built with a struct literal from here; we default-construct then assign the
 /// public fields.
 #[allow(clippy::field_reassign_with_default)]
+#[allow(clippy::too_many_arguments)] // one view's data and its indices
 fn push_view_residuals(
     out: &mut Vec<TargetFeatureResidual>,
     camera: &impl CameraProject,
@@ -837,9 +852,11 @@ fn push_view_residuals(
     obs_2d: &[Pt2],
     view_idx: usize,
     cam_idx: usize,
+    cover: Option<&TargetCover>,
 ) {
     for (feature, (p3d, p2d)) in obs_3d.iter().zip(obs_2d.iter()).enumerate() {
-        let p_cam = cam_se3_target * p3d;
+        let seen = cover.map_or(*p3d, |c| c.exit_point_in_view(cam_se3_target, p3d));
+        let p_cam = cam_se3_target * seen;
         let (projected_px, error_px) = match camera.project_camera_point(&p_cam.coords) {
             Some(proj) => (
                 Some([proj.x, proj.y]),
@@ -888,6 +905,7 @@ fn rig_constrained_residuals<M>(
                 &obs.points_2d,
                 view_idx,
                 cam_idx,
+                export.target_cover.as_ref(),
             );
         }
     }
@@ -905,6 +923,7 @@ fn rig_stage_residuals<M>(
         dataset,
         &rig_stage.cam_se3_rig,
         &rig_stage.rig_se3_target,
+        rig_stage.target_cover.as_ref(),
     )
     .map_err(Error::from)
 }

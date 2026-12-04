@@ -411,6 +411,7 @@ fn draft(
         version: 1,
         cameras,
         target,
+        target_cover: None,
         detector: None,
         robot_poses,
         laser: None,

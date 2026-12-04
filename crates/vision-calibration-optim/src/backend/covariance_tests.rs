@@ -355,6 +355,7 @@ fn free_gauge_is_reported_rank_deficient() {
                     pw: [pw.x, pw.y, pw.z],
                     uv: [uv.x, uv.y],
                     sqrt_info: crate::ir::ReprojSqrtInfo::IDENTITY,
+                    cover: None,
                 },
                 residual_dim: 2,
             });

@@ -140,9 +140,13 @@ pub use types::{
     FrameRef, Handeye, ImageManifest, LaserFeatureResidual, LaserLineTrace, LaserPlane, NoiseLevel,
     ParameterCovariance, PerFeatureResiduals, PixelRect, PointBlur, PointCovariance,
     REPROJECTION_HISTOGRAM_EDGES_PX, ReprojectionStats, ResidualKind, ResidualNoise, RobotFrame,
-    RobotPose, SecondOrderError, TargetFeatureResidual, Uncertainty, UncertaintyUnavailable,
-    ViewCovariance,
+    RobotPose, SecondOrderError, TargetCover, TargetFeatureResidual, Uncertainty,
+    UncertaintyUnavailable, ViewCovariance,
 };
+// Workspace-internal: the refraction through a target cover, generic over the
+// scalar for the optimizer's residuals. Outside the semver promise.
+#[doc(hidden)]
+pub use types::cover_exit_point;
 // Workspace-internal: the input check that every view states a covariance or
 // none does. Hidden from the docs and outside the semver promise.
 #[doc(hidden)]
