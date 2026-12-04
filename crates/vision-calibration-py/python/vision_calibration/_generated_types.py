@@ -2250,10 +2250,8 @@ class FocusJackknifeCovariance(_FocusJackknifeCovarianceRequired, total=False):
     """
 
 
-class FocusLens(TypedDict):
-    """The sensor and lens data that turn the plane of sharp focus into a
-    sensor tilt (see `FocusFit::sensor_tilt`).
-    """
+class _FocusLensRequired(TypedDict):
+    """The keys of `FocusLens` that every payload has."""
 
     pixel_pitch_m: float
     """The sensor's pixel pitch, metres (finite, positive): the datasheet
@@ -2266,9 +2264,15 @@ class FocusLens(TypedDict):
     tilt's size is inversely proportional to it.
     """
 
+
+class FocusLens(_FocusLensRequired, total=False):
+    """The sensor and lens data that turn the plane of sharp focus into a
+    sensor tilt (see `FocusFit::sensor_tilt`).
+    """
+
     pupil_magnification_sigma: float
     """The standard deviation of `m_p` (finite, non-negative), carried into
-    the tilt's covariance.
+    the tilt's covariance. Defaults to 0: `m_p` taken as exact.
     """
 
 

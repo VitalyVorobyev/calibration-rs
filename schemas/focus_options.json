@@ -15,15 +15,15 @@
           "type": "number"
         },
         "pupil_magnification_sigma": {
-          "description": "The standard deviation of `m_p` (finite, non-negative), carried into\nthe tilt's covariance.",
+          "default": 0.0,
+          "description": "The standard deviation of `m_p` (finite, non-negative), carried into\nthe tilt's covariance. Defaults to 0: `m_p` taken as exact.",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
         "pixel_pitch_m",
-        "pupil_magnification",
-        "pupil_magnification_sigma"
+        "pupil_magnification"
       ],
       "type": "object"
     }

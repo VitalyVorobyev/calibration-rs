@@ -64,7 +64,8 @@ pub struct FocusLens {
     /// tilt's size is inversely proportional to it.
     pub pupil_magnification: Real,
     /// The standard deviation of `m_p` (finite, non-negative), carried into
-    /// the tilt's covariance.
+    /// the tilt's covariance. Defaults to 0: `m_p` taken as exact.
+    #[serde(default)]
     pub pupil_magnification_sigma: Real,
 }
 
