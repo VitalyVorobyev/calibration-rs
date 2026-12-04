@@ -43,6 +43,14 @@
 //!   re-renders a dump from its own rig fit through a layer of thickness t
 //!   with Gaussian pixel noise: the no-gain (t = 0) and recovery data for
 //!   `layer`.
+//! - `pts --dump F --out O [--weighted]` per-point residuals of the
+//!   per-camera stage (obs and projection, depth, blur σ, incidence, board
+//!   point), held out (5 folds, view pose solved with the camera held) and in
+//!   sample, with each fold's cameras.
+//! - `rings --registry R --id ID --dump F --out O` re-detects the entry's
+//!   ring images with ringgrid (photometric centres) and writes, per dump
+//!   point, the detector's blur-gradient displacement b, σ, the outer
+//!   ellipse axes and the confidence.
 //!
 //! Without `--weighted` the detector's centre covariances are dropped
 //! (identical positions, uniform weights).
@@ -2347,6 +2355,250 @@ fn mean_iso(ts: &[Iso3]) -> Option<Iso3> {
     Some(Iso3::from_parts((t / ts.len() as f64).into(), rot))
 }
 
+// ───────────────────────────── per-point residuals ─────────────────────────────
+
+/// One camera view's per-point residuals at the per-camera stage: rows of
+/// `[cam, view, image, u_obs, v_obs, u_proj, v_proj, depth_m, sigma_px,
+/// incidence_deg, board_x_m, board_y_m, point]` with the residual
+/// `obs − proj` = (u_obs − u_proj, v_obs − v_proj).
+fn point_rows(
+    model: &CameraModel,
+    pose: &Iso3,
+    obs: &CorrespondenceView,
+    cam: usize,
+    view: usize,
+    image: usize,
+    rows: &mut Vec<[f64; 13]>,
+) {
+    let n = pose.rotation * Vector3::z();
+    for (i, (p3, p2)) in obs.points_3d.iter().zip(&obs.points_2d).enumerate() {
+        let pc = pose * p3;
+        let Some(px) = model.project_point(&pc) else {
+            continue;
+        };
+        let cos = (n.dot(&pc.coords) / pc.coords.norm()).abs().min(1.0);
+        rows.push([
+            cam as f64,
+            view as f64,
+            image as f64,
+            p2.x,
+            p2.y,
+            px.x,
+            px.y,
+            pc.z,
+            blur_sigma(obs, i).unwrap_or(f64::NAN),
+            cos.acos().to_degrees(),
+            p3.x,
+            p3.y,
+            i as f64,
+        ]);
+    }
+}
+
+/// Per-point residuals of the per-camera stage, held out (5 folds: the
+/// cameras from the training folds, each held-out view's pose solved with
+/// the camera held) and in sample (the full fit), with each fold's cameras.
+fn cmd_pts(dump: &Path, out: &Path, weighted: bool) -> Result<()> {
+    let d = load_dump(dump)?;
+    let cfg = config_for(&d);
+    let full = run_rig(
+        rig_dataset(&d, &all_views(&d), weighted)?,
+        &d.seed,
+        cfg.clone(),
+    )?;
+    let mut in_sample = Vec::new();
+    let mf = models(&full.intr.cameras)?;
+    for v in all_views(&d) {
+        for c in 0..d.input.num_cameras {
+            let (Some(o), Some(p)) = (
+                &d.input.views[v].obs.cameras[c],
+                full.intr.cam_se3_target[v][c],
+            ) else {
+                continue;
+            };
+            point_rows(&mf[c], &p, o, c, v, d.image_index[v], &mut in_sample);
+        }
+    }
+    let mut held = Vec::new();
+    let mut fold_cams = Vec::new();
+    for k in 0..K_FOLDS {
+        let train: Vec<usize> = all_views(&d)
+            .into_iter()
+            .filter(|&v| fold_of(&d, v) != k)
+            .collect();
+        let run = run_rig(rig_dataset(&d, &train, weighted)?, &d.seed, cfg.clone())?;
+        let ma = models(&run.intr.cameras)?;
+        fold_cams.push(run.intr.cameras.iter().map(camera_json).collect::<Vec<_>>());
+        for v in all_views(&d).into_iter().filter(|&v| fold_of(&d, v) == k) {
+            for c in 0..d.input.num_cameras {
+                let (Some(o), Some(init)) = (
+                    &d.input.views[v].obs.cameras[c],
+                    full.intr.cam_se3_target[v][c],
+                ) else {
+                    continue;
+                };
+                let Ok(p) = solve_cam_pose(&run.intr.cameras[c], o, init) else {
+                    continue;
+                };
+                point_rows(&ma[c], &p, o, c, v, d.image_index[v], &mut held);
+            }
+        }
+        eprintln!("fold {k} done");
+    }
+    std::fs::write(
+        out,
+        serde_json::to_vec(&json!({
+            "id": d.id,
+            "columns": ["cam", "view", "image", "u_obs", "v_obs", "u_proj", "v_proj", "depth_m", "sigma_px", "incidence_deg", "board_x_m", "board_y_m", "point"],
+            "held_out": held,
+            "in_sample": in_sample,
+            "fold_cameras": fold_cams,
+            "full_cameras": full.intr.cameras.iter().map(camera_json).collect::<Vec<_>>(),
+        }))?,
+    )?;
+    Ok(())
+}
+
+/// The `ringgrid` layout of a manifest ring-grid target (JSON of the
+/// dataset spec's target), mirroring the detector crate's lowering.
+fn ring_layout(t: &Value) -> Result<ringgrid::TargetLayout> {
+    let f = |k: &str| {
+        t.get(k)
+            .and_then(Value::as_f64)
+            .with_context(|| format!("target.{k}"))
+    };
+    let mm = |m: f64| (m * 1000.0) as f32;
+    let pitch = mm(f("pitch_m")?);
+    let rows = f("rows")? as usize;
+    let cols = f("long_row_cols")? as usize;
+    let outer = mm(f("marker_outer_radius_m")?);
+    let inner = mm(f("marker_inner_radius_m")?);
+    let rect = t.get("lattice").and_then(Value::as_str) == Some("rect");
+    let plain = t.get("coding").is_some_and(|c| c.get("plain").is_some());
+    let layout = match (rect, plain) {
+        (false, false) => ringgrid::TargetLayout::coded_hex(
+            pitch,
+            rows,
+            cols,
+            outer,
+            inner,
+            mm(f("marker_ring_width_m")?),
+        ),
+        (true, false) => ringgrid::TargetLayout::coded_rect(
+            pitch,
+            rows,
+            cols,
+            outer,
+            inner,
+            mm(f("marker_ring_width_m")?),
+        ),
+        (false, true) => ringgrid::TargetLayout::plain_hex(
+            pitch,
+            rows,
+            cols,
+            outer,
+            inner,
+            ringgrid::OriginDots::Auto,
+        ),
+        (true, true) => ringgrid::TargetLayout::plain_rect(
+            pitch,
+            rows,
+            cols,
+            outer,
+            inner,
+            ringgrid::OriginDots::Auto,
+        ),
+    };
+    layout.map_err(|e| anyhow::anyhow!("ringgrid layout: {e}"))
+}
+
+/// Re-detects each view of a ring-grid dump with `ringgrid` (photometric
+/// centres, as the dump was made) and writes, for every dump point it finds
+/// again at the same pixel, the detector's predicted blur-gradient
+/// displacement `b` (px), blur σ and anisotropy, and the outer ellipse.
+/// Rows: `[cam, view, point, bx, by, sigma, a1, a2, outer_a, outer_b,
+/// confidence]`.
+fn cmd_rings(registry: &Path, id: &str, dump: &Path, out: &Path) -> Result<()> {
+    let d = load_dump(dump)?;
+    let reg = load_registry(registry)?;
+    let entry = reg.find(id).with_context(|| format!("no entry {id}"))?;
+    let spec = dataset_spec(entry)?;
+    let layout = ring_layout(&serde_json::to_value(&spec.target)?)?;
+    let by_image: BTreeMap<usize, usize> = d
+        .image_index
+        .iter()
+        .enumerate()
+        .map(|(v, &i)| (i, v))
+        .collect();
+    let mut rows: Vec<[f64; 11]> = Vec::new();
+    let (mut found, mut total) = (0usize, 0usize);
+    for (c, cam) in spec.cameras.iter().enumerate() {
+        let ImagePattern::List { paths } = &cam.images else {
+            bail!("expected an image list");
+        };
+        for path in paths {
+            let Some(&v) = by_image.get(&image_index(path)) else {
+                continue;
+            };
+            let Some(o) = &d.input.views[v].obs.cameras[c] else {
+                continue;
+            };
+            let img = image::open(resolve_against(&entry.data_root, path))?;
+            let img = match cam.roi_xywh {
+                Some([x, y, w, h]) => img.crop_imm(x, y, w, h),
+                None => img,
+            };
+            let luma = img.to_luma8();
+            let mut det = ringgrid::Detector::new(layout.clone());
+            det.config_mut().circle_refinement = ringgrid::CircleRefinementMethod::Photometric;
+            let res = det
+                .detect_adaptive(&luma)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            total += o.points_2d.len();
+            for m in &res.detected_markers {
+                let Some(i) = o.points_2d.iter().position(|p| {
+                    (p.x - m.center[0]).abs() < 1e-6 && (p.y - m.center[1]).abs() < 1e-6
+                }) else {
+                    continue;
+                };
+                found += 1;
+                let b = m.center_systematic_px.unwrap_or([f64::NAN; 2]);
+                let (s, a) = m
+                    .blur
+                    .as_ref()
+                    .map_or((f64::NAN, [f64::NAN; 2]), |b| (b.sigma_px, b.anisotropy));
+                let (oa, ob) = m
+                    .ellipse_outer
+                    .as_ref()
+                    .map_or((f64::NAN, f64::NAN), |e| (e.a, e.b));
+                rows.push([
+                    c as f64,
+                    v as f64,
+                    i as f64,
+                    b[0],
+                    b[1],
+                    s,
+                    a[0],
+                    a[1],
+                    oa,
+                    ob,
+                    f64::from(m.confidence),
+                ]);
+            }
+        }
+        eprintln!("cam {c}: matched {found} of {total}");
+    }
+    std::fs::write(
+        out,
+        serde_json::to_vec(&json!({
+            "id": d.id, "matched": found, "total": total,
+            "columns": ["cam", "view", "point", "bx", "by", "sigma", "a1", "a2", "outer_a", "outer_b", "confidence"],
+            "rows": rows,
+        }))?,
+    )?;
+    Ok(())
+}
+
 // ───────────────────────────── main ─────────────────────────────
 
 fn arg(args: &[String], name: &str) -> Option<String> {
@@ -2441,6 +2693,13 @@ fn main() -> Result<()> {
             )
         }
         Some("robot") => cmd_robot(&req("--dump")?, &req("--other")?, &req("--out")?),
+        Some("pts") => cmd_pts(&req("--dump")?, &req("--out")?, weighted),
+        Some("rings") => cmd_rings(
+            &req("--registry")?,
+            &arg(&args, "--id").context("--id")?,
+            &req("--dump")?,
+            &req("--out")?,
+        ),
         Some("detect-spec") => detect_spec(
             &req("--spec")?,
             &req("--base")?,
