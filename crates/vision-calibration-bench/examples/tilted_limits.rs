@@ -18,10 +18,27 @@
 //!   calibration.
 //! - `cross --a F --b F --out O [--weighted]` scores each capture's views
 //!   with the other capture's calibration (target pose re-solved).
-//! - `layer --dump F --out O --t-mm LIST [--index n] [--weighted]` the
-//!   refractive-cover hypothesis: board points displaced to their apparent
-//!   position through a flat layer of thickness t (index n, default 1.5) as
-//!   seen from each camera's centre, rig re-fitted, in sample and held out.
+//! - `layer --dump F --out O --t-mm LIST [--kind K] [--index n] [--weighted]`
+//!   a board-point warp scanned over LIST, rig re-fitted, in sample and held
+//!   out, with the held-out residual by incidence angle and per-camera cell
+//!   maps. `K` is `layer` (refractive cover of thickness t mm, index n,
+//!   default 1.5, seen from each camera's centre), or an alternative with one
+//!   parameter: `zoff` (mm), `scale` (ppm), `breath` (ppm per mm of depth),
+//!   `sag` (mm at the rim).
+//! - `tfit --dump F --out O --mode folds|pairs --t-mm LIST` the layer
+//!   thickness per training fold or per camera pair (vertex of the rig RMS).
+//! - `apply --dump F --out O --t-mm t` writes a dump whose board points are
+//!   seen through the layer (geometry iterated), for `rig`/`handeye`/`laser`.
+//! - `laser --dump F --out O [--subset-from F2] [--lift-mm LIST]` laser
+//!   planes from the rig fit with the laser on the pattern seen naively, on
+//!   the cover's top, under the cover, or on planes lifted by LIST mm;
+//!   optionally only on the views where F2 also has laser pixels.
+//! - `robot --dump F --other F2 --out O` held-out views through the robot
+//!   chain: rigid poses, a linear kinematic model of the corrections fitted on
+//!   the training folds, and F2's hand-eye and correction table.
+//! - `detect-spec --spec S --base DIR --out O --id ID [--model M]
+//!   [--device D]` detects a rig-extrinsics dataset spec into a dump
+//!   (identity robot poses, no laser) for the scans above.
 //! - `synth --dump F --out O --t-mm t --noise px [--index n] [--seed s]`
 //!   re-renders a dump from its own rig fit through a layer of thickness t
 //!   with Gaussian pixel noise: the no-gain (t = 0) and recovery data for
@@ -94,6 +111,12 @@ struct Dump {
     /// Image index (`target_<i>.png`) of each view.
     image_index: Vec<usize>,
     pitch_m: f64,
+    /// Camera model: `scheimpflug` (default) or `pinhole`.
+    #[serde(default)]
+    model: Option<String>,
+    /// The refractive layer applied to the board points, `(t m, n)`.
+    #[serde(default)]
+    layer: Option<(f64, f64)>,
 }
 
 struct VmLaserExtractor;
@@ -207,6 +230,8 @@ fn detect(registry: &Path, out: &Path, ids: &[String]) -> Result<()> {
             seed,
             image_index,
             pitch_m,
+            model: None,
+            layer: None,
         };
         eprintln!(
             "{id}: {} views of {}, {:.1} s",
@@ -284,6 +309,20 @@ fn config(huber: f64) -> RigHandeyeConfig {
     cfg.camera.fix = CameraFix::default();
     cfg.camera.fix.sensor = Some(Vec::new());
     cfg.camera.fix.distortion = Some(["k3", "p1", "p2"].iter().map(|s| s.to_string()).collect());
+    cfg
+}
+
+/// The study configuration for a dump's camera model.
+fn config_for(d: &Dump) -> RigHandeyeConfig {
+    let mut cfg = config(1.0);
+    if d.model.as_deref() == Some("pinhole") {
+        cfg.camera = CameraConfig::new(CameraModelSpec::pinhole(
+            DistortionKind::BrownConrady5,
+            SensorKind::Identity,
+        ));
+        cfg.camera.fix = CameraFix::default();
+        cfg.camera.fix.distortion = Some(vec!["k3".to_string()]);
+    }
     cfg
 }
 
@@ -833,9 +872,39 @@ mod vision_mvg_free {
 
 /// Laser points of one camera's view in its camera frame: each laser pixel's
 /// ray cut with the target plane at `cam_se3_target`.
-fn laser_points(model: &CameraModel, cam_se3_target: &Iso3, pixels: &[Pt2]) -> Vec<Vector3<f64>> {
+/// Where the laser is taken to be when a refractive layer `(t, n)` covers
+/// the pattern (board frame z = 0 is the pattern).
+#[derive(Clone, Copy, Debug)]
+enum LaserAt {
+    /// The ray met with z = 0, ignoring the layer.
+    Naive,
+    /// The cover's top surface, z = t on the camera's side.
+    Top,
+    /// The pattern plane seen through the layer (refraction undone).
+    Ink,
+    /// A plane `h` metres above the pattern on the camera's side, no
+    /// refraction (a scan of where the laser sits).
+    Lift(f64),
+}
+
+fn laser_points(
+    model: &CameraModel,
+    cam_se3_target: &Iso3,
+    pixels: &[Pt2],
+    layer: Option<(f64, f64)>,
+    at: LaserAt,
+) -> Vec<Vector3<f64>> {
     let n = cam_se3_target.rotation * Vector3::z();
-    let p0 = cam_se3_target.translation.vector;
+    let inv = cam_se3_target.inverse();
+    let centre = inv.translation.vector;
+    let side = centre.z.signum();
+    let (t, idx) = layer.unwrap_or((0.0, 1.5));
+    let lift = match at {
+        LaserAt::Top => side * t,
+        LaserAt::Lift(h) => side * h,
+        _ => 0.0,
+    };
+    let p0 = cam_se3_target * Pt3::new(0.0, 0.0, lift);
     pixels
         .iter()
         .filter_map(|px| {
@@ -844,8 +913,23 @@ fn laser_points(model: &CameraModel, cam_se3_target: &Iso3, pixels: &[Pt2]) -> V
             if den.abs() < 1e-12 {
                 return None;
             }
-            let s = n.dot(&(p0 - ray.origin)) / den;
-            (s > 0.0).then(|| ray.origin + ray.direction * s)
+            let s = n.dot(&(p0.coords - ray.origin)) / den;
+            if s <= 0.0 {
+                return None;
+            }
+            let x = ray.origin + ray.direction * s;
+            match at {
+                LaserAt::Ink if t != 0.0 => {
+                    let q = inv * Pt3::from(x);
+                    let mut p = q;
+                    for _ in 0..3 {
+                        let a = apparent(&p, &centre, t, idx);
+                        p = Pt3::from(p.coords + (q.coords - a.coords));
+                    }
+                    Some((cam_se3_target * p).coords)
+                }
+                _ => Some(x),
+            }
         })
         .collect()
 }
@@ -908,6 +992,15 @@ fn laser_planes(
     cams: &[CameraParams],
     pose: impl Fn(usize, usize) -> Option<Iso3>,
 ) -> Result<Vec<Value>> {
+    laser_planes_at(d, cams, pose, LaserAt::Naive)
+}
+
+fn laser_planes_at(
+    d: &Dump,
+    cams: &[CameraParams],
+    pose: impl Fn(usize, usize) -> Option<Iso3>,
+    at: LaserAt,
+) -> Result<Vec<Value>> {
     let ms = models(cams)?;
     let mut out = Vec::new();
     for c in 0..d.input.num_cameras {
@@ -916,7 +1009,7 @@ fn laser_planes(
             let (Some(px), Some(p)) = (&view.obs.laser_pixels[c], pose(v, c)) else {
                 continue;
             };
-            per_view.push((v, laser_points(&ms[c], &p, px)));
+            per_view.push((v, laser_points(&ms[c], &p, px, d.layer, at)));
         }
         let all: Vec<Vector3<f64>> = per_view.iter().flat_map(|(_, p)| p.clone()).collect();
         let Some((n, dd, prms, nk)) = fit_plane(&all) else {
@@ -966,7 +1059,7 @@ fn laser_planes(
 
 fn cmd_rig(dump: &Path, out: &Path, weighted: bool) -> Result<()> {
     let d = load_dump(dump)?;
-    let cfg = config(1.0);
+    let cfg = config_for(&d);
     let views = all_views(&d);
     let mut result = serde_json::Map::new();
     result.insert("id".into(), json!(d.id));
@@ -1160,7 +1253,7 @@ fn pose_geometry(d: &Dump) -> Value {
 
 fn cmd_handeye(dump: &Path, out: &Path, weighted: bool, skip_sweep: bool) -> Result<()> {
     let d = load_dump(dump)?;
-    let cfg = config(1.0);
+    let cfg = config_for(&d);
     let views = all_views(&d);
     let mut result = serde_json::Map::new();
     result.insert("id".into(), json!(d.id));
@@ -1317,7 +1410,7 @@ fn score_with(d: &Dump, run: &RigRun, init: &[Iso3]) -> Result<Vec<Value>> {
 fn cmd_cross(a: &Path, b: &Path, out: &Path, weighted: bool) -> Result<()> {
     let da = load_dump(a)?;
     let db = load_dump(b)?;
-    let cfg = config(1.0);
+    let cfg = config_for(&da);
     let ra = run_rig(
         rig_dataset(&da, &all_views(&da), weighted)?,
         &da.seed,
@@ -1365,54 +1458,314 @@ fn apparent(p: &Pt3, c: &Vector3<f64>, t: f64, n: f64) -> Pt3 {
     Pt3::from(p.coords - u * (t * (tan_t - tan_r)))
 }
 
-/// The dump with every camera's board points moved to where they appear
-/// through the layer, from camera centres `centre(view, cam)` (board frame).
-fn layered(
-    d: &Dump,
-    t: f64,
+/// A one-parameter board-point warp, the model's side of each hypothesis.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Warp {
+    /// Refractive cover: value = thickness, mm (index `n`).
+    Layer,
+    /// Board plane offset along its normal: value = mm.
+    ZOff,
+    /// Board scale error: value = ppm.
+    Scale,
+    /// Depth-dependent magnification about each camera's axis point
+    /// (focus breathing): value = ppm per mm of depth from the mean depth.
+    Breath,
+    /// Board flatness: a paraboloid sag about the pattern's centre, value =
+    /// mm at the pattern's outermost point (board-frame +z).
+    Sag,
+}
+
+impl Warp {
+    fn parse(s: &str) -> Result<Self> {
+        Ok(match s {
+            "layer" => Warp::Layer,
+            "zoff" => Warp::ZOff,
+            "scale" => Warp::Scale,
+            "breath" => Warp::Breath,
+            "sag" => Warp::Sag,
+            _ => bail!("unknown warp {s}"),
+        })
+    }
+    fn needs_geometry(self) -> bool {
+        matches!(self, Warp::Layer | Warp::Breath)
+    }
+}
+
+/// Per (view, camera) geometry in the board frame from a rig fit: camera
+/// centre, the optical axis' intersection with the board, and its depth.
+struct Geo {
+    centre: Vec<Vec<Vector3<f64>>>,
+    axis_pt: Vec<Vec<Vector3<f64>>>,
+    depth: Vec<Vec<f64>>,
+    mean_depth: f64,
+}
+
+fn geometry(run: &RigRun, n_views: usize, n_cams: usize) -> Geo {
+    let mut g = Geo {
+        centre: vec![vec![Vector3::zeros(); n_cams]; n_views],
+        axis_pt: vec![vec![Vector3::zeros(); n_cams]; n_views],
+        depth: vec![vec![0.0; n_cams]; n_views],
+        mean_depth: 0.0,
+    };
+    let mut sum = 0.0;
+    for v in 0..n_views {
+        for c in 0..n_cams {
+            let inv = (run.rig.cam_se3_rig[c] * run.rig.rig_se3_target[v]).inverse();
+            let o = inv.translation.vector;
+            let dir = inv.rotation * Vector3::z();
+            let s = if dir.z.abs() > 1e-12 {
+                -o.z / dir.z
+            } else {
+                0.0
+            };
+            g.centre[v][c] = o;
+            g.axis_pt[v][c] = o + dir * s;
+            g.depth[v][c] = s.abs();
+            sum += s.abs();
+        }
+    }
+    g.mean_depth = sum / (n_views * n_cams).max(1) as f64;
+    g
+}
+
+fn warp_point(
+    kind: Warp,
+    val: f64,
     n: f64,
-    centre: &dyn Fn(usize, usize) -> Option<Vector3<f64>>,
-) -> Dump {
+    p: &Pt3,
+    g: Option<(&Geo, usize, usize)>,
+    sag: (f64, f64, f64),
+) -> Pt3 {
+    match kind {
+        Warp::Sag => {
+            let (cx, cy, r2) = sag;
+            let q = ((p.x - cx).powi(2) + (p.y - cy).powi(2)) / r2;
+            Pt3::new(p.x, p.y, p.z + val * 1e-3 * q)
+        }
+        Warp::ZOff => Pt3::new(p.x, p.y, p.z + val * 1e-3),
+        Warp::Scale => Pt3::from(p.coords * (1.0 + val * 1e-6)),
+        Warp::Layer => {
+            let (g, v, c) = g.expect("layer needs geometry");
+            apparent(p, &g.centre[v][c], val * 1e-3, n)
+        }
+        Warp::Breath => {
+            let (g, v, c) = g.expect("breath needs geometry");
+            let a = g.axis_pt[v][c];
+            let k = 1.0 + val * 1e-3 * (g.depth[v][c] - g.mean_depth);
+            Pt3::from(a + (p.coords - a) * k)
+        }
+    }
+}
+
+fn warped(d: &Dump, kind: Warp, val: f64, n: f64, g: Option<&Geo>) -> Dump {
     let mut out = d.clone();
+    // Pattern centre and squared outer radius, for the sag warp.
+    let (mut sx, mut sy, mut k) = (0.0_f64, 0.0_f64, 0.0_f64);
+    let pts = || {
+        d.input
+            .views
+            .iter()
+            .flat_map(|v| v.obs.cameras.iter().flatten())
+            .flat_map(|o| o.points_3d.iter())
+    };
+    for p in pts() {
+        sx += p.x;
+        sy += p.y;
+        k += 1.0;
+    }
+    let (cx, cy) = (sx / k.max(1.0), sy / k.max(1.0));
+    let r2 = pts()
+        .map(|p| (p.x - cx).powi(2) + (p.y - cy).powi(2))
+        .fold(1e-12, f64::max);
     for (v, view) in out.input.views.iter_mut().enumerate() {
         for (c, obs) in view.obs.cameras.iter_mut().enumerate() {
-            let (Some(o), Some(cc)) = (obs.as_mut(), centre(v, c)) else {
-                continue;
-            };
+            let Some(o) = obs.as_mut() else { continue };
             let orig = &d.input.views[v].obs.cameras[c]
                 .as_ref()
                 .expect("same shape")
                 .points_3d;
             for (q, p) in o.points_3d.iter_mut().zip(orig) {
-                *q = apparent(p, &cc, t, n);
+                *q = warp_point(kind, val, n, p, g.map(|g| (g, v, c)), (cx, cy, r2));
             }
         }
     }
     out
 }
 
-fn cmd_layer(dump: &Path, out: &Path, weighted: bool, ts: &[f64], n: f64) -> Result<()> {
-    let d = load_dump(dump)?;
-    let cfg = config(1.0);
-    let views = all_views(&d);
-    let mut res = Vec::new();
-    for &t_mm in ts {
-        let t = t_mm * 1e-3;
-        let mut dd = d.clone();
-        let mut run = run_rig(rig_dataset(&dd, &views, weighted)?, &d.seed, cfg.clone())?;
-        for _ in 0..3 {
-            if t == 0.0 {
-                break;
-            }
-            let cs: Vec<Iso3> = run.rig.cam_se3_rig.clone();
-            let rt: Vec<Iso3> = run.rig.rig_se3_target.clone();
-            let centre = |v: usize, c: usize| Some((cs[c] * rt[v]).inverse().translation.vector);
-            dd = layered(&d, t, n, &centre);
-            run = run_rig(rig_dataset(&dd, &views, weighted)?, &d.seed, cfg.clone())?;
+/// Fit the rig to the warped dump, refreshing the warp's geometry from the
+/// fit (`iters` times) when the warp needs it.
+fn fit_warped(
+    d: &Dump,
+    views: &[usize],
+    kind: Warp,
+    val: f64,
+    n: f64,
+    weighted: bool,
+    iters: usize,
+) -> Result<(Dump, RigRun)> {
+    let cfg = config_for(d);
+    if val == 0.0 {
+        let run = run_rig(rig_dataset(d, views, weighted)?, &d.seed, cfg)?;
+        return Ok((d.clone(), run));
+    }
+    if !kind.needs_geometry() {
+        let dd = warped(d, kind, val, n, None);
+        let run = run_rig(rig_dataset(&dd, views, weighted)?, &d.seed, cfg)?;
+        return Ok((dd, run));
+    }
+    let mut run = run_rig(rig_dataset(d, views, weighted)?, &d.seed, cfg.clone())?;
+    let mut dd = d.clone();
+    for _ in 0..iters {
+        // Geometry is indexed by the run's views; map back to dump views.
+        let gv = geometry(&run, views.len(), d.input.num_cameras);
+        let mut g = Geo {
+            centre: vec![vec![Vector3::zeros(); d.input.num_cameras]; d.input.num_views()],
+            axis_pt: vec![vec![Vector3::zeros(); d.input.num_cameras]; d.input.num_views()],
+            depth: vec![vec![0.0; d.input.num_cameras]; d.input.num_views()],
+            mean_depth: gv.mean_depth,
+        };
+        for (k, &v) in views.iter().enumerate() {
+            g.centre[v] = gv.centre[k].clone();
+            g.axis_pt[v] = gv.axis_pt[k].clone();
+            g.depth[v] = gv.depth[k].clone();
         }
+        dd = warped(d, kind, val, n, Some(&g));
+        run = run_rig(rig_dataset(&dd, views, weighted)?, &d.seed, cfg.clone())?;
+    }
+    Ok((dd, run))
+}
+
+/// Pooled C-stage residual (rig, one pose per view) over `views`.
+fn c_acc(d: &Dump, views: &[usize], run: &RigRun) -> Result<Acc> {
+    let mc = models(&run.rig.cameras)?;
+    let mut acc = Acc::default();
+    for (k, &v) in views.iter().enumerate() {
+        for c in 0..d.input.num_cameras {
+            let Some(o) = &d.input.views[v].obs.cameras[c] else {
+                continue;
+            };
+            let pose = run.rig.cam_se3_rig[c] * run.rig.rig_se3_target[k];
+            acc.merge(&view_res(&mc[c], &pose, o).all);
+        }
+    }
+    Ok(acc)
+}
+
+const ANGLE_BIN_DEG: f64 = 5.0;
+const ANGLE_BINS: usize = 14;
+
+/// Board-frame residual of each point (observed ray met with the board
+/// plane, minus the model point), split along the in-plane direction towards
+/// the camera and across it, binned by incidence angle. Per bin
+/// `[n, Σ along, Σ along², Σ across, Σ across²]` in µm.
+fn angle_signature(
+    model: &CameraModel,
+    pose: &Iso3,
+    obs: &CorrespondenceView,
+    bins: &mut [[f64; 5]],
+) {
+    let inv = pose.inverse();
+    let centre = inv.translation.vector;
+    let nrm = pose.rotation * Vector3::z();
+    let p0 = pose.translation.vector;
+    for (p, px) in obs.points_3d.iter().zip(&obs.points_2d) {
+        let ray = model.backproject_pixel(px);
+        let den = nrm.dot(&ray.direction);
+        if den.abs() < 1e-12 {
+            continue;
+        }
+        let sct = nrm.dot(&(p0 - ray.origin)) / den;
+        let q = inv * Pt3::from(ray.origin + ray.direction * sct);
+        let dlt = centre - p.coords;
+        let rr = (dlt.x * dlt.x + dlt.y * dlt.y).sqrt();
+        if rr < 1e-9 {
+            continue;
+        }
+        let u = Vector3::new(dlt.x / rr, dlt.y / rr, 0.0);
+        let w = Vector3::new(-u.y, u.x, 0.0);
+        let theta = (rr / dlt.z.abs()).atan().to_degrees();
+        let b = ((theta / ANGLE_BIN_DEG) as usize).min(ANGLE_BINS - 1);
+        let r = (q.coords - p.coords) * 1e6;
+        let (a, x) = (r.dot(&u), r.dot(&w));
+        let e = &mut bins[b];
+        e[0] += 1.0;
+        e[1] += a;
+        e[2] += a * a;
+        e[3] += x;
+        e[4] += x * x;
+    }
+}
+
+const CELLS_X: usize = 6;
+const CELLS_Y: usize = 4;
+
+/// Mean residual (projection − observation, px) per image cell, per camera:
+/// `[n, Σ du, Σ dv]`, on a 6×4 grid over each camera's observed extent.
+fn cell_map(
+    d: &Dump,
+    views: &[usize],
+    cams: &[CameraParams],
+    pose: impl Fn(usize, usize) -> Option<Iso3>,
+) -> Result<Vec<Vec<[f64; 3]>>> {
+    let ms = models(cams)?;
+    let n_cam = d.input.num_cameras;
+    let mut ext = vec![(1.0f64, 1.0f64); n_cam];
+    for view in &d.input.views {
+        for (c, o) in view.obs.cameras.iter().enumerate() {
+            if let Some(o) = o {
+                for q in &o.points_2d {
+                    ext[c].0 = ext[c].0.max(q.x);
+                    ext[c].1 = ext[c].1.max(q.y);
+                }
+            }
+        }
+    }
+    let mut out = vec![vec![[0.0; 3]; CELLS_X * CELLS_Y]; n_cam];
+    for (k, &v) in views.iter().enumerate() {
+        for c in 0..n_cam {
+            let (Some(o), Some(ps)) = (&d.input.views[v].obs.cameras[c], pose(k, c)) else {
+                continue;
+            };
+            for (p3, p2) in o.points_3d.iter().zip(&o.points_2d) {
+                let Some(px) = ms[c].project_point(&(ps * p3)) else {
+                    continue;
+                };
+                let cx = ((p2.x / ext[c].0 * CELLS_X as f64) as usize).min(CELLS_X - 1);
+                let cy = ((p2.y / ext[c].1 * CELLS_Y as f64) as usize).min(CELLS_Y - 1);
+                let e = &mut out[c][cy * CELLS_X + cx];
+                e[0] += 1.0;
+                e[1] += px.x - p2.x;
+                e[2] += px.y - p2.y;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn cmd_layer(
+    dump: &Path,
+    out: &Path,
+    weighted: bool,
+    kind: Warp,
+    vals: &[f64],
+    n: f64,
+) -> Result<()> {
+    let d = load_dump(dump)?;
+    let views = all_views(&d);
+    let n_cam = d.input.num_cameras;
+    let mut res = Vec::new();
+    for &val in vals {
+        let (dd, run) = fit_warped(&d, &views, kind, val, n, weighted, 2)?;
         let ins = rig_in_sample(&dd, &views, &run)?;
-        // Held out with the layer at the full fit's camera centres.
+        let cells_a = cell_map(&dd, &views, &run.intr.cameras, |k, c| {
+            run.intr.cam_se3_target[k][c]
+        })?;
+        let cells_c = cell_map(&dd, &views, &run.rig.cameras, |k, c| {
+            Some(run.rig.cam_se3_rig[c] * run.rig.rig_se3_target[k])
+        })?;
+        // Held out, with the warp at the full fit's geometry.
         let mut ho = Vec::new();
+        let mut sig_c = vec![vec![[0.0; 5]; ANGLE_BINS]; n_cam];
         for k in 0..K_FOLDS {
             let train: Vec<usize> = views
                 .iter()
@@ -1424,7 +1777,10 @@ fn cmd_layer(dump: &Path, out: &Path, weighted: bool, ts: &[f64], n: f64) -> Res
                 .copied()
                 .filter(|&v| fold_of(&dd, v) == k)
                 .collect();
-            let r = run_rig(rig_dataset(&dd, &train, weighted)?, &d.seed, cfg.clone())?;
+            if train.is_empty() || test.is_empty() {
+                continue;
+            }
+            let r = run_rig(rig_dataset(&dd, &train, weighted)?, &d.seed, config_for(&d))?;
             let mc = models(&r.rig.cameras)?;
             for &v in &test {
                 let obs = &dd.input.views[v].obs.cameras;
@@ -1438,23 +1794,254 @@ fn cmd_layer(dump: &Path, out: &Path, weighted: bool, ts: &[f64], n: f64) -> Res
                 };
                 for c in 0..obs.len() {
                     let Some(o) = &obs[c] else { continue };
-                    ho.push(json!({"view": v, "cam": c, "c": view_res(&mc[c], &(r.rig.cam_se3_rig[c] * rp), o)}));
+                    let pose = r.rig.cam_se3_rig[c] * rp;
+                    angle_signature(&mc[c], &pose, o, &mut sig_c[c]);
+                    ho.push(json!({"view": v, "cam": c, "c": view_res(&mc[c], &pose, o)}));
                 }
             }
         }
-        eprintln!("t = {t_mm} mm: rig mean {:.4}", run.rig.mean_reproj_error);
+        eprintln!(
+            "{kind:?} = {val}: rig mean {:.4}",
+            run.rig.mean_reproj_error
+        );
         res.push(json!({
-            "t_mm": t_mm, "n": n, "rig_mean": run.rig.mean_reproj_error,
+            "kind": format!("{kind:?}"), "t_mm": val, "value": val, "n": n,
+            "rig_mean": run.rig.mean_reproj_error,
             "intr_per_cam_mean": run.intr.per_cam_reproj_errors,
             "rig_cameras": run.rig.cameras.iter().map(camera_json).collect::<Vec<_>>(),
             "cam_se3_rig": run.rig.cam_se3_rig.iter().map(iso_json).collect::<Vec<_>>(),
             "in_sample": ins, "held_out": ho,
+            "angle_sig_held_out": sig_c, "cells_a": cells_a, "cells_c": cells_c,
         }));
     }
     std::fs::write(
         out,
-        serde_json::to_vec_pretty(&json!({"id": d.id, "weighted": weighted, "runs": res}))?,
+        serde_json::to_vec_pretty(
+            &json!({"id": d.id, "weighted": weighted, "kind": format!("{kind:?}"), "runs": res}),
+        )?,
     )?;
+    Ok(())
+}
+
+/// A dump restricted to cameras `cams` (views no camera of which sees the
+/// board dropped).
+fn subset_cams(d: &Dump, cams: &[usize]) -> Result<Dump> {
+    let mut out = d.clone();
+    let mut keep = Vec::new();
+    for (v, view) in out.input.views.iter_mut().enumerate() {
+        view.obs.cameras = cams
+            .iter()
+            .map(|&c| d.input.views[v].obs.cameras[c].clone())
+            .collect();
+        view.obs.laser_pixels = cams
+            .iter()
+            .map(|&c| d.input.views[v].obs.laser_pixels[c].clone())
+            .collect();
+        keep.push(view.obs.cameras.iter().any(Option::is_some));
+    }
+    let mut k = keep.iter();
+    out.input
+        .views
+        .retain(|_| *k.next().expect("one flag per view"));
+    let mut k = keep.iter();
+    out.image_index
+        .retain(|_| *k.next().expect("one flag per view"));
+    out.input.num_cameras = cams.len();
+    let mut seed = serde_json::to_value(&d.seed)?;
+    if let Some(o) = seed.as_object_mut() {
+        for (_, v) in o.iter_mut() {
+            if let Some(a) = v.as_array()
+                && a.len() == d.input.num_cameras
+            {
+                *v = Value::Array(cams.iter().map(|&c| a[c].clone()).collect());
+            }
+        }
+    }
+    out.seed = serde_json::from_value(seed)?;
+    Ok(out)
+}
+
+/// Parabola vertex through the grid minimum and its neighbours.
+fn vertex(xs: &[f64], ys: &[f64]) -> f64 {
+    let i = (0..ys.len())
+        .min_by(|&a, &b| ys[a].total_cmp(&ys[b]))
+        .unwrap_or(0);
+    if i == 0 || i + 1 >= ys.len() {
+        return xs[i];
+    }
+    let (x0, x1, x2) = (xs[i - 1], xs[i], xs[i + 1]);
+    let (y0, y1, y2) = (ys[i - 1], ys[i], ys[i + 1]);
+    let den = (x0 - x1) * (x0 - x2) * (x1 - x2);
+    let a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / den;
+    let b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / den;
+    if a <= 0.0 { x1 } else { -b / (2.0 * a) }
+}
+
+/// The best layer thickness of subsets of the data: per fold (training views
+/// only) and per camera pair (all views), each by the in-sample rig RMS.
+fn cmd_tfit(dump: &Path, out: &Path, weighted: bool, ts: &[f64], n: f64, mode: &str) -> Result<()> {
+    let d = load_dump(dump)?;
+    let mut subsets: Vec<(String, Dump, Vec<usize>)> = Vec::new();
+    match mode {
+        "folds" => {
+            for k in 0..K_FOLDS {
+                let train: Vec<usize> = all_views(&d)
+                    .into_iter()
+                    .filter(|&v| fold_of(&d, v) != k)
+                    .collect();
+                subsets.push((format!("fold{k}"), d.clone(), train));
+            }
+        }
+        "pairs" => {
+            for a in 0..d.input.num_cameras {
+                for b in a + 1..d.input.num_cameras {
+                    let s = subset_cams(&d, &[a, b])?;
+                    let v = all_views(&s);
+                    subsets.push((format!("{a}{b}"), s, v));
+                }
+            }
+        }
+        _ => bail!("mode folds|pairs"),
+    }
+    let mut res = Vec::new();
+    for (name, sd, views) in &subsets {
+        let mut ys = Vec::new();
+        for &t in ts {
+            match fit_warped(sd, views, Warp::Layer, t, n, weighted, 1)
+                .and_then(|(dd, run)| c_acc(&dd, views, &run))
+            {
+                Ok(a) => ys.push(rms(&a)),
+                Err(e) => {
+                    eprintln!("{name} t={t}: {e:#}");
+                    ys.push(f64::NAN);
+                }
+            }
+        }
+        let best = if ys.iter().all(|y| y.is_finite()) {
+            vertex(ts, &ys)
+        } else {
+            f64::NAN
+        };
+        eprintln!("{name}: t* = {best:.3} mm  ({ys:?})");
+        res.push(json!({"subset": name, "ts": ts, "rms": ys, "t_best": best}));
+    }
+    std::fs::write(
+        out,
+        serde_json::to_vec_pretty(
+            &json!({"id": d.id, "mode": mode, "weighted": weighted, "runs": res}),
+        )?,
+    )?;
+    Ok(())
+}
+
+/// Write the dump with the layer applied (geometry iterated from the fit).
+fn cmd_apply(dump: &Path, out: &Path, t_mm: f64, n: f64) -> Result<()> {
+    let d = load_dump(dump)?;
+    let views = all_views(&d);
+    let (mut dd, run) = fit_warped(&d, &views, Warp::Layer, t_mm, n, false, 3)?;
+    eprintln!(
+        "applied t = {t_mm} mm: rig mean {:.4}",
+        run.rig.mean_reproj_error
+    );
+    dd.layer = Some((t_mm * 1e-3, n));
+    dd.id = format!("{}_layer{t_mm}", d.id);
+    std::fs::write(out, serde_json::to_vec(&dd)?)?;
+    Ok(())
+}
+
+/// A rig dump from a manifest (rig extrinsics topology, no robot poses:
+/// identity metadata, no laser), for the layer scans of other devices.
+fn detect_spec(
+    spec_path: &Path,
+    base: &Path,
+    out: &Path,
+    id: &str,
+    model: &str,
+    device: Option<PathBuf>,
+) -> Result<()> {
+    use vision_calibration::device_seed::{DeviceSpec, rig_intrinsics_seed};
+    use vision_calibration_pipeline::dataset_runner::build_rig_extrinsics_input;
+    let mut spec: vision_calibration_dataset::DatasetSpec =
+        serde_json::from_slice(&std::fs::read(spec_path)?)?;
+    spec.topology = SpecProblemKind::RigExtrinsics;
+    spec.robot_poses = None;
+    let t = Instant::now();
+    let built = build_rig_extrinsics_input(
+        &spec,
+        base,
+        DetectionMode::Cached(&detection_cache()),
+        &RunControl::default(),
+    )
+    .with_context(|| format!("{id}: build input"))?;
+    let n = spec.cameras.len();
+    let seed = match device {
+        Some(p) => {
+            let dev = DeviceSpec::from_path(&p)?;
+            let ids: Vec<&str> = spec.cameras.iter().map(|c| c.id.as_str()).collect();
+            rig_intrinsics_seed(&dev, &ids)?
+        }
+        None => RigIntrinsicsManualInit::default(),
+    };
+    let meta = serde_json::to_value(RobotPoseMeta::new(Iso3::identity()))?;
+    let views: Vec<Value> = built
+        .input
+        .views
+        .iter()
+        .map(|v| {
+            Ok(json!({"obs": {"cameras": serde_json::to_value(&v.obs.cameras)?, "laser_pixels": vec![Value::Null; n]}, "meta": meta.clone()}))
+        })
+        .collect::<Result<_>>()?;
+    let input: RigHandeyeLaserlineInput =
+        serde_json::from_value(json!({"views": views, "num_cameras": n}))?;
+    let mut idx: Vec<usize> = built
+        .view_paths
+        .iter()
+        .map(|cams| {
+            cams.iter()
+                .flatten()
+                .next()
+                .map(|p| image_index(p))
+                .unwrap_or(usize::MAX)
+        })
+        .collect();
+    let mut uniq = idx.clone();
+    uniq.sort_unstable();
+    uniq.dedup();
+    if uniq.len() != idx.len() || idx.iter().any(|&i| i > 100_000) {
+        idx = (0..idx.len()).collect();
+    }
+    let tv = serde_json::to_value(&spec.target)?;
+    let pitch_m = tv
+        .get("pitch_m")
+        .or_else(|| tv.get("cell_size_m"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let dump = Dump {
+        id: id.to_string(),
+        input,
+        seed,
+        image_index: idx,
+        pitch_m,
+        model: Some(model.to_string()),
+        layer: None,
+    };
+    eprintln!(
+        "{id}: {} views of {}, {:.1} s",
+        dump.input.num_views(),
+        built.total_views,
+        t.elapsed().as_secs_f64()
+    );
+    for c in 0..n {
+        let (mut nv, mut nf) = (0, 0);
+        for v in &dump.input.views {
+            if let Some(o) = &v.obs.cameras[c] {
+                nv += 1;
+                nf += o.len();
+            }
+        }
+        eprintln!("  cam{c}: {nv} views {nf} features");
+    }
+    std::fs::write(out, serde_json::to_vec(&dump)?)?;
     Ok(())
 }
 
@@ -1467,7 +2054,7 @@ fn cmd_synth(dump: &Path, out: &Path, t_mm: f64, n: f64, noise_px: f64, seed: u6
     let run = run_rig(
         rig_dataset(&d, &all_views(&d), false)?,
         &d.seed,
-        config(1.0),
+        config_for(&d),
     )?;
     let ms = models(&run.rig.cameras)?;
     let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
@@ -1512,6 +2099,252 @@ fn cmd_synth(dump: &Path, out: &Path, t_mm: f64, n: f64, noise_px: f64, seed: u6
     out_d.id = format!("{}_synth_t{t_mm}_n{noise_px}", d.id);
     std::fs::write(out, serde_json::to_vec(&out_d)?)?;
     Ok(())
+}
+
+/// Laser planes from the full rig fit, under every laser placement, on all
+/// views or only on the views (per camera) where `subset` also has laser
+/// pixels (matched by image index).
+fn cmd_laser(dump: &Path, out: &Path, subset: Option<PathBuf>, lifts: &[f64]) -> Result<()> {
+    let d = load_dump(dump)?;
+    let views = all_views(&d);
+    let run = run_rig(rig_dataset(&d, &views, false)?, &d.seed, config_for(&d))?;
+    let keep: Option<Vec<std::collections::BTreeSet<usize>>> = match subset {
+        Some(p) => {
+            let s = load_dump(&p)?;
+            Some(
+                (0..d.input.num_cameras)
+                    .map(|c| {
+                        s.input
+                            .views
+                            .iter()
+                            .zip(&s.image_index)
+                            .filter(|(v, _)| {
+                                v.obs.laser_pixels[c]
+                                    .as_ref()
+                                    .is_some_and(|p| !p.is_empty())
+                            })
+                            .map(|(_, &i)| i)
+                            .collect()
+                    })
+                    .collect(),
+            )
+        }
+        None => None,
+    };
+    let pose = |v: usize, c: usize| {
+        if let Some(k) = &keep
+            && !k[c].contains(&d.image_index[v])
+        {
+            return None;
+        }
+        d.input.views[v].obs.cameras[c]
+            .as_ref()
+            .map(|_| run.rig.cam_se3_rig[c] * run.rig.rig_se3_target[v])
+    };
+    let mut res = serde_json::Map::new();
+    res.insert("id".into(), json!(d.id));
+    res.insert("layer".into(), json!(d.layer));
+    res.insert("image_index".into(), json!(d.image_index));
+    res.insert(
+        "cam_se3_rig".into(),
+        json!(run.rig.cam_se3_rig.iter().map(iso_json).collect::<Vec<_>>()),
+    );
+    for (name, at) in [
+        ("naive", LaserAt::Naive),
+        ("top", LaserAt::Top),
+        ("ink", LaserAt::Ink),
+    ] {
+        if d.layer.is_none() && !matches!(at, LaserAt::Naive) {
+            continue;
+        }
+        res.insert(
+            name.into(),
+            json!(laser_planes_at(&d, &run.rig.cameras, pose, at)?),
+        );
+    }
+    for &h in lifts {
+        res.insert(
+            format!("lift_{h}"),
+            json!(laser_planes_at(
+                &d,
+                &run.rig.cameras,
+                pose,
+                LaserAt::Lift(h * 1e-3)
+            )?),
+        );
+    }
+    std::fs::write(out, serde_json::to_vec_pretty(&Value::Object(res))?)?;
+    Ok(())
+}
+
+/// Least-squares linear map `y ≈ W·f` (rows of `f` are features).
+fn lstsq(f: &[Vec<f64>], y: &[[f64; 6]]) -> Option<nalgebra::DMatrix<f64>> {
+    let m = f.len();
+    let k = f.first()?.len();
+    let a = nalgebra::DMatrix::from_fn(m, k, |i, j| f[i][j]);
+    let b = nalgebra::DMatrix::from_fn(m, 6, |i, j| y[i][j]);
+    let ata = a.transpose() * &a + nalgebra::DMatrix::identity(k, k) * 1e-9;
+    let w = ata.cholesky()?.solve(&(a.transpose() * b));
+    Some(w)
+}
+
+/// Features of a commanded pose: 1, translation (m) and, with `rot`, the
+/// rotation vector relative to `ref_rot`.
+fn pose_features(g: &Iso3, ref_rot: &nalgebra::UnitQuaternion<f64>, rot: bool) -> Vec<f64> {
+    let t = g.translation.vector;
+    let mut f = vec![1.0, t.x, t.y, t.z];
+    if rot {
+        let r = (ref_rot.inverse() * g.rotation).scaled_axis();
+        f.extend([r.x, r.y, r.z]);
+    }
+    f
+}
+
+/// Held-out views predicted through the robot chain by: rigid poses; the
+/// refined fit with a linear kinematic model of the corrections fitted on
+/// the training folds; the refined fit without corrections; and the other
+/// capture's hand-eye and correction table with the target placement
+/// re-fitted on the training views. Error at the tool (mm, deg) and in px.
+fn cmd_robot(dump: &Path, other: &Path, out: &Path) -> Result<()> {
+    use vision_calibration_optim::apply_robot_delta;
+    let d = load_dump(dump)?;
+    let o = load_dump(other)?;
+    let cfg = config_for(&d);
+    // The other capture's full refined fit: its X and corrections by image.
+    let orun = run_rig(
+        rig_dataset(&o, &all_views(&o), false)?,
+        &o.seed,
+        config_for(&o),
+    )?;
+    let oexp = run_handeye(&orun, RobotPoseConfig::default())?;
+    let (ox, _) = eih(&oexp)?;
+    let otable: BTreeMap<usize, [f64; 6]> = o
+        .image_index
+        .iter()
+        .copied()
+        .zip(
+            oexp.robot_refinement
+                .as_ref()
+                .context("refined")?
+                .deltas
+                .iter()
+                .copied(),
+        )
+        .collect();
+    let views = all_views(&d);
+    let full = run_rig(rig_dataset(&d, &views, false)?, &d.seed, cfg.clone())?;
+    let ref_rot = d.input.views[0].meta.base_se3_gripper.rotation;
+    let mut rows = Vec::new();
+    for k in 0..K_FOLDS {
+        let train: Vec<usize> = views
+            .iter()
+            .copied()
+            .filter(|&v| fold_of(&d, v) != k)
+            .collect();
+        let test: Vec<usize> = views
+            .iter()
+            .copied()
+            .filter(|&v| fold_of(&d, v) == k)
+            .collect();
+        let r = run_rig(rig_dataset(&d, &train, false)?, &d.seed, cfg.clone())?;
+        let e_ref = run_handeye(&r, RobotPoseConfig::default())?;
+        let e_rig = run_handeye(&r, RobotPoseConfig::Exact)?;
+        let (xr, br) = eih(&e_ref)?;
+        let (xg, bg) = eih(&e_rig)?;
+        let dl = &e_ref.robot_refinement.as_ref().context("refined")?.deltas;
+        let fit = |rot: bool| {
+            let f: Vec<Vec<f64>> = train
+                .iter()
+                .map(|&v| pose_features(&d.input.views[v].meta.base_se3_gripper, &ref_rot, rot))
+                .collect();
+            lstsq(&f, dl)
+        };
+        let (wt, wtr) = (fit(false), fit(true));
+        // Other capture's table: B re-fitted on this fold's training views.
+        let mut bsum = Vec::new();
+        for (kk, &v) in train.iter().enumerate() {
+            if let Some(dt) = otable.get(&d.image_index[v]) {
+                let g = apply_robot_delta(&d.input.views[v].meta.base_se3_gripper, dt);
+                bsum.push(g * ox * r.rig.rig_se3_target[kk]);
+            }
+        }
+        let bo = mean_iso(&bsum);
+        let ms = models(&r.rig.cameras)?;
+        for &v in &test {
+            let g0 = d.input.views[v].meta.base_se3_gripper;
+            let obs = &d.input.views[v].obs.cameras;
+            let Ok(meas) = solve_rig_pose(
+                &r.rig.cameras,
+                &r.rig.cam_se3_rig,
+                obs,
+                full.rig.rig_se3_target[v],
+            ) else {
+                continue;
+            };
+            let delta_of = |w: &Option<nalgebra::DMatrix<f64>>, rot: bool| -> Option<[f64; 6]> {
+                let w = w.as_ref()?;
+                let f = pose_features(&g0, &ref_rot, rot);
+                let mut out = [0.0; 6];
+                for (j, o) in out.iter_mut().enumerate() {
+                    *o = (0..f.len()).map(|i| f[i] * w[(i, j)]).sum();
+                }
+                Some(out)
+            };
+            let mut cases: Vec<(&str, Iso3, Iso3, Option<[f64; 6]>)> = vec![
+                ("rigid", xg, bg, Some([0.0; 6])),
+                ("refined_no_delta", xr, br, Some([0.0; 6])),
+                ("kin_t", xr, br, delta_of(&wt, false)),
+                ("kin_tr", xr, br, delta_of(&wtr, true)),
+            ];
+            if let Some(b) = bo {
+                cases.push(("other_table", ox, b, otable.get(&d.image_index[v]).copied()));
+            }
+            for (name, x, b, dlt) in cases {
+                let Some(dlt) = dlt else { continue };
+                let g = apply_robot_delta(&g0, &dlt);
+                let pred = (g * x).inverse() * b;
+                let mut acc = Acc::default();
+                for c in 0..obs.len() {
+                    let Some(oo) = &obs[c] else { continue };
+                    acc.merge(&view_res(&ms[c], &(r.rig.cam_se3_rig[c] * pred), oo).all);
+                }
+                let g_meas = b * meas.inverse() * x.inverse();
+                rows.push(json!({"fold": k, "view": v, "image": d.image_index[v], "case": name,
+                    "rms_px": rms(&acc), "n": acc.n, "ss": acc.ss, "tool": pose_delta(&g, &g_meas)}));
+            }
+        }
+        eprintln!("fold {k} done");
+    }
+    std::fs::write(
+        out,
+        serde_json::to_vec_pretty(&json!({"id": d.id, "other": o.id, "rows": rows}))?,
+    )?;
+    Ok(())
+}
+
+/// Chordal mean of rigid transforms (rotation by SVD projection).
+fn mean_iso(ts: &[Iso3]) -> Option<Iso3> {
+    if ts.is_empty() {
+        return None;
+    }
+    let mut m = Matrix3::<f64>::zeros();
+    let mut t = Vector3::zeros();
+    for x in ts {
+        m += x.rotation.to_rotation_matrix().into_inner();
+        t += x.translation.vector;
+    }
+    let svd = m.svd(true, true);
+    let (u, vt) = (svd.u?, svd.v_t?);
+    let mut r = u * vt;
+    if r.determinant() < 0.0 {
+        let mut u2 = u;
+        u2.column_mut(2).neg_mut();
+        r = u2 * vt;
+    }
+    let rot = nalgebra::UnitQuaternion::from_rotation_matrix(
+        &nalgebra::Rotation3::from_matrix_unchecked(r),
+    );
+    Some(Iso3::from_parts((t / ts.len() as f64).into(), rot))
 }
 
 // ───────────────────────────── main ─────────────────────────────
@@ -1561,8 +2394,61 @@ fn main() -> Result<()> {
                 .map(|x| x.parse())
                 .transpose()?
                 .unwrap_or(1.5);
-            cmd_layer(&req("--dump")?, &req("--out")?, weighted, &ts, n)
+            let kind = Warp::parse(&arg(&args, "--kind").unwrap_or_else(|| "layer".into()))?;
+            cmd_layer(&req("--dump")?, &req("--out")?, weighted, kind, &ts, n)
         }
+        Some("tfit") => {
+            let ts: Vec<f64> = arg(&args, "--t-mm")
+                .context("missing --t-mm")?
+                .split(',')
+                .map(|x| x.parse::<f64>())
+                .collect::<Result<_, _>>()?;
+            let n = arg(&args, "--index")
+                .map(|x| x.parse())
+                .transpose()?
+                .unwrap_or(1.5);
+            cmd_tfit(
+                &req("--dump")?,
+                &req("--out")?,
+                weighted,
+                &ts,
+                n,
+                &arg(&args, "--mode").context("--mode")?,
+            )
+        }
+        Some("apply") => cmd_apply(
+            &req("--dump")?,
+            &req("--out")?,
+            arg(&args, "--t-mm").context("--t-mm")?.parse()?,
+            arg(&args, "--index")
+                .map(|x| x.parse())
+                .transpose()?
+                .unwrap_or(1.5),
+        ),
+        Some("laser") => {
+            let lifts: Vec<f64> = match arg(&args, "--lift-mm") {
+                Some(l) => l
+                    .split(',')
+                    .map(|x| x.parse::<f64>())
+                    .collect::<Result<_, _>>()?,
+                None => Vec::new(),
+            };
+            cmd_laser(
+                &req("--dump")?,
+                &req("--out")?,
+                arg(&args, "--subset-from").map(PathBuf::from),
+                &lifts,
+            )
+        }
+        Some("robot") => cmd_robot(&req("--dump")?, &req("--other")?, &req("--out")?),
+        Some("detect-spec") => detect_spec(
+            &req("--spec")?,
+            &req("--base")?,
+            &req("--out")?,
+            &arg(&args, "--id").context("--id")?,
+            &arg(&args, "--model").unwrap_or_else(|| "scheimpflug".into()),
+            arg(&args, "--device").map(PathBuf::from),
+        ),
         Some("synth") => cmd_synth(
             &req("--dump")?,
             &req("--out")?,
