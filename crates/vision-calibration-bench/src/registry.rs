@@ -31,7 +31,10 @@ use vision_calibration_dataset::DatasetSpec;
 pub use vision_calibration_dataset::{ChessCornersDetectorSpec, CornerStrategySpec};
 use vision_calibration_optim::{HandeyeMode, RobustLoss, SolverBackend};
 use vision_calibration_pipeline::analysis::QualityThresholds;
-use vision_calibration_pipeline::common::config::{CameraConfig, CameraOverride, RobotPoseConfig};
+use vision_calibration_pipeline::common::config::{
+    CameraConfig, CameraOverride, RobotPoseConfig, TargetConfig,
+};
+use vision_calibration_pipeline::planar_intrinsics::PlanarIntrinsicsConfig;
 use vision_calibration_pipeline::rig_handeye::RigHandeyeConfig;
 use vision_calibration_pipeline::single_cam_handeye::SingleCamHandeyeConfig;
 
@@ -165,13 +168,28 @@ impl BenchEntry {
 }
 
 /// Planar intrinsics config overrides.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct PlanarIntrinsicsOverride {
     /// The camera's sensor. `scheimpflug` runs the seeded Scheimpflug route,
     /// which needs the entry's `device_spec`; absent means an untilted camera.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensor: Option<SensorKind>,
+    /// The config's `target` group (a cover over the target, a blur-coupled
+    /// centre shift), replacing the default on both routes; absent keeps
+    /// the default, the pattern seen directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<TargetConfig>,
+}
+
+impl PlanarIntrinsicsOverride {
+    /// Apply overrides to a planar-intrinsics config. `sensor` selects the
+    /// route rather than a config field, so only `target` applies here.
+    pub fn apply_to(&self, config: &mut PlanarIntrinsicsConfig) {
+        if let Some(target) = &self.target {
+            config.target = target.clone();
+        }
+    }
 }
 
 /// Hard per-dataset acceptance gate (`calib-bench accept`).
@@ -426,6 +444,10 @@ pub struct RigHandeyeOverride {
     /// Bundle-adjustment robot-pose settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handeye_optimize: Option<HandeyeOptimizeOverride>,
+    /// The config's `target` group (a cover over the target, a blur-coupled
+    /// centre shift); absent keeps the default, the pattern seen directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<TargetConfig>,
 }
 
 /// Registry hand-eye mode.
@@ -532,6 +554,9 @@ impl RigHandeyeOverride {
         if let Some(ba) = &self.handeye_optimize {
             apply_rig_handeye_optimize(ba, config);
         }
+        if let Some(target) = &self.target {
+            config.target = target.clone();
+        }
     }
 }
 
@@ -634,7 +659,10 @@ mod tests {
         camera.fix.sensor = names(sensor);
         camera
     }
-    use vision_calibration_dataset::{CameraSource, ImagePattern, ProblemKind, TargetSpec};
+    use vision_calibration_dataset::{
+        CameraSource, ImagePattern, ProblemKind, TargetCoverSpec, TargetSpec,
+    };
+    use vision_calibration_pipeline::common::config::BlurShiftConfig;
 
     fn sample_spec() -> DatasetSpec {
         let mut spec = DatasetSpec::new(
@@ -712,6 +740,7 @@ mod tests {
                     robot_rot_sigma: None,
                     robot_trans_sigma: None,
                 }),
+                target: None,
             }),
             solver_backend: Some(SolverBackend::Factrs),
             stability: StabilityCfg::default(),
@@ -820,5 +849,43 @@ mod tests {
             Some(vec!["p1".to_string(), "p2".to_string()])
         );
         assert!(cfg.rig.refine_sensor);
+    }
+
+    /// An entry's `target` group reaches the planar-intrinsics and rig
+    /// hand-eye configs: the cover and the blur shift both.
+    #[test]
+    fn target_override_applies_cover_and_blur_shift() {
+        let json = r#"
+        {
+          "target": {
+            "cover": { "thickness": { "kind": "given", "thickness_m": 0.0015 } },
+            "blur_shift": {}
+          }
+        }
+        "#;
+        let expected = TargetConfig::with_cover(TargetCoverSpec::given(0.0015))
+            .with_blur_shift(BlurShiftConfig::new());
+
+        let planar: PlanarIntrinsicsOverride = serde_json::from_str(json).expect("planar");
+        let mut cfg = PlanarIntrinsicsConfig::default();
+        planar.apply_to(&mut cfg);
+        assert_eq!(cfg.target, expected);
+
+        let rig: RigHandeyeOverride = serde_json::from_str(json).expect("rig");
+        let mut cfg = RigHandeyeConfig::default();
+        rig.apply_to(&mut cfg);
+        assert_eq!(cfg.target, expected);
+
+        // Absent, the default stays and nothing is written back.
+        let none: RigHandeyeOverride = serde_json::from_str("{}").expect("empty");
+        let mut cfg = RigHandeyeConfig::default();
+        none.apply_to(&mut cfg);
+        assert!(cfg.target.is_default());
+        assert_eq!(serde_json::to_string(&none).expect("serialize"), "{}");
+        // The override round-trips.
+        let back: RigHandeyeOverride =
+            serde_json::from_str(&serde_json::to_string(&rig).expect("serialize"))
+                .expect("deserialize");
+        assert_eq!(back, rig);
     }
 }

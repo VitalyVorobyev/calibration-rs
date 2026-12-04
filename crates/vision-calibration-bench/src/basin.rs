@@ -130,7 +130,13 @@ mod tier_b {
         label: &str,
     ) -> bool {
         let seeded = cell.apply(seed);
-        match solve_scheimpflug_seeded(dataset.clone(), seeded, label, Default::default()) {
+        match solve_scheimpflug_seeded(
+            dataset.clone(),
+            seeded,
+            label,
+            Default::default(),
+            Default::default(),
+        ) {
             Ok(solve) => {
                 let errors: Vec<f64> = solve
                     .export
@@ -443,6 +449,7 @@ mod tier_b {
                 }),
                 planar_intrinsics: Some(crate::registry::PlanarIntrinsicsOverride {
                     sensor: Some(vision_calibration_core::SensorKind::Scheimpflug),
+                    target: None,
                 }),
                 single_cam_handeye: None,
                 rig_handeye: None,
