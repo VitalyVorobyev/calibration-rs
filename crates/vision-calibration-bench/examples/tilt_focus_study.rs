@@ -21,6 +21,10 @@
 //!   re-solved, camera held) and across targets (calibrate on all views of
 //!   one pattern, score every view of the other).
 //!
+//! - `poses --dumps DIR --out FILE ID...`: per entry the route's camera and
+//!   `cam_se3_target` per view, for checking the target's metric scale
+//!   against the robot's motion.
+//!
 //! ```text
 //! cargo run --release -p vision-calibration-bench --features tier-b \
 //!     --example tilt_focus_study -- focus --dumps DIR --out FILE ID...
@@ -316,6 +320,50 @@ fn marker_radius_m(id: &str) -> f64 {
     } else {
         0.0024
     }
+}
+
+#[derive(Serialize)]
+struct PoseRecord {
+    id: String,
+    fx: f64,
+    fy: f64,
+    cx: f64,
+    cy: f64,
+    tilt: [f64; 2],
+    /// Per view: the image file and `cam_se3_target` as
+    /// `[qx, qy, qz, qw, tx, ty, tz]` (metres in the declared target scale).
+    views: Vec<(String, [f64; 7])>,
+}
+
+/// Per entry the route's calibrated poses, for the target-scale check.
+fn poses(dumps: &Path, out: &Path, ids: &[String]) -> Result<()> {
+    let mut records = Vec::new();
+    for id in ids {
+        eprintln!("{id}");
+        let dump = load_dump(dumps, id)?;
+        let est = route(&dump.dataset, &dump.seed)?;
+        let k = est.params.camera.intrinsics;
+        let views = dump
+            .view_files
+            .iter()
+            .zip(&est.params.cam_se3_target)
+            .map(|(file, pose)| {
+                let (q, t) = (pose.rotation.coords, pose.translation.vector);
+                (file.clone(), [q.x, q.y, q.z, q.w, t.x, t.y, t.z])
+            })
+            .collect();
+        records.push(PoseRecord {
+            id: id.clone(),
+            fx: k.fx,
+            fy: k.fy,
+            cx: k.cx,
+            cy: k.cy,
+            tilt: tilt_of(&est.params.camera),
+            views,
+        });
+    }
+    std::fs::write(out, serde_json::to_vec_pretty(&records)?)?;
+    Ok(())
 }
 
 fn focus(dumps: &Path, out: &Path, ids: &[String], max_sigma: Option<f64>) -> Result<()> {
@@ -817,6 +865,7 @@ fn main() -> Result<()> {
     let out = out.context("--out")?;
     match cmd.as_str() {
         "focus" => focus(&dumps, &out, &ids, max_sigma),
+        "poses" => poses(&dumps, &out, &ids),
         "policies" => policies(&dumps, &out, &ids, pitch, mp, folds, sharp_px),
         other => bail!("unknown command {other}"),
     }
