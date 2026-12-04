@@ -1,7 +1,5 @@
 # ADR 0036: A Transparent Cover Over the Target Is a Refraction Term of the Target Observation
 
-Status: proposed
-
 ## Context
 
 A pattern behind glass (a display's front glass, a protective plate) is seen
