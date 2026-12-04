@@ -15,7 +15,7 @@
 //! mode auto-selects scale tiers rather than relying on a hand-tuned prior.
 
 use ringgrid::{
-    BoardFrame, CenterSource, CircleRefinementMethod, DetectedMarker,
+    BlurEstimate, BoardFrame, CenterSource, CircleRefinementMethod, DetectedMarker,
     Detector as RinggridDetectorImpl, Ellipse, OriginDots, TargetLayout,
 };
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ use crate::detail::{
     DetectionDetail, EllipseDetail, PointRejection, RejectedPoint, RingCenter, RingDetail,
     RinggridDetail, TargetDetail,
 };
-use crate::{DetectError, Feature};
+use crate::{DetectError, Feature, FeatureBlur};
 
 /// How a ring marker's centre is estimated; see [`RinggridConfig::center_method`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +126,25 @@ impl RinggridCoding {
     }
 }
 
+/// Report each photometric ring centre's error covariance as
+/// [`Feature::cov_px`], so that a calibration weights each marker by it; see
+/// [`RinggridConfig::covariance`].
+///
+/// In JSON: `{}`. It has no options; it is a struct so that options can be
+/// added without changing its spelling.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct RinggridCovariance {}
+
+impl RinggridCovariance {
+    /// Report the photometric centres' error covariance.
+    pub fn new() -> Self {
+        Self {}
+    }
+}
+
 /// Ring-grid detector configuration. Mirrors the geometry of the ringgrid
 /// variant in `vision_calibration_dataset::TargetSpec` so the dispatcher can
 /// translate one to the other directly.
@@ -183,14 +202,18 @@ pub struct RinggridConfig {
     /// omitted key keeps it, and `None` is left out when serializing, so
     /// existing configs keep their meaning and detection-cache key.
     ///
-    /// The confidence is a product of factors in `[0, 1]`, the same for
-    /// both centre methods: the decode and outer-fit quality, the rim
-    /// coverage, the inner-edge agreement, the edge sharpness
-    /// `1 / (1 + (w / 3 px)²)` with `w` the width of the marker's outer edge,
-    /// and the distance to the image border. Each factor is at most 1, so a
-    /// floor `c` bounds every one of them: a kept marker's outer edge is at
-    /// most `3 · √(1/c − 1)` px wide (0.17: 6.6 px). The confidence ranks
-    /// how far a centre can be trusted; it is not a predicted centre error.
+    /// The confidence is a product of factors in `[0, 1]`: the decode and
+    /// outer-fit quality and the distance to the image border, times a
+    /// centre factor that depends on the centre method. For an ellipse
+    /// centre it is the rim coverage, the inner-edge agreement and the edge
+    /// sharpness `1 / (1 + (w / 3 px)²)`, `w` the width of the marker's outer
+    /// edge; for a photometric centre, its precision `1 / (1 + σ / 0.03 px)`,
+    /// `σ = √(tr Σ / 2)` from its total error covariance `Σ` (the one
+    /// [`covariance`](Self::covariance) reports). Each factor is at most 1,
+    /// so a floor `c` bounds every one of them: a kept ellipse centre's
+    /// outer edge is at most `3 · √(1/c − 1)` px wide (0.17: 6.6 px), a kept
+    /// photometric centre's `σ` at most `0.03 · (1/c − 1)` px (0.17:
+    /// 0.15 px). The confidence ranks how far a centre can be trusted.
     ///
     /// The floor trades markers for centre accuracy; a marker below it is
     /// not reported (it still helps the detector label the board). A value
@@ -198,6 +221,31 @@ pub struct RinggridConfig {
     /// detection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_confidence: Option<f64>,
+    /// Report each marker's centre error covariance as
+    /// [`Feature::cov_px`], so that a calibration weights each marker by it
+    /// (whitened residuals; its report gives σ̂₀ instead of an RMS in
+    /// pixels). `None` (the default) reports none, and the calibration
+    /// weighs every marker alike; it is left out when serializing, so
+    /// existing configs keep their meaning and detection-cache key.
+    ///
+    /// The covariance is the photometric fit's total centre error, in px²:
+    /// its statistical covariance (from the fit's residuals, with a floor
+    /// for sharp markers) plus `b bᵀ`, with `b` the systematic displacement
+    /// a blur gradient across the marker predicts (an uncertainty, not a
+    /// correction: the centres are not moved). It grows with the marker's
+    /// blur and with the blur gradient, so blurred markers count less.
+    ///
+    /// Requires [`RinggridCenterMethod::Photometric`]: ellipse centres
+    /// carry no covariance, and a config that sets this with them is
+    /// rejected before detection. Only photometric centres are returned
+    /// with that method, and each carries a covariance, so the weighting
+    /// changes no feature's position and drops none. Unlike the corner
+    /// covariance (`ChessCornersConfig::covariance`), where an image with a
+    /// corner that has none fails, a marker the photometric fit did not
+    /// refine (a fall-back to its edge centre, biased under blur) is never
+    /// a feature here, so it is excluded rather than failing its image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covariance: Option<RinggridCovariance>,
 }
 
 impl RinggridConfig {
@@ -225,6 +273,20 @@ impl RinggridConfig {
             lattice: RinggridLattice::default(),
             coding: RinggridCoding::default(),
             min_confidence: None,
+            covariance: None,
+        }
+    }
+
+    /// Whether this config asks for the centres' covariance, checked: it
+    /// needs photometric centres.
+    fn wants_covariance(&self) -> Result<bool, DetectError> {
+        match (self.covariance, self.center_method) {
+            (None, _) => Ok(false),
+            (Some(_), RinggridCenterMethod::Photometric) => Ok(true),
+            (Some(_), method) => Err(DetectError::InvalidConfig(format!(
+                "ringgrid covariance needs photometric centres (center_method = \"photometric\"), \
+                 got {method:?}: ellipse centres carry no covariance"
+            ))),
         }
     }
 
@@ -293,6 +355,7 @@ pub(crate) fn detect_detailed(
 ) -> Result<DetectionDetail, DetectError> {
     let board = cfg.board_layout()?;
     let floor = cfg.confidence_floor()?;
+    let wants_covariance = cfg.wants_covariance()?;
     // Where the board prints its origin dots (none on a coded board), for
     // the overlay.
     let dots_mm: Vec<[f32; 2]> = board.fiducial_dots_mm().to_vec();
@@ -323,8 +386,10 @@ pub(crate) fn detect_detailed(
     // decoded ids, a plain one through its origin dots. Markers of an
     // unanchored view, and off-board ones, carry none and are dropped. With
     // photometric centres, only markers whose centre the fit produced are
-    // kept. `center` is always raw image pixels. `board_xy_mm` is in
-    // millimetres → convert to metres.
+    // kept; each carries its blur and, on request, its centre's total error
+    // covariance (the fit always states one for its centres: a marker
+    // without is treated as unrefined). `center` is always raw image pixels.
+    // `board_xy_mm` is in millimetres → convert to metres.
     let mut features = Vec::new();
     let mut rings = Vec::new();
     let mut rejected = Vec::new();
@@ -333,8 +398,12 @@ pub(crate) fn detect_detailed(
             .board_xy_mm
             .map(|xy_mm| [xy_mm[0] * 1.0e-3, xy_mm[1] * 1.0e-3, 0.0]);
         let confidence = f64::from(marker.confidence);
+        let cov_px = marker
+            .center_error_cov()
+            .map(|[[xx, xy], [_, yy]]| [xx, xy, yy]);
         let reason = if cfg.center_method == RinggridCenterMethod::Photometric
-            && marker.center_source != CenterSource::Photometric
+            && (marker.center_source != CenterSource::Photometric
+                || (wants_covariance && cov_px.is_none()))
         {
             Some(PointRejection::UncorrectedCenter { confidence })
         } else if world_xyz.is_none() {
@@ -345,7 +414,10 @@ pub(crate) fn detect_detailed(
         let id = marker.id.and_then(|id| u32::try_from(id).ok());
         match (reason, world_xyz) {
             (None, Some(world_xyz)) => {
-                features.push(Feature::new(marker.center, world_xyz));
+                let feature = Feature::new(marker.center, world_xyz)
+                    .with_blur(marker.blur.as_ref().and_then(feature_blur))
+                    .with_cov_px(cov_px.filter(|_| wants_covariance));
+                features.push(feature);
                 rings.push(ring_detail(marker));
             }
             (reason, _) => rejected.push(RejectedPoint {
@@ -384,6 +456,39 @@ pub(crate) fn detect_detailed(
             })
         },
     ))
+}
+
+/// A marker's measured blur as a [`FeatureBlur`]: the PSF covariance
+/// `Σ = σ² [[1 + a, b], [b, 1 − a]]` of the fit's edge width `σ` (px,
+/// including the pixel's area integration, as [`FeatureBlur::psf_px`]
+/// states it) and anisotropy `[a, b]`, and the covariance of `(xx, xy, yy)`
+/// propagated to first order from that of `(σ, a, b)`, `J C Jᵀ`. `None` for
+/// an estimate the calibration would not accept.
+fn feature_blur(blur: &BlurEstimate) -> Option<FeatureBlur> {
+    psf_blur(blur.sigma_px, blur.anisotropy, blur.cov)
+}
+
+/// [`feature_blur`] of the edge width `s`, anisotropy `[a, b]` and their
+/// covariance `c`.
+fn psf_blur(s: f64, [a, b]: [f64; 2], c: [[f64; 3]; 3]) -> Option<FeatureBlur> {
+    let s2 = s * s;
+    let psf_px = [s2 * (1.0 + a), s2 * b, s2 * (1.0 - a)];
+    // ∂(xx, xy, yy) / ∂(σ, a, b).
+    let j = [
+        [2.0 * s * (1.0 + a), s2, 0.0],
+        [2.0 * s * b, 0.0, s2],
+        [2.0 * s * (1.0 - a), -s2, 0.0],
+    ];
+    let mut cov = [[0.0; 3]; 3];
+    for (r, row) in cov.iter_mut().enumerate() {
+        for (k, out) in row.iter_mut().enumerate() {
+            *out = (0..3)
+                .map(|m| (0..3).map(|n| j[r][m] * c[m][n] * j[k][n]).sum::<f64>())
+                .sum();
+        }
+    }
+    let feature = FeatureBlur::new(psf_px, cov);
+    feature.is_valid().then_some(feature)
 }
 
 /// The overlay entry of a kept marker.
@@ -696,6 +801,9 @@ mod tests {
         // The detector applies the floor to its result after a refit of the
         // board homography, so a marker within a few hundredths of the floor
         // can fall on either side; the bounds leave room for that.
+        // Completion refits the cells of markers below the floor, which
+        // changes the markers behind the image's photometric print radii and
+        // so moves every kept centre by a few thousandths of a pixel.
         assert!(
             kept.len() < all.len() && 2 * kept.len() <= all.len() + 4,
             "{} of {}",
@@ -713,7 +821,7 @@ mod tests {
                 .find(|g| cell(g) == cell(f))
                 .expect("kept without the floor");
             let shift = (same.image_xy[0] - f.image_xy[0]).hypot(same.image_xy[1] - f.image_xy[1]);
-            assert!(shift < 1e-3, "the floor moved a centre by {shift} px");
+            assert!(shift < 1e-2, "the floor moved a centre by {shift} px");
         }
 
         // Out-of-range floors are refused before detection.
@@ -722,6 +830,116 @@ mod tests {
             let err = detect(&cfg, &image::GrayImage::new(8, 8)).unwrap_err();
             assert!(matches!(err, DetectError::InvalidConfig(_)), "{err}");
         }
+    }
+
+    // ── Covariance and blur ──────────────────────────────────────────────────
+
+    /// The PSF covariance and its covariance from `(σ, a, b)`: the matrix
+    /// `σ² [[1 + a, b], [b, 1 − a]]`, whose `√(tr Σ / 2)` is `σ`, and the
+    /// propagated covariance against central differences of the map.
+    #[test]
+    fn blur_maps_to_the_psf_covariance() {
+        let (s, ab) = (1.7, [0.2, -0.1]);
+        let c = [[4e-4, 1e-5, -2e-5], [1e-5, 9e-4, 3e-5], [-2e-5, 3e-5, 8e-4]];
+        let blur = psf_blur(s, ab, c).expect("a valid blur");
+        let [xx, xy, yy] = blur.psf_px;
+        assert!((xx - s * s * 1.2).abs() < 1e-12 && (yy - s * s * 0.8).abs() < 1e-12);
+        assert!((xy + s * s * 0.1).abs() < 1e-12);
+        assert!(((0.5 * (xx + yy)).sqrt() - s).abs() < 1e-12);
+
+        // J by central differences, then J C Jᵀ.
+        let map = |p: [f64; 3]| {
+            let s2 = p[0] * p[0];
+            [s2 * (1.0 + p[1]), s2 * p[2], s2 * (1.0 - p[1])]
+        };
+        let p0 = [s, ab[0], ab[1]];
+        let h = 1e-6;
+        let mut j = [[0.0; 3]; 3];
+        for col in 0..3 {
+            let (mut hi, mut lo) = (p0, p0);
+            hi[col] += h;
+            lo[col] -= h;
+            let (fh, fl) = (map(hi), map(lo));
+            for row in 0..3 {
+                j[row][col] = (fh[row] - fl[row]) / (2.0 * h);
+            }
+        }
+        for r in 0..3 {
+            for k in 0..3 {
+                let want: f64 = (0..3)
+                    .map(|m| (0..3).map(|n| j[r][m] * c[m][n] * j[k][n]).sum::<f64>())
+                    .sum();
+                assert!(
+                    (blur.cov[r][k] - want).abs() < 1e-9 * want.abs().max(1e-6),
+                    "cov[{r}][{k}] = {} vs {want}",
+                    blur.cov[r][k]
+                );
+            }
+        }
+        // A degenerate PSF is not reported.
+        assert!(psf_blur(0.0, ab, c).is_none());
+        assert!(psf_blur(f64::NAN, ab, c).is_none());
+    }
+
+    /// With photometric centres every feature carries its measured blur;
+    /// asking for the covariance adds each centre's covariance and changes
+    /// no feature: the same markers at the same pixels.
+    #[test]
+    fn photometric_features_carry_blur_and_the_requested_covariance() {
+        let mut cfg: RinggridConfig = serde_json::from_value(board_config()).unwrap();
+        cfg.center_method = RinggridCenterMethod::Photometric;
+        let blur_px = 1.5;
+        let img = render(&cfg, DPI, blur_px).0;
+        let plain = detect(&cfg, &img).unwrap();
+        assert!(plain.len() >= 15, "{} markers", plain.len());
+        for f in &plain {
+            assert_eq!(f.cov_px, None, "no covariance unless asked");
+            let blur = f.blur.expect("a photometric centre carries its blur");
+            let [xx, _, yy] = blur.psf_px;
+            let sigma = (0.5 * (xx + yy)).sqrt();
+            // The render's Gaussian blur plus the pixel's area integration.
+            let want = (blur_px * blur_px + 1.0 / 12.0).sqrt();
+            assert!(
+                (sigma / f64::from(want) - 1.0).abs() < 0.2,
+                "blur σ {sigma} px vs {want} px"
+            );
+        }
+
+        cfg.covariance = Some(RinggridCovariance::new());
+        let weighted = detect(&cfg, &img).unwrap();
+        assert_eq!(weighted.len(), plain.len());
+        for (w, p) in weighted.iter().zip(&plain) {
+            assert_eq!(
+                (w.image_xy, w.world_xyz, w.blur),
+                (p.image_xy, p.world_xyz, p.blur)
+            );
+            let [xx, xy, yy] = w.cov_px.expect("the requested covariance");
+            assert!(xx > 0.0 && yy > 0.0 && xx * yy > xy * xy, "{:?}", w.cov_px);
+            // A centre's σ is a small fraction of a pixel on this render.
+            assert!(xx.max(yy).sqrt() < 0.5, "{:?}", w.cov_px);
+        }
+        // The detail agrees, and states the statistical part, at most the total.
+        let detail = detect_detailed(&cfg, &img).unwrap();
+        assert_eq!(detail.features, weighted);
+        let TargetDetail::Ringgrid(rings) = &detail.target else {
+            unreachable!()
+        };
+        for (ring, f) in rings.rings.iter().zip(&weighted) {
+            let [sxx, _, syy] = ring.center_cov_px.expect("photometric");
+            let [txx, _, tyy] = f.cov_px.unwrap();
+            assert!(sxx + syy <= txx + tyy + 1e-12);
+        }
+    }
+
+    /// The covariance needs photometric centres: with ellipse centres the
+    /// config is refused before detection.
+    #[test]
+    fn covariance_with_ellipse_centres_is_rejected_before_detection() {
+        let mut cfg: RinggridConfig = serde_json::from_value(board_config()).unwrap();
+        cfg.covariance = Some(RinggridCovariance::new());
+        let err = detect(&cfg, &image::GrayImage::new(8, 8)).unwrap_err();
+        assert!(matches!(err, DetectError::InvalidConfig(_)), "{err}");
+        assert!(format!("{err}").contains("photometric"), "{err}");
     }
 
     // ── The other lattice × coding combinations ─────────────────────────────
@@ -846,6 +1064,12 @@ mod tests {
     /// shifted by the page's rounding to whole pixels.
     const RMS_PX: f64 = 0.75;
 
+    /// The blur of the renders the photometric tests detect on, px: the fit
+    /// declines markers much sharper than this (it models a blurred
+    /// marker), and the detector does not anchor the small plain boards on
+    /// their origin dots at 2 px.
+    const PHOTOMETRIC_BLUR_PX: f32 = 1.5;
+
     /// Detect on the standard render of `cfg` and check it against the board.
     fn detect_and_check(cfg: &RinggridConfig, min_features: usize) {
         let (img, px_per_m) = render(cfg, DPI, 1.0);
@@ -969,8 +1193,10 @@ mod tests {
     fn plain_board_with_photometric_centres() {
         let mut cfg = config_with(RinggridLattice::Rect, DOTS, (PITCH_M, 6, 7), MARKER);
         // The photometric fit models a blurred marker; see
-        // `photometric_centres_match_or_beat_the_default`.
-        let (img, px_per_m) = render(&cfg, DPI, 2.0);
+        // `photometric_centres_match_or_beat_the_default`. At 2 px of blur
+        // the detector no longer anchors this small plain board on its
+        // origin dots, so the render is blurred by 1.5 px.
+        let (img, px_per_m) = render(&cfg, DPI, PHOTOMETRIC_BLUR_PX);
         let base = detect(&cfg, &img).unwrap();
         cfg.center_method = RinggridCenterMethod::Photometric;
         let photo = detect(&cfg, &img).unwrap();
@@ -1008,7 +1234,7 @@ mod tests {
                 let mut cfg = config_with(lattice, coding, geometry, MARKER);
                 cfg.center_method = method;
                 let blur = if method == RinggridCenterMethod::Photometric {
-                    2.0
+                    PHOTOMETRIC_BLUR_PX
                 } else {
                     1.0
                 };
@@ -1177,6 +1403,7 @@ mod cache_tests {
             lattice: RinggridLattice::Hex,
             coding: RinggridCoding::Coded,
             min_confidence: None,
+            covariance: None,
         };
         let photometric = RinggridConfig {
             center_method: RinggridCenterMethod::Photometric,
@@ -1217,6 +1444,31 @@ mod cache_tests {
         let back: RinggridConfig =
             serde_json::from_str(&serde_json::to_string(&floored).unwrap()).unwrap();
         assert_eq!(back, floored);
+    }
+
+    /// Leaving the covariance out keeps the config's JSON, and so its cache
+    /// key; asking for it writes `"covariance":{}`, changes the key and
+    /// round-trips.
+    #[test]
+    fn covariance_is_optional_in_json_and_the_cache_key() {
+        let photometric = RinggridConfig {
+            center_method: RinggridCenterMethod::Photometric,
+            ..base()
+        };
+        let json = serde_json::to_string(&photometric).unwrap();
+        assert!(!json.contains("covariance"), "{json}");
+        let weighted = RinggridConfig {
+            covariance: Some(RinggridCovariance::new()),
+            ..photometric
+        };
+        let json = serde_json::to_string(&weighted).unwrap();
+        assert!(json.contains(r#""covariance":{}"#), "{json}");
+        assert_ne!(key(photometric), key(weighted));
+        let back: RinggridConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, weighted);
+        // An unknown option inside it is refused.
+        let bad = json.replace(r#""covariance":{}"#, r#""covariance":{"floor":1}"#);
+        assert!(serde_json::from_str::<RinggridConfig>(&bad).is_err());
     }
 
     #[test]

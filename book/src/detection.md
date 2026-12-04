@@ -21,7 +21,7 @@ Every detector also passes its result through `reject_ambiguous_detection`. The 
 
 ## The Four Targets
 
-The target is chosen by the manifest's `[target]` table, `kind` being one of the four names below. The table describes the board, and only the board: all lengths are in metres, and an unknown key is an error. How the board is detected is the `[detector]` table: the corner detector (`[detector.chess_corners]`), the ring-grid centre and confidence floor (`[detector.ringgrid]`, [below](#ring-grid)) and the [measured blur](#measured-blur).
+The target is chosen by the manifest's `[target]` table, `kind` being one of the four names below. The table describes the board, and only the board: all lengths are in metres, and an unknown key is an error. How the board is detected is the `[detector]` table: the corner detector (`[detector.chess_corners]`), the ring-grid centre, confidence floor and centre covariance (`[detector.ringgrid]`, [below](#ring-grid)) and the [measured blur](#measured-blur).
 
 | `kind` | Fields | What it detects |
 |---|---|---|
@@ -93,9 +93,9 @@ let json = serde_json::to_string(&target).unwrap();
 assert!(json.contains(r#""coding":{"plain":{"origin_dots":true}}"#));
 ```
 
-Two detector settings, in the manifest's `[detector.ringgrid]` table (`RinggridDetectorSpec`), choose how the markers are detected. A ring-grid setting that changes anything is rejected for another target.
+Three detector settings, in the manifest's `[detector.ringgrid]` table (`RinggridDetectorSpec`), choose how the markers are detected and what each carries. A ring-grid setting that changes anything is rejected for another target.
 
-The optional `center_method` picks how each marker's centre is estimated. The default, `"ellipse"`, takes the projective centre of the fitted inner and outer ellipses: fast, and accurate on sharp images. On a blurred or low-contrast image the edge points of a ring carry a blur- and code-dependent bias; `"photometric"` instead fits the marker's pixels with the printed ring (and code) pattern, blurred by a fitted Gaussian, and removes that bias. It works on coded and plain markers alike. It costs roughly 2.5 times the detection time, and it returns only the markers the fit refined, so a marker that could not be fitted is dropped rather than mixed in at lower accuracy. It stays opt-in until its benefit on real calibration data is established. It does not report a per-point covariance, so the calibration stays unweighted.
+The optional `center_method` picks how each marker's centre is estimated. The default, `"ellipse"`, takes the projective centre of the fitted inner and outer ellipses: fast, and accurate on sharp images. On a blurred or low-contrast image the edge points of a ring carry a blur- and code-dependent bias; `"photometric"` instead fits the marker's pixels with the printed ring (and code) pattern, blurred by a fitted Gaussian, and removes that bias. It works on coded and plain markers alike. It costs roughly 2.5 times the detection time, and it returns only the markers the fit refined, so a marker that could not be fitted is dropped rather than mixed in at lower accuracy. So is a marker blurred beyond a quarter of its outer radius, where the ring's features blur together: the fit declines it, and its edge-based centre is biased by up to a pixel. Each returned marker carries the blur the fit measured ([below](#measured-blur)). It stays opt-in until its benefit on real calibration data is established.
 
 ```toml
 [target]
@@ -111,9 +111,9 @@ marker_ring_width_m = 0.0004
 center_method = "photometric"
 ```
 
-The optional `min_confidence` (in `[0, 1]`) raises the detector's floor on the confidence of a reported marker; left out, the detector's own floor of 0.03 applies. The confidence is a product of factors in `[0, 1]`, the same for both centre methods: the decode and outer-fit quality, the rim coverage, the inner-edge agreement, the edge sharpness `1 / (1 + (w / 3 px)²)` with `w` the width of the marker's outer edge, and the distance to the image border. Each factor is at most 1, so a floor `c` bounds every one of them: a kept marker's outer edge is at most `3 · √(1/c − 1)` px wide (0.17: 6.6 px, 0.38: 3.8 px). The confidence ranks how far a centre can be trusted; it is not a predicted centre error.
+The optional `min_confidence` (in `[0, 1]`) raises the detector's floor on the confidence of a reported marker; left out, the detector's own floor of 0.03 applies. The confidence is a product of factors in `[0, 1]`: the decode and outer-fit quality and the distance to the image border, times a factor for the centre. For an ellipse centre that is the rim coverage, the inner-edge agreement and the edge sharpness `1 / (1 + (w / 3 px)²)` with `w` the width of the marker's outer edge; for a photometric centre it is the centre's precision `1 / (1 + σ / 0.03 px)`, `σ = √(tr Σ / 2)` from the centre's error covariance `Σ` ([below](#ring-centre-covariance)). Each factor is at most 1, so a floor `c` bounds every one of them: a kept ellipse centre's outer edge is at most `3 · √(1/c − 1)` px wide (0.17: 6.6 px, 0.38: 3.8 px), a kept photometric centre's `σ` at most `0.03 · (1/c − 1)` px (0.17: 0.15 px).
 
-A floor trades markers for centre accuracy, and the trade depends on the images: where focus varies across the field, the defocused markers have wider edges and so lower confidence, while on a sharp capture a floor of this size may remove nothing. A floor is part of the detection-cache key, and an out-of-range value is rejected before detection.
+A floor trades markers for centre accuracy, and the trade depends on the images: where focus varies across the field, the defocused markers have wider edges and larger centre errors and so lower confidence, while on a sharp capture a floor of this size may remove nothing. A floor is part of the detection-cache key, and an out-of-range value is rejected before detection.
 
 ```toml
 [detector.ringgrid]
@@ -121,9 +121,27 @@ center_method = "photometric"
 min_confidence = 0.17
 ```
 
+#### Ring-centre covariance
+
+With photometric centres the detector also states each centre's error covariance, and the calibration can weight each marker by it. Ask for it in the manifest:
+
+```toml
+[detector.ringgrid]
+center_method = "photometric"
+covariance = {}
+```
+
+Every observation then carries its centre's covariance in `cov_px` (px², `[xx, xy, yy]` in `Feature::cov_px`), the residuals are whitened by them, and the report gives the unit-weight scale factor σ̂₀ instead of an RMS in pixels; see [Per-Point Covariance](uncertainty_point_covariance.md). The covariance is the photometric fit's total centre error: its statistical covariance, from the fit's residuals with a floor for sharp markers, plus `b bᵀ`, where `b` is the displacement a blur gradient across the marker predicts (an uncertainty: the centre is not moved by it). It grows with the marker's blur and with the gradient, so where focus varies across the field the defocused markers count less. A robust loss's scale is then in units of each marker's own σ.
+
+- **The same markers.** Positions are identical with and without it, and no marker is added or dropped: only markers the photometric fit refined are features, and each of them has a covariance. A marker the fit declined is left out with or without the setting, not used unweighted; this differs from the corner covariance, where an image whose detector reports a corner without one stops the run.
+- **Photometric centres only.** Ellipse centres carry no covariance; a manifest that sets `covariance` with them is an error, raised before any detection.
+- **Every workflow.** The covariance travels with the observations into planar intrinsics, rig extrinsics, hand-eye and laser-rig calibrations alike. The setting is part of the detection-cache key.
+
+In Rust the detector's option is `RinggridConfig::covariance` (`Some(RinggridCovariance::new())`), the manifest's `RinggridDetectorSpec::covariance`.
+
 ### Measured blur
 
-The chessboard and PuzzleBoard detectors can also measure the blur at each corner: set `measure_blur = true` in the `[detector]` table (`ChessboardConfig::measure_blur`, `PuzzleboardConfig::measure_blur`). The ChArUco and ring-grid detectors do not measure blur, and `measure_blur = true` with those targets is an error. Each corner then carries the blur in `Feature::blur` (a `FeatureBlur`), and every observation built from the features carries it per point (`CorrespondenceView::blur`, a `PointBlur`; in JSON the view's optional `blur` list, `null` for a point without one). It is a measurement carried with the points: no calibration reads it, and the points and their covariances are the same with or without it.
+The chessboard and PuzzleBoard detectors can also measure the blur at each corner: set `measure_blur = true` in the `[detector]` table (`ChessboardConfig::measure_blur`, `PuzzleboardConfig::measure_blur`). The ChArUco detector does not measure blur; a ring grid with photometric centres reports it for every marker without the setting (below); `measure_blur = true` with either target is an error. Each corner then carries the blur in `Feature::blur` (a `FeatureBlur`), and every observation built from the features carries it per point (`CorrespondenceView::blur`, a `PointBlur`; in JSON the view's optional `blur` list, `null` for a point without one). It is a measurement carried with the points: no calibration reads it, and the points and their covariances are the same with or without it.
 
 ```toml
 [target]
@@ -142,9 +160,11 @@ At each corner the image is fitted with the printed squares (and a PuzzleBoard's
 - **`cov`** is the 3×3 covariance of `(xx, xy, yy)`, px⁴. It allows for residuals correlated between neighbouring pixels, and a combination of `Σ` the print around a corner constrains weakly (with one edge direction, the width along that edge) shows as a large variance.
 - **Accuracy.** On boards rendered through a known Gaussian lens blur of 1 and 2 px, the mean of `tr Σ / 2` over the corners is within 0.2 % of `σ² + 1/12`, and the corners scatter about it as their stated standard errors say. Under a non-Gaussian PSF (a defocus disc, a halo) `Σ` is the Gaussian that blurs the print most like the lens does, not the PSF's second moment; it then depends on the cell size and the pattern, so compare values measured on the same board. An image whose black or white is clipped at 0 or 255 reads as sharper than it is.
 - **Missing values.** A corner has no blur when the estimate declines it rather than give a number its standard error does not cover: when σ exceeds 0.3 of the cell or the blur reaches print outside the detection (corners at its edge see less of the board), when the corner is sharper than the pixel aperture (an in-camera sharpened image) or its blur is not resolved, or when too few labelled neighbours fix the local geometry.
-- **Cost.** A few milliseconds per corner, single-threaded: a board of 476 corners adds about 1 to 2 s per image, which is why it is off by default. The PuzzleBoard is measured on the image as given, not on the upscaled copy it is detected on, at the reported corner positions. ChArUco and ring-grid targets do not measure blur.
+- **Cost.** A few milliseconds per corner, single-threaded: a board of 476 corners adds about 1 to 2 s per image, which is why it is off by default. The PuzzleBoard is measured on the image as given, not on the upscaled copy it is detected on, at the reported corner positions. ChArUco targets do not measure blur.
 
 [Focus and Depth of Field](focus.md) fits the plane of sharp focus to it.
+
+**Ring markers.** With photometric centres every ring marker carries the blur its fit measured, in the same form: the fit's Gaussian edge width `σ` (px, including the pixel's area integration, about `√(σ_psf² + 1/12)`) and anisotropy `[a, b]` give `Σ = σ² [[1 + a, b], [b, 1 − a]]`, so `√(tr Σ / 2) = σ`, and `cov` is propagated to first order from the fit's covariance of `(σ, a, b)`. That covariance is honest for differences between markers of one image; with the print radii estimated per image (the detector's default), all markers of an image share one further offset of `σ` it does not contain, about 0.001 px on coded markers and 0.008–0.05 px on plain rings, so compare markers within an image or allow one offset per image. A marker blurred beyond a quarter of its outer radius has no photometric centre and is not a feature.
 
 In Python, `Features.blur_psf_px` `(N, 3)` and `Features.blur_cov` `(N, 3, 3)` hold it (NaN rows for a corner without one, `None` when no corner has one), and `Features.to_observation()` carries it into `Observation.blur` as `PointBlur` values.
 
@@ -175,7 +195,7 @@ image_noise = { stated = 2.0 }
 With the section present, every observation carries the covariances in `cov_px` (px², `[xx, xy, yy]` in `Feature::cov_px`), the residuals are whitened by them, and the report gives the unit-weight scale factor σ̂₀ instead of an RMS in pixels; see [Per-Point Covariance](uncertainty_point_covariance.md). Positions are identical with and without it.
 
 - **JPEG and demosaiced images.** The per-image noise estimate is unreliable there, and the detector may then report no covariance. The run stops with an error naming the image and suggesting `image_noise = { stated = σ }`. No corner is dropped to get past this.
-- **Supported targets.** `chessboard` and `charuco`. The PuzzleBoard detector runs on an upscaled image, for which no covariance is reported, and ring grids have none; a manifest that sets `covariance` for another target is an error, raised before any detection.
+- **Supported targets.** `chessboard` and `charuco`. The PuzzleBoard detector runs on an upscaled image, for which no covariance is reported, and a ring grid states its centres' through `[detector.ringgrid]` ([above](#ring-centre-covariance)); a manifest that sets `chess_corners.covariance` for another target is an error, raised before any detection.
 - **Not recommended for calibration.** On real chessboard and ChArUco images, weighting a calibration by the detector's covariance did not improve its accuracy on held-out views, and on some cameras it made it slightly worse; its stated uncertainty was no closer to the real scatter either. It stays off unless you ask for it. The setting is part of the detection-cache key.
 
 In Python, `Features.cov_px` is the `(N, 3)` array of covariances (`None` when not requested), and `Features.to_observation()` carries it into the observation.
@@ -243,8 +263,8 @@ result = vc.planar_intrinsics.run_calibration(vc.PlanarIntrinsicsInput(views=vie
 A wrong detection is found by looking at it. `DetectorConfig::detect_detailed` returns a `DetectionDetail`: the features `detect` returns for the same image, bit for bit, with what an overlay needs to judge them.
 
 - **`outcome`**: `detected`; `not_found` with the detector's own reason (for a ChArUco board, why the marker match of each grid component failed); `ambiguous`, a detection that repeated a pixel or a target point and was dropped whole (with the counts); or `filtered`, a board found but every feature left out (see `rejected`).
-- **`target`**: the overlay data of the target kind, tagged by `kind`. Its `corners` (chessboard, ChArUco, PuzzleBoard) or `rings` (ring grid) list holds one entry per feature, in feature order, so an overlay item and the feature it draws share an index, and the feature's `world_xyz` names it in a project's feature exclusions. A corner carries its lattice label, its id (ChArUco, PuzzleBoard), the detector's score and, on a chessboard, the directions of its two grid lines; a ring carries its id or lattice cell, its confidence, its fitted ellipses, the estimator of its centre and, for a photometric centre, the detector's covariance of it. A ChArUco detail adds the decoded markers (their quads start at the square's top-left on the board) and the marker cells whose bits match another marker of the board better than the one the board places there; a PuzzleBoard detail adds each code bit read between two kept corners with whether it matches the master pattern, and the decode summary; a ring grid adds the origin dots of a plain board, predicted through the board homography. The chessboard, ChArUco and PuzzleBoard details carry the detector's localization summary (`quality`).
-- **`rejected`**: the point candidates left out, each with its reason: a chessboard corner no grid took (near the board, or the strongest 1 000 when no board was found), a corner labelled outside the declared board (with the target point it would have had), a ring marker the detector could not place on the board, or one whose photometric fit fell back to an ellipse centre.
+- **`target`**: the overlay data of the target kind, tagged by `kind`. Its `corners` (chessboard, ChArUco, PuzzleBoard) or `rings` (ring grid) list holds one entry per feature, in feature order, so an overlay item and the feature it draws share an index, and the feature's `world_xyz` names it in a project's feature exclusions. A corner carries its lattice label, its id (ChArUco, PuzzleBoard), the detector's score and, on a chessboard, the directions of its two grid lines; a ring carries its id or lattice cell, its confidence, its fitted ellipses, the estimator of its centre and, for a photometric centre, the statistical part of the detector's covariance of it (without the blur-gradient term `Feature::cov_px` adds). A ChArUco detail adds the decoded markers (their quads start at the square's top-left on the board) and the marker cells whose bits match another marker of the board better than the one the board places there; a PuzzleBoard detail adds each code bit read between two kept corners with whether it matches the master pattern, and the decode summary; a ring grid adds the origin dots of a plain board, predicted through the board homography. The chessboard, ChArUco and PuzzleBoard details carry the detector's localization summary (`quality`).
+- **`rejected`**: the point candidates left out, each with its reason: a chessboard corner no grid took (near the board, or the strongest 1 000 when no board was found), a corner labelled outside the declared board (with the target point it would have had), a ring marker the detector could not place on the board, or one whose photometric fit fell back to an ellipse centre (among them those blurred beyond a quarter of their radius).
 
 Positions are image pixels with the centre of pixel `i` at `i`, angles radians clockwise on screen from +x. What a detector does not report is left empty: ChArUco and PuzzleBoard corners carry no grid-line directions and list no unlabelled candidates, and the leave-one-out residual is an aggregate (`quality.local_residual_rms_px`), not a per-corner value.
 

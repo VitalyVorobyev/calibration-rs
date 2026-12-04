@@ -77,7 +77,7 @@ use vision_calibration_detect::{
     CacheError, CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig,
     CornerCovariance, CornerStrategy, DetectionCache, DetectionDetail, DetectionOutcome,
     DetectorConfig, Feature, GrayImageView, ImageNoise, PuzzleboardConfig, RinggridCenterMethod,
-    RinggridCoding, RinggridConfig, RinggridLattice, validate_charuco_layout,
+    RinggridCoding, RinggridConfig, RinggridCovariance, RinggridLattice, validate_charuco_layout,
 };
 
 mod board_turn;
@@ -285,8 +285,9 @@ pub enum RunError {
         source: vision_calibration_detect::DetectError,
     },
 
-    /// Corner covariance was requested (`detector.chess_corners.covariance`)
-    /// but the detector's output for this image does not carry a usable one.
+    /// Feature covariance was requested (`detector.chess_corners.covariance`
+    /// for corners, `detector.ringgrid.covariance` for ring centres) but the
+    /// detector's output for this image does not carry a usable one.
     #[error("detector {detector} on {path}: {fault}")]
     CornerCovariance {
         /// Detector name.
@@ -572,7 +573,7 @@ impl<'a> ImageProgress<'a> {
     }
 }
 
-/// Why a requested corner covariance is unusable; see
+/// Why a requested feature covariance is unusable; see
 /// [`RunError::CornerCovariance`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -589,8 +590,8 @@ pub enum CovarianceFault {
         /// Corners in the image.
         total: usize,
     },
-    /// A corner's covariance is not finite and positive definite.
-    #[error("a reported corner covariance is not finite and positive definite: {message}")]
+    /// A feature's covariance is not finite and positive definite.
+    #[error("a reported feature covariance is not finite and positive definite: {message}")]
     NotPositiveDefinite {
         /// The offending matrix, as reported by the core check.
         message: String,
@@ -1019,6 +1020,17 @@ fn detector_config(
                     });
                 }
             };
+            // Only photometric centres carry a covariance: refuse the
+            // weighting with ellipse centres before any image is read.
+            let covariance = settings.covariance.map(|_| RinggridCovariance::new());
+            if covariance.is_some() && center_method != RinggridCenterMethod::Photometric {
+                return Err(RunError::InvalidTargetConfig {
+                    message: "detector.ringgrid.covariance needs \
+                              detector.ringgrid.center_method = \"photometric\": ellipse \
+                              centres carry no covariance"
+                        .to_string(),
+                });
+            }
             let lattice = match lattice {
                 RinggridLatticeSpec::Hex => RinggridLattice::Hex,
                 RinggridLatticeSpec::Rect => RinggridLattice::Rect,
@@ -1062,6 +1074,7 @@ fn detector_config(
             config.lattice = lattice;
             config.coding = coding;
             config.min_confidence = min_confidence;
+            config.covariance = covariance;
             Ok(DetectorConfig::Ringgrid(config))
         }
         other => Err(RunError::UnsupportedTarget {
@@ -1299,10 +1312,13 @@ fn check_feature_blur(
     Ok(())
 }
 
-/// Every corner of an image must carry a covariance that the calibration can
-/// whiten with (finite, positive definite). No corner is dropped to make a
-/// view pass: one corner without a covariance would otherwise force the whole
+/// Every feature of an image must carry a covariance that the calibration
+/// can whiten with (finite, positive definite): a corner's or, with
+/// `detector.ringgrid.covariance`, a ring centre's. No feature is dropped to
+/// make a view pass: one without a covariance would otherwise force the whole
 /// input back to unweighted, or be silently unweighted among weighted ones.
+/// (The ring-grid detector never returns a marker without one when it is
+/// asked for them: its unrefined markers are not features.)
 fn check_corner_covariances(
     features: &[Feature],
     detector: &str,
@@ -1887,6 +1903,53 @@ mod tests {
         }
     }
 
+    /// `detector.ringgrid.covariance` reaches the detector config, which
+    /// then asks for each feature's covariance (checked by
+    /// `check_corner_covariances` on every image); with ellipse centres it
+    /// is refused before any detection.
+    #[test]
+    fn ringgrid_covariance_maps_and_needs_photometric_centres() {
+        let with = |center_method: Option<RinggridCenterSpec>| {
+            let mut settings = RinggridDetectorSpec::new();
+            settings.center_method = center_method;
+            settings.covariance = Some(vision_calibration_dataset::RinggridCovarianceSpec::new());
+            let mut detector = DetectorSpec::new();
+            detector.ringgrid = Some(settings);
+            let mut spec = spec_for_target(TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001));
+            spec.detector = Some(detector);
+            target_to_detector_config(&spec)
+        };
+        let config = with(Some(RinggridCenterSpec::Photometric)).unwrap();
+        assert!(config.requests_covariance());
+        let DetectorConfig::Ringgrid(ringgrid) = &config else {
+            panic!("a ringgrid target lowers to the ringgrid detector");
+        };
+        assert_eq!(ringgrid.covariance, Some(RinggridCovariance::new()));
+        for method in [None, Some(RinggridCenterSpec::Ellipse)] {
+            match with(method) {
+                Err(RunError::InvalidTargetConfig { message }) => {
+                    assert!(
+                        message.contains("detector.ringgrid.covariance"),
+                        "{message}"
+                    );
+                }
+                other => panic!("expected InvalidTargetConfig, got {other:?}"),
+            }
+        }
+        // Without it nothing asks for a covariance.
+        let mut settings = RinggridDetectorSpec::new();
+        settings.center_method = Some(RinggridCenterSpec::Photometric);
+        let mut detector = DetectorSpec::new();
+        detector.ringgrid = Some(settings);
+        let mut spec = spec_for_target(TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001));
+        spec.detector = Some(detector);
+        assert!(
+            !target_to_detector_config(&spec)
+                .unwrap()
+                .requests_covariance()
+        );
+    }
+
     /// The confidence floor reaches the detector config; one out of `[0, 1]`
     /// is refused before any detection, and ring-grid settings that change
     /// anything are refused for another target.
@@ -2199,7 +2262,7 @@ mod tests {
         );
         assert_eq!(
             schema_fields::<RinggridDetectorSpec>(),
-            set(&["center_method", "min_confidence"])
+            set(&["center_method", "covariance", "min_confidence"])
         );
         assert_eq!(
             schema_fields::<DetectorSpec>(),

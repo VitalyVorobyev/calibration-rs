@@ -320,9 +320,11 @@ pub struct RingDetail {
     pub inner: Option<EllipseDetail>,
     /// Which estimator produced the feature's position.
     pub center: RingCenter,
-    /// The covariance of the centre as the detector stated it, `[xx, xy,
-    /// yy]` px²: photometric centres only. The calibration does not read it
-    /// ([`Feature::cov_px`] stays `None` for ring markers).
+    /// The statistical covariance of the centre as the detector stated it,
+    /// `[xx, xy, yy]` px²: photometric centres only. It leaves out the
+    /// systematic displacement a blur gradient predicts; the covariance a
+    /// calibration weights by, with `RinggridConfig::covariance`, is the
+    /// total, which adds it ([`Feature::cov_px`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub center_cov_px: Option<[f64; 3]>,
 }

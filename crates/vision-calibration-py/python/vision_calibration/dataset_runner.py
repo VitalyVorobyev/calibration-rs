@@ -770,7 +770,9 @@ def detect_target(
     The detected features; empty when the image shows no usable board. A
     chessboard or PuzzleBoard target detected with
     ``{"measure_blur": True}`` also reports each corner's measured blur
-    (``blur_psf_px``, ``blur_cov``).
+    (``blur_psf_px``, ``blur_cov``), and a ring grid with
+    ``{"ringgrid": {"center_method": "photometric"}}`` each marker's; adding
+    ``"covariance": {}`` there reports each centre's covariance (``cov_px``).
 
     Raises
     ------

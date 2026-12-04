@@ -3,8 +3,8 @@
 
 use crate::spec::{
     CornerStrategySpec, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec,
-    ImagePattern, ProblemKind, RinggridCodingSpec, RinggridDetectorSpec, RobotPoseFormat,
-    RobotPoseSource, RotationFormat, TargetSpec,
+    ImagePattern, ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridDetectorSpec,
+    RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
 };
 use thiserror::Error;
 
@@ -484,6 +484,15 @@ fn validate_family_settings(
                 "ringgrid.min_confidence must be finite and in [0, 1], got {c}"
             )));
         }
+        if ringgrid.covariance.is_some()
+            && ringgrid.center_method.unwrap_or_default() != RinggridCenterSpec::Photometric
+        {
+            return Err(ValidationError::BadDetectorOverride(
+                "ringgrid.covariance needs ringgrid.center_method = \"photometric\": \
+                 ellipse centres carry no covariance"
+                    .to_string(),
+            ));
+        }
         if family != "ringgrid" && *ringgrid != RinggridDetectorSpec::default() {
             return Err(ValidationError::BadDetectorOverride(format!(
                 "ringgrid applies to the ringgrid target, not {family}"
@@ -722,8 +731,9 @@ mod tests {
     use super::*;
     use crate::spec::{
         CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, DatasetSpec, DetectorSpec,
-        ImageNoiseSpec, ImagePattern, PoseColumnMap, PoseConvention, ProblemKind, RobotPoseFormat,
-        RobotPoseSource, RotationFormat, TargetSpec, TransformConvention, TranslationUnits,
+        ImageNoiseSpec, ImagePattern, PoseColumnMap, PoseConvention, ProblemKind,
+        RinggridCovarianceSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
+        TransformConvention, TranslationUnits,
     };
 
     fn planar_chessboard_minimal() -> DatasetSpec {
@@ -1626,6 +1636,26 @@ mod tests {
             assert!(err.to_string().contains("ringgrid.min_confidence"), "{err}");
             assert_eq!(err.field().as_deref(), Some("detector"));
         }
+
+        // The covariance needs photometric centres, and only a ring grid
+        // reads it.
+        let mut weighted = RinggridDetectorSpec::new();
+        weighted.covariance = Some(RinggridCovarianceSpec::new());
+        let ellipse = DetectorSpec {
+            ringgrid: Some(weighted),
+            ..DetectorSpec::default()
+        };
+        let err = with(&ringgrid, ellipse).unwrap_err();
+        assert!(err.to_string().contains("ringgrid.covariance"), "{err}");
+        assert!(err.to_string().contains("photometric"), "{err}");
+        weighted.center_method = Some(RinggridCenterSpec::Photometric);
+        let photometric = DetectorSpec {
+            ringgrid: Some(weighted),
+            ..DetectorSpec::default()
+        };
+        with(&ringgrid, photometric).unwrap();
+        let err = with(&planar_chessboard_minimal().target, photometric).unwrap_err();
+        assert!(err.to_string().contains("ringgrid applies to"), "{err}");
 
         let blur = DetectorSpec {
             measure_blur: Some(true),

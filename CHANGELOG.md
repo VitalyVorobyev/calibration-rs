@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Ring-centre covariance.** With photometric centres, the ring-grid
+  detector can state each centre's error covariance and the calibration
+  weights each marker by it: `covariance = {}` under `[detector.ringgrid]`
+  (`RinggridDetectorSpec::covariance`; `RinggridConfig::covariance` with
+  `RinggridCovariance` on the detector). The covariance is the photometric
+  fit's statistical covariance plus the displacement a blur gradient
+  across the marker predicts, so defocused markers count less. Positions
+  and the set of markers are the same with or without it; the report gives
+  σ̂₀ instead of an RMS in pixels, and a robust loss's scale is in units of
+  each marker's σ. It needs `center_method = "photometric"`: with ellipse
+  centres it is an error raised before detection. Off by default.
+- **Ring-marker blur.** Every photometric ring centre carries the blur its
+  fit measured in `Feature::blur` (and `Features.blur_psf_px`,
+  `Features.blur_cov` in Python), in the same form as a corner's measured
+  blur.
+
+### Changed
+
+- **ringgrid 0.19.** Ring-grid detection moves to ringgrid 0.19, which
+  changes ring-grid results; the detection cache is keyed by the new
+  version. Markers in defocused rows that 0.16 left out are now kept, so a
+  tilted or defocused capture yields more markers (on tilted-sensor
+  captures 1.3 to 2.4 times as many with photometric centres, about 1.6
+  times with ellipse centres) and a larger mean residual, since the added
+  markers are the blurred ones; with photometric centres a marker blurred
+  beyond a quarter of its outer radius is dropped. On sharp captures the
+  counts rise by 5 to 64 % on the untilted ones measured, and the mean
+  residual moves by less than 0.01 px. Plain boards are anchored by their origin dots in
+  more blurred views, so views that yielded no features before can now be
+  used. A photometric centre's confidence (and so `min_confidence`) is now
+  its predicted precision rather than the edge sharpness.
+
 ## [1.0.0-rc.3] - 2026-12-03
 
 The third release candidate. It takes the two breaks left open after rc.2,

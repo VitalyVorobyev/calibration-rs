@@ -10,12 +10,6 @@ it. Dependencies are named as `Needs: <ID>`.
 
 Design: ADR 0026; evidence: `notes/uncertainty.md`.
 
-- [~] UQ-RINGGRID-COV - The ring-grid detector reports the ellipse-centre
-  covariance (cross-repo, ringgrid). Parked: the real-data study advises
-  against weighting a calibration by the chessboard and ChArUco
-  covariance, so a ring-grid one would only be a report. Reopen if a
-  ring-grid weighting study is wanted, or if the view scatter on ring-grid
-  data needs the detector's term.
 - [ ] UQ-SECOND-ORDER-COMPOSED - A rig laserline device covariance that
   joins its planes to the upstream calibration's
   (`laserline_rig_bundle.rs`, `with_planes`, and
@@ -124,15 +118,31 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   12 px) and on the private PuzzleBoard entries: saddle counts, RMS and the
   render error. Done when the upscale is dropped (a result change: it moves
   the saddle set) or kept with the measured reason in its rustdoc.
-- [~] DETECT-RINGGRID-018 - ringgrid 0.18 (the ring-grid blur as
-  `Feature::blur`, more markers in defocused rows). Parked: on the tilted
-  ring-grid rigs the features roughly double, the new markers sit 0.03–0.12
-  px off along the tilt axis and the accept baselines fail; which marker
-  population is unbiased is undetermined. Reopen with truth in the
-  defocused rows: a synthetic tilted-focus render through the detector, or
-  a capture with corners and rings at identical poses (corner blur by
-  `measure_blur` as the reference). It moves ring-grid results, so it lands
-  after 1.0.0.
+- [ ] DATA-RINGGRID-BASELINES - Re-freeze the accept baselines of
+  `scheimpflug_rig_ringgrid_cam*` for ringgrid 0.19: with the bump the
+  marker counts roughly double (649–973 → 1508–1783) and the mean residual
+  rises 29–87 %, the added markers being the defocused ones
+  (`notes/ringgrid-bias.md`, *ringgrid 0.19*). Held-out sharp markers move
+  by ±0.006 px. Done when the maintainer reviews the drift and the
+  baselines are re-frozen (`accept --freeze-baselines`) or the bump's
+  defocused markers are shown to be biased.
+- [ ] DETECT-RINGGRID-PLAIN-BLUR - On the detector crate's synthetic plain
+  boards (rect 6×7 and 10×12, hex 5×5 and 9×9, frontal, 250 dpi) ringgrid
+  0.19 anchors none at a uniform Gaussian blur of 2 or 2.5 px and all at
+  1.5 px, with ellipse centres; at 1.0 px the photometric fit refines 7 of
+  42 markers. ringgrid 0.16 anchored them at 2 px (the tests rendered
+  there), so this is a regression on synthetic boards, while the real
+  tilted plain captures gain views. The tests render at 1.5 px. Cross-repo (ringgrid): find
+  whether the origin dots or the plain-board labelling fails, and whether
+  the real tilted plain captures lose views to it.
+- [ ] UQ-RINGGRID-WEIGHT-DEFAULT - Whether `detector.ringgrid.covariance`
+  should be the default with photometric centres. On the tilted e-ink
+  captures it lowers the held-out sharp-marker RMS on 12 of 12 coded
+  cameras and 4 of 6 plain ones and the coded–plain intrinsics disagreement
+  by 23–52 %, with σ̂₀ 1.2–2.4 (`notes/ringgrid-bias.md`). Reopen the
+  default with a second tilted capture family (a printed target), which
+  also decides whether σ̂₀ > 1 is the display or the detector; a default
+  change moves results, so it waits for a major release after 1.0.0.
 - [ ] DATA-SUITE-STEREO-DRIFT - Re-freezing the suite images with the
   pinned detector differs from the committed
   `regression/observations/opencv_stereo.json`: view 10 has no
@@ -353,10 +363,9 @@ Each model follows AGENTS.md §10 (a camera model).
   focus (`notes/tilt-from-focus.md`). The blur observation (`PointBlur`,
   chessboard and PuzzleBoard corners with `measure_blur`) and the
   diagnostic `analysis::fit_focus` are built. Open:
-  (1) **Producers.** Ring-grid markers carry no blur until ringgrid 0.18
-  (DETECT-RINGGRID-018; map its `(σ, a, b)` to `Σ` by
-  `σ²[1 + a, b, 1 − a]`, `J C Jᵀ`; its `cov` holds within one image, which
-  the fit's per-image offset already takes). ChArUco corners wait for
+  (1) **Producers.** Photometric ring centres carry their blur (ringgrid
+  0.19, `σ²[1 + a, b, 1 − a]`, `J C Jᵀ`; its `cov` holds within one image,
+  which the fit's per-image offset already takes). ChArUco corners wait for
   calib-targets to measure blur on a marker board.
   (2) **What the detector's width is.** `κ = D·f/4` and the quadrature law
   are for PSF second moments; the corner estimator (and ringgrid's) reports
@@ -387,8 +396,8 @@ Each model follows AGENTS.md §10 (a camera model).
   settings. Published precedents for the factor's form (a thin-lens blur
   term in the reprojection cost, Kumar & Ahuja 2014; a `(u, v, ρ)` feature,
   Labussière et al. 2020) are in `notes/scheimpflug-literature.md`.
-  Evidence, from ring-grid blur measured with ringgrid 0.18 outside the
-  pinned detector: on six ring-grid cameras the 5-parameter focus model
+  Evidence, from ring-grid blur measured with ringgrid 0.18 (before the
+  library pinned it): on six ring-grid cameras the 5-parameter focus model
   explains 91–96 % of the blur variance and the PoF's sign agrees with the
   distortion tilt on all six, but the two routes disagree by ±0.5° per
   unit, which neither model explains (a defocus/depth law in the distortion

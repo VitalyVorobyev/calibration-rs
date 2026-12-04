@@ -9,6 +9,12 @@ elongated one is trusted more across its long axis than along it.
 
 ## Stating covariances
 
+A detector can state them for you: the chessboard and ChArUco corner
+covariance (`[detector.chess_corners.covariance]`) and the photometric
+ring-centre covariance (`covariance = {}` under `[detector.ringgrid]`), see
+[Calibration Targets and Detection](detection.md). Otherwise state them
+yourself.
+
 A covariance is the symmetric 2 × 2 matrix `[[xx, xy], [xy, yy]]` in px²,
 one per point of a view. It must be finite and positive definite (`xx > 0`,
 `yy > 0`, `xy² < xx·yy`); anything else is rejected when the view is built

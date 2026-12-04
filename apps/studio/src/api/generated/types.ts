@@ -1924,6 +1924,7 @@ export interface StudioApiTypes {
   RingDetail?: RingDetail;
   RinggridCenterSpec?: RinggridCenterSpec;
   RinggridCodingSpec?: RinggridCodingSpec;
+  RinggridCovarianceSpec?: RinggridCovarianceSpec;
   RinggridDefaults?: RinggridDefaults;
   RinggridDetail?: RinggridDetail;
   RinggridDetectorSpec?: RinggridDetectorSpec;
@@ -3132,7 +3133,7 @@ export interface CameraSource {
  * The manifest declares its own detector types (this one,
  * [`ChessCornersDetectorSpec`], [`CornerStrategySpec`],
  * [`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`],
- * [`RinggridCenterSpec`]) instead of reusing the
+ * [`RinggridCenterSpec`], [`RinggridCovarianceSpec`]) instead of reusing the
  * detector crate's: the manifest crate and the detector crate do not depend
  * on each other, so a manifest is read and validated without the detectors.
  * The runner maps each to its detector counterpart, which has the same JSON
@@ -3156,8 +3157,10 @@ export interface DetectorSpec {
    * `None` (the default) is off: the measurement costs a few
    * milliseconds per corner, single-threaded (a 476-corner board adds
    * about 1–2 s per image), and a calibration does not need it. `true`
-   * for another target is an error: the ChArUco and ring-grid detectors
-   * do not measure blur.
+   * for another target is an error: the ChArUco detector does not
+   * measure blur, and a ring grid with photometric centres
+   * (`ringgrid.center_method = "photometric"`) reports each marker's blur
+   * without it.
    */
   measure_blur?: boolean | null;
   /**
@@ -3198,8 +3201,9 @@ export interface ChessCornersDetectorSpec {
    *
    * Supported by the `chessboard` and `charuco` targets only: the
    * PuzzleBoard detector runs on an upscaled image, for which no
-   * covariance is reported, and ring grids have none. A manifest that
-   * sets it for another target is an error.
+   * covariance is reported, and a ring grid states its markers' through
+   * [`RinggridDetectorSpec::covariance`]. A manifest that sets it for
+   * another target is an error.
    */
   covariance?: CornerCovarianceSpec | null;
   /**
@@ -3255,15 +3259,46 @@ export interface RinggridDetectorSpec {
    */
   center_method?: RinggridCenterSpec | null;
   /**
+   * Weight each marker by its centre's error covariance. Absent (the
+   * default) = off: every marker counts alike.
+   *
+   * When present, each marker carries the photometric fit's total centre
+   * error covariance (px²): the fit's statistical covariance, with a
+   * floor for sharp markers, plus the systematic displacement a blur
+   * gradient across the marker predicts. A calibration whitens each
+   * residual by it, so blurred markers count less, and its report gives
+   * the unit-weight scale factor σ̂₀ instead of an RMS in pixels; a
+   * robust loss's scale is then in units of each marker's own σ.
+   *
+   * Requires `center_method = "photometric"` (ellipse centres carry no
+   * covariance); a manifest that sets it with ellipse centres is an
+   * error. It changes neither the markers nor their positions: only
+   * markers the photometric fit refined are features, and each has a
+   * covariance (a marker the fit declined, whose edge-based centre is
+   * biased under blur, is left out with or without it).
+   */
+  covariance?: RinggridCovarianceSpec | null;
+  /**
    * Floor on the detector's per-marker confidence, dimensionless in
    * `[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only
    * markers too weak to fit. The confidence is a product of factors in
-   * `[0, 1]`, one of them the edge sharpness `1 / (1 + (w / 3 px)²)`, so a
-   * floor `c` keeps only markers whose outer edge width `w` is at most
-   * `3 · √(1/c − 1)` px (0.17: 6.6 px).
+   * `[0, 1]`. With ellipse centres one of them is the edge sharpness
+   * `1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose outer
+   * edge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px); with
+   * photometric centres it is the centre's precision `1 / (1 + σ /
+   * 0.03 px)`, `σ` its predicted error, so the floor keeps markers with
+   * `σ` at most `0.03 · (1/c − 1)` px (0.17: 0.15 px).
    */
   min_confidence?: number | null;
 }
+/**
+ * Per-marker covariance options; see [`RinggridDetectorSpec::covariance`].
+ * The manifest's copy of the detector's ring-centre covariance option (see
+ * [`DetectorSpec`]).
+ *
+ * In JSON / TOML: `{}`. It has no options yet.
+ */
+export interface RinggridCovarianceSpec {}
 /**
  * Laser-line extraction parameters. Consumed by the
  * runner's injected `LaserPixelExtractor`; hashed (canonical JSON)
@@ -4907,7 +4942,9 @@ export interface Feature {
    * The blur the detector measured at this feature, with its covariance
    * ([`FeatureBlur`]). Present when the detector was asked to measure one
    * (`measure_blur` on the chessboard and PuzzleBoard configs) and the
-   * estimate at this corner was not declined; `None` otherwise.
+   * estimate at this corner was not declined, and on every photometric
+   * ring centre (`RinggridCenterMethod::Photometric`), whose fit measures
+   * it; `None` otherwise.
    *
    * A measurement only: no calibration reads it.
    */
@@ -4915,7 +4952,9 @@ export interface Feature {
   /**
    * Covariance of `image_xy` as `[xx, xy, yy]` in px², in the image
    * frame of `image_xy`. Present only when the detector was asked for it
-   * (`ChessCornersConfig::covariance`) and measured one; `None` otherwise.
+   * (`ChessCornersConfig::covariance` for a corner,
+   * `RinggridConfig::covariance` for a photometric ring centre) and
+   * measured one; `None` otherwise.
    *
    * @minItems 3
    * @maxItems 3
@@ -4961,7 +5000,12 @@ export interface Feature {
  * PuzzleBoard corners it allows for residuals correlated between
  * neighbouring pixels, and a combination of `Σ` the print around the
  * corner constrains weakly (with one edge direction, the width along that
- * edge) shows as a large variance.
+ * edge) shows as a large variance. For a ring marker it is propagated from
+ * the photometric fit's covariance of its edge width and anisotropy, and
+ * is honest for differences between markers of one image: with print radii
+ * estimated per image, every marker of an image shares one further width
+ * offset it does not contain (about 0.001 px on coded markers, 0.008–0.05
+ * px on plain rings).
  *
  * Under a non-Gaussian PSF (a defocus disc, a halo) `Σ` is the covariance
  * of the Gaussian that blurs the print most like the lens does, not the
@@ -5138,9 +5182,11 @@ export interface RingDetail {
    */
   center: RingCenter;
   /**
-   * The covariance of the centre as the detector stated it, `[xx, xy,
-   * yy]` px²: photometric centres only. The calibration does not read it
-   * ([`Feature::cov_px`] stays `None` for ring markers).
+   * The statistical covariance of the centre as the detector stated it,
+   * `[xx, xy, yy]` px²: photometric centres only. It leaves out the
+   * systematic displacement a blur gradient predicts; the covariance a
+   * calibration weights by, with `RinggridConfig::covariance`, is the
+   * total, which adds it ([`Feature::cov_px`]).
    *
    * @minItems 3
    * @maxItems 3

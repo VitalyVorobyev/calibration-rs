@@ -57,7 +57,7 @@
               "type": "null"
             }
           ],
-          "description": "Attach the detector's per-corner position covariance to every\nobservation. Absent (the default) = off.\n\nThe covariance is the image noise propagated through the corner\nlocalizer, plus the localizer's systematic-error model. When present,\na calibration weights each corner by it (whitened residuals) and its\nreport gives the unit-weight scale factor σ̂₀ instead of an RMS in\npixels.\n\nOff by default, and not recommended for calibration. On real\nchessboard and ChArUco images, weighting by it did not improve the\naccuracy on held-out views and made it slightly worse on some\ncameras; its stated uncertainty was no closer to the real scatter.\n\nSupported by the `chessboard` and `charuco` targets only: the\nPuzzleBoard detector runs on an upscaled image, for which no\ncovariance is reported, and ring grids have none. A manifest that\nsets it for another target is an error."
+          "description": "Attach the detector's per-corner position covariance to every\nobservation. Absent (the default) = off.\n\nThe covariance is the image noise propagated through the corner\nlocalizer, plus the localizer's systematic-error model. When present,\na calibration weights each corner by it (whitened residuals) and its\nreport gives the unit-weight scale factor σ̂₀ instead of an RMS in\npixels.\n\nOff by default, and not recommended for calibration. On real\nchessboard and ChArUco images, weighting by it did not improve the\naccuracy on held-out views and made it slightly worse on some\ncameras; its stated uncertainty was no closer to the real scatter.\n\nSupported by the `chessboard` and `charuco` targets only: the\nPuzzleBoard detector runs on an upscaled image, for which no\ncovariance is reported, and a ring grid states its markers' through\n[`RinggridDetectorSpec::covariance`]. A manifest that sets it for\nanother target is an error."
         },
         "min_corner_strength": {
           "description": "Minimum corner strength for a detected corner to enter the grid\nbuilder. `None` keeps the detector default (`33.0`). The floor is on\nthe strategy's response scale; under Radon the default never binds.\n\nThe default drops weakly-firing corners, which is the right trade\nwhenever corners are plentiful. Set `0.0` to disable it on small or\nsoft image tiles, where the floor can remove a third of the board and\nthe resulting sparse view conditions worse than the weak corners did.",
@@ -228,7 +228,7 @@
     },
     "DetectorSpec": {
       "additionalProperties": false,
-      "description": "Target-detector settings: how the target's features are found, where\n[`TargetSpec`] is what the target is. These options affect feature\ndetection only; the runner hashes the detector they make into the\ndetection-cache key, so a setting keeps its cached detections wherever\nthe manifest spells it.\n\nA setting for another target family than the manifest's is an error when\nit would change anything (an all-default group is accepted for any\ntarget).\n\nThe manifest declares its own detector types (this one,\n[`ChessCornersDetectorSpec`], [`CornerStrategySpec`],\n[`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`],\n[`RinggridCenterSpec`]) instead of reusing the\ndetector crate's: the manifest crate and the detector crate do not depend\non each other, so a manifest is read and validated without the detectors.\nThe runner maps each to its detector counterpart, which has the same JSON\nspelling.",
+      "description": "Target-detector settings: how the target's features are found, where\n[`TargetSpec`] is what the target is. These options affect feature\ndetection only; the runner hashes the detector they make into the\ndetection-cache key, so a setting keeps its cached detections wherever\nthe manifest spells it.\n\nA setting for another target family than the manifest's is an error when\nit would change anything (an all-default group is accepted for any\ntarget).\n\nThe manifest declares its own detector types (this one,\n[`ChessCornersDetectorSpec`], [`CornerStrategySpec`],\n[`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`],\n[`RinggridCenterSpec`], [`RinggridCovarianceSpec`]) instead of reusing the\ndetector crate's: the manifest crate and the detector crate do not depend\non each other, so a manifest is read and validated without the detectors.\nThe runner maps each to its detector counterpart, which has the same JSON\nspelling.",
       "properties": {
         "chess_corners": {
           "anyOf": [
@@ -242,7 +242,7 @@
           "description": "ChESS corner extractor options shared by chessboard-like\ndetectors (plain chessboard and ChArUco)."
         },
         "measure_blur": {
-          "description": "Measure the blur at each corner, for the `chessboard` and\n`puzzleboard` targets: the covariance `Σ` (px², image axes,\nincluding the pixel aperture) of the Gaussian kernel that best blurs\nthe printed pattern around the corner into the image, with the\ncovariance of that estimate, carried into each observation. A corner\nthe estimate declines has none. Corner positions are the same with or\nwithout it.\n\n`None` (the default) is off: the measurement costs a few\nmilliseconds per corner, single-threaded (a 476-corner board adds\nabout 1–2 s per image), and a calibration does not need it. `true`\nfor another target is an error: the ChArUco and ring-grid detectors\ndo not measure blur.",
+          "description": "Measure the blur at each corner, for the `chessboard` and\n`puzzleboard` targets: the covariance `Σ` (px², image axes,\nincluding the pixel aperture) of the Gaussian kernel that best blurs\nthe printed pattern around the corner into the image, with the\ncovariance of that estimate, carried into each observation. A corner\nthe estimate declines has none. Corner positions are the same with or\nwithout it.\n\n`None` (the default) is off: the measurement costs a few\nmilliseconds per corner, single-threaded (a 476-corner board adds\nabout 1–2 s per image), and a calibration does not need it. `true`\nfor another target is an error: the ChArUco detector does not\nmeasure blur, and a ring grid with photometric centres\n(`ringgrid.center_method = \"photometric\"`) reports each marker's blur\nwithout it.",
           "type": [
             "boolean",
             "null"
@@ -580,6 +580,11 @@
         }
       ]
     },
+    "RinggridCovarianceSpec": {
+      "additionalProperties": false,
+      "description": "Per-marker covariance options; see [`RinggridDetectorSpec::covariance`].\nThe manifest's copy of the detector's ring-centre covariance option (see\n[`DetectorSpec`]).\n\nIn JSON / TOML: `{}`. It has no options yet.",
+      "type": "object"
+    },
     "RinggridDetectorSpec": {
       "additionalProperties": false,
       "description": "Ring-grid detector overrides (see [`DetectorSpec::ringgrid`]).",
@@ -595,8 +600,19 @@
           ],
           "description": "How each marker's centre is estimated. `None` keeps `\"ellipse\"`, the\nprojective centre of the fitted ellipses: fast, and accurate on sharp\nimages. `\"photometric\"` fits the blurred marker pattern instead, for\nblurred or low-contrast images, at about 2.5x the detection time."
         },
+        "covariance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RinggridCovarianceSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Weight each marker by its centre's error covariance. Absent (the\ndefault) = off: every marker counts alike.\n\nWhen present, each marker carries the photometric fit's total centre\nerror covariance (px²): the fit's statistical covariance, with a\nfloor for sharp markers, plus the systematic displacement a blur\ngradient across the marker predicts. A calibration whitens each\nresidual by it, so blurred markers count less, and its report gives\nthe unit-weight scale factor σ̂₀ instead of an RMS in pixels; a\nrobust loss's scale is then in units of each marker's own σ.\n\nRequires `center_method = \"photometric\"` (ellipse centres carry no\ncovariance); a manifest that sets it with ellipse centres is an\nerror. It changes neither the markers nor their positions: only\nmarkers the photometric fit refined are features, and each has a\ncovariance (a marker the fit declined, whose edge-based centre is\nbiased under blur, is left out with or without it)."
+        },
         "min_confidence": {
-          "description": "Floor on the detector's per-marker confidence, dimensionless in\n`[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only\nmarkers too weak to fit. The confidence is a product of factors in\n`[0, 1]`, one of them the edge sharpness `1 / (1 + (w / 3 px)²)`, so a\nfloor `c` keeps only markers whose outer edge width `w` is at most\n`3 · √(1/c − 1)` px (0.17: 6.6 px).",
+          "description": "Floor on the detector's per-marker confidence, dimensionless in\n`[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only\nmarkers too weak to fit. The confidence is a product of factors in\n`[0, 1]`. With ellipse centres one of them is the edge sharpness\n`1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose outer\nedge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px); with\nphotometric centres it is the centre's precision `1 / (1 + σ /\n0.03 px)`, `σ` its predicted error, so the floor keeps markers with\n`σ` at most `0.03 · (1/c − 1)` px (0.17: 0.15 px).",
           "format": "double",
           "type": [
             "number",

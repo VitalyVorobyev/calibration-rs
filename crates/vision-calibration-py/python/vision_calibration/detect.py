@@ -40,13 +40,16 @@ class Features:
 
     ``image_xy`` holds pixels ``(x, y)`` = (column, row); ``world_xyz`` the
     matching target points in metres, on the target's ``z = 0`` plane.
-    ``cov_px`` holds each corner's position covariance ``(xx, xy, yy)`` in px²
-    when the detector was asked for it (the manifest's
-    ``detector.chess_corners.covariance``), else it is ``None``.
+    ``cov_px`` holds each feature's position covariance ``(xx, xy, yy)`` in
+    px² when the detector was asked for it (the manifest's
+    ``detector.chess_corners.covariance`` for corners,
+    ``detector.ringgrid.covariance`` for photometric ring centres), else it
+    is ``None``.
 
     ``blur_psf_px`` and ``blur_cov`` hold the blur the detector measured at
     each feature (chessboard and PuzzleBoard corners, when the manifest's
-    ``detector.measure_blur`` asks for it): the PSF
+    ``detector.measure_blur`` asks for it; every photometric ring centre,
+    ``detector.ringgrid.center_method = "photometric"``): the PSF
     covariance ``(xx, xy, yy)`` in px², including the pixel's area
     integration, and the 3×3 covariance of those three elements in px⁴ (see
     :class:`PointBlur`). They are given together, ``None`` when no feature
@@ -58,7 +61,7 @@ class Features:
     world_xyz: NDArray[np.float64]
     """``(N, 3)`` target points, metres."""
     cov_px: NDArray[np.float64] | None = None
-    """``(N, 3)`` corner covariances ``(xx, xy, yy)``, px², or ``None``."""
+    """``(N, 3)`` feature covariances ``(xx, xy, yy)``, px², or ``None``."""
     blur_psf_px: NDArray[np.float64] | None = None
     """``(N, 3)`` PSF covariances ``(xx, xy, yy)``, px², NaN rows for features
     without a blur, or ``None``."""
