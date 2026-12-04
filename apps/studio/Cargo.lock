@@ -4591,7 +4591,9 @@ dependencies = [
 
 [[package]]
 name = "ringgrid"
-version = "0.19.0"
+version = "0.19.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7b8196e1e6f1ae476f9146d1eabb4cbfc43b4f3296f552daa78f61adf6739a1"
 dependencies = [
  "image",
  "nalgebra 0.35.0",

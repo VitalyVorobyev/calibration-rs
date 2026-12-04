@@ -41,10 +41,6 @@ required-features = ["tier-b"]
 test = true
 
 [[example]]
-name = "ringgrid_weighting_study"
-required-features = ["tier-b"]
-
-[[example]]
 name = "tilt_identifiability"
 # Its tests pin the study's analytic findings.
 test = true
