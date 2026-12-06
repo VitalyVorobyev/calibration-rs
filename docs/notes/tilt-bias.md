@@ -17,12 +17,17 @@ Dev-facing; aggregate numbers only.
 **Derived** marks algebra, **measured** a number the harness prints,
 **hypothesis** what neither shows.
 
-Harness: bench example `scheimpflug_model_study`, `tiltbias.rs` (`--parts
-tiltbias`: the laws, the iterated joint fit, the gauge transport, the
-real-data study) and `tiltbias_synth.rs` (`--parts tiltsweep`: the
-synthetic bias map and its Monte-Carlo), unit-tested:
+Harness: the study harness `scheimpflug_model_study` (archived at the git
+tag `archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/scheimpflug_model_study/`),
+`tiltbias.rs` (`--parts tiltbias`: the laws, the iterated joint fit, the
+gauge transport, the real-data study) and `tiltbias_synth.rs` (`--parts
+tiltsweep`: the synthetic bias map and its Monte-Carlo), unit-tested there.
+The tests named below are the harness's own, archived with it; no test on
+main pins them.
 
 ```text
+git checkout archive/studies-2026-12
 cargo run --release -p vision-calibration-bench --features tier-b \
     --example scheimpflug_model_study -- \
     --registry crates/vision-calibration-bench/registry/private.json \

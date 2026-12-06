@@ -7,8 +7,10 @@ Design: [ADR 0037](../adrs/0037-blur-coupled-centre-shift.md). Code:
 stages in `pipeline::rig_family::stages`, `pipeline::planar_intrinsics::steps`
 (`refine_blur_shift`), the hand-eye stage in `pipeline::rig_family::handeye`.
 Tests: `optim/tests/blur_shift.rs`, `pipeline/tests/blur_shift.rs`, the core
-unit tests, the Python schema and session tests. Study harness:
-`bench/examples/blur_shift_study.rs` (until the study closes).
+unit tests, the Python schema and session tests. Real-data numbers:
+the study harness `blur_shift_study` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/blur_shift_study.rs`).
 
 Every claim below is marked **measured** (with the test or run) or
 **hypothesis** (with what would decide it).
@@ -68,7 +70,7 @@ of a 9 × 7 board turned up to ±0.5 rad, 0.45–0.6 m; `σ = 0.6 + 8·|z −
   (σ 0.004–0.007); missing and equal blur refused at the first step with
   the camera named; the joint laser config refuses the shift.
 
-## Real data (measured, `blur_shift_study`)
+## Real data (measured by the archived harness `blur_shift_study`)
 
 5-fold by view (`v mod 5`); a held-out view's pose is solved with the
 camera and `c` held, from the full fit's pose as a starting value only;

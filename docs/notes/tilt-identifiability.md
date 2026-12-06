@@ -9,22 +9,31 @@ rests on one dataset. The gauge is published (Kumar & Ahuja 2014; Steger
 2017, Theorem 2), with Steger's degeneracies that remain under distortion:
 [scheimpflug-literature.md](scheimpflug-literature.md).
 
-Harness: `crates/vision-calibration-bench/examples/tilt_identifiability/`
-(`scene.rs` cameras and view designs, `model.rs` the camera in four
-parameterizations and the Fisher information, `solve.rs` the library solves,
-`study.rs` the tables). Every number below is printed by
+Harness: the study harness `tilt_identifiability` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/tilt_identifiability/`; `scene.rs`
+cameras and view designs, `model.rs` the camera in four parameterizations
+and the Fisher information, `solve.rs` the library solves, `study.rs` the
+tables). Every number below is printed by
 
 ```text
+git checkout archive/studies-2026-12
 cargo run --release -p vision-calibration-bench --example tilt_identifiability -- \
     [--parts analytic,fisher,mc,basin,solver] [--quick]
 ```
 
 (about 25 minutes in full on 12 cores, 20 of them the basin; `--quick` is a
-smoke run of a few minutes). Its tests
-(`cargo test -p vision-calibration-bench --example tilt_identifiability`)
-pin the analytic results below, and
+smoke run of a few minutes). Its tests (`cargo test -p
+vision-calibration-bench --example tilt_identifiability`, from the tag)
+pinned the analytic results below; they are archived with it. On main,
 `vision-calibration-core::models::sensor::tests::tilt_is_a_rotated_pinhole`
-pins the factorization in the crate that defines the homography.
+pins the factorization in the crate that defines the homography;
+`vision-calibration-optim/tests/tilt_without_distortion.rs` pins that the
+tilt is undetermined without distortion, and
+`vision-calibration/tests/quality_tilt_conditioning.rs` pins the tilt's
+trade-offs with the principal point and the tangential and thin-prism
+terms (with the σ gain of holding `p1, p2`). The decentring identity
+`Δτx = −p1/k1` is not pinned on main.
 
 **Measured** marks a number the harness prints; **derived** a result of the
 algebra below that the harness verifies; **hypothesis** what neither shows.
@@ -80,7 +89,10 @@ common rotation of all poses and a change of `K` (focal lengths ×`R22`,
 principal point by `f·sin τ`) do not undo. **The tilt is unobservable
 without distortion, from any view geometry**: the Fisher information is
 singular (F1, first row), and in the gauge-aligned coordinates the tilt's
-Jacobian column is zero (test `without_distortion_the_tilt_is_unobservable`).
+Jacobian column is zero (the archived harness's test
+`without_distortion_the_tilt_is_unobservable`; on main,
+`the_tilt_is_determined_only_through_the_distortion` in
+`vision-calibration-optim/tests/tilt_without_distortion.rs`).
 
 ## First order: the tilt is the offset of the distortion centre
 

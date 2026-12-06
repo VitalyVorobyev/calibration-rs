@@ -34,17 +34,6 @@ schema = [
 name = "calib-bench"
 path = "src/bin/calib_bench.rs"
 
-[[example]]
-name = "scheimpflug_model_study"
-required-features = ["tier-b"]
-# Its synthetic ground-truth tests run with the bench crate's tests.
-test = true
-
-[[example]]
-name = "tilt_identifiability"
-# Its tests pin the study's analytic findings.
-test = true
-
 [dependencies]
 vision-calibration = { workspace = true, features = ["synthetic"] }
 vision-calibration-core = { workspace = true, features = ["synthetic"] }
@@ -77,7 +66,5 @@ vision-metrology = { git = "https://github.com/VitalyVorobyev/vision-metrology.g
 rayon = { workspace = true }
 # The golden run record calibrates blank synthetic images through a project.
 image = { workspace = true }
-# The model study example reads the ring-grid detector's per-marker diagnostics.
-ringgrid = { workspace = true }
 # Checks the registry's rig pairing token as the dataset runner applies it.
 regex = { workspace = true }

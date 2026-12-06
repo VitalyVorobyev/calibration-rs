@@ -5,8 +5,10 @@ Design: [ADR 0036](../adrs/0036-target-cover-refraction.md). Code:
 reprojection_model::reproj_covered_residual` (the factor),
 `optim::params::cover` (the thickness block), the rig stages and the hand-eye
 stage in `pipeline::rig_family`. Tests: `optim/tests/target_cover.rs`,
-`pipeline/tests/target_cover.rs`, the core unit tests. Study harness:
-`bench/examples/target_cover_study.rs` (until the study closes).
+`pipeline/tests/target_cover.rs`, the core unit tests. Real-data numbers:
+the study harness `target_cover_study` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/target_cover_study.rs`).
 
 Every claim below is marked **measured** (with the test or run) or
 **hypothesis** (with what would decide it).
@@ -51,8 +53,11 @@ pixel.
   +15.6 %. So `n` is given (default 1.5).
 - **One camera: `t` not observable.** Each view's own pose absorbs the
   normal rise exactly and the angle-dependent rest nearly. **Measured**
-  elsewhere (rig-consistency study, single-camera held-out change ≤ 0.0015
-  px). Estimation with one camera per view is refused
+  elsewhere by the study harness `rig_consistency` (archived at the git
+  tag `archive/studies-2026-12`,
+  `crates/vision-calibration-bench/examples/rig_consistency/`):
+  single-camera held-out change ≤ 0.0015 px. Estimation with one camera per
+  view is refused
   (`single_camera_estimation_is_rejected`, and the pipeline's
   `validate_target_input` at the first step).
 
@@ -73,13 +78,13 @@ f = 1150 px, a 21 × 16 board of 6 mm pitch, 12 views, 0.1 px per axis.
 
 ## Real data (device-optimized targets)
 
-Run by `target_cover_study` with the regenerated bench registry (display
-pixel 0.169 mm). The rig stages only (per-camera intrinsics, rig init, rig
-bundle adjustment), each entry's own camera config. Held-out: 5 folds by
-view index; each held-out view with two or more cameras gets one rig pose,
-cameras, extrinsics and cover held; RMS is of the per-point error `|e|`.
-The rig stage is reported first: the hand-eye stage is limited by the
-robot. All numbers **measured**.
+Run by the archived harness `target_cover_study` with the regenerated bench
+registry (display pixel 0.169 mm). The rig stages only (per-camera
+intrinsics, rig init, rig bundle adjustment), each entry's own camera
+config. Held-out: 5 folds by view index; each held-out view with two or more
+cameras gets one rig pose, cameras, extrinsics and cover held; RMS is of the
+per-point error `|e|`. The rig stage is reported first: the hand-eye stage
+is limited by the robot. All numbers **measured**.
 
 | Capture | Cover | Fitted RMS (px) | Held-out RMS (px) | `t` (mm) |
 |---|---|---|---|---|
@@ -170,6 +175,7 @@ ellipse centres. All numbers **measured**.
 
 Not implemented (backlog CAL-TARGET-COVER-FOLLOWUPS). The line scatters at
 the cover's top surface, so laser points belong on the plane `t` above the
-pattern, reached by the camera ray without refraction; the rig-consistency
-study reported a laser plane-fit RMS of 32 µm with that shift against 50 µm
-without (not re-measured here). The laser workflows refuse a cover.
+pattern, reached by the camera ray without refraction; the archived
+rig-consistency harness (`rig_consistency`, above) reported a laser
+plane-fit RMS of 32 µm with that shift against 50 µm without (not
+re-measured here). The laser workflows refuse a cover.

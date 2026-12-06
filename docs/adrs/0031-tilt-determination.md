@@ -1,9 +1,12 @@
 # ADR 0031: A Scheimpflug Tilt Is Estimated Only When the Data Determine It
 
-Status: **proposed** (backlog CAL-TILT-DETERMINE). Prototyped in the bench
-example `tilt_identifiability` (parts `determine`, `prior`, `rule`); not in
-the library. Evidence: [`notes/tilt-determination.md`](../notes/tilt-determination.md),
-building on [`notes/tilt-identifiability.md`](../notes/tilt-identifiability.md).
+Status: **proposed** (backlog CAL-TILT-DETERMINE). Prototyped in the study
+harness `tilt_identifiability` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/tilt_identifiability/`; parts
+`determine`, `prior`, `rule`); not in the library. Evidence:
+[`notes/tilt-determination.md`](../notes/tilt-determination.md), building on
+[`notes/tilt-identifiability.md`](../notes/tilt-identifiability.md).
 
 ## Context
 

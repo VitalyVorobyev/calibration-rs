@@ -70,10 +70,14 @@ data (below).
 
 ## Method
 
-Bench example `scheimpflug_model_study`, `--parts field` (`linfield.rs`,
-`field_study.rs`), `fieldsweep` (`field_synth.rs`):
+The study harness `scheimpflug_model_study` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/scheimpflug_model_study/`),
+`--parts field` (`linfield.rs`, `field_study.rs`), `fieldsweep`
+(`field_synth.rs`); every number below is from it:
 
 ```text
+git checkout archive/studies-2026-12
 cargo run --release -p vision-calibration-bench --features tier-b \
     --example scheimpflug_model_study -- \
     --registry crates/vision-calibration-bench/registry/private.json \
@@ -236,8 +240,9 @@ the 45° anamorphism (skew), the linked fifth-order pair `B̄w³ + 3Bww̄²`
 decentrations to third and fourth order. Lens tilt as distinct from sensor
 tilt is the same model (the camera frame follows the lens axis); the
 entrance-pupil walk of a symmetric lens is the radial depth term of Q1.
-The linked forms are pinned by a unit test against the expansion
-(`model.rs`).
+The linked forms were pinned by a unit test of the archived harness
+against the expansion (`model.rs`, `linked_terms_are_the_decentred_expansion`);
+no test on main pins them.
 
 **Measured**, each term alone with the camera free, held-out (Δ variance
 vs route; share of the image field's gain):

@@ -247,8 +247,9 @@ Each model follows AGENTS.md §10 (a camera model).
   Scheimpflug residual is optical or the detector's. What decides it, with
   and without a new capture, is `notes/parametric-residual-term.md`, *What
   is undetermined*; views through focus at one image position do not
-  (`notes/tilt-from-focus.md`). The harness is the bench example's `--parts
-  field` and `--parts centroid`. The same aperture capture also fixes the
+  (`notes/tilt-from-focus.md`). The harness is `scheimpflug_model_study`
+  (`--parts field`, `--parts centroid`), archived at the git tag
+  `archive/studies-2026-12`. The same aperture capture also fixes the
   coupling's image-fixed part, which decides how far it biases the
   distortion-derived tilt (`notes/tilt-bias.md`: 13–51 % of the
   focus–distortion gap, by the assumed law). An optical candidate for the
@@ -379,10 +380,11 @@ Each model follows AGENTS.md §10 (a camera model).
     datum); (4) the export carries the tilt's σ, `σ_sys` with its law, the
     statistic, the view-jackknife scale and a determination status with
     "determined, systematics dominate" beside "determined" and "not
-    determined". Gates: the synthetic map of the bench example (`--parts
-    tiltsweep`) on both backends, null (no displacement: `σ_sys` within its
-    noise), a known displacement (`σ_sys` covers the bias), and the six
-    ring-grid cameras.
+    determined". Gates: the synthetic map of the archived harness
+    `scheimpflug_model_study` (`--parts tiltsweep`, git tag
+    `archive/studies-2026-12`) on both backends, null (no displacement:
+    `σ_sys` within its noise), a known displacement (`σ_sys` covers the
+    bias), and the six ring-grid cameras.
 - [ ] CAM-PARAM-PRIOR - Gaussian priors on camera parameters, designed in
   ADR 0031 (*Priors on camera parameters*); the tilt is the first user. The
   solve must reach the posterior, which the raw coordinates do not
@@ -448,16 +450,17 @@ Each model follows AGENTS.md §10 (a camera model).
   (`notes/scheimpflug-literature.md`, *Steger's `d`*). With the pixel
   aspect held, a free `d` is determined; for a tilt about a pixel axis
   (Steger Prop. 5, the studied rig) only through `cos τ`: 10 % in `m_p` is
-  8.5e-4 in aspect at 5°. Study only, in the bench example's exact
-  thick-lens synthetic (`focus::Lens`): add `q = c/d = 1/m_p` as
-  `q = exp(η)` to the study model, aspect held, freed only after the
-  `q = 1` tilt fit, with explicit small-tilt cells where `q` and `τ`
-  correlate; compare with Kumar & Ahuja's pupil-centric tilt model
-  (CVPR 2014); cells `m_p` 0.7 / 0.85 / 1.2 / 1.4, tilt azimuth `ρ` 0° and 45°,
-  tilt 2–15°; report the recovered `m_p`, its σ against the Monte-Carlo
-  scatter, and its sensitivity to an aspect bias of 1e-4–1e-3. Then, if it
-  is recovered to about 20 %, the six ring-grid cameras (one `m_p` for six
-  units of one design is the check). A library parameter only after the
+  8.5e-4 in aspect at 5°. Study only, in the exact thick-lens
+  synthetic (`focus::Lens`) of the archived harness
+  `scheimpflug_model_study` (git tag `archive/studies-2026-12`): add
+  `q = c/d = 1/m_p` as `q = exp(η)` to the study model, aspect held,
+  freed only after the `q = 1` tilt fit, with explicit small-tilt cells
+  where `q` and `τ` correlate; compare with Kumar & Ahuja's pupil-centric
+  tilt model (CVPR 2014); cells `m_p` 0.7 / 0.85 / 1.2 / 1.4, tilt
+  azimuth `ρ` 0° and 45°, tilt 2–15°; report the recovered `m_p`, its σ
+  against the Monte-Carlo scatter, and its sensitivity to an aspect bias
+  of 1e-4–1e-3. Then, if it is recovered to about 20 %, the six ring-grid
+  cameras (one `m_p` for six units of one design is the check). A library parameter only after the
   study, as an additive sensor-slot term with Steger's holds (`d` held near
   zero tilt; an error for a free `d` with a free aspect ratio). The
   ring-grid blur-gradient bias moves `fy/fx` by +3.1 … +4.6e-4 on that rig
