@@ -79,6 +79,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used. A photometric centre's confidence (and so `min_confidence`) is now
   its predicted precision rather than the edge sharpness.
 
+### Fixed
+
+- Python: `RigHandeyeExport.to_payload()` writes the library's whole
+  export shape, so `RigHandeyeExport.from_payload(export.to_payload())`
+  reads it back instead of failing on a missing `schema_version`. A result
+  read from an export returns a copy of its export JSON (`.export`), every
+  key included; one built from its fields writes `kind`, `schema_version`,
+  `uncertainty` and empty `diagnostics` beside the keys it wrote before.
+
 ## [1.0.0-rc.3] - 2026-12-03
 
 The third release candidate. It takes the two breaks left open after rc.2,

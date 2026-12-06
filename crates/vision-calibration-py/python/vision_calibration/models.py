@@ -7,6 +7,7 @@ accept these models and convert them to the serde payloads expected by Rust.
 
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Mapping, TypeAlias, cast
@@ -19,6 +20,7 @@ from ._generated_types import (
     HandeyeMethod,
     HandeyeMode,
     LaserlineResidualType,
+    ProblemKind,
     RobotSigmaParts,
     RobustLoss,
     SolverBackend,
@@ -2706,6 +2708,70 @@ class RankedRobotPose:
             projection_sigma_reduction_px=float(payload["projection_sigma_reduction_px"]),
         )
 
+_BUILTIN_RESIDUAL_KINDS = frozenset({"reprojection", "laser_plane", "laser_line"})
+"""The residual kinds the library names as a string; any other kind is a
+custom residual family, written as ``{"custom": name}``."""
+
+
+def _residual_noise_to_payload(noise: ResidualNoise) -> dict[str, Any]:
+    """The export JSON of a noise level, as :meth:`ResidualNoise.from_payload`
+    reads it."""
+    payload: dict[str, Any] = {
+        "kind": noise.kind if noise.kind in _BUILTIN_RESIDUAL_KINDS else {"custom": noise.kind},
+        ("sigma0" if noise.whitened else "sigma"): float(noise.sigma),
+        "count": int(noise.count),
+    }
+    if noise.camera is not None:
+        payload["camera"] = int(noise.camera)
+    return payload
+
+
+def _matrix_to_payload(matrix: list[list[float]]) -> list[list[float]]:
+    return [[float(v) for v in row] for row in matrix]
+
+
+def _uncertainty_to_payload(uncertainty: ParameterCovariance) -> dict[str, Any]:
+    """The export JSON of a result's uncertainty, as
+    :meth:`ParameterCovariance.from_payload` reads it."""
+    if not uncertainty.available:
+        kind = uncertainty.reason or "not_computed"
+        reason: dict[str, Any] = {"kind": kind}
+        if kind == "rank_deficient":
+            reason["unobservable"] = list(uncertainty.reason_labels)
+        elif kind == "at_bound":
+            reason["labels"] = list(uncertainty.reason_labels)
+        return {"status": "unavailable", "reason": reason}
+    payload: dict[str, Any] = {
+        "status": "available",
+        "labels": list(uncertainty.labels),
+        "covariance": _matrix_to_payload(uncertainty.covariance),
+    }
+    if uncertainty.views:
+        payload["views"] = [
+            {"view": int(v.view), "labels": list(v.labels), "covariance": _matrix_to_payload(v.covariance)}
+            for v in uncertainty.views
+        ]
+    if uncertainty.fixed:
+        payload["fixed"] = list(uncertainty.fixed)
+    payload["noise"] = [_residual_noise_to_payload(n) for n in uncertainty.noise]
+    payload["num_residuals"] = int(uncertainty.num_residuals)
+    payload["dof"] = int(uncertainty.dof)
+    if uncertainty.view_scatter is not None:
+        payload["view_scatter"] = float(uncertainty.view_scatter)
+    if uncertainty.variance_factor is not None:
+        payload["variance_factor"] = float(uncertainty.variance_factor)
+    if uncertainty.second_order is not None:
+        second_order = uncertainty.second_order
+        payload["second_order"] = {
+            "max_scatter_ratio": float(second_order.max_scatter_ratio),
+            "nees_ratio": float(second_order.nees_ratio),
+            "combination": [
+                {"label": t.label, "weight": float(t.weight)} for t in second_order.combination
+            ],
+        }
+    return payload
+
+
 _EXPORT_SCHEMA_VERSION = 1
 """The export format version this package reads; the Rust library writes it
 as ``schema_version`` in every export."""
@@ -3044,14 +3110,25 @@ class RigHandeyeExport(_ExportResiduals):
     """The result as the library's export JSON, as
     :func:`~vision_calibration.projection_uncertainty` reads it."""
 
-    def to_payload(self) -> dict[str, Any]:
-        """Convert to Rust/serde shape (``RigHandeyeExport``).
+    _KIND: ClassVar[ProblemKind] = "rig_handeye"
 
-        Used by helpers like :func:`rig_upstream_calibration` that pass a
-        result back across the FFI boundary.
+    def to_payload(self) -> dict[str, Any]:
+        """The result as the library's export JSON (``RigHandeyeExport``),
+        which :meth:`from_payload` reads back.
+
+        A result read from an export, as every result of a calibration is,
+        returns a copy of :attr:`export`: every key, the diagnostics
+        included. Changes to the fields after reading do not reach it. A
+        result built from its fields (with an empty :attr:`export`) returns
+        the same shape written from them, ``kind``, ``schema_version`` and
+        ``uncertainty`` included, with empty ``diagnostics``.
         """
 
+        if self.export:
+            return copy.deepcopy(self.export)
         return {
+            "kind": self._KIND,
+            "schema_version": _EXPORT_SCHEMA_VERSION,
             "cameras": [c.to_payload() for c in self.cameras],
             "cam_se3_rig": [p.to_payload() for p in self.cam_se3_rig],
             "rig_se3_target": [p.to_payload() for p in self.rig_se3_target],
@@ -3071,6 +3148,8 @@ class RigHandeyeExport(_ExportResiduals):
                 if self.blur_shift is None
                 else {"blur_shift": [s.to_payload() for s in self.blur_shift]}
             ),
+            "diagnostics": {"per_feature_residuals": {}},
+            "uncertainty": _uncertainty_to_payload(self.uncertainty),
         }
 
     @classmethod
