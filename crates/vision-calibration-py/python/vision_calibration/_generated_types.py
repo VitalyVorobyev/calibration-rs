@@ -866,17 +866,17 @@ class CoverThickness_Estimate(TypedDict):
     kind: Literal["estimate"]
 
 
-class CoverThickness_Given(TypedDict):
+class CoverThickness_Stated(TypedDict):
     """A known thickness in metres (≥ 0), held fixed."""
 
-    kind: Literal["given"]
+    kind: Literal["stated"]
     thickness_m: float
     """The thickness in metres."""
 
 
-CoverThickness: TypeAlias = CoverThickness_Given | CoverThickness_Estimate
+CoverThickness: TypeAlias = CoverThickness_Stated | CoverThickness_Estimate
 """How a cover's thickness enters the calibration:
-`{"kind": "given", "thickness_m": …}` or
+`{"kind": "stated", "thickness_m": …}` or
 `{"kind": "estimate", "initial_m": …}`.
 """
 
@@ -1059,7 +1059,7 @@ class DatasetSpec(_DatasetSpecRequired, total=False):
     front glass of a display showing it, a protective plate), which
     refracts every camera's view of the pattern. Accepted by the
     `rig_extrinsics` and `rig_handeye` topologies, and by
-    `planar_intrinsics` with a given thickness; rejected elsewhere.
+    `planar_intrinsics` with a stated thickness; rejected elsewhere.
     """
 
     upstream_calibration: str | None
@@ -3807,7 +3807,7 @@ class PlanarIntrinsicsConfig(_PlanarIntrinsicsConfigRequired, total=False):
 
     target: TargetConfig
     """The target beyond its points: a transparent cover over the pattern
-    of a given thickness, which `step_optimize` models. One camera's
+    of a stated thickness, which `step_optimize` models. One camera's
     views do not determine the thickness (each view's pose takes up
     almost all of its effect), so an estimated thickness is an error
     here; estimate it with a rig. With `blur_shift`, `step_optimize`
@@ -5116,8 +5116,8 @@ class RigExtrinsicsConfig(_RigExtrinsicsConfigRequired, total=False):
 
     target: TargetConfig
     """The target beyond its points: a transparent cover over the pattern,
-    its thickness given or estimated. The per-camera stages hold the
-    thickness at its given or initial value; the rig bundle adjustment
+    its thickness stated or estimated. The per-camera stages hold the
+    thickness at its stated or initial value; the rig bundle adjustment
     estimates it when asked. Default: none.
     """
 
@@ -5164,7 +5164,7 @@ class _RigExtrinsicsExportRequired(TypedDict):
 class RigExtrinsicsExport(_RigExtrinsicsExportRequired, total=False):
     """Export format for rig extrinsics calibration."""
 
-    blur_shift: list[BlurShift] | None
+    blur_shifts: list[BlurShift] | None
     """Each camera's blur shift, one per camera, when the config models
     one: a feature of blur width `σ` is predicted at its projection plus
     `σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`
@@ -5175,7 +5175,7 @@ class RigExtrinsicsExport(_RigExtrinsicsExportRequired, total=False):
 
     target_cover: TargetCover | None
     """The transparent cover over the target the calibration modelled, its
-    thickness given or estimated (the standard deviation of an estimated
+    thickness stated or estimated (the standard deviation of an estimated
     thickness is `target.cover_thickness` in `uncertainty`); absent
     without a cover.
     """
@@ -5262,8 +5262,8 @@ class RigHandeyeConfig(_RigHandeyeConfigRequired, total=False):
 
     target: TargetConfig
     """The target beyond its points: a transparent cover over the pattern,
-    its thickness given or estimated. The per-camera stages hold the
-    thickness at its given or initial value; the rig bundle adjustment
+    its thickness stated or estimated. The per-camera stages hold the
+    thickness at its stated or initial value; the rig bundle adjustment
     estimates it when asked, and the hand-eye bundle adjustment refines
     the rig stage's estimate. Default: none.
     """
@@ -5326,7 +5326,7 @@ class _RigHandeyeExportRequired(TypedDict):
 class RigHandeyeExport(_RigHandeyeExportRequired, total=False):
     """Export format for rig hand-eye calibration."""
 
-    blur_shift: list[BlurShift] | None
+    blur_shifts: list[BlurShift] | None
     """Each camera's blur shift, one per camera, when the config models
     one: a feature of blur width `σ` is predicted at its projection plus
     `σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`
@@ -5337,7 +5337,7 @@ class RigHandeyeExport(_RigHandeyeExportRequired, total=False):
 
     target_cover: TargetCover | None
     """The transparent cover over the target the calibration modelled, its
-    thickness given or estimated (the standard deviation of an estimated
+    thickness stated or estimated (the standard deviation of an estimated
     thickness is `target.cover_thickness` in `uncertainty`); absent
     without a cover.
     """
@@ -7204,8 +7204,9 @@ class TargetConfig(TypedDict, total=False):
     feature of blur width `σ` is predicted at its projection plus `σ·c`.
     The shift is a property of the camera with this target and detector,
     not of the camera model: it is estimated by each camera's solve and
-    exported beside the cameras (`blur_shift`), with its standard
-    deviation in the covariance (`blur_shift.u`, `blur_shift.v`).
+    exported beside the cameras (`blur_shift`, or `blur_shifts` with one
+    per camera in a rig), with its standard deviation in the covariance
+    (`blur_shift.u`, `blur_shift.v`; `cam<i>.blur_shift.u` in a rig).
 
     Every feature needs a measured blur (ring-grid photometric centres
     and chessboard corners carry one), and a camera's blur widths must
@@ -7246,14 +7247,14 @@ class _TargetCoverSpecRequired(TypedDict):
     """The keys of `TargetCoverSpec` that every payload has."""
 
     thickness: CoverThickness
-    """The cover's thickness: given (held fixed) or estimated from an
+    """The cover's thickness: stated (held fixed) or estimated from an
     initial value.
     """
 
 
 class TargetCoverSpec(_TargetCoverSpecRequired, total=False):
     """A transparent plane-parallel cover over a planar target: its thickness,
-    given or estimated, and its refractive index.
+    stated or estimated, and its refractive index.
 
     A camera sees each feature through the cover, displaced by refraction
     toward its own foot point on the target. Only the part of the
@@ -7864,7 +7865,7 @@ __all__ = [
     "CovarianceStatus_Unavailable",
     "CoverThickness",
     "CoverThickness_Estimate",
-    "CoverThickness_Given",
+    "CoverThickness_Stated",
     "CrossValidationOptions",
     "DataOverlap",
     "DataRelation",

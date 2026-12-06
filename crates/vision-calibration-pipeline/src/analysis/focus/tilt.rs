@@ -70,18 +70,22 @@ pub struct FocusLens {
 }
 
 impl FocusLens {
-    /// Lens data from the pixel pitch (metres) and the pupil magnification
-    /// with its standard deviation.
-    pub fn new(
-        pixel_pitch_m: Real,
-        pupil_magnification: Real,
-        pupil_magnification_sigma: Real,
-    ) -> Self {
+    /// Lens data from the pixel pitch (metres) and the pupil magnification,
+    /// taken as exact (see [`Self::with_pupil_magnification_sigma`]).
+    pub fn new(pixel_pitch_m: Real, pupil_magnification: Real) -> Self {
         Self {
             pixel_pitch_m,
             pupil_magnification,
-            pupil_magnification_sigma,
+            pupil_magnification_sigma: 0.0,
         }
+    }
+
+    /// This lens with the standard deviation `sigma` of its pupil
+    /// magnification (finite, non-negative), carried into the tilt's
+    /// covariance.
+    pub fn with_pupil_magnification_sigma(mut self, sigma: Real) -> Self {
+        self.pupil_magnification_sigma = sigma;
+        self
     }
 
     pub(super) fn validate(&self) -> Result<(), Error> {

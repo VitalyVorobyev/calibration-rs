@@ -76,8 +76,8 @@ pub struct RigHandeyeConfig {
     #[serde(default)]
     pub camera_overrides: Vec<CameraOverride>,
     /// The target beyond its points: a transparent cover over the pattern,
-    /// its thickness given or estimated. The per-camera stages hold the
-    /// thickness at its given or initial value; the rig bundle adjustment
+    /// its thickness stated or estimated. The per-camera stages hold the
+    /// thickness at its stated or initial value; the rig bundle adjustment
     /// estimates it when asked, and the hand-eye bundle adjustment refines
     /// the rig stage's estimate. Default: none.
     #[serde(default, skip_serializing_if = "TargetConfig::is_default")]
@@ -211,7 +211,7 @@ pub struct RigHandeyeExport {
     pub robot_refinement: Option<RobotRefinement>,
 
     /// The transparent cover over the target the calibration modelled, its
-    /// thickness given or estimated (the standard deviation of an estimated
+    /// thickness stated or estimated (the standard deviation of an estimated
     /// thickness is `target.cover_thickness` in `uncertainty`); absent
     /// without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -224,7 +224,7 @@ pub struct RigHandeyeExport {
     /// bundle adjustment held them); the residuals and errors are against
     /// the shifted prediction. Absent without a blur shift.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_shift: Option<Vec<BlurShift>>,
+    pub blur_shifts: Option<Vec<BlurShift>>,
 
     /// Mean reprojection error (pixels).
     pub mean_reproj_error: f64,
@@ -427,7 +427,7 @@ impl HandeyeStages for RigHandeyeProblem {
             .clone()
             .ok_or_else(|| Error::not_available("cam_se3_rig from rig BA"))
     }
-    /// The configured cover: a given one as given, an estimated one from
+    /// The configured cover: a stated one as stated, an estimated one from
     /// the rig stage's estimate (its initial value when the rig stage ran
     /// without it). The config decides, so a cover added, removed or
     /// changed after the rig stage is not replaced by the stage's.
@@ -444,14 +444,14 @@ impl HandeyeStages for RigHandeyeProblem {
         }
     }
     /// The rig stage's blur shifts, when the config models one.
-    fn blur_shift(
+    fn blur_shifts(
         config: &RigHandeyeConfig,
         state: &RigHandeyeState,
     ) -> Result<Option<Vec<BlurShift>>, Error> {
         match config.target.blur_shift {
             Some(_) => state
                 .rig
-                .rig_ba_blur_shift
+                .rig_ba_blur_shifts
                 .clone()
                 .map(Some)
                 .ok_or_else(|| {
@@ -592,7 +592,7 @@ impl ProblemType for RigHandeyeProblem {
             &cam_se3_rig,
             &rig_se3_target,
             params.target_cover.as_ref(),
-            params.blur_shift.as_deref(),
+            params.blur_shifts.as_deref(),
         )?;
         Ok(RigHandeyeExport {
             kind: ProblemKind::RigHandeye,
@@ -603,7 +603,7 @@ impl ProblemType for RigHandeyeProblem {
             handeye: solution,
             robot_refinement: output.robot_refinement.clone(),
             target_cover: params.target_cover,
-            blur_shift: params.blur_shift.clone(),
+            blur_shifts: params.blur_shifts.clone(),
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),
             // Callers that have the images fill `image_manifest`; the

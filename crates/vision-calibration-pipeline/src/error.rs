@@ -44,6 +44,7 @@ pub enum Error {
         "camera {camera}: a blur shift needs the blur of every feature, and {without} of {total} \
          features have none"
     )]
+    #[non_exhaustive]
     MissingBlur {
         /// The camera, by index in the input (0 for a single camera).
         camera: usize,
@@ -60,6 +61,7 @@ pub enum Error {
         "camera {camera}: the feature blur widths vary by {relative_spread:.4} of their mean, \
          below {min}; a blur shift is then a principal-point shift and cannot be estimated"
     )]
+    #[non_exhaustive]
     BlurShiftUnobservable {
         /// The camera, by index in the input (0 for a single camera).
         camera: usize,

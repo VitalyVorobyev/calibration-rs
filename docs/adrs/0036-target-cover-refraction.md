@@ -52,20 +52,26 @@ with known motion (a hand-eye chain over one target pose).
   `RigHandeyeConfig` and `PlanarIntrinsicsConfig`, holding
   `cover: Option<TargetCoverSpec>`. `TargetCoverSpec` is the manifest's type
   (dataset crate), used by the config as is: one JSON shape, one Python class.
-  The thickness is `{"kind": "given", "thickness_m"}` (held fixed) or
+  The thickness is `{"kind": "stated", "thickness_m"}` (held fixed;
+  `TargetCoverSpec::stated`, `StatedCoverThickness` in Python) or
   `{"kind": "estimate", "initial_m"}`; the index defaults to 1.5 and is never
-  estimated.
+  estimated. A user-supplied value is `Stated` throughout the API
+  (`Noise::Stated`, `ImageNoiseSpec::Stated`, ADR 0024), so the held
+  thickness is too. `TargetConfig::with_cover` is a builder on `self`, like
+  `with_blur_shift`. The cover's wire form (`TargetCover` in an export)
+  accepts unknown keys, so a 1.x export that adds a field still reads (ADR
+  0012); the config and manifest forms keep rejecting them.
 - **Manifest: `DatasetSpec.target_cover`**, a sibling of `target`, not a
   field of each `TargetSpec` variant (one field instead of one per variant
   and its wire type). The runner moves it into a config without a cover; a
   config with a different cover is an error, not a choice.
 - **Where it is estimated.** Rig BA estimates it when asked; the per-camera
-  stages hold it at the given or initial value; the hand-eye BA starts from
+  stages hold it at the stated or initial value; the hand-eye BA starts from
   the rig stage's value and refines it. Estimation where no view has two
   cameras is a typed error at the first step; planar intrinsics refuses
   `estimate` at `set_config`. An estimated thickness is in the export
   (`target_cover`) with its σ (`target.cover_thickness` in the covariance);
-  a given one is listed as fixed.
+  a stated one is listed as fixed.
 - **Unsupported elsewhere, refused:** single-camera hand-eye, laser
   workflows (the joint laser config and the manifest validator refuse a
   cover). Analyses that free each camera's pose (intrinsic floor, next-view

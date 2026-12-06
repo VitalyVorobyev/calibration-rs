@@ -125,7 +125,7 @@ pub struct HandeyeOptimizeResult {
     /// Each camera's blur shift after the bundle adjustment, when the config
     /// models one; `None` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_shift: Option<Vec<BlurShift>>,
+    pub blur_shifts: Option<Vec<BlurShift>>,
 }
 
 /// A hand-eye solution of one mode: the hand-eye pose and the target pose
@@ -182,7 +182,7 @@ pub(crate) trait HandeyeStages: ProblemType<Output = HandeyeEstimate> {
     ///
     /// [`Error::NotAvailable`] when the problem models a shift the stage
     /// before did not estimate.
-    fn blur_shift(
+    fn blur_shifts(
         _config: &Self::Config,
         _state: &Self::State,
     ) -> Result<Option<Vec<BlurShift>>, Error> {
@@ -419,7 +419,7 @@ pub(crate) fn optimize_handeye_stage<P: HandeyeStages>(
         HandeyeSolution::new(mode, handeye, target),
     )
     .with_target_cover(P::target_cover(config, &session.state))
-    .with_blur_shift(P::blur_shift(config, &session.state)?);
+    .with_blur_shifts(P::blur_shifts(config, &session.state)?);
     let backend_opts = P::solver_config(config).step_backend_options(
         session.control(),
         opts.max_iters,
@@ -438,7 +438,7 @@ pub(crate) fn optimize_handeye_stage<P: HandeyeStages>(
     let termination = output.report.termination;
     let mean_reproj_error = output.mean_reproj_error;
     let target_cover = output.params.target_cover;
-    let blur_shift = output.params.blur_shift.clone();
+    let blur_shifts = output.params.blur_shifts.clone();
     P::record_handeye_optimize(&mut session.state, final_cost, mean_reproj_error);
     session.set_output(output);
     let cover = target_cover
@@ -454,7 +454,7 @@ pub(crate) fn optimize_handeye_stage<P: HandeyeStages>(
         final_cost,
         termination,
         target_cover,
-        blur_shift,
+        blur_shifts,
     })
 }
 

@@ -66,8 +66,8 @@ pub struct RigExtrinsicsConfig {
     pub camera_overrides: Vec<CameraOverride>,
 
     /// The target beyond its points: a transparent cover over the pattern,
-    /// its thickness given or estimated. The per-camera stages hold the
-    /// thickness at its given or initial value; the rig bundle adjustment
+    /// its thickness stated or estimated. The per-camera stages hold the
+    /// thickness at its stated or initial value; the rig bundle adjustment
     /// estimates it when asked. Default: none.
     #[serde(default, skip_serializing_if = "TargetConfig::is_default")]
     pub target: TargetConfig,
@@ -137,7 +137,7 @@ pub struct RigExtrinsicsExport {
     /// Per-camera reprojection errors (pixels).
     pub per_cam_reproj_errors: Vec<f64>,
     /// The transparent cover over the target the calibration modelled, its
-    /// thickness given or estimated (the standard deviation of an estimated
+    /// thickness stated or estimated (the standard deviation of an estimated
     /// thickness is `target.cover_thickness` in `uncertainty`); absent
     /// without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,7 +149,7 @@ pub struct RigExtrinsicsExport {
     /// bundle adjustment held them); the residuals and errors are against
     /// the shifted prediction. Absent without a blur shift.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_shift: Option<Vec<BlurShift>>,
+    pub blur_shifts: Option<Vec<BlurShift>>,
     /// Residuals and the image manifest: evidence for viewers and
     /// debugging, not part of the result.
     #[serde(default)]
@@ -319,7 +319,7 @@ impl ProblemType for RigExtrinsicsProblem {
             &cam_se3_rig,
             &rig_se3_target,
             params.target_cover.as_ref(),
-            params.blur_shift.as_deref(),
+            params.blur_shifts.as_deref(),
         )?;
         Ok(RigExtrinsicsExport {
             kind: ProblemKind::RigExtrinsics,
@@ -330,7 +330,7 @@ impl ProblemType for RigExtrinsicsProblem {
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),
             target_cover: params.target_cover,
-            blur_shift: params.blur_shift.clone(),
+            blur_shifts: params.blur_shifts.clone(),
             // Callers that have the images fill `image_manifest`; the
             // pipeline never has image paths.
             diagnostics: ExportDiagnostics::new(per_feature_residuals),

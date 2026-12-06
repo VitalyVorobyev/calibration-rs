@@ -133,6 +133,18 @@ class FitFocusTest(unittest.TestCase):
                 lens=vc.FocusLens(pixel_pitch_m=-1.0, pupil_magnification=1.0),
             )
 
+    def test_lens_is_keyword_only_with_an_optional_sigma(self) -> None:
+        lens = vc.FocusLens(pixel_pitch_m=6.9e-6, pupil_magnification=2.0)
+        self.assertEqual(lens.pupil_magnification_sigma, 0.0)
+        with self.assertRaises(TypeError):
+            vc.FocusLens(6.9e-6, 2.0)  # type: ignore[misc]
+        # A payload without the standard deviation reads as the library's
+        # serde default.
+        self.assertEqual(
+            vc.FocusLens.from_payload({"pixel_pitch_m": 6.9e-6, "pupil_magnification": 2.0}),
+            lens,
+        )
+
     def test_reports_why_there_is_no_fit(self) -> None:
         focus = vc.fit_focus(self.dataset, self.result.camera, self.result.cam_se3_target)
         self.assertIsInstance(focus, vc.NoBlurFocus)

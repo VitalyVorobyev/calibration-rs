@@ -478,7 +478,7 @@ fn rig_start(cam_se3_rig: &[Iso3], rig_se3_target: &[Iso3]) -> RigExtrinsicsPara
         vec![cam_se3_rig[0], nudge * cam_se3_rig[1]],
         rig_se3_target.to_vec(),
     )
-    .with_blur_shift(Some(vec![BlurShift::ZERO; 2]))
+    .with_blur_shifts(Some(vec![BlurShift::ZERO; 2]))
 }
 
 fn rig_std_dev(estimate: &RigExtrinsicsEstimate, label: &str) -> f64 {
@@ -518,7 +518,7 @@ fn rig_recovers_each_cameras_shift() {
             solve(SolverBackend::TinySolver),
             solve(SolverBackend::Factrs),
         );
-        let shifts = tiny.params.blur_shift.clone().unwrap();
+        let shifts = tiny.params.blur_shifts.clone().unwrap();
         for (cam, (truth, c)) in SHIFTS.iter().zip(&shifts).enumerate() {
             let su = rig_std_dev(&tiny, &format!("cam{cam}.blur_shift.u"));
             let sv = rig_std_dev(&tiny, &format!("cam{cam}.blur_shift.v"));
@@ -539,7 +539,7 @@ fn rig_recovers_each_cameras_shift() {
                 c.v()
             );
         }
-        for (a, b) in shifts.iter().zip(factrs.params.blur_shift.unwrap()) {
+        for (a, b) in shifts.iter().zip(factrs.params.blur_shifts.unwrap()) {
             assert!((a.u() - b.u()).abs() < 1e-6 && (a.v() - b.v()).abs() < 1e-6);
         }
     }
@@ -565,7 +565,7 @@ fn rig_holds_given_shifts() {
         .collect();
     let held = optimize_rig_extrinsics(
         dataset.clone(),
-        rig_start(&cam_se3_rig, &rig_se3_target).with_blur_shift(Some(shifts.clone())),
+        rig_start(&cam_se3_rig, &rig_se3_target).with_blur_shifts(Some(shifts.clone())),
         RigExtrinsicsSolveOptions {
             fix: vec![fix(); 2],
             fix_extrinsics: vec![true, false],
@@ -578,7 +578,7 @@ fn rig_holds_given_shifts() {
     )
     .expect("rig solve");
     assert!(held.mean_reproj_error < 1e-6, "{}", held.mean_reproj_error);
-    assert_eq!(held.params.blur_shift, Some(shifts));
+    assert_eq!(held.params.blur_shifts, Some(shifts));
     let fixed = held.uncertainty.covariance().unwrap().fixed.clone();
     for label in ["cam0.blur_shift.u", "cam1.blur_shift.v"] {
         assert!(fixed.iter().any(|l| l == label), "{fixed:?}");
@@ -615,7 +615,7 @@ fn handeye_recovers_each_cameras_shift() {
         start.cam_se3_rig,
         HandeyeSolution::new(HandeyeMode::EyeInHand, gripper_se3_rig, base_se3_target),
     )
-    .with_blur_shift(start.blur_shift);
+    .with_blur_shifts(start.blur_shifts);
     let solve = |backend| {
         optimize_handeye(
             dataset.clone(),
@@ -638,7 +638,7 @@ fn handeye_recovers_each_cameras_shift() {
         solve(SolverBackend::TinySolver),
         solve(SolverBackend::Factrs),
     );
-    let shifts = tiny.params.blur_shift.clone().unwrap();
+    let shifts = tiny.params.blur_shifts.clone().unwrap();
     let cov = tiny.uncertainty.covariance().unwrap();
     for (cam, (truth, c)) in SHIFTS.iter().zip(&shifts).enumerate() {
         let su = cov.std_dev(&format!("cam{cam}.blur_shift.u")).unwrap();
@@ -651,7 +651,7 @@ fn handeye_recovers_each_cameras_shift() {
         assert!((c.u() - truth.0).abs() < 3.0 * su);
         assert!((c.v() - truth.1).abs() < 3.0 * sv);
     }
-    for (a, b) in shifts.iter().zip(factrs.params.blur_shift.unwrap()) {
+    for (a, b) in shifts.iter().zip(factrs.params.blur_shifts.unwrap()) {
         assert!((a.u() - b.u()).abs() < 1e-6 && (a.v() - b.v()).abs() < 1e-6);
     }
 }

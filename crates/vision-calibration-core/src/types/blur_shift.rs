@@ -60,7 +60,6 @@ pub struct BlurShift {
 #[derive(Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schemars", schemars(rename = "BlurShift"))]
-#[serde(deny_unknown_fields)]
 struct BlurShiftRaw {
     /// Shift along the image `u` axis per pixel of blur width.
     u: f64,
@@ -247,8 +246,15 @@ mod tests {
         let back: BlurShift = serde_json::from_str(&json).unwrap();
         assert_eq!(back, shift);
         assert!(serde_json::from_str::<BlurShift>(r#"{"u":0.1}"#).is_err());
-        assert!(serde_json::from_str::<BlurShift>(r#"{"u":0.1,"v":0.2,"w":0}"#).is_err());
         assert!(BlurShift::new(f64::INFINITY, 0.0).is_err());
+    }
+
+    #[test]
+    fn unknown_keys_are_accepted() {
+        // A later version of an export may add a field; this reader keeps
+        // reading it.
+        let shift: BlurShift = serde_json::from_str(r#"{"u":0.1,"v":0.2,"w":0}"#).unwrap();
+        assert_eq!(shift, BlurShift::new(0.1, 0.2).unwrap());
     }
 
     #[test]

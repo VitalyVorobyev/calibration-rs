@@ -56,7 +56,7 @@ from .models import (
     RigConfig,
     CoverThickness,
     EstimateCoverThickness,
-    GivenCoverThickness,
+    StatedCoverThickness,
     BlurShift,
     BlurShiftConfig,
     TargetConfig,

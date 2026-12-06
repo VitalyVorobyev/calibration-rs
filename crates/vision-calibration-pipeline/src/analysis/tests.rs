@@ -306,7 +306,7 @@ fn rig_handeye_report_with_rig_stage_has_three_levels() {
         target_cover: None,
         diagnostics: crate::common::ExportDiagnostics::new(per_feature_residuals),
         uncertainty: Default::default(),
-        blur_shift: None,
+        blur_shifts: None,
     };
     let rig_stage = RigStageReprojection::new(export.cameras.clone(), cam_se3_rig, rig_se3_target);
 

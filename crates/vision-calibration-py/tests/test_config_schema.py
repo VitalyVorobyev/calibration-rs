@@ -201,14 +201,14 @@ class TargetCoverSchemaTest(unittest.TestCase):
         )
         back = vc.RigExtrinsicsConfig.from_mapping(payload)
         self.assertEqual(back.target.cover, config.target.cover)
-        given = vc.TargetCoverSpec.from_payload(
-            {"thickness": {"kind": "given", "thickness_m": 0.0011}}
+        stated = vc.TargetCoverSpec.from_payload(
+            {"thickness": {"kind": "stated", "thickness_m": 0.0011}}
         )
-        self.assertEqual(given, vc.TargetCoverSpec.given(0.0011))
-        self.assertIsInstance(given.thickness, vc.GivenCoverThickness)
+        self.assertEqual(stated, vc.TargetCoverSpec.stated(0.0011))
+        self.assertIsInstance(stated.thickness, vc.StatedCoverThickness)
         for cls in (vc.PlanarIntrinsicsConfig, vc.RigHandeyeConfig):
-            cfg = cls.from_mapping({"target": {"cover": given.to_payload()}})
-            self.assertEqual(cfg.to_payload()["target"]["cover"], given.to_payload())
+            cfg = cls.from_mapping({"target": {"cover": stated.to_payload()}})
+            self.assertEqual(cfg.to_payload()["target"]["cover"], stated.to_payload())
 
     def test_unknown_cover_fields_are_rejected(self) -> None:
         with self.assertRaises(ValueError):
@@ -228,7 +228,7 @@ class BlurShiftSchemaTest(unittest.TestCase):
         both = vc.PlanarIntrinsicsConfig.from_mapping(
             {
                 "target": {
-                    "cover": vc.TargetCoverSpec.given(0.0015).to_payload(),
+                    "cover": vc.TargetCoverSpec.stated(0.0015).to_payload(),
                     "blur_shift": {},
                 }
             }

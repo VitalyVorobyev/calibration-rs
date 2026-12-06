@@ -46,7 +46,7 @@ pub struct RigExtrinsicsParams {
     /// modelled as moving with their blur: estimated when the solve options
     /// say so, held otherwise. Every feature then needs a blur.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_shift: Option<Vec<BlurShift>>,
+    pub blur_shifts: Option<Vec<BlurShift>>,
 }
 impl RigExtrinsicsParams {
     /// A [`RigExtrinsicsParams`] with the given fields.
@@ -60,14 +60,14 @@ impl RigExtrinsicsParams {
             cam_se3_rig,
             rig_se3_target,
             target_cover: None,
-            blur_shift: None,
+            blur_shifts: None,
         }
     }
 
     /// These parameters with each camera's feature centres shifted by its
-    /// `shift` per pixel of blur, one per camera (`None`: no shift).
-    pub fn with_blur_shift(mut self, shift: Option<Vec<BlurShift>>) -> Self {
-        self.blur_shift = shift;
+    /// shift per pixel of blur, `shifts` one per camera (`None`: no shift).
+    pub fn with_blur_shifts(mut self, shifts: Option<Vec<BlurShift>>) -> Self {
+        self.blur_shifts = shifts;
         self
     }
 
@@ -377,7 +377,7 @@ fn build_rig_extrinsics_ir(
         &mut ir,
         &mut initial_map,
         dataset,
-        initial.blur_shift.as_deref(),
+        initial.blur_shifts.as_deref(),
         opts.estimate_blur_shift,
     )?;
     for (view_idx, view) in dataset.views.iter().enumerate() {
@@ -506,7 +506,7 @@ fn optimize_rig_extrinsics_with_cov(
         .as_ref()
         .map(|cover| solved_cover(&solution.params, cover))
         .transpose()?;
-    let blur_shift = match initial.blur_shift {
+    let blur_shifts = match initial.blur_shifts {
         Some(_) => Some(solved_rig_blur_shifts(
             &solution.params,
             dataset.num_cameras,
@@ -515,7 +515,7 @@ fn optimize_rig_extrinsics_with_cov(
     };
     // The errors are of the observations against the prediction, the
     // projection plus the blur shift.
-    let scored = match &blur_shift {
+    let scored = match &blur_shifts {
         Some(shifts) => shifted_rig_dataset(&dataset, shifts)?,
         None => dataset,
     };
@@ -542,7 +542,7 @@ fn optimize_rig_extrinsics_with_cov(
             cam_se3_rig,
             rig_se3_target,
             target_cover,
-            blur_shift,
+            blur_shifts,
         },
         uncertainty,
         report: solution.solve_report,

@@ -69,11 +69,12 @@ A rig or hand-eye bundle adjustment starts from those shifts and refines
 them when it refines the intrinsics (the shift and the principal point
 move together); when it holds the intrinsics it holds the shifts too.
 
-The export carries the shifts it modelled, `blur_shift`: one `{u, v}` for a
-planar calibration, one per camera for a rig. Their standard deviations are
-`blur_shift.u` and `blur_shift.v` in a planar result's covariance,
-`cam<i>.blur_shift.u` and `cam<i>.blur_shift.v` in a rig's. The per-feature
-residuals and reprojection errors are against the shifted prediction.
+The export carries the shifts it modelled: `blur_shift`, one `{u, v}`, for a
+planar calibration; `blur_shifts`, one per camera, for a rig. Their
+standard deviations are `blur_shift.u` and `blur_shift.v` in a planar
+result's covariance, `cam<i>.blur_shift.u` and `cam<i>.blur_shift.v` in a
+rig's. The per-feature residuals and reprojection errors are against the
+shifted prediction.
 
 ```rust,no_run
 # use vision_calibration::planar_intrinsics::{PlanarIntrinsicsExport};

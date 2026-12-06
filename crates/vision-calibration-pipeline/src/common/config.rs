@@ -859,8 +859,9 @@ pub struct TargetConfig {
     /// feature of blur width `σ` is predicted at its projection plus `σ·c`.
     /// The shift is a property of the camera with this target and detector,
     /// not of the camera model: it is estimated by each camera's solve and
-    /// exported beside the cameras (`blur_shift`), with its standard
-    /// deviation in the covariance (`blur_shift.u`, `blur_shift.v`).
+    /// exported beside the cameras (`blur_shift`, or `blur_shifts` with one
+    /// per camera in a rig), with its standard deviation in the covariance
+    /// (`blur_shift.u`, `blur_shift.v`; `cam<i>.blur_shift.u` in a rig).
     ///
     /// Every feature needs a measured blur (ring-grid photometric centres
     /// and chessboard corners carry one), and a camera's blur widths must
@@ -873,12 +874,10 @@ pub struct TargetConfig {
 }
 
 impl TargetConfig {
-    /// A target seen through `cover`.
-    pub fn with_cover(cover: TargetCoverSpec) -> Self {
-        Self {
-            cover: Some(cover),
-            blur_shift: None,
-        }
+    /// This target seen through `cover` (see [`Self::cover`]).
+    pub fn with_cover(mut self, cover: TargetCoverSpec) -> Self {
+        self.cover = Some(cover);
+        self
     }
 
     /// This target with each feature's observed centre shifted by its blur
@@ -941,7 +940,7 @@ impl TargetConfig {
         }
     }
 
-    /// The cover the solves start from: the given thickness, or the initial
+    /// The cover the solves start from: the stated thickness, or the initial
     /// value of an estimated one.
     pub(crate) fn initial_cover(&self) -> Option<TargetCover> {
         self.cover.as_ref().map(|c| {
@@ -960,11 +959,11 @@ impl TargetConfig {
     /// `Err` when the thickness is to be estimated: a workflow whose views
     /// each come from one camera cannot observe it (each view's pose takes
     /// up almost all of the refraction).
-    pub(crate) fn require_given_thickness(&self, workflow: &str) -> Result<(), crate::Error> {
+    pub(crate) fn require_stated_thickness(&self, workflow: &str) -> Result<(), crate::Error> {
         if self.estimates_cover_thickness() {
             return Err(crate::Error::invalid_input(format!(
                 "target.cover.thickness: {workflow} cannot estimate a cover's thickness (one \
-                 camera's views do not determine it); give it (`kind: given`)"
+                 camera's views do not determine it); state it (`kind: stated`)"
             )));
         }
         Ok(())

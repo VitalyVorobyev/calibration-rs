@@ -105,7 +105,8 @@ use vision_calibration::planar_intrinsics::{PlanarIntrinsicsExport, PlanarIntrin
 # let export: PlanarIntrinsicsExport = unimplemented!("their planar calibration");
 
 // A 6.9 µm pixel; a pupil magnification of 2.0 ± 0.2.
-let options = FocusOptions::new(None, true).with_lens(FocusLens::new(6.9e-6, 2.0, 0.2));
+let lens = FocusLens::new(6.9e-6, 2.0).with_pupil_magnification_sigma(0.2);
+let options = FocusOptions::new(None, true).with_lens(lens);
 if let FocusDiagnostic::Fitted(fit) = fit_focus(&input, &export.camera, &export.cam_se3_target, &options)? {
     if let Some(FocusTilt::Estimated(tilt)) = fit.sensor_tilt {
         let c = tilt.covariance;
@@ -146,4 +147,4 @@ else:
     print("no fit:", focus.status)
 ```
 
-With `lens=vc.FocusLens(pixel_pitch_m=6.9e-6, pupil_magnification=2.0, pupil_magnification_sigma=0.2)`, a fit's `sensor_tilt` is a `vc.FocusTiltEstimate` (`tilt_x`, `tilt_y`, `covariance`) or a `vc.NotCrossedFocusTilt`.
+With `lens=vc.FocusLens(pixel_pitch_m=6.9e-6, pupil_magnification=2.0, pupil_magnification_sigma=0.2)` (keyword arguments only; the standard deviation defaults to 0, the magnification taken as exact), a fit's `sensor_tilt` is a `vc.FocusTiltEstimate` (`tilt_x`, `tilt_y`, `covariance`) or a `vc.NotCrossedFocusTilt`.
