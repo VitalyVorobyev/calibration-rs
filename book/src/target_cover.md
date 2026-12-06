@@ -25,7 +25,7 @@ pose takes up. What remains grows with the incidence angle. Hence:
 
 - **One camera does not see the cover.** With its own pose per view, the
   pose absorbs almost all of it. A planar calibration takes the thickness as
-  given, and refuses to estimate it.
+  stated, and refuses to estimate it.
 - **A rig does.** Cameras that see one target pose from different
   directions disagree about where the pattern is unless the cover is
   modelled; left out, it bends the rig's extrinsics. Rig extrinsics and rig
@@ -42,7 +42,7 @@ pose takes up. What remains grows with the incidence angle. Hence:
 ## Declaring a cover
 
 The cover belongs to the target, in the config's `target` group (or the
-manifest's `target_cover`). Its thickness is either **given**, held fixed,
+manifest's `target_cover`). Its thickness is either **stated**, held fixed,
 or **estimated** from an initial value:
 
 ```rust
@@ -53,9 +53,21 @@ let mut config = RigExtrinsicsConfig::default();
 // Estimate the thickness, starting from zero; the index stays 1.5.
 config.target.cover = Some(TargetCoverSpec::estimated(0.0));
 // Or: a known 1.1 mm plate of index 1.52, held fixed.
-config.target.cover = Some(TargetCoverSpec::given(0.0011).with_refractive_index(1.52));
+config.target.cover = Some(TargetCoverSpec::stated(0.0011).with_refractive_index(1.52));
 # let json = serde_json::to_value(&config).unwrap();
-# assert_eq!(json["target"]["cover"]["thickness"]["kind"], "given");
+# assert_eq!(json["target"]["cover"]["thickness"]["kind"], "stated");
+```
+
+A whole `target` group is built the same way:
+
+```rust
+use vision_calibration::dataset::TargetCoverSpec;
+use vision_calibration::planar_intrinsics::PlanarIntrinsicsConfig;
+use vision_calibration::common::config::TargetConfig;
+
+let mut config = PlanarIntrinsicsConfig::default();
+config.target = TargetConfig::default().with_cover(TargetCoverSpec::stated(0.0011));
+# assert!(!config.target.is_default());
 ```
 
 In JSON, the same group:
@@ -76,17 +88,19 @@ from vision_calibration import RigExtrinsicsConfig, TargetCoverSpec
 
 config = RigExtrinsicsConfig()
 config.target.cover = TargetCoverSpec.estimated(0.0)
+# Or a known thickness, held fixed:
+config.target.cover = TargetCoverSpec.stated(0.0011, refractive_index=1.52)
 ```
 
 A dataset manifest declares it as `target_cover`, with the same fields; a
 dataset run passes it to a config without one, and refuses a config that
 declares a different cover. The `rig_extrinsics` and `rig_handeye`
-topologies accept a cover, `planar_intrinsics` a given one; the others
+topologies accept a cover, `planar_intrinsics` a stated one; the others
 refuse it, before any image is read.
 
 ## What the stages do
 
-The per-camera stages hold the cover at its given or initial thickness. The
+The per-camera stages hold the cover at its stated or initial thickness. The
 rig bundle adjustment estimates it when asked; the hand-eye bundle
 adjustment starts from the rig stage's value and refines it. Estimating it
 where no view shows the target to two cameras is an error at the first
@@ -94,7 +108,7 @@ step.
 
 The export carries the cover it modelled as `target_cover`; an estimated
 thickness has its standard deviation in the covariance under
-`target.cover_thickness`, and a given one is listed among the fixed
+`target.cover_thickness`, and a stated one is listed among the fixed
 parameters. On a synthetic four-camera rig, each camera 35° off the target
 normal at 0.2 m with 0.1 px of noise, a 1.5 mm cover is recovered as
 1.496 ± 0.009 mm, and over 200 noise draws the scatter of the estimate
@@ -106,7 +120,7 @@ Real data differ: the thickness also takes up any other error that changes
 with the viewing angle, such as a bias of the detected feature centres, so
 on a target with no cover the estimate can come out small but clearly
 nonzero, even negative, and the residual can still drop a little. Declare a
-cover only for a target that has one, give its thickness when it is known,
+cover only for a target that has one, state its thickness when it is known,
 and read an estimate's standard deviation as the noise part of its error,
 not the whole.
 

@@ -40,7 +40,7 @@ covariate of the feature, not a function of the observed pixel.
   the camera's `VectorVar` (arity stays within six variables). Covariance
   labels: `blur_shift.u|v` (planar), `cam<i>.blur_shift.u|v` (rig).
 - **Config: `TargetConfig.blur_shift: Option<BlurShiftConfig>`**, an empty
-  `#[non_exhaustive]` struct (`{}` in JSON) so a given shift or options can
+  `#[non_exhaustive]` struct (`{}` in JSON) so a stated shift or options can
   be added later without a break. Planar intrinsics, rig extrinsics and rig
   hand-eye take it; the joint laser config refuses it at `set_config`;
   the workflows without a `target` group cannot express it.
@@ -51,17 +51,26 @@ covariate of the feature, not a function of the observed pixel.
   principal point); when the intrinsics are held, so are the shifts.
   Measured on `tilted_coded_he_eih`, refining in the rig BA gives a held-out
   RMS of 0.2421 px against 0.2447 px held (term alone) and 0.1737 against
-  0.1763 px (with the given cover).
+  0.1763 px (with the stated cover).
 - **Refusals, typed and before any work** (`validate_input_config`, first
   step): a camera with any feature without a blur is
   `Error::MissingBlur { camera, without, total }`; a camera whose blur
   widths vary by less than `MIN_BLUR_SPREAD = 0.05` of their mean
   (correlation 0.9988, inflation 401) is
-  `Error::BlurShiftUnobservable { camera, relative_spread, min }`. The
+  `Error::BlurShiftUnobservable { camera, relative_spread, min }`. Both
+  variants are `#[non_exhaustive]`, so a field can be added; the
   constant is `#[doc(hidden)]`; the rule is in the rustdoc and the book.
-- **Exports**: optional `blur_shift` (`PlanarIntrinsicsExport`: one;
-  `RigExtrinsicsExport`, `RigHandeyeExport`: one per camera), skipped when
-  absent. The per-feature residuals, the mean errors and the rig-stage
+- **Exports**: optional, skipped when absent: `blur_shift` on
+  `PlanarIntrinsicsExport` (one), `blur_shifts` on `RigExtrinsicsExport`
+  and `RigHandeyeExport` (one per camera; a per-camera collection is
+  plural, as `cameras`, ADR 0024). The rig step results and estimates
+  (`RigIntrinsicsOptimizeResult`, `RigOptimizeResult`,
+  `HandeyeOptimizeResult`, optim's `RigExtrinsicsParams`,
+  `HandeyeParams`) name it `blur_shifts` too. The covariance labels keep
+  the singular (`cam<i>.blur_shift.u`): each labels one camera's shift.
+  `BlurShift`'s wire form accepts unknown keys, like every value type in
+  an export, so a 1.x export that adds a field to it still reads (ADR
+  0012). The per-feature residuals, the mean errors and the rig-stage
   report are against the shifted prediction. Held-out cross-validation
   carries each fold's `c` into the scored views with the camera.
 
@@ -83,9 +92,18 @@ covariate of the feature, not a function of the observed pixel.
   is the same detector bias or another field it takes up is open
   (`docs/notes/blur-shift.md`); hence opt-in, and `c` read with that
   caveat.
-- Follow-ups (backlog): a given or transferred `c` (one capture's shift
+- Follow-ups (backlog): a stated or transferred `c` (one capture's shift
   held in another), the laser workflows, the single-camera hand-eye, a
   usefulness warning for low spread.
+- **The intended shape of a held shift** (not built): an optional field on
+  `BlurShiftConfig`, such as `stated: Option<Vec<BlurShift>>`, one per
+  camera (one entry for a planar calibration). A stated shift is held, not
+  estimated, so it skips the blur-spread check (`BlurShiftUnobservable`):
+  at one common blur width a held `c` is a known principal-point offset,
+  not a gauge. It keeps `MissingBlur`: a feature without a measured blur
+  still has no known shift. The field is additive (`{}` stays valid and
+  means "estimate"), which is why the config is an empty
+  `#[non_exhaustive]` struct and not a unit marker.
 
 ## Alternatives rejected
 

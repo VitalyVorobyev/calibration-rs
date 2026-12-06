@@ -148,12 +148,12 @@ export type RobustLoss =
 export type SolverBackend = "tiny_solver" | "factrs";
 /**
  * How a cover's thickness enters the calibration:
- * `{"kind": "given", "thickness_m": …}` or
+ * `{"kind": "stated", "thickness_m": …}` or
  * `{"kind": "estimate", "initial_m": …}`.
  */
 export type CoverThickness =
   | {
-      kind: "given";
+      kind: "stated";
       /**
        * The thickness in metres.
        */
@@ -2371,7 +2371,7 @@ export interface PlanarIntrinsicsConfig {
   solver: SolverConfig;
   /**
    * The target beyond its points: a transparent cover over the pattern
-   * of a given thickness, which `step_optimize` models. One camera's
+   * of a stated thickness, which `step_optimize` models. One camera's
    * views do not determine the thickness (each view's pose takes up
    * almost all of its effect), so an estimated thickness is an error
    * here; estimate it with a rig. With `blur_shift`, `step_optimize`
@@ -2559,8 +2559,9 @@ export interface TargetConfig {
    * feature of blur width `σ` is predicted at its projection plus `σ·c`.
    * The shift is a property of the camera with this target and detector,
    * not of the camera model: it is estimated by each camera's solve and
-   * exported beside the cameras (`blur_shift`), with its standard
-   * deviation in the covariance (`blur_shift.u`, `blur_shift.v`).
+   * exported beside the cameras (`blur_shift`, or `blur_shifts` with one
+   * per camera in a rig), with its standard deviation in the covariance
+   * (`blur_shift.u`, `blur_shift.v`; `cam<i>.blur_shift.u` in a rig).
    *
    * Every feature needs a measured blur (ring-grid photometric centres
    * and chessboard corners carry one), and a camera's blur widths must
@@ -2580,7 +2581,7 @@ export interface TargetConfig {
 }
 /**
  * A transparent plane-parallel cover over a planar target: its thickness,
- * given or estimated, and its refractive index.
+ * stated or estimated, and its refractive index.
  *
  * A camera sees each feature through the cover, displaced by refraction
  * toward its own foot point on the target. Only the part of the
@@ -2601,7 +2602,7 @@ export interface TargetCoverSpec {
    */
   refractive_index?: number;
   /**
-   * The cover's thickness: given (held fixed) or estimated from an
+   * The cover's thickness: stated (held fixed) or estimated from an
    * initial value.
    */
   thickness: CoverThickness;
@@ -2839,8 +2840,8 @@ export interface RigExtrinsicsConfig {
   solver: SolverConfig;
   /**
    * The target beyond its points: a transparent cover over the pattern,
-   * its thickness given or estimated. The per-camera stages hold the
-   * thickness at its given or initial value; the rig bundle adjustment
+   * its thickness stated or estimated. The per-camera stages hold the
+   * thickness at its stated or initial value; the rig bundle adjustment
    * estimates it when asked. Default: none.
    */
   target?: TargetConfig;
@@ -2966,8 +2967,8 @@ export interface RigHandeyeConfig {
   solver: SolverConfig;
   /**
    * The target beyond its points: a transparent cover over the pattern,
-   * its thickness given or estimated. The per-camera stages hold the
-   * thickness at its given or initial value; the rig bundle adjustment
+   * its thickness stated or estimated. The per-camera stages hold the
+   * thickness at its stated or initial value; the rig bundle adjustment
    * estimates it when asked, and the hand-eye bundle adjustment refines
    * the rig stage's estimate. Default: none.
    */
@@ -3222,7 +3223,7 @@ export interface DatasetSpec {
    * front glass of a display showing it, a protective plate), which
    * refracts every camera's view of the pattern. Accepted by the
    * `rig_extrinsics` and `rig_handeye` topologies, and by
-   * `planar_intrinsics` with a given thickness; rejected elsewhere.
+   * `planar_intrinsics` with a stated thickness; rejected elsewhere.
    */
   target_cover?: TargetCoverSpec | null;
   /**
@@ -7630,7 +7631,7 @@ export interface RigExtrinsicsExport {
    * bundle adjustment held them); the residuals and errors are against
    * the shifted prediction. Absent without a blur shift.
    */
-  blur_shift?: BlurShift[] | null;
+  blur_shifts?: BlurShift[] | null;
   /**
    * Per-camera extrinsics: `cam_se3_rig` (T_C_R).
    * Transform from rig frame to camera frame.
@@ -7668,7 +7669,7 @@ export interface RigExtrinsicsExport {
   schema_version: number;
   /**
    * The transparent cover over the target the calibration modelled, its
-   * thickness given or estimated (the standard deviation of an estimated
+   * thickness stated or estimated (the standard deviation of an estimated
    * thickness is `target.cover_thickness` in `uncertainty`); absent
    * without a cover.
    */
@@ -7691,7 +7692,7 @@ export interface RigHandeyeExport {
    * bundle adjustment held them); the residuals and errors are against
    * the shifted prediction. Absent without a blur shift.
    */
-  blur_shift?: BlurShift[] | null;
+  blur_shifts?: BlurShift[] | null;
   /**
    * Per-camera extrinsics: `cam_se3_rig` (T_C_R).
    * Transform from rig frame to camera frame.
@@ -7744,7 +7745,7 @@ export interface RigHandeyeExport {
   schema_version: number;
   /**
    * The transparent cover over the target the calibration modelled, its
-   * thickness given or estimated (the standard deviation of an estimated
+   * thickness stated or estimated (the standard deviation of an estimated
    * thickness is `target.cover_thickness` in `uncertainty`); absent
    * without a cover.
    */

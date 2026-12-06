@@ -250,8 +250,12 @@ fn rig_extrinsics_estimates_each_cameras_shift() {
     session.set_input(dataset).unwrap();
     vision_calibration_pipeline::rig_extrinsics::run_calibration(&mut session).unwrap();
     let export = session.export().unwrap();
-    let shifts = export.blur_shift.clone().unwrap();
+    let shifts = export.blur_shifts.clone().unwrap();
     assert_eq!(shifts.len(), 3);
+    // One shift per camera, under the plural key.
+    let json = serde_json::to_value(&export).unwrap();
+    assert_eq!(json["blur_shifts"][1]["u"], shifts[1].u());
+    assert!(json.get("blur_shift").is_none());
     assert_recovered("rig extrinsics", &shifts, &export.uncertainty, |i| {
         format!("cam{i}.")
     });
@@ -289,7 +293,7 @@ fn rig_handeye_estimates_each_cameras_shift() {
         .unwrap();
     vision_calibration_pipeline::rig_handeye::run_calibration(&mut session).unwrap();
     let export = session.export().unwrap();
-    let shifts = export.blur_shift.clone().unwrap();
+    let shifts = export.blur_shifts.clone().unwrap();
     // The hand-eye BA refines the intrinsics by default, and the shifts
     // with them.
     assert_recovered("rig hand-eye", &shifts, &export.uncertainty, |i| {
@@ -300,7 +304,7 @@ fn rig_handeye_estimates_each_cameras_shift() {
             .unwrap();
     // The rig stage's report carries the rig BA's shifts, which the
     // hand-eye BA then refined.
-    let rig_stage = report.blur_shift.unwrap();
+    let rig_stage = report.blur_shifts.unwrap();
     assert_eq!(rig_stage.len(), 3);
     assert_ne!(rig_stage, shifts);
 }

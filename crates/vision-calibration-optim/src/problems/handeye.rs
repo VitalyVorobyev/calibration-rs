@@ -231,7 +231,7 @@ pub struct HandeyeParams {
     /// modelled as moving with their blur: estimated when the solve options
     /// say so, held otherwise. Every feature then needs a blur.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_shift: Option<Vec<BlurShift>>,
+    pub blur_shifts: Option<Vec<BlurShift>>,
 }
 impl HandeyeParams {
     /// A [`HandeyeParams`] with the given fields.
@@ -245,14 +245,14 @@ impl HandeyeParams {
             cam_se3_rig,
             handeye,
             target_cover: None,
-            blur_shift: None,
+            blur_shifts: None,
         }
     }
 
     /// These parameters with each camera's feature centres shifted by its
-    /// `shift` per pixel of blur, one per camera (`None`: no shift).
-    pub fn with_blur_shift(mut self, shift: Option<Vec<BlurShift>>) -> Self {
-        self.blur_shift = shift;
+    /// shift per pixel of blur, `shifts` one per camera (`None`: no shift).
+    pub fn with_blur_shifts(mut self, shifts: Option<Vec<BlurShift>>) -> Self {
+        self.blur_shifts = shifts;
         self
     }
 
@@ -485,7 +485,7 @@ pub fn optimize_handeye(
         .as_ref()
         .map(|cover| solved_cover(&solution.params, cover))
         .transpose()?;
-    let blur_shift = match initial.blur_shift {
+    let blur_shifts = match initial.blur_shifts {
         Some(_) => Some(solved_rig_blur_shifts(
             &solution.params,
             dataset.data.num_cameras,
@@ -498,7 +498,7 @@ pub fn optimize_handeye(
         cam_se3_rig: handeye_chain::inverse_poses(&rig_se3_cam),
         handeye: HandeyeSolution::new(dataset.mode, handeye, target),
         target_cover,
-        blur_shift,
+        blur_shifts,
     };
     let (mean_reproj_error, per_cam_reproj_errors) = compute_handeye_reproj_error(
         &dataset,
@@ -546,7 +546,7 @@ fn compute_handeye_reproj_error(
                 }
                 HandeyeMode::EyeToHand => cam_se3_rig[cam_idx] * handeye * robot_pose * view_target,
             };
-            let shift = params.blur_shift.as_ref().map(|s| s[cam_idx]);
+            let shift = params.blur_shifts.as_ref().map(|s| s[cam_idx]);
             for (pt_idx, (pt3, pt2)) in obs.points_3d.iter().zip(obs.points_2d.iter()).enumerate() {
                 // The prediction is the projection plus the blur shift.
                 let shift_px = match (shift, obs.blur(pt_idx)) {
@@ -655,7 +655,7 @@ fn build_handeye_ir(
         &mut ir,
         &mut initial_map,
         &dataset.data,
-        initial.blur_shift.as_deref(),
+        initial.blur_shifts.as_deref(),
         opts.estimate_blur_shift,
     )?;
 

@@ -122,14 +122,14 @@
       ]
     },
     "CoverThickness": {
-      "description": "How a cover's thickness enters the calibration:\n`{\"kind\": \"given\", \"thickness_m\": …}` or\n`{\"kind\": \"estimate\", \"initial_m\": …}`.",
+      "description": "How a cover's thickness enters the calibration:\n`{\"kind\": \"stated\", \"thickness_m\": …}` or\n`{\"kind\": \"estimate\", \"initial_m\": …}`.",
       "oneOf": [
         {
           "additionalProperties": false,
           "description": "A known thickness in metres (≥ 0), held fixed.",
           "properties": {
             "kind": {
-              "const": "given",
+              "const": "stated",
               "type": "string"
             },
             "thickness_m": {
@@ -292,7 +292,7 @@
               "type": "null"
             }
           ],
-          "description": "A transparent plane-parallel cover over the target's pattern (the\nfront glass of a display showing it, a protective plate), which\nrefracts every camera's view of the pattern. Accepted by the\n`rig_extrinsics` and `rig_handeye` topologies, and by\n`planar_intrinsics` with a given thickness; rejected elsewhere."
+          "description": "A transparent plane-parallel cover over the target's pattern (the\nfront glass of a display showing it, a protective plate), which\nrefracts every camera's view of the pattern. Accepted by the\n`rig_extrinsics` and `rig_handeye` topologies, and by\n`planar_intrinsics` with a stated thickness; rejected elsewhere."
         },
         "topology": {
           "$ref": "#/$defs/ProblemKind",
@@ -1075,7 +1075,7 @@
     },
     "TargetCoverSpec": {
       "additionalProperties": false,
-      "description": "A transparent plane-parallel cover over a planar target: its thickness,\ngiven or estimated, and its refractive index.\n\nA camera sees each feature through the cover, displaced by refraction\ntoward its own foot point on the target. Only the part of the\ndisplacement that changes with the viewing angle is observable: its\nconstant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is\nthe same as moving the target along its normal, which the target pose\ntakes up. So the thickness is estimable only where one target pose is\nseen from several directions (two or more cameras in one view), and the\nindex is given, not estimated.",
+      "description": "A transparent plane-parallel cover over a planar target: its thickness,\nstated or estimated, and its refractive index.\n\nA camera sees each feature through the cover, displaced by refraction\ntoward its own foot point on the target. Only the part of the\ndisplacement that changes with the viewing angle is observable: its\nconstant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is\nthe same as moving the target along its normal, which the target pose\ntakes up. So the thickness is estimable only where one target pose is\nseen from several directions (two or more cameras in one view), and the\nindex is given, not estimated.",
       "properties": {
         "refractive_index": {
           "default": 1.5,
@@ -1085,7 +1085,7 @@
         },
         "thickness": {
           "$ref": "#/$defs/CoverThickness",
-          "description": "The cover's thickness: given (held fixed) or estimated from an\ninitial value."
+          "description": "The cover's thickness: stated (held fixed) or estimated from an\ninitial value."
         }
       },
       "required": [

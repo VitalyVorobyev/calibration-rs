@@ -285,7 +285,7 @@ pub fn validate_robot_pose_source(spec: &DatasetSpec) -> Result<(), ValidationEr
     validate_pose_columns(robot, Some(convention.rotation_format))
 }
 
-/// A target cover only on the topologies that model it (a given thickness
+/// A target cover only on the topologies that model it (a stated thickness
 /// only where one camera's views cannot determine it), with valid values.
 fn validate_target_cover(spec: &DatasetSpec) -> Result<(), ValidationError> {
     let Some(cover) = &spec.target_cover else {
@@ -297,7 +297,8 @@ fn validate_target_cover(spec: &DatasetSpec) -> Result<(), ValidationError> {
             if cover.is_estimated() {
                 return Err(ValidationError::BadTarget(
                     "target_cover.thickness: planar_intrinsics cannot estimate a cover's \
-                     thickness (one camera's views do not determine it); give it"
+                     thickness (one camera's views do not determine it); state it \
+                     (`kind: stated`)"
                         .into(),
                 ));
             }

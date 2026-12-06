@@ -448,13 +448,13 @@ class RigConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class GivenCoverThickness:
+class StatedCoverThickness:
     """A cover thickness that is known (metres, ≥ 0) and held fixed."""
 
     thickness_m: float
 
     def to_payload(self) -> dict[str, Any]:
-        return {"kind": "given", "thickness_m": float(self.thickness_m)}
+        return {"kind": "stated", "thickness_m": float(self.thickness_m)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -470,14 +470,14 @@ class EstimateCoverThickness:
         return {"kind": "estimate", "initial_m": float(self.initial_m)}
 
 
-CoverThickness: TypeAlias = GivenCoverThickness | EstimateCoverThickness
-"""How a cover's thickness enters the calibration: given or estimated."""
+CoverThickness: TypeAlias = StatedCoverThickness | EstimateCoverThickness
+"""How a cover's thickness enters the calibration: stated or estimated."""
 
 
 def _cover_thickness_from_payload(payload: Mapping[str, Any]) -> CoverThickness:
     kind = payload.get("kind")
-    if kind == "given":
-        return GivenCoverThickness(thickness_m=float(payload["thickness_m"]))
+    if kind == "stated":
+        return StatedCoverThickness(thickness_m=float(payload["thickness_m"]))
     if kind == "estimate":
         return EstimateCoverThickness(initial_m=float(payload["initial_m"]))
     raise ValueError(f"unknown cover thickness kind: {kind!r}")
@@ -486,7 +486,7 @@ def _cover_thickness_from_payload(payload: Mapping[str, Any]) -> CoverThickness:
 @dataclass(frozen=True, slots=True)
 class TargetCoverSpec:
     """A transparent plane-parallel cover over the target's pattern (the
-    front glass of a display, a protective plate): its thickness, given or
+    front glass of a display, a protective plate): its thickness, stated or
     estimated, and its refractive index.
 
     Every camera sees each feature displaced by refraction toward its own
@@ -502,9 +502,9 @@ class TargetCoverSpec:
     refractive_index: float = 1.5
 
     @classmethod
-    def given(cls, thickness_m: float, refractive_index: float = 1.5) -> "TargetCoverSpec":
+    def stated(cls, thickness_m: float, refractive_index: float = 1.5) -> "TargetCoverSpec":
         """A cover of known thickness (metres), held fixed."""
-        return cls(GivenCoverThickness(thickness_m), refractive_index)
+        return cls(StatedCoverThickness(thickness_m), refractive_index)
 
     @classmethod
     def estimated(
@@ -599,7 +599,7 @@ def _target_config_from_value(value: Any) -> TargetConfig:
 @dataclass(frozen=True, slots=True)
 class TargetCover:
     """The cover a calibration modelled: its thickness (metres; estimated or
-    given) and refractive index. An estimated thickness's standard deviation
+    stated) and refractive index. An estimated thickness's standard deviation
     is ``target.cover_thickness`` in the result's covariance."""
 
     thickness_m: float
@@ -3051,7 +3051,7 @@ class RigExtrinsicsExport(_ExportResiduals):
     target_cover: TargetCover | None = None
     """The cover over the target the calibration modelled; ``None``
     without one."""
-    blur_shift: list[BlurShift] | None = None
+    blur_shifts: list[BlurShift] | None = None
     """Each camera's blur shift when the config modelled one; ``None``
     otherwise."""
     uncertainty: ParameterCovariance = field(
@@ -3073,7 +3073,7 @@ class RigExtrinsicsExport(_ExportResiduals):
             target_cover=TargetCover.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("target_cover"))
             ),
-            blur_shift=_blur_shifts_from_payload(payload.get("blur_shift")),
+            blur_shifts=_blur_shifts_from_payload(payload.get("blur_shifts")),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -3100,7 +3100,7 @@ class RigHandeyeExport(_ExportResiduals):
     target_cover: TargetCover | None = None
     """The cover over the target the calibration modelled; ``None``
     without one."""
-    blur_shift: list[BlurShift] | None = None
+    blur_shifts: list[BlurShift] | None = None
     """Each camera's blur shift when the config modelled one; ``None``
     otherwise."""
     uncertainty: ParameterCovariance = field(
@@ -3145,8 +3145,8 @@ class RigHandeyeExport(_ExportResiduals):
             ),
             **(
                 {}
-                if self.blur_shift is None
-                else {"blur_shift": [s.to_payload() for s in self.blur_shift]}
+                if self.blur_shifts is None
+                else {"blur_shifts": [s.to_payload() for s in self.blur_shifts]}
             ),
             "diagnostics": {"per_feature_residuals": {}},
             "uncertainty": _uncertainty_to_payload(self.uncertainty),
@@ -3177,7 +3177,7 @@ class RigHandeyeExport(_ExportResiduals):
             target_cover=TargetCover.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("target_cover"))
             ),
-            blur_shift=_blur_shifts_from_payload(payload.get("blur_shift")),
+            blur_shifts=_blur_shifts_from_payload(payload.get("blur_shifts")),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),

@@ -1372,7 +1372,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Export format for rig extrinsics calibration.",
   "properties": {
-    "blur_shift": {
+    "blur_shifts": {
       "description": "Each camera's blur shift, one per camera, when the config models\none: a feature of blur width `σ` is predicted at its projection plus\n`σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`\nand `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the\nbundle adjustment held them); the residuals and errors are against\nthe shifted prediction. Absent without a blur shift.",
       "items": {
         "$ref": "#/$defs/BlurShift"
@@ -1442,7 +1442,7 @@
           "type": "null"
         }
       ],
-      "description": "The transparent cover over the target the calibration modelled, its\nthickness given or estimated (the standard deviation of an estimated\nthickness is `target.cover_thickness` in `uncertainty`); absent\nwithout a cover."
+      "description": "The transparent cover over the target the calibration modelled, its\nthickness stated or estimated (the standard deviation of an estimated\nthickness is `target.cover_thickness` in `uncertainty`); absent\nwithout a cover."
     },
     "uncertainty": {
       "$ref": "#/$defs/Uncertainty",

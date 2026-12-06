@@ -1,7 +1,7 @@
 //! A transparent cover over the target through the workflows: the rig
 //! extrinsics and rig hand-eye calibrations estimate its thickness from
 //! scratch (per-camera init, rig init, bundle adjustments), a planar
-//! calibration applies a given one, and the configs refuse what is not
+//! calibration applies a stated one, and the configs refuse what is not
 //! observable before any work.
 
 use nalgebra::{Rotation3, Translation3, UnitQuaternion, Vector3};
@@ -214,10 +214,10 @@ fn rig_handeye_estimates_the_cover_thickness() {
     assert!((t - TRUTH_M).abs() < 3.0 * s && s < 0.1e-3, "{t} ± {s}");
 
     // The hand-eye stage follows the config, not the rig stage's state: a
-    // cover given after the rig stage is the one it applies.
-    let mut given = session.config().clone();
-    given.target.cover = Some(TargetCoverSpec::given(0.002));
-    session.set_config(given).unwrap();
+    // cover stated after the rig stage is the one it applies.
+    let mut stated = session.config().clone();
+    stated.target.cover = Some(TargetCoverSpec::stated(0.002));
+    session.set_config(stated).unwrap();
     vision_calibration_pipeline::rig_handeye::step_handeye_optimize(&mut session, None).unwrap();
     let export = session.export().unwrap();
     assert_eq!(
@@ -226,10 +226,10 @@ fn rig_handeye_estimates_the_cover_thickness() {
     );
 }
 
-/// A planar calibration applies a given cover and exports it; it refuses
+/// A planar calibration applies a stated cover and exports it; it refuses
 /// to estimate one, at `set_config`.
 #[test]
-fn planar_intrinsics_takes_a_given_cover_and_refuses_an_estimate() {
+fn planar_intrinsics_takes_a_stated_cover_and_refuses_an_estimate() {
     let (dataset, _) = scene(TRUTH_M, 14);
     let views: Vec<View<NoMeta>> = dataset
         .views
@@ -244,7 +244,7 @@ fn planar_intrinsics_takes_a_given_cover_and_refuses_an_estimate() {
     let err = session.set_config(config.clone()).unwrap_err();
     assert!(err.to_string().contains("cannot estimate"), "{err}");
 
-    config.target.cover = Some(TargetCoverSpec::given(TRUTH_M));
+    config.target.cover = Some(TargetCoverSpec::stated(TRUTH_M));
     session.set_config(config).unwrap();
     session.set_input(input).unwrap();
     vision_calibration_pipeline::planar_intrinsics::run_calibration(&mut session).unwrap();
@@ -293,7 +293,7 @@ fn configs_refuse_what_is_not_observable_and_round_trip() {
     assert!(session.output().is_none());
 
     let mut bad = config.clone();
-    bad.target.cover = Some(TargetCoverSpec::given(0.001).with_refractive_index(0.9));
+    bad.target.cover = Some(TargetCoverSpec::stated(0.001).with_refractive_index(0.9));
     assert!(session.set_config(bad).is_err());
 
     let json = serde_json::to_value(&config).unwrap();
@@ -309,8 +309,8 @@ fn configs_refuse_what_is_not_observable_and_round_trip() {
     let default = serde_json::to_value(RigExtrinsicsConfig::default()).unwrap();
     assert!(default.get("target").is_none());
     let short: TargetCoverSpec = serde_json::from_value(
-        serde_json::json!({ "thickness": { "kind": "given", "thickness_m": 0.002 } }),
+        serde_json::json!({ "thickness": { "kind": "stated", "thickness_m": 0.002 } }),
     )
     .unwrap();
-    assert_eq!(short, TargetCoverSpec::given(0.002));
+    assert_eq!(short, TargetCoverSpec::stated(0.002));
 }

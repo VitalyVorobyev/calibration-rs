@@ -40,7 +40,7 @@ pub struct DatasetSpec {
     /// front glass of a display showing it, a protective plate), which
     /// refracts every camera's view of the pattern. Accepted by the
     /// `rig_extrinsics` and `rig_handeye` topologies, and by
-    /// `planar_intrinsics` with a given thickness; rejected elsewhere.
+    /// `planar_intrinsics` with a stated thickness; rejected elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCoverSpec>,
 
@@ -128,7 +128,7 @@ pub const DATASET_SPEC_VERSION: u32 = 1;
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// A transparent plane-parallel cover over a planar target: its thickness,
-/// given or estimated, and its refractive index.
+/// stated or estimated, and its refractive index.
 ///
 /// A camera sees each feature through the cover, displaced by refraction
 /// toward its own foot point on the target. Only the part of the
@@ -143,7 +143,7 @@ pub const DATASET_SPEC_VERSION: u32 = 1;
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct TargetCoverSpec {
-    /// The cover's thickness: given (held fixed) or estimated from an
+    /// The cover's thickness: stated (held fixed) or estimated from an
     /// initial value.
     pub thickness: CoverThickness,
     /// Refractive index of the cover (≥ 1). Default 1.5, a typical glass or
@@ -162,9 +162,9 @@ fn default_refractive_index() -> f64 {
 
 impl TargetCoverSpec {
     /// A cover of known thickness (metres), held fixed, of index 1.5.
-    pub fn given(thickness_m: f64) -> Self {
+    pub fn stated(thickness_m: f64) -> Self {
         Self {
-            thickness: CoverThickness::Given { thickness_m },
+            thickness: CoverThickness::Stated { thickness_m },
             refractive_index: default_refractive_index(),
         }
     }
@@ -184,11 +184,11 @@ impl TargetCoverSpec {
         self
     }
 
-    /// The thickness the calibration starts from: the given one, or the
+    /// The thickness the calibration starts from: the stated one, or the
     /// initial value of an estimated one (metres).
     pub fn initial_thickness_m(&self) -> f64 {
         match self.thickness {
-            CoverThickness::Given { thickness_m } => thickness_m,
+            CoverThickness::Stated { thickness_m } => thickness_m,
             CoverThickness::Estimate { initial_m } => initial_m,
         }
     }
@@ -198,15 +198,19 @@ impl TargetCoverSpec {
         matches!(self.thickness, CoverThickness::Estimate { .. })
     }
 
-    /// Check the values: a given thickness finite and non-negative, an
+    /// Check the values: a stated thickness finite and non-negative, an
     /// initial value finite, the index finite and at least 1.
+    ///
+    /// Workspace-internal: the manifest validator and the pipeline's config
+    /// validation call it and report its reason as their own errors.
     ///
     /// # Errors
     ///
     /// The reason, naming the field.
+    #[doc(hidden)]
     pub fn check(&self) -> Result<(), String> {
         match self.thickness {
-            CoverThickness::Given { thickness_m }
+            CoverThickness::Stated { thickness_m }
                 if !(thickness_m.is_finite() && thickness_m >= 0.0) =>
             {
                 return Err(format!(
@@ -231,7 +235,7 @@ impl TargetCoverSpec {
 }
 
 /// How a cover's thickness enters the calibration:
-/// `{"kind": "given", "thickness_m": …}` or
+/// `{"kind": "stated", "thickness_m": …}` or
 /// `{"kind": "estimate", "initial_m": …}`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
@@ -240,7 +244,7 @@ impl TargetCoverSpec {
 pub enum CoverThickness {
     /// A known thickness in metres (≥ 0), held fixed.
     #[non_exhaustive]
-    Given {
+    Stated {
         /// The thickness in metres.
         thickness_m: f64,
     },

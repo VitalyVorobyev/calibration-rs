@@ -858,12 +858,13 @@ mod tests {
         let json = r#"
         {
           "target": {
-            "cover": { "thickness": { "kind": "given", "thickness_m": 0.0015 } },
+            "cover": { "thickness": { "kind": "stated", "thickness_m": 0.0015 } },
             "blur_shift": {}
           }
         }
         "#;
-        let expected = TargetConfig::with_cover(TargetCoverSpec::given(0.0015))
+        let expected = TargetConfig::default()
+            .with_cover(TargetCoverSpec::stated(0.0015))
             .with_blur_shift(BlurShiftConfig::new());
 
         let planar: PlanarIntrinsicsOverride = serde_json::from_str(json).expect("planar");

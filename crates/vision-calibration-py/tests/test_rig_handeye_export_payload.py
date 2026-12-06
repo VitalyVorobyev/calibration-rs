@@ -80,6 +80,14 @@ class FieldsExportTest(unittest.TestCase):
         self.assertEqual(back.uncertainty, original.uncertainty)
         self.assertEqual(len(back.per_feature_residuals.target), 0)
 
+    def test_the_blur_shifts_are_written_under_their_serde_key(self) -> None:
+        base = from_fields(vc.RigHandeyeExport.from_payload(golden_export()))
+        shifts = [vc.BlurShift(u=0.01, v=-0.12), vc.BlurShift(u=0.0, v=0.05)]
+        payload = dataclasses.replace(base, blur_shifts=shifts).to_payload()
+        self.assertIn("blur_shifts", SERDE_KEYS)
+        self.assertEqual(payload["blur_shifts"], [s.to_payload() for s in shifts])
+        self.assertEqual(vc.RigHandeyeExport.from_payload(payload).blur_shifts, shifts)
+
     def test_a_calibrated_result_round_trips_from_fields(self) -> None:
         original = from_fields(run_payload("rig_handeye", rig_handeye_input()))
         back = vc.RigHandeyeExport.from_payload(original.to_payload())

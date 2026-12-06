@@ -191,7 +191,7 @@ pub struct RigIntrinsicsOptimizeResult {
     /// Each camera's blur shift from its own views, when the config models
     /// one; `None` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_shift: Option<Vec<BlurShift>>,
+    pub blur_shifts: Option<Vec<BlurShift>>,
 }
 
 /// Typed return value of the rig extrinsics initialization (`step_rig_init`,
@@ -234,7 +234,7 @@ pub struct RigOptimizeResult {
     /// Each camera's blur shift after the bundle adjustment, when the config
     /// models one; `None` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_shift: Option<Vec<BlurShift>>,
+    pub blur_shifts: Option<Vec<BlurShift>>,
 }
 
 impl RigOptimizeResult {
@@ -250,7 +250,7 @@ impl RigOptimizeResult {
             iterations: estimate.report.num_iters,
             termination: estimate.report.termination,
             target_cover: estimate.params.target_cover,
-            blur_shift: estimate.params.blur_shift.clone(),
+            blur_shifts: estimate.params.blur_shifts.clone(),
         }
     }
 }
@@ -289,11 +289,11 @@ pub(crate) struct RigStagesState {
     /// Each camera's blur shift from its own views; `None` without a blur
     /// shift or before the per-camera stage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_shift: Option<Vec<BlurShift>>,
+    pub blur_shifts: Option<Vec<BlurShift>>,
     /// Each camera's blur shift after the rig BA; `None` without a blur
     /// shift or before the rig BA.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rig_ba_blur_shift: Option<Vec<BlurShift>>,
+    pub rig_ba_blur_shifts: Option<Vec<BlurShift>>,
 }
 
 impl RigStagesState {
@@ -465,7 +465,7 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
                     .ok_or_else(|| Error::not_available("initial pose for camera view"))
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        // A cover is held at its given or initial thickness: one camera's
+        // A cover is held at its stated or initial thickness: one camera's
         // views do not determine it.
         let initial_params = PlanarIntrinsicsParams::new(camera.clone(), initial_poses)
             .map_err(|e| {
@@ -518,7 +518,7 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
 
     // With a blur shift, each camera's last solve adds its shift, from the
     // converged camera and poses of the solves above.
-    let blur_shift = match P::target_config(config).blur_shift {
+    let blur_shifts = match P::target_config(config).blur_shift {
         Some(_) => Some(
             (0..input.num_cameras)
                 .map(|cam_idx| {
@@ -544,7 +544,7 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
     stages.cameras = Some(optimized_cameras.clone());
     stages.cam_se3_target = Some(cam_se3_target.clone());
     stages.per_cam_reproj_errors = Some(per_cam_reproj_errors.clone());
-    stages.blur_shift = blur_shift.clone();
+    stages.blur_shifts = blur_shifts.clone();
 
     let avg_error: f64 =
         per_cam_reproj_errors.iter().sum::<f64>() / per_cam_reproj_errors.len() as f64;
@@ -558,7 +558,7 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
         per_cam_reproj_errors,
         per_cam_terminations,
         cam_se3_target,
-        blur_shift,
+        blur_shifts,
     })
 }
 
@@ -769,8 +769,8 @@ pub(crate) fn optimize_rig<P: RigStages>(
         .collect();
 
     let target = P::target_config(config);
-    let blur_shift = match target.blur_shift {
-        Some(_) => Some(stages.blur_shift.clone().ok_or_else(|| {
+    let blur_shifts = match target.blur_shift {
+        Some(_) => Some(stages.blur_shifts.clone().ok_or_else(|| {
             Error::not_available(
                 "per-camera blur shifts (call step_intrinsics_optimize_all with the blur shift \
                  configured)",
@@ -780,7 +780,7 @@ pub(crate) fn optimize_rig<P: RigStages>(
     };
     let initial = RigExtrinsicsParams::new(cameras, cam_se3_rig.clone(), rig_se3_target)
         .with_target_cover(target.initial_cover())
-        .with_blur_shift(blur_shift);
+        .with_blur_shifts(blur_shifts);
     let solve_opts = RigExtrinsicsSolveOptions {
         robust_loss: rig.reprojection_loss,
         fix,
@@ -810,7 +810,7 @@ pub(crate) fn optimize_rig<P: RigStages>(
     stages.rig_ba_reproj_error = Some(output.mean_reproj_error);
     stages.rig_ba_per_cam_reproj_errors = Some(output.per_cam_reproj_errors.clone());
     stages.rig_ba_target_cover = output.params.target_cover;
-    stages.rig_ba_blur_shift = output.params.blur_shift.clone();
+    stages.rig_ba_blur_shifts = output.params.blur_shifts.clone();
     Ok(output)
 }
 

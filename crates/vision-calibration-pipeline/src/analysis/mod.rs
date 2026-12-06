@@ -365,7 +365,7 @@ pub struct RigStageReprojection {
     pub target_cover: Option<TargetCover>,
     /// Each camera's blur shift after the rig BA; `None` without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blur_shift: Option<Vec<BlurShift>>,
+    pub blur_shifts: Option<Vec<BlurShift>>,
 }
 impl RigStageReprojection {
     /// A [`RigStageReprojection`] with the given fields.
@@ -379,14 +379,14 @@ impl RigStageReprojection {
             cam_se3_rig,
             rig_se3_target,
             target_cover: None,
-            blur_shift: None,
+            blur_shifts: None,
         }
     }
 
     /// This rig stage with each camera's features shifted by its blur
     /// shift.
-    pub fn with_blur_shift(mut self, blur_shift: Option<Vec<BlurShift>>) -> Self {
-        self.blur_shift = blur_shift;
+    pub fn with_blur_shifts(mut self, blur_shifts: Option<Vec<BlurShift>>) -> Self {
+        self.blur_shifts = blur_shifts;
         self
     }
 
@@ -413,7 +413,7 @@ impl RigStageReprojection {
             state.rig_ba_rig_se3_target.clone().ok_or_else(missing)?,
         )
         .with_target_cover(state.rig.rig_ba_target_cover)
-        .with_blur_shift(state.rig.rig_ba_blur_shift.clone()))
+        .with_blur_shifts(state.rig.rig_ba_blur_shifts.clone()))
     }
 }
 
@@ -922,7 +922,7 @@ fn rig_constrained_residuals<M>(
             );
         }
     }
-    if let Some(shifts) = &export.blur_shift {
+    if let Some(shifts) = &export.blur_shifts {
         apply_blur_shift(&mut out, shifts, |view, camera| {
             rig_obs(dataset, view, camera)
         });
@@ -943,7 +943,7 @@ fn rig_stage_residuals<M>(
         &rig_stage.rig_se3_target,
         rig_stage.target_cover.as_ref(),
     )?;
-    if let Some(shifts) = &rig_stage.blur_shift {
+    if let Some(shifts) = &rig_stage.blur_shifts {
         apply_blur_shift(&mut out, shifts, |view, camera| {
             rig_obs(dataset, view, camera)
         });

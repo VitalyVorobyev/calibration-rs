@@ -210,10 +210,14 @@ class FocusViewStats:
 # ─── The sensor tilt ─────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class FocusLens:
     """The sensor and lens data that turn the plane of sharp focus into a
     sensor tilt; neither can be read from the images.
+
+    Built by keyword only, ``FocusLens(pixel_pitch_m=6.9e-6,
+    pupil_magnification=2.0)``; ``pupil_magnification_sigma`` defaults to 0
+    (``m_p`` taken as exact).
 
     The tilt the plane implies has sensor normal ``n ∝ (−c·π_x, −c·π_y, 1)``,
     ``c = v0/m_p``: ``v0`` the pixel pitch times the camera's pixel scale at
@@ -230,14 +234,14 @@ class FocusLens:
     entrance pupil's (finite, positive; 1 for a thin lens)."""
     pupil_magnification_sigma: float = 0.0
     """The standard deviation of ``m_p`` (finite, non-negative), carried into
-    the tilt's covariance."""
+    the tilt's covariance; 0 takes ``m_p`` as exact."""
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> FocusLens:
         return cls(
             pixel_pitch_m=float(payload["pixel_pitch_m"]),
             pupil_magnification=float(payload["pupil_magnification"]),
-            pupil_magnification_sigma=float(payload["pupil_magnification_sigma"]),
+            pupil_magnification_sigma=float(payload.get("pupil_magnification_sigma", 0.0)),
         )
 
     def to_payload(self) -> dict[str, Any]:

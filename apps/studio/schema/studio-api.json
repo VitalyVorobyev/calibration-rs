@@ -790,7 +790,6 @@
       "type": "object"
     },
     "BlurShift": {
-      "additionalProperties": false,
       "description": "The shift of a feature's observed centre per pixel of its blur width:\na feature of blur width `σ` px is observed `σ·(u, v)` px from the\nprojection of its target point.\n\nDimensionless (pixels of shift per pixel of blur). Finite by\nconstruction.\n\n# Example\n\n```\nuse vision_calibration_core::BlurShift;\n\nlet shift = BlurShift::new(0.01, -0.12).unwrap();\nassert_eq!(shift.shift_px(2.0), [0.02, -0.24]);\nassert!(BlurShift::new(f64::NAN, 0.0).is_err());\n```",
       "properties": {
         "u": {
@@ -2294,14 +2293,14 @@
       ]
     },
     "CoverThickness": {
-      "description": "How a cover's thickness enters the calibration:\n`{\"kind\": \"given\", \"thickness_m\": …}` or\n`{\"kind\": \"estimate\", \"initial_m\": …}`.",
+      "description": "How a cover's thickness enters the calibration:\n`{\"kind\": \"stated\", \"thickness_m\": …}` or\n`{\"kind\": \"estimate\", \"initial_m\": …}`.",
       "oneOf": [
         {
           "additionalProperties": false,
           "description": "A known thickness in metres (≥ 0), held fixed.",
           "properties": {
             "kind": {
-              "const": "given",
+              "const": "stated",
               "type": "string"
             },
             "thickness_m": {
@@ -2661,7 +2660,7 @@
               "type": "null"
             }
           ],
-          "description": "A transparent plane-parallel cover over the target's pattern (the\nfront glass of a display showing it, a protective plate), which\nrefracts every camera's view of the pattern. Accepted by the\n`rig_extrinsics` and `rig_handeye` topologies, and by\n`planar_intrinsics` with a given thickness; rejected elsewhere."
+          "description": "A transparent plane-parallel cover over the target's pattern (the\nfront glass of a display showing it, a protective plate), which\nrefracts every camera's view of the pattern. Accepted by the\n`rig_extrinsics` and `rig_handeye` topologies, and by\n`planar_intrinsics` with a stated thickness; rejected elsewhere."
         },
         "topology": {
           "allOf": [
@@ -7250,7 +7249,7 @@
               "$ref": "#/definitions/TargetConfig"
             }
           ],
-          "description": "The target beyond its points: a transparent cover over the pattern\nof a given thickness, which `step_optimize` models. One camera's\nviews do not determine the thickness (each view's pose takes up\nalmost all of its effect), so an estimated thickness is an error\nhere; estimate it with a rig. With `blur_shift`, `step_optimize`\nends with a joint solve of the camera, the poses and the camera's\nblur shift. Default: none."
+          "description": "The target beyond its points: a transparent cover over the pattern\nof a stated thickness, which `step_optimize` models. One camera's\nviews do not determine the thickness (each view's pose takes up\nalmost all of its effect), so an estimated thickness is an error\nhere; estimate it with a rig. With `blur_shift`, `step_optimize`\nends with a joint solve of the camera, the poses and the camera's\nblur shift. Default: none."
         }
       },
       "required": [
@@ -9925,7 +9924,7 @@
               "$ref": "#/definitions/TargetConfig"
             }
           ],
-          "description": "The target beyond its points: a transparent cover over the pattern,\nits thickness given or estimated. The per-camera stages hold the\nthickness at its given or initial value; the rig bundle adjustment\nestimates it when asked. Default: none."
+          "description": "The target beyond its points: a transparent cover over the pattern,\nits thickness stated or estimated. The per-camera stages hold the\nthickness at its stated or initial value; the rig bundle adjustment\nestimates it when asked. Default: none."
         }
       },
       "required": [
@@ -9939,7 +9938,7 @@
     "RigExtrinsicsExport": {
       "description": "Export format for rig extrinsics calibration.",
       "properties": {
-        "blur_shift": {
+        "blur_shifts": {
           "description": "Each camera's blur shift, one per camera, when the config models\none: a feature of blur width `σ` is predicted at its projection plus\n`σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`\nand `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the\nbundle adjustment held them); the residuals and errors are against\nthe shifted prediction. Absent without a blur shift.",
           "items": {
             "$ref": "#/definitions/BlurShift"
@@ -10017,7 +10016,7 @@
               "type": "null"
             }
           ],
-          "description": "The transparent cover over the target the calibration modelled, its\nthickness given or estimated (the standard deviation of an estimated\nthickness is `target.cover_thickness` in `uncertainty`); absent\nwithout a cover."
+          "description": "The transparent cover over the target the calibration modelled, its\nthickness stated or estimated (the standard deviation of an estimated\nthickness is `target.cover_thickness` in `uncertainty`); absent\nwithout a cover."
         },
         "uncertainty": {
           "allOf": [
@@ -10127,7 +10126,7 @@
               "$ref": "#/definitions/TargetConfig"
             }
           ],
-          "description": "The target beyond its points: a transparent cover over the pattern,\nits thickness given or estimated. The per-camera stages hold the\nthickness at its given or initial value; the rig bundle adjustment\nestimates it when asked, and the hand-eye bundle adjustment refines\nthe rig stage's estimate. Default: none."
+          "description": "The target beyond its points: a transparent cover over the pattern,\nits thickness stated or estimated. The per-camera stages hold the\nthickness at its stated or initial value; the rig bundle adjustment\nestimates it when asked, and the hand-eye bundle adjustment refines\nthe rig stage's estimate. Default: none."
         }
       },
       "required": [
@@ -10143,7 +10142,7 @@
     "RigHandeyeExport": {
       "description": "Export format for rig hand-eye calibration.",
       "properties": {
-        "blur_shift": {
+        "blur_shifts": {
           "description": "Each camera's blur shift, one per camera, when the config models\none: a feature of blur width `σ` is predicted at its projection plus\n`σ·(u, v)` px. Their standard deviations are `cam<i>.blur_shift.u`\nand `cam<i>.blur_shift.v` in `uncertainty` (listed as fixed when the\nbundle adjustment held them); the residuals and errors are against\nthe shifted prediction. Absent without a blur shift.",
           "items": {
             "$ref": "#/definitions/BlurShift"
@@ -10242,7 +10241,7 @@
               "type": "null"
             }
           ],
-          "description": "The transparent cover over the target the calibration modelled, its\nthickness given or estimated (the standard deviation of an estimated\nthickness is `target.cover_thickness` in `uncertainty`); absent\nwithout a cover."
+          "description": "The transparent cover over the target the calibration modelled, its\nthickness stated or estimated (the standard deviation of an estimated\nthickness is `target.cover_thickness` in `uncertainty`); absent\nwithout a cover."
         },
         "uncertainty": {
           "allOf": [
@@ -13527,7 +13526,7 @@
               "type": "null"
             }
           ],
-          "description": "Model each feature's observed centre as shifted by its blur: every\ncamera gets a shift `c = (u, v)` per pixel of blur width, and a\nfeature of blur width `σ` is predicted at its projection plus `σ·c`.\nThe shift is a property of the camera with this target and detector,\nnot of the camera model: it is estimated by each camera's solve and\nexported beside the cameras (`blur_shift`), with its standard\ndeviation in the covariance (`blur_shift.u`, `blur_shift.v`).\n\nEvery feature needs a measured blur (ring-grid photometric centres\nand chessboard corners carry one), and a camera's blur widths must\nvary by at least 5 % of their mean: at one common blur the shift is\na principal-point shift. Either failure is an error before any\nsolve. Default: none, every feature observed where its point\nprojects."
+          "description": "Model each feature's observed centre as shifted by its blur: every\ncamera gets a shift `c = (u, v)` per pixel of blur width, and a\nfeature of blur width `σ` is predicted at its projection plus `σ·c`.\nThe shift is a property of the camera with this target and detector,\nnot of the camera model: it is estimated by each camera's solve and\nexported beside the cameras (`blur_shift`, or `blur_shifts` with one\nper camera in a rig), with its standard deviation in the covariance\n(`blur_shift.u`, `blur_shift.v`; `cam<i>.blur_shift.u` in a rig).\n\nEvery feature needs a measured blur (ring-grid photometric centres\nand chessboard corners carry one), and a camera's blur widths must\nvary by at least 5 % of their mean: at one common blur the shift is\na principal-point shift. Either failure is an error before any\nsolve. Default: none, every feature observed where its point\nprojects."
         },
         "cover": {
           "anyOf": [
@@ -13544,7 +13543,6 @@
       "type": "object"
     },
     "TargetCover": {
-      "additionalProperties": false,
       "description": "A transparent plane-parallel cover over a planar target: a layer of\nthickness `thickness_m` and refractive index `refractive_index` lying on\nthe pattern, on the side the cameras see it from, such as the front\nglass of a display a pattern is shown on.\n\nA cover is valid by construction: both values are finite and the index\nis at least 1. The thickness may be negative only as an estimate (the\nanalytic continuation of the refraction through zero); a declared\nthickness is not.",
       "properties": {
         "refractive_index": {
@@ -13566,7 +13564,7 @@
     },
     "TargetCoverSpec": {
       "additionalProperties": false,
-      "description": "A transparent plane-parallel cover over a planar target: its thickness,\ngiven or estimated, and its refractive index.\n\nA camera sees each feature through the cover, displaced by refraction\ntoward its own foot point on the target. Only the part of the\ndisplacement that changes with the viewing angle is observable: its\nconstant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is\nthe same as moving the target along its normal, which the target pose\ntakes up. So the thickness is estimable only where one target pose is\nseen from several directions (two or more cameras in one view), and the\nindex is given, not estimated.",
+      "description": "A transparent plane-parallel cover over a planar target: its thickness,\nstated or estimated, and its refractive index.\n\nA camera sees each feature through the cover, displaced by refraction\ntoward its own foot point on the target. Only the part of the\ndisplacement that changes with the viewing angle is observable: its\nconstant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is\nthe same as moving the target along its normal, which the target pose\ntakes up. So the thickness is estimable only where one target pose is\nseen from several directions (two or more cameras in one view), and the\nindex is given, not estimated.",
       "properties": {
         "refractive_index": {
           "default": 1.5,
@@ -13580,7 +13578,7 @@
               "$ref": "#/definitions/CoverThickness"
             }
           ],
-          "description": "The cover's thickness: given (held fixed) or estimated from an\ninitial value."
+          "description": "The cover's thickness: stated (held fixed) or estimated from an\ninitial value."
         }
       },
       "required": [

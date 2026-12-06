@@ -118,7 +118,7 @@ pub struct PlanarIntrinsicsConfig {
     pub camera: CameraConfig,
 
     /// The target beyond its points: a transparent cover over the pattern
-    /// of a given thickness, which `step_optimize` models. One camera's
+    /// of a stated thickness, which `step_optimize` models. One camera's
     /// views do not determine the thickness (each view's pose takes up
     /// almost all of its effect), so an estimated thickness is an error
     /// here; estimate it with a rig. With `blur_shift`, `step_optimize`
@@ -282,7 +282,9 @@ impl ProblemType for PlanarIntrinsicsProblem {
             "optimize.reprojection_loss",
         )?;
         config.target.validate()?;
-        config.target.require_given_thickness("planar intrinsics")?;
+        config
+            .target
+            .require_stated_thickness("planar intrinsics")?;
         config.camera.validate_single_camera()
     }
 

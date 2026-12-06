@@ -79,7 +79,6 @@ pub struct TargetCover {
 #[derive(Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schemars", schemars(rename = "TargetCover"))]
-#[serde(deny_unknown_fields)]
 struct TargetCoverRaw {
     /// Thickness of the layer in metres.
     thickness_m: f64,
@@ -393,5 +392,16 @@ mod tests {
             serde_json::from_str::<TargetCover>(r#"{"thickness_m":0.001,"refractive_index":0.5}"#)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn unknown_keys_are_accepted() {
+        // A later version of an export may add a field; this reader keeps
+        // reading it.
+        let cover: TargetCover = serde_json::from_str(
+            r#"{"thickness_m":0.001,"refractive_index":1.5,"thickness_sigma_m":1e-5}"#,
+        )
+        .unwrap();
+        assert_eq!(cover, TargetCover::new(0.001, 1.5).unwrap());
     }
 }

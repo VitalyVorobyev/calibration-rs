@@ -23,7 +23,7 @@ Top-level dataset manifest. Authoritative description of where the user's calibr
 | `pose_convention` | [PoseConvention](#poseconvention) | no | Frame conventions for robot poses. **No defaults** — every component is required when `robot_poses` is set. |
 | `pose_pairing` | [PosePairing](#posepairing) | no | How per-camera images are paired across views (and optionally with robot poses). `None` is permitted only where pairing is irrelevant: a single camera without robot poses. |
 | `robot_poses` | [RobotPoseSource](#robotposesource) | no | Robot-pose source for hand-eye topologies. `None` for pure-intrinsics calibrations. |
-| `target_cover` | [TargetCoverSpec](#targetcoverspec) | no | A transparent plane-parallel cover over the target's pattern (the front glass of a display showing it, a protective plate), which refracts every camera's view of the pattern. Accepted by the `rig_extrinsics` and `rig_handeye` topologies, and by `planar_intrinsics` with a given thickness; rejected elsewhere. |
+| `target_cover` | [TargetCoverSpec](#targetcoverspec) | no | A transparent plane-parallel cover over the target's pattern (the front glass of a display showing it, a protective plate), which refracts every camera's view of the pattern. Accepted by the `rig_extrinsics` and `rig_handeye` topologies, and by `planar_intrinsics` with a stated thickness; rejected elsewhere. |
 | `upstream_calibration` | string | no | Path to a frozen upstream `RigHandeyeExport` JSON, relative to the manifest directory unless absolute. Required for `ProblemKind::RigLaserlineDevice`, rejected elsewhere. Joint hand-eye laserline calibration computes its own hand-eye warm start and does not use this field. |
 
 Unknown fields are rejected.
@@ -374,24 +374,24 @@ Unknown fields are rejected.
 
 ## TargetCoverSpec
 
-A transparent plane-parallel cover over a planar target: its thickness, given or estimated, and its refractive index.
+A transparent plane-parallel cover over a planar target: its thickness, stated or estimated, and its refractive index.
 
 A camera sees each feature through the cover, displaced by refraction toward its own foot point on the target. Only the part of the displacement that changes with the viewing angle is observable: its constant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is the same as moving the target along its normal, which the target pose takes up. So the thickness is estimable only where one target pose is seen from several directions (two or more cameras in one view), and the index is given, not estimated.
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `thickness` | [CoverThickness](#coverthickness) | yes | | The cover's thickness: given (held fixed) or estimated from an initial value. |
+| `thickness` | [CoverThickness](#coverthickness) | yes | | The cover's thickness: stated (held fixed) or estimated from an initial value. |
 | `refractive_index` | number | no | `1.5` | Refractive index of the cover (≥ 1). Default 1.5, a typical glass or acrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ by under 0.001 px, so a datasheet value serves; a wrong index changes the fitted thickness (by up to about 16 % over that range), not the calibration. |
 
 Unknown fields are rejected.
 
 ## CoverThickness
 
-How a cover's thickness enters the calibration: `{"kind": "given", "thickness_m": …}` or `{"kind": "estimate", "initial_m": …}`.
+How a cover's thickness enters the calibration: `{"kind": "stated", "thickness_m": …}` or `{"kind": "estimate", "initial_m": …}`.
 
 Tagged on `kind`; the fields depend on the variant.
 
-**`kind = "given"`**: A known thickness in metres (≥ 0), held fixed.
+**`kind = "stated"`**: A known thickness in metres (≥ 0), held fixed.
 
 | Field | Type | Required | Description |
 |---|---|---|---|

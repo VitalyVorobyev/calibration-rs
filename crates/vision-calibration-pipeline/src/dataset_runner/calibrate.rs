@@ -1017,7 +1017,7 @@ mod tests {
         assert_eq!(c.target.cover, Some(TargetCoverSpec::estimated(0.0)));
 
         let mut own = crate::rig_extrinsics::RigExtrinsicsConfig::default();
-        own.target.cover = Some(TargetCoverSpec::given(0.0015));
+        own.target.cover = Some(TargetCoverSpec::stated(0.0015));
         let err = DatasetRun::new(spec, ".")
             .config(CalibrationConfig::RigExtrinsics(own))
             .calibrate()
@@ -1032,7 +1032,7 @@ mod tests {
     /// thickness on a single camera, is refused before any image is read.
     #[test]
     fn a_cover_where_it_is_not_modelled_is_refused() {
-        let cover = serde_json::json!({ "thickness": { "kind": "given", "thickness_m": 0.001 } });
+        let cover = serde_json::json!({ "thickness": { "kind": "stated", "thickness_m": 0.001 } });
         let mut spec = rig_manifest("rig_laserline_device", cover);
         spec.upstream_calibration = Some("missing.json".into());
         let err = vision_calibration_dataset::validate(&spec).unwrap_err();

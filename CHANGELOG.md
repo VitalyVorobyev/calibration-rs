@@ -13,14 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   intrinsics calibrations can model a transparent plane-parallel cover over
   the target (a display's front glass, a protective plate): a `target`
   group in their configs (`TargetConfig { cover: Option<TargetCoverSpec> }`)
-  or `target_cover` in the dataset manifest. The thickness is given (held
-  fixed) or estimated from an initial value; the refractive index is given
-  (default 1.5). Each camera's view of every feature is refracted at the
+  or `target_cover` in the dataset manifest. The thickness is stated (held
+  fixed, `{"kind": "stated", "thickness_m": …}`, `TargetCoverSpec::stated`)
+  or estimated from an initial value; the refractive index is given
+  (default 1.5). `TargetConfig::default().with_cover(..)` builds the group. Each camera's view of every feature is refracted at the
   cover's top surface from that camera's centre. A rig estimates the
   thickness when two or more cameras see the target in one view, and the
   export carries the cover it modelled (`target_cover`) with the standard
   deviation of an estimated thickness (`target.cover_thickness`); a planar
-  calibration takes a given thickness only, and the laser and
+  calibration takes a stated thickness only, and the laser and
   single-camera hand-eye workflows refuse a cover. Without a cover,
   results are unchanged.
 - **Feature centres that move with blur.** The planar intrinsics, rig
@@ -30,9 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TargetConfig::blur_shift` with `BlurShiftConfig`; `BlurShift` in core).
   Each camera's solve adds the shift last, from its converged camera; a rig
   or hand-eye bundle adjustment refines the shifts when it refines the
-  intrinsics. The exports carry `blur_shift` (one per camera for a rig) with
-  standard deviations under `blur_shift.u` / `blur_shift.v`
-  (`cam<i>.blur_shift.u` / `.v` in a rig); residuals are against the
+  intrinsics. The planar export carries `blur_shift` and the rig exports
+  `blur_shifts`, one per camera, with standard deviations under
+  `blur_shift.u` / `blur_shift.v` (`cam<i>.blur_shift.u` / `.v` in a rig); residuals are against the
   shifted prediction. Features without a blur, or blur widths that vary by
   less than 5 % of their mean (where the shift is a principal-point shift),
   are refused before any work (`Error::MissingBlur`,
@@ -50,8 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each marker's σ. It needs `center_method = "photometric"`: with ellipse
   centres it is an error raised before detection. Off by default.
 - **Sensor tilt from focus.** Given the pixel pitch and the lens's pupil
-  magnification with its σ (`FocusOptions::lens`, a `FocusLens`;
-  `lens=vc.FocusLens(...)` in Python), `fit_focus` reports the sensor tilt
+  magnification, optionally with its σ (`FocusOptions::lens`, a
+  `FocusLens::new(pixel_pitch_m, pupil_magnification)` with
+  `with_pupil_magnification_sigma`; `lens=vc.FocusLens(pixel_pitch_m=…,
+  pupil_magnification=…)` in Python, keyword arguments only), `fit_focus` reports the sensor tilt
   the plane of sharp focus implies, in the camera model's Scheimpflug
   angles with its covariance (`FocusFit::sensor_tilt`, a `FocusTilt`; the
   view jackknife carries it again with its own covariance). It is an

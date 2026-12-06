@@ -488,7 +488,7 @@ pub(crate) fn validate_target_input<M>(
     if !shared {
         return Err(Error::invalid_input(
             "target.cover.thickness: estimating it needs views where two or more cameras see \
-             the target; no view has two. Give the thickness (`kind: given`) instead",
+             the target; no view has two. State the thickness (`kind: stated`) instead",
         ));
     }
     Ok(())
