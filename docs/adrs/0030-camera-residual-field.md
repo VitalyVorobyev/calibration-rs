@@ -9,10 +9,9 @@ the captures that motivated it most of the field is not camera-fixed (see
 Consequences), so the slot does not ship on that evidence. A held-fixed
 implementation is kept, unmerged, under the tag `archive/cam-field-core`.
 Evidence:
-[`notes/camera-residual-field.md`](../notes/camera-residual-field.md) for
-the design,
-[`notes/parametric-residual-term.md`](../notes/parametric-residual-term.md)
-for what the field carries.
+[`notes/scheimpflug.md`](../notes/scheimpflug.md) (*A designed field* for
+the design, *Is the field a camera property?* for what the field
+carries).
 
 ## Context
 
@@ -147,7 +146,7 @@ typed error at fit time, not a silent unprojection failure.
   and `tilt_x` beyond what σ states; the implementation measures whether
   the view-scatter scaling (ADR 0026) covers it before the slot ships.
 - **On the studied captures the field is mostly not camera-fixed**
-  (`notes/parametric-residual-term.md`, held out, the same six cameras,
+  (`notes/scheimpflug.md`, held out, the same six cameras,
   two patterns on one e-ink display, two detectors):
   - a displacement following the geometric defocus (the blur predicted
     from image position and depth) and one following inverse depth

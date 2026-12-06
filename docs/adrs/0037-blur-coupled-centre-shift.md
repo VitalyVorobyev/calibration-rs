@@ -10,7 +10,7 @@ blurred ones, and the excess has a direction per camera. The studies before
 this one ruled out extra lens terms, a substituted tilt or principal point,
 a free residual field at the observed pixels, a blur-gradient centre
 correction, high-order σ fields and detector-side fixes
-(`docs/notes/blur-shift.md` lists them). What remained is the simplest
+(`docs/notes/display-targets.md` lists them). What remained is the simplest
 structured term: the observed centre of a feature of blur width `σ` (the
 detector's measured `PointBlur::sigma_px`) is
 
@@ -90,7 +90,7 @@ covariate of the feature, not a function of the observed pixel.
   (`ipgs_cam1..2`) it finds a small significant `c` (6–12 σ), lowers the
   held-out RMS by 6–13 % and moves the principal point 2–7 σ. Whether that
   is the same detector bias or another field it takes up is open
-  (`docs/notes/blur-shift.md`); hence opt-in, and `c` read with that
+  (`docs/notes/display-targets.md`); hence opt-in, and `c` read with that
   caveat.
 - Follow-ups (backlog): a stated or transferred `c` (one capture's shift
   held in another), the laser workflows, the single-camera hand-eye, a

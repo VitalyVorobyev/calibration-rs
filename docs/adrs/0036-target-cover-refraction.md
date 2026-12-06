@@ -13,13 +13,13 @@ grows with the incidence angle and differs between cameras that see one
 target pose from different directions.
 
 Measured on two six-camera tilted captures (registry ids
-`tilted_coded_he_eih`, `tilted_plain_he_eih`; `docs/notes/target-cover.md`):
+`tilted_coded_he_eih`, `tilted_plain_he_eih`; `docs/notes/display-targets.md`):
 one camera with its own pose per view absorbs the cover; a rig with one
 target pose per view does not. Modelling it takes the rig stage's held-out
 RMS from 0.249 to 0.186 px and from 0.198 to 0.154 px, estimates
 `t = 1.505 ± 0.027` and `1.601 ± 0.039 mm`, and moves the camera rotations
 by 1.4–1.8 mrad (median; up to 2.7). An earlier study
-(`display-target-residual.md`) found no gain from a cover because it gave
+(`display-targets.md`) found no gain from a cover because it gave
 each camera its own pose per view.
 
 Gauges and observability: with free pose translations the plane offset along
@@ -90,7 +90,7 @@ with known motion (a hand-eye chain over one target pose).
   and lowers the held-out RMS by 9 %, with photometric and with ellipse
   centres alike. Hence the term is opt-in per target, declared only for a
   target that has a cover, and an estimate's σ is its noise part only. The
-  cause on the plate is open (`docs/notes/target-cover.md`).
+  cause on the plate is open (`docs/notes/display-targets.md`).
 - Follow-ups: the laser stage (the line scatters on the cover's top surface,
   so laser points lie on the plane `t` above the pattern, measured 32 µm vs
   50 µm plane-fit RMS); single-camera hand-eye estimation through the robot

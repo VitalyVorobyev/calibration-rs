@@ -12,7 +12,7 @@ laser cost with a composed pose (§Rig axes).
 The camera is the planar/Scheimpflug families' composable camera (ADR 0005),
 `pixel = K( sensor( distort( project(X_c) ) ) )`, `X_c = T_C_T · X_t` — see
 [planar-intrinsics.md](planar-intrinsics.md) and
-[scheimpflug-intrinsics.md](scheimpflug-intrinsics.md). Its model is
+[scheimpflug.md](scheimpflug.md). Its model is
 `config.camera.model` (ADRs 0005, 0013): any distortion kind, an identity or
 a Scheimpflug sensor; an untilted camera has no sensor block. The fixed
 parameters are `config.camera.fix`, named per slot; the default refines a

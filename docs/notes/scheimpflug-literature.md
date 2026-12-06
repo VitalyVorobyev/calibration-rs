@@ -1,9 +1,7 @@
 # Scheimpflug literature — what is published, and where our results stand
 
 Family: tilted-sensor cameras, blur and focus
-([scheimpflug-intrinsics.md](scheimpflug-intrinsics.md),
-[tilt-identifiability.md](tilt-identifiability.md),
-[tilt-determination.md](tilt-determination.md),
+([scheimpflug.md](scheimpflug.md),
 [tilt-from-focus.md](tilt-from-focus.md), [ringgrid-bias.md](ringgrid-bias.md)).
 A literature review (2026-11-21) checked our tilt, blur and focus results
 against published work: 18 sources fetched, the top 25 claims verified by
@@ -239,7 +237,7 @@ depth there is a depth-coupled remainder `r_px·(δ(θ) − δ₀)·(1/z − 1/z
 With the studied capture's depths (0.16–0.35 m, `1/z` 2.9–6.3 /m), a 1 mm
 change of `δ` across the field leaves about 0.5 px at the image edge
 (rough estimate): the size of the depth-coupled residual in
-[parametric-residual-term.md](parametric-residual-term.md). A moving pupil
+[scheimpflug.md](scheimpflug.md). A moving pupil
 is a one- or two-parameter near-central model (`g(ρ) = g₂ρ² + g₄ρ⁴`, below), far
 cheaper than a generic non-central camera. Caution: it predicts a *radial*
 depth term, while the stable coefficient in
@@ -426,8 +424,9 @@ The study design of backlog CAL-TILT-PUPIL (does the geometry measure
   cameras is 1.0074–1.0095, of which the display's x/y scale carries at
   most 0.06–0.16 %. If the pixels are square, the remaining 0.6–0.85 % is
   the `d = c` model absorbing Steger's aspect family, `m_p ≈ 1.66`; the
-  sensor's pitch decides (tilt-from-focus's `pitch/m_p` = 5.29 µm needs
-  8.8 µm for that `m_p`). Measured in [ringgrid-bias.md](ringgrid-bias.md),
+  sensor's pitch decides (the focus tilt's size gives `m_p` 2.30 on the
+  pixel-aligned captures, [tilt-from-focus.md](tilt-from-focus.md)).
+  Measured in [ringgrid-bias.md](ringgrid-bias.md),
   *The display candidate, checked*.
 - **Then real data**, only if `m_p` is recovered to about 20 %: the six
   ring-grid cameras (one `m_p` for six units of one design is the check).

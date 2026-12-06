@@ -84,7 +84,7 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   centre σ is short on sharp markers. **Done when:** a covariance honest per
   blur bin, or a second tilted capture family (a printed target), decides
   it; a default change waits for a major after 1.0.0. Evidence:
-  `notes/scheimpflug-accuracy-status.md` § Tilted captures.
+  `notes/display-targets.md` § Tilted captures.
 - [ ] DATA-SUITE-STEREO-DRIFT - Re-freezing the suite images differs from
   `regression/observations/opencv_stereo.json` (view 10: no left detection
   committed, 54 corners re-frozen on macOS, calib-targets 0.16.3 and 0.17.0).
@@ -143,14 +143,14 @@ Each model follows AGENTS.md §10 (a camera model).
   (ADR 0030; held-fixed version at tag `archive/cam-field-core`). Parked:
   most of the field seen is coupled to defocus and depth. **Reopen when:**
   CAM-FIELD-ORIGIN finds a field that stays put with aperture and focus.
-  Evidence: `notes/parametric-residual-term.md`.
+  Evidence: `notes/scheimpflug.md` § Is the field a camera property?
 - [ ] CAM-FIELD-ORIGIN - Decide whether the defocus-coupled Scheimpflug
   residual is optical or the detector's (the archived harness
   `scheimpflug_model_study`, `--parts field` and `--parts centroid`, tag
   `archive/studies-2026-12`); test a moving-entrance-pupil model on held-out views, never on
   the calibration residual. **Done when:** the origin is decided and the
-  pupil model kept or rejected. Evidence: `notes/parametric-residual-term.md`
-  § What is undetermined (the pupil: `notes/scheimpflug-literature.md`).
+  pupil model kept or rejected. Evidence: `notes/scheimpflug.md`
+  § Open questions (the pupil: `notes/scheimpflug-literature.md`).
 
 ## Calibration problems (Phase 2)
 
@@ -165,7 +165,7 @@ Each model follows AGENTS.md §10 (a camera model).
   single-camera hand-eye, with a no-gain test under robot error; (c) the
   planner and floor reports, if a capture needs it; and (d) explain the
   nonzero estimate on the uncovered plate. **Done when:** (a), (b), (d) are
-  done and (c) decided. Evidence: `notes/target-cover.md`.
+  done and (c) decided. Evidence: `notes/display-targets.md` § Target cover.
 - [ ] CAL-BLUR-SHIFT-FOLLOWUPS - The blur shift (ADR 0037): (a) a stated or
   transferred `c` (`BlurShiftConfig` grows a `stated` field), checked for its
   held-out gain on the tilted rigs; (b) the laser workflows and the
@@ -173,12 +173,13 @@ Each model follows AGENTS.md §10 (a camera model).
   get a `c` that trades with the principal point: a higher bound, a quality
   warning or nothing; (d) σ(c) against a split-capture repeat; (e) whether
   the ring centre has a blur-proportional bias on any optics. **Done when:**
-  each is built or decided. Evidence: `notes/blur-shift.md` § Real data.
+  each is built or decided. Evidence: `notes/display-targets.md` § Blur shift, Real
+  data.
 - [ ] CAL-TARGET-OFFSETS - Opt-in per-point in-plane target offsets in the
   `target` group, from a table or estimated jointly. **Done when:**
   synthetic offsets are recovered on both backends, σ agrees with
   Monte-Carlo, and the held-out gain shows on `scheimpflug_rig_ref_cam0..5`.
-  Evidence: `notes/display-target-residual.md` § Open questions.
+  Evidence: `notes/display-targets.md` § Open questions.
 - [ ] CAL-TILT-DETERMINE - Estimate a Scheimpflug tilt only when the data
   determine it, never on a small σ alone: ADR 0031's procedure (opt-in) with
   a systematics safeguard (`σ_sys`, a status). Needs: CAM-PARAM-PRIOR.
@@ -186,13 +187,13 @@ Each model follows AGENTS.md §10 (a camera model).
   real-data gate passes with `accept` unchanged under `Estimate`, and the
   safeguard passes the archived `scheimpflug_model_study --parts tiltsweep`
   (tag `archive/studies-2026-12`) and the six ring-grid cameras, both
-  backends. Evidence: `notes/tilt-determination.md` § F (the safeguard:
-  `notes/tilt-bias.md` § For the tilt-determination rule).
+  backends. Evidence: `notes/scheimpflug.md` § Determination, F (the
+  safeguard: § The systematics safeguard).
 - [ ] CAM-PARAM-PRIOR - Gaussian priors on camera parameters (ADR 0031), the
   tilt first, solved to the posterior. **Done when:** posterior σ within 5 %
   of the analytic one, the C1 table reproduced, JSON round-trips, typed
   errors for a prior on a fixed parameter or σ ≤ 0. Evidence:
-  `notes/tilt-determination.md` § C.
+  `notes/scheimpflug.md` § Determination, C.
 - [ ] CAL-TILT-FOCUS - What remains of the focus tilt: (1) ChArUco blur from
   calib-targets; (2) the `m_p` conflict, and the measured pitch in the first
   capture's entries; (3) the per-unit direction gap; (4) two-view fits; (5)
@@ -214,12 +215,12 @@ Each model follows AGENTS.md §10 (a camera model).
   the seeded tilt and keep the best, a fixed-tilt mode of
   `estimate_scheimpflug_intrinsics_iterative`. **Done when:** the
   degenerate draws and camera reach the full-seed result, nothing else
-  moving, both backends. Evidence: `notes/scheimpflug-intrinsics.md` § Open.
+  moving, both backends. Evidence: `notes/scheimpflug.md` § Open questions.
 - [ ] CAL-TILT-BOUNDS - Solve the seeded route's joint stage unbounded, the
   bounds only a runaway fallback; opt-in until measured. **Done when:**
   table B's bad seeds and the real-data `basin` (×0.5, ×2 focal) pass,
   `accept` unchanged and the `k1` trap avoided, both backends. Evidence:
-  `notes/tilt-identifiability.md` § Convergence.
+  `notes/scheimpflug.md` § The seeded solve and its basin.
 - [ ] CAL-MULTI-TARGET - Several targets with unknown relative poses,
   estimated jointly. **Done when:** a synthetic two-target scene recovers
   them and the cameras on both backends.
