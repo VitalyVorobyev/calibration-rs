@@ -14,23 +14,27 @@ data whether the tilt is determined, estimate it if so, otherwise use a
 prior if one is given, otherwise fix it at zero — what statistic decides,
 what does each branch cost, and in what frame is the result?
 
-Harness: `crates/vision-calibration-bench/examples/tilt_identifiability/`
-(`determine.rs` the four fits and the decision statistics, `downstream.rs`
+Harness: the study harness `tilt_identifiability` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/tilt_identifiability/`;
+`determine.rs` the four fits and the decision statistics, `downstream.rs`
 the gauge-invariant metrics, `verdict.rs` the sweep's tables,
 `procedure.rs` the prior study and the end-to-end procedure). Every number
 below is printed by
 
 ```text
+git checkout archive/studies-2026-12
 cargo run --release -p vision-calibration-bench --example tilt_identifiability -- \
     --parts determine,prior,rule [--quick] [--dump draws.tsv]
 ```
 
-(35 minutes on 12 cores: `determine` 17, `prior` 12, `rule` 5). Tests
+(35 minutes on 12 cores: `determine` 17, `prior` 12, `rule` 5). Its tests
 (`cargo test --release -p vision-calibration-bench --example
-tilt_identifiability`) pin the exact downstream evaluation, the decentring
-seed and the plain camera's frame. **Measured** marks a number the harness
-prints; **derived** a consequence of the algebra; **hypothesis** what
-neither shows.
+tilt_identifiability`, from the tag) pinned the exact downstream
+evaluation, the decentring seed and the plain camera's frame; they are
+archived with the harness, and no test on main pins those three.
+**Measured** marks a number the harness prints; **derived** a consequence
+of the algebra; **hypothesis** what neither shows.
 
 ## Short answers
 
@@ -103,8 +107,8 @@ over the whole image); a rig with a second, exactly known, untilted camera
 hand-eye with exact robot poses (solved, then predicting the corners at
 held-out robot poses). *Floor*: the correct model's (M1's) RMS error under
 noise. *Cost*: a fit's noise-free error over the floor, the worst of the
-four metrics. Test `truth_predicts_exactly` pins every metric at zero
-(< 1e-6) for the true camera.
+four metrics. The harness's test `truth_predicts_exactly` pinned every
+metric at zero (< 1e-6) for the true camera.
 
 ## A. The decision statistic
 
@@ -298,8 +302,9 @@ between fitted and true training poses):
   Within 0.01–0.05° on the weak lenses (whose tilt is undetermined),
   0.05–0.5° on moderate ones, 2.7° on the fisheye-like one (which the
   procedure estimates). Comparing extrinsics
-  with a drawing compares with the sensor (body) mounting. Test
-  `the_plain_camera_frame_is_the_sensor_normal` pins it (< 0.1° at 10°).
+  with a drawing compares with the sensor (body) mounting. The harness's
+  test `the_plain_camera_frame_is_the_sensor_normal` pinned it (< 0.1° at
+  10°).
 - **Fixed with `p` held**: neither frame (0.06–9° from the sensor normal,
   5–29° from the lens axis), depending on the distortion. Not a reportable
   state.
@@ -369,7 +374,7 @@ ones; E estimated / I estimated imprecise / Z fixed with `p` free):
 - **The decentring seed** reaches the reference minimum in every draw
   (512/512), tilts up to 20° and fisheye-like distortion included: the
   plain fit carries the tilt in `p1, p2` to first order, so it is a
-  cold-start seed with no tilt sweep (**measured**; test
+  cold-start seed with no tilt sweep (**measured**; the harness's test
   `decentring_seed_recovers_the_tilt`, within 15 % at (5°, −3°)).
 - **The cold plain route fails** (Zhang's linear init) at 35°, −0.15 in
   every draw (corner distortion 15 % defeats the undistorted homographies);

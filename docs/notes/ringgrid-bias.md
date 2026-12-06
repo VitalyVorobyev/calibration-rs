@@ -185,18 +185,19 @@ a blur gradient*): through the focus model, `b` is to first order a view
 translation, an `fy` scale and a `cy` shift, so the calibration absorbs it
 and the residual does not show it.
 
-**Method** (a study part of the bench example `scheimpflug_model_study`,
-deleted when the study closed, AGENTS.md §6). ringgrid is called directly (photometric centres, the accept
-path's layout) for each marker's σ; ∇σ is the least-squares plane through
-the marker and its 8 nearest accepted neighbours (ringgrid's
-`attach_blur_gradient_bias` rule: ≥ 4 fits, non-degenerate), and
+**Method** (a part of the study harness `scheimpflug_model_study`, archived
+at the git tag `archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/scheimpflug_model_study/`; the
+real-data table below is from it). ringgrid is called directly (photometric
+centres, the accept path's layout) for each marker's σ; ∇σ is the
+least-squares plane through the marker and its 8 nearest accepted neighbours
+(ringgrid's `attach_blur_gradient_bias` rule: ≥ 4 fits, non-degenerate), and
 `b = −1.24·σ·∇σ`. Three solves per camera with identical seeds: raw,
 corrected (`obs − b`) and sign-flipped (`obs + b`), each the seeded route
-then a tight polish (`k1, k2`, tilt, intrinsics and every pose free;
-`k3, p1, p2` held). The response is the antisymmetric part
-`(corr − anti)/2`. This applies the bias *law* as a correction, a proxy
-for ringgrid's archived per-marker gradient term, which removes ~90 % of
-the same bias.
+then a tight polish (`k1, k2`, tilt, intrinsics and every pose free; `k3,
+p1, p2` held). The response is the antisymmetric part `(corr − anti)/2`.
+This applies the bias *law* as a correction, a proxy for ringgrid's archived
+per-marker gradient term, which removes ~90 % of the same bias.
 
 **Measured** (4921 observations, 110 views, six cameras; "/σ" is the
 response over the raw solve's stated σ):
@@ -303,7 +304,10 @@ library maps the blur to `Feature::blur` and, opt-in
 `center_error_cov() = Σ_stat + b bᵀ`. Correcting centres by `b` stays
 rejected (above); `b` enters only as uncertainty.
 
-**Method** (the bench example `ringgrid_weighting_study`, a study harness).
+**Method** (the study harness `ringgrid_weighting_study`, archived at the
+git tag `archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/ringgrid_weighting_study.rs`;
+every real-data number of this section is from it).
 Each private ring-grid entry's views are detected once per arm and dumped:
 (a) ringgrid 0.16 as on main, (b) 0.19 unweighted, (c) 0.19 weighted (the
 registry entry plus `covariance = {}`; same markers and positions as b).

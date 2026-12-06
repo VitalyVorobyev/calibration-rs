@@ -3440,7 +3440,6 @@ dependencies = [
  "rand 0.10.4",
  "rayon",
  "regex",
- "ringgrid",
  "schemars",
  "serde",
  "serde_json",

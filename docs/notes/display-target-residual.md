@@ -26,10 +26,14 @@ cameras (38 % of the smooth-fit variance).
 
 ## Method
 
-The bench example `scheimpflug_model_study` with `--parts target`
-(`target.rs`, `target_study.rs`):
+The study harness `scheimpflug_model_study` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/scheimpflug_model_study/`) with
+`--parts target` (`target.rs`, `target_study.rs`); every number below is
+from it:
 
 ```text
+git checkout archive/studies-2026-12
 cargo run --release -p vision-calibration-bench --features tier-b \
     --example scheimpflug_model_study -- \
     --registry crates/vision-calibration-bench/registry/private.json \

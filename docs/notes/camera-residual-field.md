@@ -70,8 +70,9 @@ plain-model data, 20 views, 4-fold held-out, two seeds:
 | field 2–4, at the projection | 0.0989 / 0.0981 | −0.4152 | −0.0960 |
 | field 2–4, at the observation | **0.0881 / 0.0893** | −4.12 | −0.044 |
 
-The pinned test of this (`a_field_at_the_observation_contracts_the_noise`,
-10 views, field degree 4) runs its fits to 400 iterations: the field at
+The archived harness's test of this
+(`a_field_at_the_observation_contracts_the_noise`, 10 views, field degree
+4; no test on main pins it) runs its fits to 400 iterations: the field at
 the projection crawls along a shallow valley and reaches its minimum in
 337, with `k1` −0.418 against −0.415 (*measured*); stopped at 100 it sat
 mid-valley at −0.474.
@@ -80,12 +81,15 @@ The joint target study had the same form; its corrected rows are below.
 
 ## Held-out results
 
-Harness: the bench example `scheimpflug_model_study` (`--parts gen,lib`),
-4 folds by view index per camera, poses of held-out views fitted with the
-camera held. RMS / mean / median over all points in px, then the mean per
-camera. *Spread* is the standard deviation over the six cameras of the
-full-data fit, *fold sd* the mean within-camera standard deviation over
-the four training folds (`fx` and `cy` in px, `tilt_x` in mrad).
+Harness: the study harness `scheimpflug_model_study` (archived at the git
+tag `archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/scheimpflug_model_study/`;
+`--parts gen,lib`), 4 folds by view index per camera, poses of held-out
+views fitted with the camera held. RMS / mean / median over all points in
+px, then the mean per camera. *Spread* is the standard deviation over the
+six cameras of the full-data fit, *fold sd* the mean within-camera standard
+deviation over the four training folds (`fx` and `cy` in px, `tilt_x` in
+mrad).
 
 ### Ring-grid rig (`scheimpflug_rig_ringgrid_cam0..5`; floor 0.073 RMS)
 
@@ -292,13 +296,19 @@ noise alone gives 0.099):
 On plain data the spline costs 0.5–0.9 % on held-out views, which is what
 a selection rule has to reject.
 
-The bench example's tests (`cargo test -p vision-calibration-bench
---features tier-b --example scheimpflug_model_study`) pin three facts on
-these scenes: the observation-evaluated field contracts the noise and
+The archived harness's tests pinned three facts on these scenes; no test
+on main pins them now: the observation-evaluated field contracts the noise and
 moves `k1` by more than 1, the projection-evaluated one gains under 2 %
 and keeps `k1` within 0.05; the orthogonal spline recovers its truth
 (camera to 1 px / 1 mrad; the field, 0.149 px RMS on the points, to 0.007 px); on plain data
 it gains under 3 % and leaves the camera where the plain model puts it.
+They run from the tag:
+
+```text
+git checkout archive/studies-2026-12
+cargo test -p vision-calibration-bench --features tier-b \
+    --example scheimpflug_model_study
+```
 
 ## Open
 

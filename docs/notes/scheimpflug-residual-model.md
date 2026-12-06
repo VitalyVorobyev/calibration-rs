@@ -19,10 +19,13 @@ diagnose floor` (a quartic in board coordinates per view): **RMS 0.073,
 median 0.051 px** pooled. A camera model has nothing left to explain when
 its residual reaches it.
 
-The harness is the bench example `scheimpflug_model_study`
-(`crates/vision-calibration-bench/examples/scheimpflug_model_study/`):
+The harness is the study harness `scheimpflug_model_study` (archived at
+the git tag `archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/scheimpflug_model_study/`); every
+number below is from it:
 
 ```text
+git checkout archive/studies-2026-12
 cargo run --release -p vision-calibration-bench --features tier-b \
     --example scheimpflug_model_study -- \
     --registry crates/vision-calibration-bench/registry/private.json \

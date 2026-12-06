@@ -1,13 +1,16 @@
 # ADR 0030: A Residual Field Is a Camera Slot Evaluated at the Model's Own Projection
 
 Status: **on hold** (backlog CAM-RESIDUAL-FIELD, parked). Designed and
-prototyped in the bench example `scheimpflug_model_study`; not in the
-library. The design is the right one for a camera-fixed field, but on the
-captures that motivated it most of the field is not camera-fixed (see
+prototyped in the study harness `scheimpflug_model_study` (archived at the
+git tag `archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/scheimpflug_model_study/`); not in
+the library. The design is the right one for a camera-fixed field, but on
+the captures that motivated it most of the field is not camera-fixed (see
 Consequences), so the slot does not ship on that evidence. A held-fixed
 implementation is kept, unmerged, under the tag `archive/cam-field-core`.
-Evidence: [`notes/camera-residual-field.md`](../notes/camera-residual-field.md)
-for the design,
+Evidence:
+[`notes/camera-residual-field.md`](../notes/camera-residual-field.md) for
+the design,
 [`notes/parametric-residual-term.md`](../notes/parametric-residual-term.md)
 for what the field carries.
 

@@ -162,7 +162,8 @@ Two captures of the same six tilted cameras at identical robot poses, one
 with a coded hex ring grid (`tilted_coded_*`) and one with a plain rect ring
 grid (`tilted_plain_*`), both drawn on whole display pixels. Held-out RMS in
 px, 5 folds by view; *sharp* is blur σ < 1.5 px. All rows were measured by
-two separately written implementations (a study harness and the library). *Best, sharp* is the sharp
+two separately written implementations (a study harness, archived as
+below, and the library). *Best, sharp* is the sharp
 markers under the best model of the row.
 
 | stage | capture | no term | cover 1.5 mm | blur shift | both | best, sharp |
@@ -215,10 +216,15 @@ CAL-TILT-BOUNDS, CAM-FIELD-ORIGIN (the σ-unit stopping rule is done,
 `lm-stopping.md`). The ring-grid centre
 covariance is not passed into calibration.
 
-## The study harness
+## The study harnesses
 
-`crates/vision-calibration-bench/examples/scheimpflug_model_study/` and
-`tilt_identifiability/` are scaffolding. They stay while the open questions
-above need them for a new capture and go when those close; the findings
-that must not regress are pinned by library tests (`tilt_is_a_rotated_pinhole`
-in core, the floor harness tests).
+The studies are closed and their harnesses are archived at the git tag
+`archive/studies-2026-12`, under `crates/vision-calibration-bench/examples/`:
+`scheimpflug_model_study/`, `tilt_identifiability/`, `blur_shift_study.rs`,
+`target_cover_study.rs`, `ringgrid_weighting_study.rs`, `tilt_focus_study.rs`,
+`tilted_limits.rs` and `rig_consistency/`. `git checkout
+archive/studies-2026-12` restores them for a new capture; each note gives
+its harness's run command. The findings that must not regress are pinned by
+library tests (`tilt_is_a_rotated_pinhole` in core, the floor harness tests,
+and the tests each note names); a finding a note attributes to a harness
+alone was measured there and is not pinned on main.

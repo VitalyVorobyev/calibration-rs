@@ -4,26 +4,34 @@ Family: single-camera intrinsics on a tilted sensor
 ([scheimpflug-intrinsics.md](scheimpflug-intrinsics.md)). Today the tilt is
 determined only through lens distortion: without it a tilted pinhole is a
 rotated plain pinhole, `K·H(τ) = K'(τ)·R(τ)` (the synthetic
-tilt-identifiability study, on its own branch). Focus
-is tied to the lens axis too. This note derives what the blur of each
-marker says about the lens, tests it on exact synthetic optics and on the
-six ring-grid cameras (an e-ink display target, per-marker blur from the
-photometric centre fit), and asks whether it can check, constrain or
-replace the distortion route. Dev-facing; aggregate numbers only. The
-published precedents, Steger's `d` as a geometric route to `m_p`, and the
-depth-of-field wedge this model implies are in
-[scheimpflug-literature.md](scheimpflug-literature.md).
+tilt-identifiability study,
+[tilt-identifiability.md](tilt-identifiability.md)). Focus is tied to the
+lens axis too. This note derives what the blur of each marker says about the
+lens, tests it on exact synthetic optics and on the six ring-grid cameras
+(an e-ink display target, per-marker blur from the photometric centre fit),
+and asks whether it can check, constrain or replace the distortion route.
+Dev-facing; aggregate numbers only. The published precedents, Steger's `d`
+as a geometric route to `m_p`, and the depth-of-field wedge this model
+implies are in [scheimpflug-literature.md](scheimpflug-literature.md).
 
 **Derived** marks algebra (pinned by a test where it says so),
 **measured** a number the harness prints, **hypothesis** what neither
 shows.
 
-Harness: bench example `scheimpflug_model_study`, `focus.rs` (model, fit,
-inversion, the exact paraxial thick lens; unit-tested), `focus_study.rs`
-(`--parts focus` real data, `--parts focussweep` synthetic) and
-`centroid.rs` (`--parts centroid`, the signed-defocus residual test):
+Harness: the study harness `scheimpflug_model_study` (archived at the git
+tag `archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/scheimpflug_model_study/`),
+`focus.rs` (model, fit, inversion, the exact paraxial thick lens;
+unit-tested), `focus_study.rs` (`--parts focus` real data, `--parts
+focussweep` synthetic) and `centroid.rs` (`--parts centroid`, the
+signed-defocus residual test). The `focus.rs` tests this note names are
+archived with the harness; on main the pipeline's `analysis::focus` tests
+(`recovers_the_plane_from_the_thick_lens`,
+`focus_tilt_is_the_thick_lens_tilt`) check the same thick-lens relations
+end to end, through the library's fit:
 
 ```text
+git checkout archive/studies-2026-12
 cargo run --release -p vision-calibration-bench --features tier-b \
     --example scheimpflug_model_study -- \
     --registry crates/vision-calibration-bench/registry/private.json \
@@ -381,9 +389,11 @@ image position cannot.
 Data: `tilted_coded_cam0…5` (coded rings, 20 views each) and
 `tilted_plain_cam0…5` (plain rings, 11–19 views), the same poses; blur
 from ringgrid 0.19 photometric centres; the library's `fit_focus` with the
-view jackknife, at each entry's seeded calibration. Harness: bench example
-`tilt_focus_study` (`focus`, `policies`); raw tables outside the
-repository.
+view jackknife, at each entry's seeded calibration. Harness: the study
+harness `tilt_focus_study` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/tilt_focus_study.rs`; parts
+`focus`, `policies`); raw tables outside the repository.
 
 **The fit.** All 12 entries `Fitted`, every view crossing the plane.
 Explained variance 0.91–0.95 (coded), 0.78–0.93 (plain); noise scale

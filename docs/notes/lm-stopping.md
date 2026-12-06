@@ -364,7 +364,9 @@ The "restart drift" column is how much three restarts lowered `d`.
   new one walks the valley to the principal point's bound. With
   `k1 = −0.1` the tilt is determined (σ 0.008–0.013 rad) and both rules
   end at the same tilt to 4e-5 rad. The model study's field test
-  (`a_field_at_the_observation_contracts_the_noise`) runs its fits to 400
+  (`a_field_at_the_observation_contracts_the_noise`, in the study harness
+  `scheimpflug_model_study` archived at the git tag
+  `archive/studies-2026-12`) runs its fits to 400
   iterations: the field at the projection reaches its minimum in 337, with
   `k1` −0.418 against the truth's −0.415 (stopped at 100 it sat
   mid-valley at −0.474).
