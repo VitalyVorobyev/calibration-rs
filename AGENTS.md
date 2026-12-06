@@ -83,13 +83,24 @@ passed.
 * the uncertainty gates: `python3 scripts/uncertainty_gates.py` lists the
   release-only `--ignored` tests, builds them once and runs them in
   parallel; a new Monte-Carlo test is `#[ignore]`d and added there with
-  its measured time, which balances CI's equal-time shards (`--shard K/N`,
-  one runner each) and puts a gate of 5 min or more in the long tier
-  (`--tier long`, Full CI). They run only when a change reaches the
-  library crates, the manifests or the data;
+  its time on a CI runner, which balances CI's equal-time shards
+  (`--shard K/N`, one runner each) and puts a gate of 3 min or more in the
+  long tier (`--tier long`, Full CI). They run only when a change reaches
+  the library crates, the manifests or the data;
 * the install smoke test (the wheel's examples and `vcal` outside the
   checkout) and the Python runtime tests;
 * the app jobs (§12).
+
+**The CI budget.** A pull request's CI finishes within 20 minutes of the
+push, 15 when no runner queue intervenes; Full CI within 60. Every job
+sets `timeout-minutes` (20 in CI, 60 in Full CI), so an overrun fails
+instead of stretching the run. Time is the scarce resource, not runners:
+a job or gate that would break the budget is split, sharded or moved to
+Full CI, and its test is never weakened to fit (no fewer Monte-Carlo
+trials, no looser tolerance). A time that decides where something runs is
+measured on a CI runner, from its log, never on a local machine with
+three times the cores. A change to the code of a long gate is labelled
+`full-ci`.
 
 No new warnings; `#[allow(...)]` only with a stated reason.
 

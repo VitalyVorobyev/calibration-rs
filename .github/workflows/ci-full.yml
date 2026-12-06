@@ -1,11 +1,11 @@
 name: Full CI
 
 # What pull requests skip to keep their checks short: the tests on Windows
-# and macOS, and the long uncertainty gates (5 min or more each). It runs on
-# every push to main, by hand, and on a pull request labelled `full-ci`
-# (add the label to a change that is platform-specific or moves the
-# uncertainty of the joint laser rig). A release refuses a commit on which
-# this workflow and CI have not both passed (release.yml).
+# and macOS, and the long uncertainty gates (3 min or more each on a CI
+# runner). It runs on every push to main, by hand, and on a pull request
+# labelled `full-ci` (add the label to a change that is platform-specific or
+# touches the code of a long gate, AGENTS.md §3). A release refuses a
+# commit on which this workflow and CI have not both passed (release.yml).
 on:
   push:
     branches: [ main ]
@@ -36,6 +36,8 @@ jobs:
         os: [ windows-latest, macos-latest ]
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # The CI budget, AGENTS.md §3: an overrun fails instead of stretching the run.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -58,7 +60,8 @@ jobs:
           cargo test --workspace --all-features
           --exclude vision-calibration-bench --lib --bins --tests
 
-  # The long tier of `scripts/uncertainty_gates.py`, one runner each.
+  # The long tier of `scripts/uncertainty_gates.py` (gates of 3 min or more
+  # on a CI runner), in 6 shards of about equal time, one runner each.
   long-gates:
     if: >-
       github.event_name != 'pull_request'
@@ -66,9 +69,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [ 1, 2, 3, 4 ]
-    name: Long uncertainty gates (${{ matrix.shard }}/4)
+        shard: [ 1, 2, 3, 4, 5, 6 ]
+    name: Long uncertainty gates (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -92,4 +96,4 @@ jobs:
 
       - name: Long gates
         if: steps.scope.outputs.run == 'true'
-        run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/4
+        run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/6

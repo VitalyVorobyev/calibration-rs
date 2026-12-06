@@ -15,10 +15,11 @@ order; the exit status is non-zero if any gate fails.
     python3 scripts/uncertainty_gates.py --tier quick  # all but the long gates
 
 CI runs the shards on runners of their own, in parallel: on one 4-core
-runner the whole set takes well over an hour. Pull requests run the quick
-tier; the long gates (``LONG_SECONDS`` or more each) run in the Full CI
-workflow, on every push to main and on a pull request labelled
-``full-ci``.
+runner the whole set takes several hours. Pull requests run the quick tier
+(gates under ``LONG_SECONDS`` each on a CI runner); the long gates run in
+the Full CI workflow, on every push to main and on a pull request labelled
+``full-ci``. In CI a quick gate that runs past twice ``LONG_SECONDS`` is
+reported with a warning: move it to the long tier.
 
 Running the binaries directly (not one ``cargo test -p …`` per gate) keeps
 the one build: cargo resolves features per invocation, and a single-package
@@ -40,57 +41,57 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # (package, test target or "lib", test-name filters, seconds). Each gate runs
 # that target's ignored tests, narrowed by the filters when there are any.
-# The seconds are the gate's share of a 4-core CI runner (from the shards'
-# logs: its time scaled by the share of the shard's gates it ran beside): they balance the CI
-# shards (`--shard`), and the pool starts the longest first so they do not
-# start last. Give a new gate its measured time; split a test target whose
-# gates take over ~10 min between filters, so no shard waits on one gate.
+# The seconds are the gate's wall time on a CI runner, read from the `PASS`
+# line this script prints in the shard's log, never a local time: a local
+# machine has three times the cores, and a mostly serial gate does not
+# shrink with them. They set the tier, balance the shards (`--shard`) and
+# order the pool, longest first. Give a new gate its time from its first CI
+# run (until then, its local single-thread time) and re-measure when a CI
+# log disagrees by more than half; split a target whose gates take over
+# ~30 min between filters, so no shard waits on one gate.
 Gate = tuple[str, str, tuple[str, ...], int]
 
-# A gate this long or longer is in the long tier (see the module docstring).
-LONG_SECONDS = 300
+# A gate this long or longer is in the long tier (see the module docstring):
+# the pull-request budget (AGENTS.md §3) leaves the quick tier a few minutes
+# after its release build.
+LONG_SECONDS = 180
 
 GATES: list[Gate] = [
+    # Long tier: Full CI only. Times measured 2026-12-06 (CI runs 47680700018,
+    # 47680857889 and Full CI 47685320844).
     # 200 joint rig laser solves each, on every core.
-    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("fisheye",), 1460),
-    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("pinhole",), 830),
+    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("pinhole",), 1850),
+    ("vision-calibration-bench", "rig_handeye_laserline_sigma", ("fisheye",), 1145),
     # The compare_runs tests' Monte-Carlo gates, each on every core.
-    ("vision-calibration-pipeline", "compare_runs_gates", ("rig_pose",), 430),
+    ("vision-calibration-pipeline", "compare_runs_gates", ("sweep_over",), 1990),
+    ("vision-calibration-pipeline", "compare_runs_gates", ("rig_pose",), 1800),
     (
         "vision-calibration-pipeline",
         "compare_runs_gates",
         ("independent_captures", "nested_runs"),
-        415,
+        970,
     ),
-    ("vision-calibration-pipeline", "compare_runs_gates", ("sweep_over",), 350),
-    # Measured 36 s locally beside 114 s for `sweep_over` (350 here): ~110.
-    ("vision-calibration-pipeline", "compare_runs_gates", ("nested_small",), 110),
-    ("vision-calibration", "rig_extrinsics_scheimpflug", (), 370),
+    ("vision-calibration-pipeline", "compare_runs_gates", ("nested_small",), 800),
     # 200 rig hand-eye solves each, on every core.
-    ("vision-calibration-bench", "rig_handeye_sigma", ("_pinhole",), 360),
-    ("vision-calibration-bench", "rig_handeye_sigma", ("_fisheye",), 360),
+    ("vision-calibration-bench", "rig_handeye_sigma", ("_pinhole",), 1795),
+    ("vision-calibration-bench", "rig_handeye_sigma", ("_fisheye",), 1005),
     # 50 paired solves under robot error.
-    ("vision-calibration-bench", "rig_handeye_sigma", ("freed_extrinsics",), 120),
+    ("vision-calibration-bench", "rig_handeye_sigma", ("freed_extrinsics",), 705),
+    # 200 four-camera rig solves with a cover's thickness free; mostly serial.
+    ("vision-calibration-optim", "target_cover", (), 1585),
+    ("vision-calibration", "rig_extrinsics_scheimpflug", (), 1025),
     # 36 captures on their own threads.
     (
         "vision-calibration-pipeline",
         "lib",
         ("analysis::residual_map::tests::residual_map_sweep_over_captures",),
-        335,
+        960,
     ),
-    ("vision-calibration", "second_order_error", (), 200),
-    ("vision-calibration", "rig_laser_uncertainty", (), 195),
-    ("vision-calibration-optim", "robot_pose_priors", ("estimated_robot_sigma",), 195),
-    ("vision-calibration", "triangulation_uncertainty", (), 165),
-    # 200 four-camera rig solves with a cover's thickness free: 252 s on
-    # one thread, 201 s on 12 local cores (the solves are mostly serial).
-    ("vision-calibration-optim", "target_cover", (), 250),
-    ("vision-calibration-optim", "uncertainty", (), 160),
-    ("vision-calibration", "pose_uncertainty", (), 140),
-    ("vision-calibration-optim", "feature_covariance", (), 120),
-    ("vision-calibration-optim", "rig_laser_problem", (), 110),
-    ("vision-calibration", "stereo_uncertainty", (), 105),
-    ("vision-calibration", "handeye_frame_uncertainty", (), 100),
+    ("vision-calibration-optim", "uncertainty", (), 835),
+    ("vision-calibration", "second_order_error", (), 685),
+    ("vision-calibration-optim", "robot_pose_priors", ("estimated_robot_sigma",), 660),
+    ("vision-calibration", "handeye_frame_uncertainty", (), 605),
+    ("vision-calibration-optim", "feature_covariance", (), 440),
     (
         "vision-calibration-pipeline",
         "lib",
@@ -98,27 +99,30 @@ GATES: list[Gate] = [
             "analysis::residual_map::tests::residual_map_standard_error",
             "analysis::residual_map::tests::residual_map_finds_no_field",
         ),
-        90,
+        375,
     ),
-    ("vision-calibration", "bundle_adjust_uncertainty", (), 75),
-    ("vision-calibration", "metrology_uncertainty", (), 55),
-    # 500 weighted and uniform planar calibrations through the dataset
-    # runner: 25 s on 12 local cores (100 s CPU).
-    ("vision-calibration-pipeline", "dataset_ringgrid_covariance", (), 60),
-    ("vision-calibration-bench", "split_half_honesty", (), 45),
-    ("vision-calibration-pipeline", "lib", ("analysis::next_view",), 45),
-    ("vision-calibration", "compose_pipeline", (), 40),
-    ("vision-calibration-pipeline", "lib", ("dataset_runner::seed",), 35),
-    ("vision-calibration", "custom_residual", (), 30),
-    ("vision-calibration", "dense_cloud_uncertainty", (), 30),
-    ("vision-calibration", "quality_tilt_conditioning", (), 25),
-    ("vision-mvg", "triangulation_cov", (), 20),
-    ("vision-calibration-pipeline", "lib", ("analysis::cross_validation",), 20),
-    ("vision-calibration-pipeline", "residual_map_end_to_end", (), 10),
-    # 200 tilted planar solves with a free blur shift: 1.5 s on 12 local
-    # cores (~15 s CPU).
-    ("vision-calibration-optim", "blur_shift", (), 5),
-    ("vision-calibration-pipeline", "lib", ("analysis::focus",), 5),
+    # 500 weighted and uniform planar calibrations through the dataset runner.
+    ("vision-calibration-pipeline", "dataset_ringgrid_covariance", (), 370),
+    ("vision-calibration-optim", "rig_laser_problem", (), 290),
+    ("vision-calibration", "rig_laser_uncertainty", (), 290),
+    ("vision-calibration", "bundle_adjust_uncertainty", (), 200),
+    ("vision-calibration", "metrology_uncertainty", (), 185),
+    # Quick tier: every pull request.
+    ("vision-calibration-pipeline", "lib", ("dataset_runner::seed",), 155),
+    ("vision-calibration-pipeline", "lib", ("analysis::next_view",), 125),
+    ("vision-calibration", "pose_uncertainty", (), 120),
+    ("vision-calibration", "stereo_uncertainty", (), 110),
+    ("vision-calibration", "compose_pipeline", (), 100),
+    ("vision-calibration-bench", "split_half_honesty", (), 85),
+    ("vision-calibration", "dense_cloud_uncertainty", (), 75),
+    ("vision-calibration", "quality_tilt_conditioning", (), 70),
+    ("vision-calibration", "triangulation_uncertainty", (), 70),
+    ("vision-calibration-pipeline", "lib", ("analysis::cross_validation",), 45),
+    ("vision-calibration-pipeline", "residual_map_end_to_end", (), 40),
+    ("vision-calibration", "custom_residual", (), 35),
+    ("vision-calibration-optim", "blur_shift", (), 30),
+    ("vision-mvg", "triangulation_cov", (), 25),
+    ("vision-calibration-pipeline", "lib", ("analysis::focus",), 15),
 ]
 
 
@@ -224,6 +228,7 @@ def main() -> int:
         )
         return done.returncode, time.monotonic() - start, done.stdout
 
+    in_ci = bool(os.environ.get("GITHUB_ACTIONS"))
     results: dict[int, tuple[int, float, str]] = {}
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futures = {pool.submit(run, g): i for i, g in enumerate(gates)}
@@ -232,8 +237,13 @@ def main() -> int:
             results[i] = future.result()
             code, took, _ = results[i]
             print(f"{'PASS' if code == 0 else 'FAIL'} {took:6.1f} s  {label(gates[i])}", flush=True)
+            if in_ci and gates[i][3] < LONG_SECONDS and took > 2 * LONG_SECONDS:
+                print(
+                    f"::warning::{label(gates[i])} took {took:.0f} s, over twice the quick tier's "
+                    f"{LONG_SECONDS} s: give it its CI time in scripts/uncertainty_gates.py",
+                    flush=True,
+                )
 
-    in_ci = bool(os.environ.get("GITHUB_ACTIONS"))
     for i, gate in enumerate(gates):
         code, took, output = results[i]
         title = f"{'PASS' if code == 0 else 'FAIL'} {took:.1f} s  {label(gate)}"

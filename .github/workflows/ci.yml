@@ -26,6 +26,8 @@ jobs:
   build:
     name: Build the tests (Linux)
     runs-on: ubuntu-latest
+    # The CI budget, AGENTS.md §3: an overrun fails instead of stretching the run.
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -83,6 +85,7 @@ jobs:
     name: Tests (${{ matrix.partition }}/3)
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -110,6 +113,7 @@ jobs:
   lint:
     name: Lints, doctests and docs
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -160,6 +164,7 @@ jobs:
   msrv:
     name: MSRV (1.93)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -198,6 +203,7 @@ jobs:
       github.event_name != 'pull_request'
       || !contains(github.event.pull_request.labels.*.name, 'semver-break-accepted')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -230,6 +236,7 @@ jobs:
   wasm32:
     name: wasm32 build (core + dataset)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -250,6 +257,7 @@ jobs:
   regression-suite:
     name: Regression suite
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -291,6 +299,7 @@ jobs:
   suite-images-checksums:
     name: Suite images (checksums)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -321,24 +330,24 @@ jobs:
   # debug test run and run here in release. `scripts/uncertainty_gates.py`
   # lists them, builds their binaries once and runs them in parallel.
   #
-  # Together they take about 1.5 h on one 4-core runner, so they are split
-  # into tiers and shards of about equal time, each on a runner of its own.
-  # Pull requests run the quick tier (gates under 5 min each) in 4 shards of
-  # about 8 min after a 4 min release build; the long tier runs in the Full
-  # CI workflow. Raise the shard count with the gates' time (`--shard`
-  # balances by the script's seconds).
+  # Together they take several hours on one 4-core runner, so they are split
+  # into tiers by their time on a CI runner. Pull requests run the quick tier
+  # (gates under 3 min each) in 2 shards of about 4 min after an 8 min
+  # release build; the long tier runs in the Full CI workflow. The budget is
+  # AGENTS.md §3: a gate that outgrows the quick tier moves to the long one.
   #
   # They run only when a change can move them (`scripts/gates_scope.sh`): a
   # change to the app, the docs or another workflow passes them at once. On
   # main the push is compared with the previous tip, so every library change
   # runs them there.
   uncertainty-gates:
-    name: Uncertainty gates (${{ matrix.shard }}/4)
+    name: Uncertainty gates (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -362,7 +371,7 @@ jobs:
 
       - name: Release-only gates
         if: steps.scope.outputs.run == 'true'
-        run: python3 scripts/uncertainty_gates.py --tier quick --shard ${{ matrix.shard }}/4
+        run: python3 scripts/uncertainty_gates.py --tier quick --shard ${{ matrix.shard }}/2
 
   # Exit criterion 9: the package and `vcal` work from an install, without
   # the source tree. The wheel goes into a fresh venv and the examples run
@@ -371,6 +380,7 @@ jobs:
   install-smoke:
     name: Install smoke (wheel + vcal)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -415,6 +425,7 @@ jobs:
   python-runtime:
     name: Python Runtime Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -463,6 +474,7 @@ jobs:
   app-frontend:
     name: App frontend (lint/format/typecheck/test)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -535,6 +547,7 @@ jobs:
   app-src-tauri:
     name: App src-tauri (fmt/clippy/test)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -585,6 +598,7 @@ jobs:
   studio-e2e:
     name: Studio e2e (Playwright on calibration-studio-server)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
