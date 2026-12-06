@@ -483,3 +483,11 @@ the cost of fixing it, priors and the frame of each answer — is
   tilt together beyond the one `p1` cell.
 - A per-iteration-rescaled or projected-bound LM was not implemented; the
   measurements above say neither is where the problem is.
+- **The runaway guard** (design for CAL-TILT-BOUNDS, not measured): the
+  route's bounds (`fx` within [0.75, 1.5]× the seed, principal point
+  ±0.15·f, tilt ±0.35 rad) were set as a runaway guard. Solve the joint
+  stage unbounded and fall back to the bounded solve only on a runaway
+  (focal length outside [0.3, 3]× the seed, tilt beyond 45°, principal
+  point outside the image), or widen the window to that guard; the
+  strong-distortion `k1` trap ([scheimpflug-intrinsics.md](scheimpflug-intrinsics.md))
+  must still be avoided.

@@ -200,8 +200,11 @@ markers under the best model of the row.
   most 1 % ([tilt-from-focus](tilt-from-focus.md)).
 - **Weighting by the centre covariance is not a default.** With cover and
   blur shift on, it lowers the sharp-marker RMS by 5–23 % and raises the
-  all-point RMS by 8–16 %; the stated centre σ is short by ×1.4–3.0, most
-  on sharp markers.
+  all-point RMS by 8–16 %, and it moves the tilt by up to 5.6 σ; the stated
+  centre σ is short by ×1.4–3.0, most on sharp markers, so the weights
+  trust sharp centres about twice too much in variance. The first
+  measurement, without cover and blur shift, is in
+  [ringgrid-bias](ringgrid-bias.md) (*ringgrid 0.19*).
 - **Open**: the cause of the shift. A capture with the target turned 180°
   in its plane separates a target-side from a camera-side cause; a third
   ring size or a point target measures the detector's share.

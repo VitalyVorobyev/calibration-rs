@@ -590,3 +590,28 @@ blur comes from chessboard and PuzzleBoard corners (`measure_blur`) and,
 from ringgrid 0.19, from every photometric ring centre (the ring-grid blur
 this note measured outside the library with ringgrid 0.18). What is left is listed
 under backlog `CAL-TILT-FOCUS`.
+
+## Open questions
+
+Moved from the backlog, which keeps the tasks.
+
+- **Two views** (CAL-TILT-FOCUS). Two-view fits come back `Undetermined`.
+  *Hypothesis*: the seed's free quadratic is rank-deficient for two planar
+  views; the rank of its normal matrix decides it. Not met on real data
+  (≥ 11 views).
+- **Corner blur as a calibration signal** (CAL-BLUR-STUDY, a study on the
+  private PuzzleBoard captures with `measure_blur`, then on captures with
+  corners and rings at identical poses). If the residual variance grows
+  with blur, the candidate weights are a two-parameter noise model
+  `σ_px² = a + b·σ_blur²`, judged by held-out error
+  (`analysis::compare_camera_models`). The detector's own stated σ
+  was rejected as a weight
+  ([feature-covariance-study.md](feature-covariance-study.md)); blur is a
+  different regressor. *Expectation*: a saddle is point-symmetric, so a
+  centre shift along the blur gradient should have a much smaller
+  coefficient than the rings' 0.62 ([ringgrid-bias.md](ringgrid-bias.md)).
+  Known limits of the data: the corner blur estimator declines beyond a
+  blur of 0.3 cell, so the most defocused corners are missing; a print
+  with softened edges (an anti-aliased target) adds a blur fixed in board
+  units, which in pixels scales with the magnification and needs its own
+  term before a focus model reads it.

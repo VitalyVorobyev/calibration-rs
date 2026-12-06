@@ -408,6 +408,41 @@ residual does not move.
 - A Scheimpflug procedure that decides from the data whether the tilt is
   determined (ADR 0031).
 
+## Open questions
+
+The study design of backlog CAL-TILT-PUPIL (does the geometry measure
+`m_p`?), moved from the backlog:
+
+- **Synthetic first**, in the bench example's exact thick lens
+  (`focus::Lens`): `q = exp(η)` added to the study model with the aspect
+  held, freed only after the `q = 1` tilt fit, with explicit small-tilt
+  cells; cells `m_p` 0.7 / 0.85 / 1.2 / 1.4, tilt azimuth `ρ` 0° and 45°,
+  tilt 2–15°. Report the recovered `m_p`, its σ against the Monte-Carlo
+  scatter, and its sensitivity to an aspect bias of 1e-4–1e-3. Also the
+  held-out misfit of the `d = c` model at an oblique tilt with `m_p ≠ 1`,
+  which decides whether `q` is ever needed for accuracy and not only for
+  the tilt's meaning.
+- **First check, before any solve**: the raw `fy/fx` of the six tilted
+  cameras is 1.0074–1.0095, of which the display's x/y scale carries at
+  most 0.06–0.16 %. If the pixels are square, the remaining 0.6–0.85 % is
+  the `d = c` model absorbing Steger's aspect family, `m_p ≈ 1.66`; the
+  sensor's pitch decides (tilt-from-focus's `pitch/m_p` = 5.29 µm needs
+  8.8 µm for that `m_p`). Measured in [ringgrid-bias.md](ringgrid-bias.md),
+  *The display candidate, checked*.
+- **Then real data**, only if `m_p` is recovered to about 20 %: the six
+  ring-grid cameras (one `m_p` for six units of one design is the check).
+  The ring-grid blur-gradient bias moves `fy/fx` by +3.1 … +4.6e-4 on that
+  rig ([ringgrid-bias.md](ringgrid-bias.md)), about 5 % in `m_p` at 5°
+  (derived from the table above). The detector does not remove it, so
+  subtract the law `0.62·∇(σ²)` with the fitted focus model's gradient
+  (about 70 % removed with a true gradient, above) and carry the rest as a
+  systematic, checked through `fy/fx` and the poses since the residual
+  does not move. The display's x/y scale trades with the aspect ratio;
+  views with the rig rolled about 90° separate them.
+- **A library parameter only after the study**: an additive sensor-slot
+  term with Steger's holds (`d` held near zero tilt; an error for a free
+  `d` with a free aspect ratio).
+
 ## Sources
 
 Verified in the review:

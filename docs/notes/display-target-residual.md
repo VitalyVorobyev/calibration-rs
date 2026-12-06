@@ -247,3 +247,24 @@ signal comes first.
 3. **The camera field** (`CAM-RESIDUAL-FIELD`, ADR 0030) gains as much as
    the offsets, and only in a form that is a camera model: evaluated at
    the projection, orthogonal to the camera's parameters, bounded.
+
+## Open questions
+
+The design sketch of backlog CAL-TARGET-OFFSETS, moved from the backlog
+(not built, not measured beyond the study above):
+
+- **Where**: the configs' `target` group, next to the cover, composing
+  with it (offsets move the pattern points, the cover maps them to the exit
+  point). A target geometry value in core (nominal points plus an offset
+  per point id, board frame, metres) that every planar workflow reads
+  instead of the bare points, so the offsets reach every problem type
+  without solver changes.
+- **Two sources**: (a) a table measured once per target and display
+  setting, applied as fixed, its σ entering the covariance as consider
+  parameters; (b) an estimate, free target points in a joint multi-view,
+  multi-camera solve, gauge a planar similarity (hold two points, or four
+  linear constraints), a point free only with enough observations,
+  exported with its covariance block in the shape (a) reads. The separable
+  form is a possible cheaper mode.
+- **Not a default**: it needs orientation diversity (several cameras, or a
+  board turned in the image), else the offsets trade with the distortion.
