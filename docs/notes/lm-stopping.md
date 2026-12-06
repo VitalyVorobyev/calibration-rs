@@ -413,3 +413,41 @@ Robustness (*measured*):
 Open: `kuka_1`'s variance iteration converges linearly (ratio about 0.65)
 against a 1 % tolerance on the weights and stops one pass before its cap,
 about 0.072σ from its fixed point (backlog CAL-HANDEYE-REWEIGHT-STOP).
+Where the robot error is not resolvable, the loop's stopping point also
+depends on where it starts: in the joint rig laser stage, starting it from
+the warm start's estimate made the solve about 33 % faster but moved the
+estimated robot σ by up to 46 % (measured). A stopping rule should be
+checked for that dependence as well.
+
+## Open questions: solver backends
+
+Moved from the backlog (TS-UPSTREAM, O-FACTRS-PARALLEL, PERF-ANALYTIC,
+NALGEBRA-035), which keeps the tasks.
+
+- **tiny-solver's SE(3) retraction** is a "fake exp": rotation and
+  translation stepped separately, `x·(Exp(ω), v)`, no `V(ω)`. factrs 0.3
+  uses the true SE(3) exp, so the two backends agree only to first order;
+  the true exp makes them agree to second order and moves results slightly.
+- **Residual evaluation.** tiny-solver's `ResidualBlock::residual` clones
+  the block values and `Problem::compute_residuals` looks every block up by
+  name, so the second-order `ResidualProbe` keeps its own threaded
+  evaluator: one `compute_residuals` call per step measured 5–6× slower on
+  the regression suite's rigs, 2–2.5× with the steps spread over threads.
+  `Problem::build_symbolic_structure` still argsorts the triplets (the fork
+  builds the Jacobian pattern by counting sort and scatters values in
+  place). On a release: replace `UnitVector3Manifold`
+  (`backend/tiny_solver_manifolds.rs`) with the upstream sphere manifold,
+  rerun `calib-bench solver` for the symbolic structure, and move the probe
+  onto upstream evaluation if it is no slower.
+- **factrs parallel linearization** (rpl-cmu/fact-rs #56): expected ~3.9×
+  over serial factrs on 12 threads, bit-identical (not measured here).
+- **The gap to Ceres.** Planar intrinsics are an estimated 3–4× (12
+  threads) and ~7× (one thread) slower than Ceres 2.2 at matched
+  tolerances, measured against tiny-solver 0.18 and scaled by 0.19's
+  speed-up in `calib-bench solver`, not re-measured. *Hypothesis*: what
+  remains is linearization (per-block library overhead, num-dual against
+  Ceres' `Jet`, differentiation through the SE(3) retraction).
+- **nalgebra 0.35.** factrs `main` is on faer 0.24 / faer-ext 0.8 but still
+  nalgebra 0.34; the shared LM reads the Jacobian only as pattern and
+  values (`backend/normal_equations.rs`), so that side needs a zero-copy
+  faer view, not a redesign.

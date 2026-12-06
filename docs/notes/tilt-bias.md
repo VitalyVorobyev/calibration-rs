@@ -318,8 +318,9 @@ in order of cost (recommendations; evidence as cited):
 
 1. **A systematic-sensitivity term** (data only). Refit the camera with a
    nuisance displacement law and take the tilt's shift as `σ_sys`: the
-   depth law (`z̄/z − 1` × monomials, geometry only, any detector) and, when
-   the detector reports blur, the `|g|` law. On this capture `σ_sys`
+   depth law (`z̄/z − 1` × monomials of degree 1–4, geometry only, any
+   detector) and, when the detector reports blur, the `|g|` law (× degree
+   0–3). On this capture `σ_sys`
    would be 0.001–0.008 rad against a stated 0.0012–0.0018, and its sign
    agrees with the focus gap. "Determined" then needs `√(σ² + σ_sys²)`
    below the threshold, not σ. A signed-defocus law cannot serve: it makes

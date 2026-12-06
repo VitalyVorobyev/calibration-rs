@@ -437,3 +437,79 @@ measurements that located the cause, 300 runs each unless stated:
   re-estimated camera pose would absorb. On `stereo_rig` with the intrinsics
   refined in the rig solve it is 0.74 px at the centre (σ(cx) 0.75) and
   2.4 px at the corners the boards did not reach.
+
+## Open questions
+
+Moved from the backlog, which keeps the tasks; each names its entry.
+
+- **A composed laser covariance without a second-order term** (derived;
+  UQ-SECOND-ORDER-COMPOSED). A rig laserline device covariance that joins
+  its planes to the upstream calibration's (`laserline_rig_bundle.rs`)
+  has `second_order: None`, so its quality report says
+  `covariance_linearity` is not applicable even when the upstream warned.
+  The cameras' block is the upstream's marginal, so the upstream's
+  `max_scatter_ratio` is a lower bound of the joint's.
+
+- **A non-positive mean `ψ′`** (derived; UQ-ROBUST-KAPPA). Under a
+  redescending loss (Cauchy, Arctan) with heavy outliers, a
+  one-dimensional residual family can have a mean `ψ′` at or below zero:
+  `(1 − u)/(1 + u)²` per Cauchy residual at `u = s/c² > 1`.
+  `family_moments` (`backend/covariance.rs`) clamps it to
+  `f64::MIN_POSITIVE`, so the sandwich comes back scaled by about `1/κ²`
+  instead of unavailable.
+- **Discounting the view scatter in the robot prior** (measured;
+  UQ-ROBOT-SIGMA-SCATTER-DEFAULT). `discount_view_scatter`
+  (`robot_poses.rs`, `estimated_priors`) is measured only on the
+  single-camera eye-in-hand synthetic scene of
+  `view_correlated_noise_study` (`optim/tests/robot_pose_priors.rs`), at
+  view scatters of 3–9 (tiles) and 40–80 (radial). On `kuka_1` (view
+  scatter about 4) it is barely resolved (c = 46.8 against 2·se = 42.3)
+  and moves `base_se3_target.tz` by 3.6σ, with no ground truth.
+- **Hand-eye z-scores under robot error** (measured; UQ-HANDEYE-ROBOT-Z).
+  On the synthetic rig hand-eye scene (`bench/tests/rig_handeye_sigma.rs`)
+  with robot error 0.2° and 1 mm, the hand-eye and `base_se3_target`
+  z-scores read about 1.07–1.18, camera extrinsics freed or held alike,
+  against 0.93–1.05 without robot error. *Hypothesis*: the estimated
+  robot-prior σ of the variance-component loop
+  (`robot_poses::solve_weighted`); an oracle column with the true robot σ
+  as fixed priors decides it.
+- **The joint laser weight's unit** (study numbers, not re-run;
+  UQ-LASER-WEIGHT-UNITS). `laser_weight` (default 1e4,
+  `rig_handeye_laserline/problem.rs`, `JointOptimizeConfig`) is sized for
+  the point-to-plane residual in metres; with `line_dist_normalized`
+  (pixels) it over-weights the laser residuals by orders of magnitude. A
+  Monte-Carlo study (n = 180, `synth_rig_handeye_laserline`'s scene with
+  the line residual) reported a NEES of about 4.9 at the default weight and
+  about 1 at weight 1.
+- **The MAD scale under uniform noise** (derived; UQ-MAD-SIGMA-UNIFORM).
+  `noise.sigma` is `1.4826 · MAD` (`family_noise`), Gaussian-consistent.
+  Under uniform pixel noise (the synthetic scenes') it reads about 28 %
+  high: the MAD of a uniform of σ 1 is `√3/2`, and `1.4826 · √3/2 ≈ 1.28`.
+  The covariance uses the variance factor and is unaffected, but the
+  robot-prior weighting's `pixel_sigma` (`problems/robot_poses.rs`) takes
+  the MAD figure, so on such data the robot poses are weighed against a
+  pixel noise 28 % too large.
+- **The residual map's shift over refits** (measured;
+  RESID-MAP-SIGNIFICANCE; the refit numbers are also in ADR 0034). A
+  parameter-noise term was the candidate fix for a noisy map lying more
+  than 3 SE from a noise-free refit's map at 12 % of nodes. The refit
+  Monte-Carlo (`residual_map_standard_error_over_refits`, thin prism
+  fitted with Brown-Conrady, 40 draws, `RobustLoss::None`) shows the
+  opposite of what that term would correct: the map scatters 0.12–0.59×
+  its stated SE (the camera parameters absorb each draw's image-fixed
+  noise), while the draws' mean sits a median 1.7 and up to 5.8 SE from
+  the noise-free refit's map at a 352 px kernel (0.3 / 2.5 at 160 px).
+  *Hypothesis*: a second-order noise bias of the misspecified fit. A
+  parameter-noise term in `V̂` would make the already conservative error
+  more so.
+- **Comparing runs** (the measurements are in ADR 0035).
+  - Exclusions chosen from the residuals (the worst 1–5 % of features, the
+    worst views): a nested test of such a pair rejects 25–43 % under a
+    correct model (measured in review; COMPARE-SCREENING).
+  - The camera-parameter joint test still over-rejects for whole-view
+    drops after the common-point fix. *Hypothesis*: the generalized
+    inverse keeps weakly growing directions of `A_s⁻¹ − A_l⁻¹` whose small
+    variance the linearization does not hold to, and they inflate `χ²`
+    beyond the per-parameter margins. Decided by the joint `χ²` and its
+    eigen-directions' z at the common point, with a cut on each
+    direction's relative growth (COMPARE-NESTED-JOINT).

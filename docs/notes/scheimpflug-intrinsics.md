@@ -264,3 +264,13 @@ the noise-sensitivity map are in
 model leaves a smooth camera-fixed residual of about 0.12 px that no
 parametric term removes:
 [scheimpflug-residual-model.md](scheimpflug-residual-model.md).
+
+A tilt seed without an intrinsics seed (backlog CAL-TILT-SEED-INIT) fits
+the intrinsics at the seeded tilt (`planar_family::bootstrap_camera`) only
+from the candidates the linear Scheimpflug init builds around that tilt:
+the seed with the untilted Zhang `K` as reference, and the
+homography-decomposition fits started there, whose tilt drifts before the
+seed replaces it. When those fit badly the start is degenerate where the
+full sweep found the basin: one Monte-Carlo draw in 20 at `k1 = -0.30`
+and 0.087 rad tilt, and one of the 12 private Scheimpflug cameras, which
+ends on the tilt bound (measured).
