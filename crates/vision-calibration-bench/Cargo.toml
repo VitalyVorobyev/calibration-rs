@@ -81,3 +81,30 @@ image = { workspace = true }
 ringgrid = { workspace = true }
 # Checks the registry's rig pairing token as the dataset runner applies it.
 regex = { workspace = true }
+
+# Archived study harnesses (tag archive/studies-2026-12). Each was written
+# against its own branch base; the branch tips are this commit's parents.
+[[example]]
+name = "blur_shift_study"
+required-features = ["tier-b"]
+
+[[example]]
+name = "target_cover_study"
+required-features = ["tier-b"]
+
+[[example]]
+name = "ringgrid_weighting_study"
+required-features = ["tier-b"]
+
+[[example]]
+name = "tilted_limits"
+required-features = ["tier-b", "laser"]
+
+[[example]]
+name = "rig_consistency"
+required-features = ["tier-b"]
+test = true
+
+[[example]]
+name = "tilt_focus_study"
+required-features = ["tier-b"]
