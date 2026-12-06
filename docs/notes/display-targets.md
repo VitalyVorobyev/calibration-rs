@@ -1,0 +1,510 @@
+# Display and ring-grid targets — what the target adds to the error
+
+A target shown on a display has a pixel grid, a transparent front layer and
+a stack that may not be flat; a ring-grid target's centres depend on the
+markers' blur. This note holds what each adds to the reprojection error,
+the target-side terms that remove it — per-point offsets, the cover (ADR
+0036), the blur shift (ADR 0037) — and the current accuracy on the
+accepted captures. The camera side (tilt, residual model, field origin) is
+[scheimpflug.md](scheimpflug.md); the ring-grid detector's own proof pack is
+[ringgrid-bias.md](ringgrid-bias.md). Dev-facing; private datasets by
+registry id, aggregate numbers only. **Measured** marks a number a harness
+or test produced, **hypothesis** what is not tested.
+
+## Captures
+
+**Accepted**: tilted six-camera captures with targets drawn on whole display
+pixels (`tilted_coded_*`, a coded hex ring grid; `tilted_plain_*`, a plain
+rect ring grid; the same cameras at identical robot poses; rig entries
+`tilted_coded_he_eih`, `tilted_plain_he_eih`), untilted three-camera display
+captures (`rtv3s_rg_small_*`, `rtv3s_rg_large_*`, `rtv3s_pb_a_*`) and a
+machined ring-grid plate (`ipgs_*`, `ipgs_rig`).
+
+**Superseded**: `scheimpflug_rig_ringgrid_cam0..5` (coded ring grid) and
+`scheimpflug_rig_ref_cam0..5` (PuzzleBoard), the same six tilted cameras
+and the same e-ink display, with targets not aligned to the display's pixel
+grid; the ring-grid one was declared at the wrong metric scale (its true
+pitch is 0.57 of the declared one, measured against the robot's
+translations and the plane of sharp focus). **Their pixel results stand;
+their millimetre and micrometre results do not**, and their fit baselines
+are removed. Results on them are labelled below.
+
+## Tilted captures with pixel-aligned targets
+
+Held-out RMS in px, 5 folds by view; *sharp* is blur σ < 1.5 px; *best,
+sharp* the sharp markers under the row's best model. Every row measured by
+two separately written implementations (the study harnesses below and the
+library).
+
+| stage | capture | no term | cover 1.5 mm | blur shift | both | best, sharp |
+|---|---|---|---|---|---|---|
+| per camera | coded | 0.165 | – | 0.143 | – | 0.113 |
+| per camera | plain | 0.143 | – | 0.108 | – | 0.083 |
+| rig | coded | 0.249 | 0.186 | 0.242 | 0.174 | 0.134 |
+| rig | plain | 0.198 | 0.154 | 0.176 | 0.123 | 0.096 |
+
+- **The display has a transparent front layer of about 1.5 mm**; a rig's
+  shared poses see it, one camera's poses absorb it (§ Target cover).
+- **Feature centres shift in proportion to their blur**, along the image
+  axis of the tilt, by −0.08 to −0.34 px per px of blur σ; one camera unit
+  has no shift on either target. Left out, it biases tilt and principal
+  point by up to 4 σ (§ Blur shift). It is a nuisance of camera and target,
+  not a camera property, and not specific to tilted sensors.
+- **The detector cannot remove the shift yet** (measured). The marker
+  images carry an odd blur component that flips sign across the line of
+  best focus; a skew term in the edge model halves the calibration's blur
+  slope but does not cancel it and worsens coded centres. The
+  illumination-ramp × blur coupling is 4–18 % of the shift.
+- **The focus-derived tilt is a diagnostic, not a prior**
+  ([tilt-from-focus.md](tilt-from-focus.md)).
+- **Weighting by the centre covariance is not a default** (measured). With
+  cover and blur shift on, it lowers the sharp-marker RMS by 5–23 % and
+  raises the all-point RMS by 8–16 %, and moves the tilt by up to 5.6 σ;
+  the stated centre σ is short by ×1.4–3.0, most on sharp markers, so the
+  weights trust sharp centres about twice too much in variance. Without
+  cover and blur shift: [ringgrid-bias.md](ringgrid-bias.md), *ringgrid
+  0.19*.
+- **Photometric fit residuals on real images are half structured**
+  (measured): sensor noise is white, the rest a slowly varying intensity
+  mismatch that is not a common profile (3.9 % of variance). The centre
+  covariance that accounts for correlated residuals is right when pooled
+  (scatter/stated 1.16) but 3× short on sharp markers and about right on
+  blurred ones.
+
+## Untilted devices
+
+Mean reprojection error in px (`calib-bench run`, `diagnose floor`,
+leave-one-view-out fits), default distortion (`k1 k2 p1 p2`), photometric
+ring centres:
+
+| capture | floor (RMS) | intrinsics | rig | hand-eye, rigid robot poses |
+|---|---|---|---|---|
+| three cameras, PuzzleBoard on whole display pixels | 0.067 | 0.056 | 0.067 | 0.25 |
+| three cameras, anti-aliased coded ring grid on the display | 0.030–0.037 | 0.030–0.036 | 0.049–0.054 | 0.34–0.38 |
+| two cameras, precision plain ring plate (62 px/mm) | 0.015 | 0.034 | 0.060 | 3.9 |
+
+- **Intrinsics and the rig stage are below 0.1 px on every capture**; the
+  held-out error is within 10 % of the fitted one and the calibrated
+  residual sits at the calibration-free floor. On the plate that is under
+  a micrometre on the target, so neither the pipeline nor the photometric
+  centres carry a floor of their own; ellipse centres do (0.16–0.30 px on
+  the same images).
+- **A target's quality is a length, not a pixel count.** The floor is about
+  24 µm on the aliased PuzzleBoard, 18 µm on the whole-pixel one and 8 µm
+  on the anti-aliased ring grid; the whole-pixel rendering removes the
+  repeatable per-corner offset (16 µm → 4 µm).
+- **The tangential terms are real on these lenses** (`p1`, `p2` up to
+  2.7e-3, repeating across captures); holding them costs 0.03–0.05 px at
+  the rig stage.
+- **Hand-eye against the robot poses as given is limited by the robot.**
+  Two views commanded to the same pose differ by 0.11 mm on the plate; the
+  per-pose discrepancy is about 0.1 mm and 0.1° on both devices and repeats
+  within a day; rounding of the pose file explains at most 0.27 px of 4.4.
+  The stage scales with magnification (0.3 px at 3.7 px/mm, 4 px at 62
+  px/mm): its unit is millimetres at the tool. With per-view robot
+  corrections it reproduces the rig number and validates nothing.
+- **Rotations about one point leave the target's scale unobservable** (a
+  free scale fits 1.11 at no cost): captures need translations and more
+  than one rotation centre.
+
+So on untilted optics the detector and pipeline reach the floor; what
+remains on the tilted rigs belongs to the tilted optics and their focus
+gradient.
+
+## Superseded captures: the pixel results
+
+Photometric against edge-based ring centres on `scheimpflug_rig_ringgrid`
+(the private example `scheimpflug_rig_ringgrid_rig`, once per centre
+method; pooled RMS px): per-camera intrinsics 0.637 → 0.142, rig stage
+0.804 → 0.258, hand-eye stage 0.769 → 0.230, leave-one-camera-out
+reprojection 0.877 → 0.268. The opt-in photometric method removes a blur-
+and code-dependent bias of edge-based centres, for every target kind of the
+detector ([ringgrid-bias.md](ringgrid-bias.md)). Why the rigid rig reaches
+0.258 where each camera alone reaches 0.142 was not investigated.
+
+### The display residual and per-point offsets (`scheimpflug_rig_ref`)
+
+PuzzleBoard on the e-ink display, six tilted cameras in a ring, 18 575
+corners on 623 board points; the ray meets the board at 11° / 23° / 38°
+(10th / median / 90th percentile); neighbouring cameras' median in-plane
+view azimuths differ by about 60°, so a board-fixed displacement reaches
+each camera along a different image direction. Floor 0.213 px RMS,
+calibrated 0.309; a per-corner offset repeating across views and cameras
+carries 38 % of the smooth-fit variance.
+
+Method: the study harness `scheimpflug_model_study` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/scheimpflug_model_study/`),
+`--parts target` (`target.rs`, `target_study.rs`). One joint fit over the
+six cameras (own intrinsics, tilt and pose per view, no rig constraint)
+with shared target terms; four folds by capture, every target term fitted
+on training captures only. Terms: in-plane offsets per point or separable
+(`dx` per column, `dy` per row; gauge a planar similarity); shape `w(x,
+y)` (H1); a cover layer, `n = 1.5` (H2); a generic view-angle shift
+`a₃·tan²θ` (H4-like); an image field per camera (H3), evaluated at the
+projection.
+
+| model (held-out captures, all corners) | held-out RMS / mean / median | per-camera mean |
+|---|---|---|
+| baseline (route) | 0.315 / 0.268 / 0.238 | 0.230–0.311 |
+| + offsets per point | 0.269 / 0.228 / 0.202 | 0.205–0.254 |
+| + offsets separable | 0.284 / 0.241 / 0.214 | 0.210–0.270 |
+| + shape degree 2 / degree 4 (H1) | 0.314 / 0.313 | 0.227–0.309 |
+| + shape 4 per camera | 0.294 / 0.249 / 0.220 | 0.219–0.295 |
+| + cover (H2); + angle shift `a₃`; + shape 4 + cover | 0.313–0.315 | 0.227–0.311 |
+| + field 4 (H3), camera free | 0.270 / 0.229 / 0.200 | 0.194–0.273 |
+| + field 4, camera held | 0.280 / 0.237 / 0.208 | 0.205–0.279 |
+| + offsets + field 4 | **0.221 / 0.184 / 0.159** | 0.170–0.196 |
+| + offsets + field 4, camera held | 0.240 / 0.201 / 0.174 | 0.179–0.218 |
+
+- **The target term that matters is in-plane.** Per-point offsets lower
+  every camera's held-out error and take the repeatable per-point part of
+  the held-out residual to zero. They are a property of the board: in the
+  board frame the six cameras' per-point mean residuals correlate +0.21 on
+  held-out captures (+0.24 in `diagnose floor`), positive on 14 of 15
+  pairs, and −0.06 with the offsets fitted. In image pixels the same
+  correlation is −0.05 (cameras that see the board turned see one offset
+  along different directions); `diagnose floor` now takes it in the board
+  frame. The offsets are about half a smooth in-plane deformation (the
+  display's mapping of the pattern) and half the pixel-grid rounding; the
+  separable form, 50 parameters instead of 1200, recovers about two thirds
+  of the gain. Whole-pixel rendering removes most of the rounding part
+  (§ Untilted devices).
+- **H1, the board's shape: present, irrelevant.** A shared shape converges
+  to the same shape in every fold and lowers the held-out residual by
+  0.002 px; a per-camera shape lowers it more only by growing to
+  disagreeing values: it soaks up camera error.
+- **H2, a cover with per-camera poses: not detectable.** Neither the cover
+  nor `a₃` changes the held-out residual by more than 0.0003 px, and both
+  change sign once the camera model can move. A camera's own pose absorbs
+  a cover almost entirely; with shared rig poses it is observable (§ Target
+  cover).
+- **H4, a view-angle detector bias: not seen** in the form any view-angle
+  shift takes after the pose; pixel locking (residual against sub-pixel
+  phase) 0.002 px in `u`, 0.005 in `v`.
+- **H3, the camera field, is as large as the target term**, and the two
+  add. A field shared by the six cameras was measured only in the
+  observation-evaluated form, which is not a camera model
+  ([scheimpflug.md](scheimpflug.md)), so whether it belongs to the lens type
+  or the unit is open.
+
+**The floor.** With offsets and a field, every camera's held-out mean is
+0.170–0.196 px against the 0.213 px smooth-fit floor. The rest (structure
+measured with the observation-evaluated field, so its per-view part is
+understated): a per-view smooth part that does not repeat over views and is
+not board flex (the same capture's per-view fields correlate between
+cameras no more than different captures': −0.06 against −0.06), weakly
+tied to view depth (+0.49 at degree 4, not consistent at degree 2); and
+per-detection scatter that is not white (neighbouring corners correlate
++0.15 / +0.19 after the per-view quartic; held-out larger in `v` than `u`).
+A display pixel is 0.5–0.75 camera pixel at this scale, so each view
+samples the display at a different phase: an aliasing pattern fits that
+(hypothesis). No camera term reaches 0.1 px with this target and detector;
+a cleaner target signal comes first, which the pixel-aligned captures are.
+
+## Target cover
+
+Design: [ADR 0036](../adrs/0036-target-cover-refraction.md). Code:
+`core::types::target_cover` (the exit point),
+`optim::factors::reprojection_model::reproj_covered_residual`,
+`optim::params::cover`, the rig and hand-eye stages in
+`pipeline::rig_family`. Tests: `optim/tests/target_cover.rs`,
+`pipeline/tests/target_cover.rs`, the core unit tests. Real data: the study
+harness `target_cover_study` (archived at the git tag
+`archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/target_cover_study.rs`).
+
+**Model.** Pattern on `z = 0`, cover of thickness `t` and index `n` on the
+camera's side. For a pattern point `P` and camera centre `C`, `d = C − P`,
+`h = |d_z|`, `D² = d_x² + d_y²`, the exit point is
+`Q = P + (tμd_x, tμd_y, ±t)` where `μ` solves
+
+```text
+G(μ) = n·μ·√((h − t)² + D²(1 − tμ)²) − (1 − tμ)·√(1 + D²μ²) = 0,
+```
+
+from `μ₀ = 1/√(n²h² + (n² − 1)D²)` by four Newton steps. Only `D²` enters
+(smooth at normal incidence); a negative `t` continues it analytically; `C`
+comes from the current pose chain, never the observed pixel. Measured (core
+unit tests): agrees with bisection to < 1e-15 m over `t` 1–5 mm, `n`
+1.33–2.0, `h` 0.05–1 m, incidence 0–80°; `t = 0` and `n = 1` are the
+identity; paraxial rise `t(1 − 1/n)`; dual-number derivative matches
+finite differences.
+
+**Observability** (measured):
+- Plane offset along the normal and global scale are exact gauges
+  (`plane_offset_and_global_scale_are_gauges`: cost unchanged to 1e-6, `t`
+  unchanged / scaled by 1.25).
+- The index is not identifiable in practice
+  (`refractive_index_is_not_identifiable`: fits at `n` 1.33 and 2.0 of data
+  made at 1.5 are within 0.00013 px; `t` moves +1.3 % and +15.6 %), so `n`
+  is given (default 1.5).
+- One camera does not observe `t`: each view's pose absorbs the normal
+  rise exactly and the rest nearly (single-camera held-out change ≤ 0.0015
+  px, the study harness `rig_consistency`, archived at the git tag
+  `archive/studies-2026-12`,
+  `crates/vision-calibration-bench/examples/rig_consistency/`). Estimation
+  with one camera per view is refused
+  (`single_camera_estimation_is_rejected`, `validate_target_input`).
+
+**Synthetic** (measured; four cameras in a ring 35° off the board normal at
+0.2 m, f = 1150 px, 21 × 16 board of 6 mm pitch, 12 views, 0.1 px):
+
+| test | result |
+|---|---|
+| recovery, `t` = 1.5 mm, both backends | 1.4959 ± 0.0093 mm; backends agree to 1e-8 m |
+| extrinsics, rotation error | 0.46 mrad with the term, 2.40 mrad without |
+| no gain, plain data | `t̂` = −0.0099 ± 0.0095 mm; extrinsics move < 1e-4; held-out 0.1006 px with and without |
+| given cover, noiseless | mean error < 1e-6 px; thickness listed fixed |
+| hand-eye (eye-in-hand, exact robot) | 1.5001 ± 0.0072 mm |
+| Monte-Carlo σ(t), 200 trials | scatter 0.0097 mm vs stated 0.0093 mm (1.04); mean 1.4991 mm |
+| pipeline from scratch (3 cameras) | rig extrinsics 1.4906 ± 0.0073, rig hand-eye 1.4909 ± 0.0066 mm |
+
+**Real data** (measured, rig stages only, regenerated registry with
+display pixel 0.169 mm; held-out 5 folds by view, a held-out view with ≥ 2
+cameras gets one rig pose with cameras, extrinsics and cover held):
+
+| capture | cover | fitted RMS px | held-out RMS px | `t` mm |
+|---|---|---|---|---|
+| `tilted_coded_he_eih` (6 cams, 20 views) | none / given 1.5 / estimated | 0.2387 / 0.1826 / 0.1826 | 0.2490 / 0.1858 / 0.1858 | 1.505 ± 0.027 (folds 1.495–1.524) |
+| `tilted_plain_he_eih` (6 cams, 19 views) | none / given / estimated | 0.1854 / 0.1517 / 0.1516 | 0.1980 / 0.1544 / 0.1544 | 1.601 ± 0.039 (folds 1.567–1.645) |
+| `rtv3s_rg_small` (3 cams, 8 views) | none / given / estimated | 0.1008 / 0.0967 / 0.0967 | 0.1109 / 0.1048 / 0.1052 | 1.50 ± 0.30 (folds 1.22–1.66) |
+| `rtv3s_rg_large` (3 cams, 8 views) | none / given / estimated | 0.0977 / 0.0930 / 0.0930 | 0.1067 / 0.0998 / 0.0999 | 1.60 ± 0.27 (folds 1.46–1.71) |
+| `rtv3s_pb_a` (3 cams, 8 views) | none / given / estimated | 0.1253 / 0.1225 / 0.1224 | 0.1331 / 0.1292 / 0.1295 | 1.34 ± 0.31 (folds 1.05–1.45) |
+
+Every display capture gains held-out (−25 % and −22 % on the six-camera
+captures, −3 … −6 % on the three-camera ones, whose eight views confirm the
+sign and size of `t` but do not pin it). Modelling the cover moves the
+extrinsics (estimated against none): rotation max 2.03 / median 1.38 mrad,
+translation max 0.131 / median 0.073 mm (coded); 2.69 / 1.84 mrad, 0.106 /
+0.058 mm (plain); 0.7–0.8 mrad and 0.07–0.11 mm (median) on the
+three-camera captures; focal lengths by up to 1.7–1.8 px (0.6 px).
+**Agreement**: the two six-camera estimates differ by 0.096 mm, 2.0
+combined stated σ; the delete-a-fold jackknife (g = 5) gives σ 0.020 mm
+(coded, stated 0.027) and 0.060 mm (plain, stated 0.039), against which the
+difference is 1.5σ. So one cover of about 1.5–1.6 mm, and the plain
+capture's stated σ probably short by about 1.5× (hypothesis; a
+delete-one-view jackknife or a third capture decides it). The given 1.5 mm
+and the estimate fit equally well (fitted and held-out equal to 0.0001 px).
+
+**Negative control: the machined plate, no cover** (measured):
+
+| capture | cover | fitted RMS px | held-out RMS px | `t` mm |
+|---|---|---|---|---|
+| `ipgs_rig` (photometric) | none / given 1.5 / estimated | 0.0770 / 1.2421 / 0.0715 | 0.0862 / 1.5074 / 0.0784 | −0.036 ± 0.003 (folds −0.037 to −0.033) |
+| `ipgs_ell_rig` (ellipse centres) | none / given 1.5 / estimated | 0.4495 / 1.2678 / 0.4488 | 0.4533 / 1.5082 / 0.4522 | −0.034 ± 0.010 (folds −0.040 to −0.026) |
+
+- A cover that is not there is refused by the data (held-out 3–17× worse,
+  the extrinsic rotation pulled by 15–52 mrad): the term is observable on a
+  real two-camera rig.
+- **The estimate on an uncovered plate is not zero**: −0.035 mm, 11σ
+  (photometric) and 3σ (ellipse), the same with both centre methods (so not
+  the ellipse-centre perspective bias), stable over folds; it lowers the
+  held-out RMS by 9 % and moves `fx` by 4.4 px. The plate has an
+  angle-dependent error that the thickness takes up. Consequences: an
+  estimated thickness carries a model error the stated σ does not include
+  (about 0.035 mm here, the size of the display captures' stated σ); an
+  estimate is not a test for whether a cover exists; a cover is declared
+  only for a target that has one.
+
+**Laser**: not implemented; the line scatters at the cover's top surface,
+so laser points lie on the plane `t` above the pattern, unrefracted (the
+archived `rig_consistency` harness reported a laser plane-fit RMS of 32 µm
+with that shift against 50 µm without, not re-measured). The laser
+workflows refuse a cover.
+
+## Blur shift
+
+Design: [ADR 0037](../adrs/0037-blur-coupled-centre-shift.md). Code:
+`core::types::blur_shift`, `optim::factors::reprojection_model`
+(`split_blur_shift`, `add_blur_shift`), `optim::params::blur_shift`, the
+per-camera and rig stages in `pipeline::rig_family::stages`,
+`pipeline::planar_intrinsics::steps` (`refine_blur_shift`), the hand-eye
+stage in `pipeline::rig_family::handeye`. Tests: `optim/tests/blur_shift.rs`,
+`pipeline/tests/blur_shift.rs`, the core unit tests, the Python schema and
+session tests. Real data: the study harness `blur_shift_study` (archived at
+the git tag `archive/studies-2026-12`,
+`crates/vision-calibration-bench/examples/blur_shift_study.rs`).
+
+**Model**: `u_obs = π(θ; T·P) + σ·c + noise`, `σ = √((ψ_xx + ψ_yy)/2)` the
+feature's measured blur width (`PointBlur::sigma_px`), `c = (c_u, c_v)` per
+camera, evaluated at the model's prediction (`σ` is a covariate). A point
+without a blur cannot carry the term (typed error).
+
+**Gauge**: `σ̄·c` is a principal-point shift (exact). With `r =
+std(σ)/σ̄` the regressor and a constant correlate at `1/√(1 + r²)` and the
+variance of `c` is inflated by `1 + 1/r²`. Estimated only at `r ≥ 0.05`
+(correlation 0.9988, inflation 401), else `Error::BlurShiftUnobservable`
+before any work; held at a given value it is accepted (measured, optim and
+pipeline tests). A gauge guard, not a usefulness rule.
+
+**Synthetic** (measured, `optim/tests/blur_shift.rs`; BC5 `k1 −0.15, k2
+0.08`, tilt (0.04, −0.025) rad, 14 views of a 9 × 7 board up to ±0.5 rad,
+`σ = 0.6 + 8·|z − 0.52|/0.52` px, 0.1 px noise):
+- Recovery, both backends: injected `c = (0.12, −0.20)`, estimated (0.150 ±
+  0.023, −0.242 ± 0.024); principal point and tilt within 1.7σ; backends
+  agree to < 1e-6 in `c` and 0.1 % in σ(c).
+- No gain: `c = (−0.008 ± 0.023, −0.027 ± 0.024)`; camera moved ≤ 0.25σ;
+  held-out 0.1381 → 0.1384 px (2-D; noise floor 0.141).
+- Bias without the term, noiseless: cx −0.29 px, cy −1.20 px, tilt_x
+  −0.053°, tilt_y −0.005° (tilt_x 1.5σ, cy 1.2σ at 0.1 px); with the term
+  < 5e-6. The bias does not shrink with data, σ does.
+- Monte-Carlo (200 draws, `#[ignore]`d, 1.5 s): scatter/stated 0.944 (u),
+  0.976 (v), unbiased.
+- Rig and hand-eye: two cameras with different shifts recovered within 3σ,
+  with and without a given 1.5 mm cover, both backends; in the hand-eye BA
+  with exact robot poses σ(c) drops from 0.016 to 0.007.
+- Pipeline from scratch (`pipeline/tests/blur_shift.rs`): planar, rig
+  extrinsics and rig hand-eye recover three cameras' shifts within 3σ
+  (σ 0.004–0.007); missing and equal blur refused at the first step with the
+  camera named; the joint laser config refuses the shift.
+
+### Real data
+
+Measured by the archived harness. 5 folds by view (`v mod 5`); a held-out
+view's pose solved with camera and `c` held; 2-D pixel errors; *sharp* `σ <
+1.5 px`; `c ± σ` the full fit's stated σ, `(jk)` the fold jackknife; Δ the
+full fit with the term minus without, in σ of the fit without. Tilted
+cameras by the seeded route (ADR 0011).
+
+| id | views | σ̄ px | spread | held-out RMS, all | held-out RMS, sharp | c_u ± σ (jk) | c_v ± σ (jk) | Δcx/σ | Δcy/σ | Δtilt_x/σ | Δtilt_y/σ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `tilted_coded_cam0` | 20 | 2.17 | 0.537 | 0.1618 → 0.1440 (−11 %) | 0.1369 → 0.1077 (−21 %) | −0.0243 ± 0.0098 (0.0030) | −0.0816 ± 0.0107 (0.0065) | +1.45 | +1.57 | +1.52 | +1.42 |
+| `tilted_coded_cam1` | 20 | 2.23 | 0.559 | 0.1511 → 0.1504 (−0 %) | 0.1142 → 0.1122 (−2 %) | +0.0163 ± 0.0084 (0.0038) | −0.0143 ± 0.0090 (0.0090) | −0.78 | +0.28 | +0.36 | −0.67 |
+| `tilted_coded_cam2` | 20 | 2.24 | 0.555 | 0.1887 → 0.1597 (−15 %) | 0.1518 → 0.1173 (−23 %) | −0.0062 ± 0.0094 (0.0053) | −0.1061 ± 0.0101 (0.0095) | +1.09 | +1.92 | +2.24 | +1.14 |
+| `tilted_coded_cam3` | 20 | 2.12 | 0.543 | 0.1605 → 0.1445 (−10 %) | 0.1324 → 0.1108 (−16 %) | −0.0158 ± 0.0099 (0.0023) | −0.0849 ± 0.0110 (0.0111) | +0.88 | +1.82 | +2.17 | +0.87 |
+| `tilted_coded_cam4` | 20 | 2.17 | 0.541 | 0.1781 → 0.1361 (−24 %) | 0.1699 → 0.1225 (−28 %) | −0.0120 ± 0.0056 (0.0019) | −0.1223 ± 0.0061 (0.0025) | +0.37 | +2.41 | +3.56 | +0.59 |
+| `tilted_coded_cam5` | 20 | 2.18 | 0.544 | 0.1461 → 0.1208 (−17 %) | 0.1364 → 0.1065 (−22 %) | −0.0071 ± 0.0070 (0.0015) | −0.0910 ± 0.0075 (0.0039) | −2.04 | +2.49 | +2.13 | −2.20 |
+| `tilted_plain_cam0` | 11 | 1.26 | 0.393 | 0.1579 → 0.1225 (−22 %) | 0.1194 → 0.0911 (−24 %) | −0.0556 ± 0.0201 (0.0022) | −0.2259 ± 0.0207 (0.0179) | +0.60 | +0.90 | +1.44 | +0.44 |
+| `tilted_plain_cam1` | 16 | 1.29 | 0.418 | 0.0920 → 0.0915 (−1 %) | 0.0734 → 0.0729 (−1 %) | +0.0059 ± 0.0117 (0.0023) | −0.0208 ± 0.0119 (0.0026) | −0.09 | +0.15 | +0.21 | −0.06 |
+| `tilted_plain_cam2` | 19 | 1.35 | 0.424 | 0.1291 → 0.1105 (−14 %) | 0.0991 → 0.0827 (−17 %) | +0.0046 ± 0.0115 (0.0014) | −0.1351 ± 0.0117 (0.0027) | −0.13 | +1.09 | +1.51 | +0.13 |
+| `tilted_plain_cam3` | 19 | 1.37 | 0.411 | 0.1305 → 0.1115 (−15 %) | 0.1004 → 0.0830 (−17 %) | −0.0110 ± 0.0117 (0.0028) | −0.1415 ± 0.0120 (0.0053) | +0.25 | +1.76 | +1.75 | +0.16 |
+| `tilted_plain_cam4` | 17 | 1.32 | 0.400 | 0.1890 → 0.1111 (−41 %) | 0.1494 → 0.0890 (−40 %) | +0.0155 ± 0.0110 (0.0017) | −0.3365 ± 0.0112 (0.0098) | −0.57 | +2.36 | +3.96 | −0.42 |
+| `tilted_plain_cam5` | 13 | 1.27 | 0.386 | 0.1488 → 0.0996 (−33 %) | 0.1137 → 0.0776 (−32 %) | −0.0823 ± 0.0150 (0.0059) | −0.2436 ± 0.0153 (0.0123) | +0.43 | +2.18 | +2.18 | −0.27 |
+| `rtv3s_rg_small_cam0` | 8 | 0.54 | 0.056 | 0.0426 → 0.0424 (−0 %) | (all sharp) | −0.2806 ± 0.2126 (0.1152) | −0.1537 ± 0.2095 (0.0463) | +0.90 | +0.69 | – | – |
+| `rtv3s_rg_small_cam1` | 8 | 0.51 | 0.075 | 0.0342 → 0.0353 (+3 %) | (all sharp) | −0.0736 ± 0.1429 (0.1093) | −0.0945 ± 0.1398 (0.2234) | −0.09 | −0.14 | – | – |
+| `rtv3s_rg_small_cam2` | 8 | 0.64 | 0.125 | 0.0323 → 0.0299 (−7 %) | (all sharp) | +0.2315 ± 0.2166 (0.1628) | +0.6273 ± 0.1613 (0.1048) | −2.05 | −6.82 | – | – |
+| `rtv3s_rg_large_cam0` | 8 | 0.57 | 0.125 | 0.0480 → 0.0470 (−2 %) | (all sharp) | −0.1040 ± 0.0655 (0.0304) | −0.2234 ± 0.0640 (0.1492) | −0.10 | +0.55 | – | – |
+| `rtv3s_rg_large_cam1` | 8 | 0.55 | 0.125 | 0.0382 → 0.0379 (−1 %) | (all sharp) | +0.0494 ± 0.0455 (0.0274) | −0.0978 ± 0.0450 (0.0645) | +0.14 | −0.16 | – | – |
+| `rtv3s_rg_large_cam2` | 8 | 0.65 | 0.125 | 0.0338 → 0.0339 (+0 %) | (all sharp) | −0.0101 ± 0.0785 (0.0507) | +0.1034 ± 0.0735 (0.0942) | +0.08 | −1.01 | – | – |
+| `ipgs_cam1` | 28 | 2.18 | 0.662 | 0.0503 → 0.0471 (−6 %) | 0.0399 → 0.0373 (−7 %) | −0.0226 ± 0.0019 (0.0024) | −0.0078 ± 0.0021 (0.0073) | +7.07 | −2.13 | – | – |
+| `ipgs_cam2` | 28 | 2.17 | 0.681 | 0.0458 → 0.0400 (−13 %) | 0.0378 → 0.0344 (−9 %) | +0.0136 ± 0.0020 (0.0054) | −0.0271 ± 0.0022 (0.0035) | +2.43 | +5.39 | – | – |
+
+Rig stage (per-camera stage then rig BA; held-out views with the rig pose
+solved, everything else held; pooled RMS over six cameras, all / sharp):
+
+| id | none | cover given 1.5 mm | term | both | term, `c` held in the BA | both, `c` held |
+|---|---|---|---|---|---|---|
+| `tilted_coded_he_eih` | 0.2490 / 0.2113 | 0.1858 / 0.1543 | 0.2421 / 0.1997 | 0.1737 / 0.1341 | 0.2447 / 0.2003 | 0.1763 / 0.1347 |
+| `tilted_plain_he_eih` | 0.1980 / 0.1664 | 0.1544 / 0.1208 | 0.1761 / 0.1504 | 0.1231 / 0.0956 | 0.1763 / 0.1504 | 0.1231 / 0.0956 |
+
+Rig BA `c_v` with both terms, cameras 0–5: coded −0.055, +0.012, −0.076,
+−0.053, −0.104, −0.065 (σ ≈ 0.007, jk 0.003–0.008); plain −0.225, −0.013,
+−0.130, −0.135, −0.332, −0.239 (σ 0.011–0.016, jk 0.002–0.030); `c_u`
+within ±0.09, mostly within 2σ of zero.
+
+- **Tilted cameras: a clear held-out gain** where `c` is significant
+  (−10 … −41 % all points, −16 … −40 % sharp, on 10 of 12 cameras), and the
+  camera moves (tilt_x 1.4–4.0σ, cy 0.9–2.5σ).
+- **The same camera is null on both targets** (`cam1`); `c_v < 0` on the
+  other five on both: the shift follows the camera's optics.
+- **`c` is not a camera property**: the plain target (smaller rings, σ̄
+  1.3 px) gives a `c_v` 1.3–2.8× the coded target's (σ̄ 2.2 px) on the same
+  cameras (on three cameras like 1/ring radius, on two not at all); hence
+  `c` lives outside `CameraParams`.
+- **Rig stage**: the term composes with the cover and adds most when the
+  cover is modelled (−6.5 % coded, −20 % plain against the cover alone;
+  alone −3 % and −11 %). Refining `c` in the rig BA is 1.0–1.5 % better on
+  the coded rig and equal on the plain one; the default refines it.
+- **Negative controls are not null.** Untilted ring grids (`rtv3s_rg_*`,
+  all sharp, spread 0.06–0.13): `c` within 2σ of zero on 5 of 6, held-out
+  −7 … +3 %; `rtv3s_rg_small_cam2` has `c_v` 3.9σ from zero and its cy moves
+  6.8σ of the fit without the term (σ(cy) grows ~8× with it). The plate
+  (`ipgs_cam1..2`, spread 0.66–0.68): small but significant `c` (|c|
+  0.014–0.027, 6–12σ), held-out −6 and −13 %, principal point moving 2–7σ
+  (σ 4–5 px there).
+- **σ(c)**: on the tilted captures the stated σ is 2–5× the fold jackknife
+  (a reproducible residual inflates the residual-scaled σ); on the plate
+  the jackknife is up to 3.5× the stated σ. Neither is a repeatability.
+
+**Ruled out before this term** (not re-run): extra lens terms; tilt or
+principal-point substitution; a free residual field at the observed pixels
+(the observation-evaluated field artefact); a blur-gradient centre
+correction; structured high-order σ fields; the 38-parameter field;
+detector-side fixes. A quadratic term in σ added nothing over the linear
+one.
+
+## The study harnesses
+
+Archived at the git tag `archive/studies-2026-12` under
+`crates/vision-calibration-bench/examples/`: `scheimpflug_model_study/`,
+`tilt_identifiability/`, `blur_shift_study.rs`, `target_cover_study.rs`,
+`ringgrid_weighting_study.rs`, `tilt_focus_study.rs`, `tilted_limits.rs`
+and `rig_consistency/`; `git checkout archive/studies-2026-12` restores them
+for a new capture. Findings that must not regress are pinned by library
+tests (named in each note); a finding attributed to a harness alone is not
+pinned on main.
+
+## Open questions
+
+**Target offsets** (CAL-TARGET-OFFSETS; the design sketch, not built, not
+measured beyond the study above):
+- **Where**: the configs' `target` group, next to the cover and composing
+  with it (offsets move the pattern points, the cover maps them to the exit
+  point). A target geometry value in core (nominal points plus an offset
+  per point id, board frame, metres) that every planar workflow reads
+  instead of the bare points, so the offsets reach every problem type
+  without solver changes.
+- **Two sources**: (a) a table measured once per target and display
+  setting, applied as fixed, its σ entering the covariance as consider
+  parameters; (b) an estimate, free target points in a joint multi-view,
+  multi-camera solve, gauge a planar similarity, a point free only with
+  enough observations (8 in the study), exported with its covariance block
+  in the shape (a) reads. The separable form is a possible cheaper mode.
+- **Not a default**: it needs orientation diversity (several cameras, or a
+  board turned in the image), else the offsets trade with the distortion.
+- On pixel-aligned captures the rounding part is gone (§ Untilted
+  devices); whether the smooth in-plane part is worth the term there is
+  not measured.
+
+**Cover** (CAL-TARGET-COVER-FOLLOWUPS):
+- The nonzero estimate on the uncovered plate (hypothesis: the plate's
+  flatness or another angle-dependent detector effect): fit a board-shape
+  term with the cover free and see `t̂` move to zero, or capture the plate
+  turned over.
+- The plain capture's σ(t) short by about 1.5× (hypothesis): a
+  delete-one-view jackknife or a third capture of the display.
+- Whether the display's front glass is in fact 1.5 mm is not known; the
+  data do not separate 1.5 from 1.6 mm at the residual level.
+
+**Blur shift** (CAL-BLUR-SHIFT-FOLLOWUPS):
+- The cause (hypothesis: the photometric ring centre has a
+  blur-proportional bias on any optics, largest behind a tilted sensor; on
+  the plate the term may also take up a field error correlated with blur).
+  A capture with the target turned 180° in its plane separates a
+  target-side from a camera-side cause; a synthetic render of rings
+  through the detector at controlled blur and perspective, a third ring
+  size or a point target measures the detector's share; a plate capture at
+  deliberately varied focus.
+- σ(c) against a repeat capture split in halves.
+
+**Display residual** (superseded capture):
+- Repeated captures at one pose: sensor noise changes between them, a
+  display aliasing pattern does not.
+- The same rig against a printed board, or the display slightly defocused:
+  separates the detector-on-display scatter from the lens.
+- Views at one image position over a range of depths: the depth-dependent
+  camera error. Views beyond 45°: the only way a cover becomes visible to
+  a single camera.
+
+**Accuracy** (the remaining items of the accuracy studies):
+
+| open question | settles it |
+|---|---|
+| Cause of the defocus- and depth-coupled displacement (about 0.06 px on the ring-grid rig) | the same poses at two apertures: a geometric term stays, a defocus term scales with blur (CAM-FIELD-ORIGIN, [scheimpflug.md](scheimpflug.md)) |
+| Whether a window or filter in front of the lenses is tilted to the lens axis (hypothesis: a tilted plate gives a depth-dependent, non-radial shift) | the hardware description; then a plate model with three or four parameters |
+| The disagreement between the distortion- and focus-derived tilt | the datasheets (pitch, focal length, f-number, pupil magnification); a capture at two focus settings ([tilt-from-focus.md](tilt-from-focus.md)) |
+| About 0.05 px of scatter on sharp markers beyond the pixel-noise covariance | repeated frames at one fixed pose; a printed target |
+| Why the rigid rig reaches 0.258 px where each camera alone reaches 0.142 px (superseded capture) | not investigated |
+| The stated hand-eye translation σ, large against the robot's translation, and no stated σ for rig extrinsics (superseded capture) | not investigated |
+| On the untilted devices: robot repeatability against drift against kinematic error; a view-by-view disagreement between the plate capture's two cameras that follows the tool orientation (rig flex or a view-angle centre bias); a shared out-of-plane display shape of about 0.35 mm | repeated visits to one pose over a session |

@@ -52,60 +52,32 @@ evidence behind ADR 0011.
 
 - [Planar intrinsics](planar-intrinsics.md) — Zhang init + Brown–Conrady
   refinement (the template pack).
-- [Scheimpflug intrinsics](scheimpflug-intrinsics.md) — partial pack:
-  tilt↔focal↔distortion identifiability, the ADR 0011 seeded solve,
-  and the convergence-basin study (`calib-bench basin`).
-- [Tilt identifiability](tilt-identifiability.md) — synthetic sweep of
-  the tilted fit: the tilt is a gauge without distortion
-  (`K·H(τ) = K'·R(τ)`) and a decentred distortion with it, so it trades
-  with `p1, p2` and the thin prism to first order; the map of σ(tilt) over
-  field, distortion and view design, Monte-Carlo honesty, convergence
-  basins, four parameterizations, the stopping rule in the valley.
-- [Tilt determination](tilt-determination.md) — when the data determine a
-  Scheimpflug tilt (the view-scatter-scaled σ), what fixing it costs
-  downstream (only with `p1, p2` free is it the first-order equivalent),
-  priors right and wrong, the frame each branch reports, and the procedure
-  end to end with its decentring seed (ADR 0031).
-- [Scheimpflug residual model](scheimpflug-residual-model.md) — what the
-  tilted Brown-Conrady model leaves on a real rig: model variants on
-  held-out views against the smooth-fit floor, the stopping rule, the
-  tilt / principal-point reparameterization, blur dependence.
-- [Camera residual field](camera-residual-field.md) — the camera-fixed
-  part of the Scheimpflug residual: structured candidates against a
-  designed B-spline field on held-out views, the observation-evaluated
-  field artefact, orthogonality to the camera, Monte-Carlo σ (ADR 0030).
-- [Parametric residual term](parametric-residual-term.md) — whether the
-  camera-fixed field is a camera property: defocus, depth, display and
-  detector alternatives on held-out views, compact empirical bases, the
-  lens terms of decentred optics and their identifiability; why the
-  residual-field slot is on hold.
+- [Scheimpflug intrinsics](scheimpflug.md) — the tilted camera: the tilt
+  as a gauge without distortion (`K·H(τ) = K'·R(τ)`) and a decentred
+  distortion with it, the map of σ(tilt), the ADR 0011 seeded solve and its
+  basins (`calib-bench basin`), the rig cameras, when the data determine
+  the tilt (ADR 0031: statistic, cost of fixing, priors, frames, the
+  systematics safeguard), the tilt bias from an unmodelled
+  defocus-coupled displacement, and the residual model and the origin of
+  its field (ADR 0030 on hold).
+- [Display and ring-grid targets](display-targets.md) — what a displayed
+  target adds to the error: per-point offsets, the cover (ADR 0036), the
+  blur shift (ADR 0037); the current accuracy table on the accepted
+  captures, and which captures are superseded.
+- [Ring-grid centres](ringgrid-bias.md) — the detector's pack: the
+  projective ellipse-centre bias removed inside `ringgrid`, the
+  blur-gradient bias as a near gauge, the edge-centre floor, and the
+  opt-in centre-covariance weighting.
 - [Tilt from focus](tilt-from-focus.md) — per-marker blur fits the plane
   of sharp focus; the tilt it implies (direction with no datum, size with
   the pixel pitch and the pupil magnification) against the distortion
-  route on exact thick-lens synthetic data and six real cameras; signed
+  route on exact thick-lens synthetic data and two six-camera rigs; signed
   defocus against depth in the residual.
-- [Tilt bias](tilt-bias.md) — the route refitted jointly with
-  defocus/depth laws: how much of the focus–distortion tilt disagreement
-  the coupling explains, which laws leave the tilt identified, the
-  synthetic bias map of an unmodelled displacement, and safeguards for
-  deciding when the data determine the tilt.
 - [Scheimpflug literature](scheimpflug-literature.md) — the published
   statements of the tilt gauge and Steger's degeneracies, Steger's `d` as
   the pupil magnification, the ring-centre blur-gradient bias as a near
   gauge of `cy`, `fy` and the poses, blur as a calibration signal, and the
   depth-of-field wedge from the focus model.
-- [Display target residual](display-target-residual.md) — a PuzzleBoard on
-  an e-ink display, six cameras fitted jointly on held-out captures:
-  per-point in-plane offsets, board shape, cover-layer refraction and a
-  view-angle shift against the camera's image field; the reachable floor.
-- [Target cover](target-cover.md) — a transparent plane-parallel cover
-  over the pattern: exact refraction at the model's camera centre, what a
-  rig observes and a camera does not, gauges, synthetic and Monte-Carlo
-  evidence, and the held-out effect on device-optimized captures.
-- [Blur shift](blur-shift.md) — a feature-centre bias proportional to
-  the measured blur, per camera: gauge against the principal point,
-  synthetic and Monte-Carlo evidence, held-out effect on tilted captures
-  and negative controls, hold vs refine in the rig BA.
 - [Hand-eye](hand-eye.md) — closed-form init (Tsai–Lenz, Park–Martin,
   Daniilidis, Shah AX=ZB) + joint BA; motion-diversity identifiability,
   the methods' rotation-poor comparison, base-frame gauge, 180°-safe
@@ -126,12 +98,6 @@ evidence behind ADR 0011.
   calibration's covariance as consider parameters, what each holds exact,
   the Monte-Carlo gates, and the drift-gated board measurement of the
   regression suite.
-- [Scheimpflug rig accuracy: status](scheimpflug-accuracy-status.md) — the
-  closing record of the accuracy studies: what is delivered, what holds,
-  what was rejected, what is open and which capture settles it.
-- [Ringgrid bias](ringgrid-bias.md) — the projective ellipse-center bias
-  is removed inside the `ringgrid` detector; the ring-grid reprojection
-  floor is per-detection localization scatter under defocus blur.
 - [LM stopping rules](lm-stopping.md) — the shared Levenberg–Marquardt
   loop's stopping rules: the default stop on the step's length in σ units
   (`SigmaStep`), and the relative-step scale that stopped solves under held

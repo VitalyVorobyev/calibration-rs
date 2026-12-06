@@ -233,7 +233,7 @@ mod tier_b {
             "Perturbs the ADR 0011 device-spec seed over a structured per-axis \
              grid and re-runs the ADR 0011 seeded route, gating each cell on \
              the entry's `accept.max_per_cam_mean_px`. See \
-             `docs/notes/scheimpflug-intrinsics.md`.\n\n",
+             `docs/notes/scheimpflug.md`.\n\n",
         );
 
         let mut envelope_violations: Vec<String> = Vec::new();

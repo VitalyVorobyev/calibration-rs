@@ -247,7 +247,7 @@ time. Recorded in the planar workflow (the one where this was measured);
 other workflows leave the field empty until they record it.
 
 Without any distortion term free or present the tilt is not determined at
-all, from any views (*derived*, `tilt-identifiability.md`; *measured*,
+all, from any views (*derived*, `scheimpflug.md`; *measured*,
 `tilt_without_distortion`: over three view designs and two tilts, on both
 backends, distortion held at zero leaves the information singular, while
 held at a known non-zero value or free it determines the tilt to under 1°).
@@ -336,7 +336,7 @@ The "restart drift" column is how much three restarts lowered `d`.
   from 0.09σ to 0.00σ on `synth_rig` and from 0.01σ to 0.00σ on
   `stereo_left`, `synth_scheimpflug` and `opencv_fisheye_left`; on
   `kuka_1` (a different model, robot-pose priors) from 7.32σ to 6.25σ.
-- The weak-distortion valley of `tilt-identifiability.md` (its bench
+- The weak-distortion valley of `scheimpflug.md` (its bench
   example, `--parts mc,solver`; "tight" there now also turns the σ rule
   off): from the coarse seed the default ends at most 0.0020σ from the
   tight solve (median 0.0002σ; before, 0.66σ), 23 iterations against 20

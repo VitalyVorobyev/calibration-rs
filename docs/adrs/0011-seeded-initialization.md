@@ -50,7 +50,7 @@ and for rigs, and the route every acceptance dataset runs. Unseeded
 Scheimpflug init remains available, is documented as experimental and logs
 a warning. A trusted tilt seed switches the optimizer from its cold-start
 tilt sweep to a bounded refine around the seed; the solve's design and the
-convergence-basin evidence are in `docs/notes/scheimpflug-intrinsics.md`.
+convergence-basin evidence are in `docs/notes/scheimpflug.md`.
 
 Each acceptance entry carries a hard per-camera reprojection gate in the
 bench registry. A gate is never relaxed to make a run pass.
