@@ -33,8 +33,12 @@ nalgebra = { version = "0.34", features = ["serde-serialize"] }
 calib-targets = "0.17.0"
 # For `UpscaleConfig`; keep at the version calib-targets resolves.
 chess-corners = { version = "2.1.0", default-features = false }
-vision-metrology = { path = "../../../vision-metrology/crates/vision-metrology" }
-vm-primitives = { path = "../../../vision-metrology/crates/vm-primitives" }
+# Pinned: the laser glue uses `vm_primitives::core` and
+# `LaserExtractor::new(sigma)`, which vision-metrology removed in its v0.2.0
+# API cleanup; this is the last commit before it. A sibling-checkout path dep
+# broke the build whenever that checkout moved.
+vision-metrology = { git = "https://github.com/VitalyVorobyev/vision-metrology.git", rev = "21bd603d2d18a2d16f2b2a6679446de3437643a0" }
+vm-primitives = { git = "https://github.com/VitalyVorobyev/vision-metrology.git", rev = "21bd603d2d18a2d16f2b2a6679446de3437643a0" }
 
 [dev-dependencies]
 approx = "0.5"
