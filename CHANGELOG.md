@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-07
+
+The fourth release candidate, with no breaking API change from rc.3. It adds
+four opt-in features, each leaving results unchanged when off: a
+transparent cover over the target, a blur-coupled shift of feature
+centres, ring-centre covariance weighting, and the sensor tilt implied by
+the plane of sharp focus. Ring-grid detection moves to ringgrid 0.19,
+which changes ring-grid results (see "Changed"). The chess corner
+covariance is documented as a report, not a recommended weight.
+
 ### Added
 
 - **A target behind glass.** The rig extrinsics, rig hand-eye and planar

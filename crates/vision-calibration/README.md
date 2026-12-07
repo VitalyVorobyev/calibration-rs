@@ -28,7 +28,7 @@ From Python, install the `vision-calibration` package from PyPI instead.
 
 ```toml
 [dependencies]
-vision-calibration = { version = "1.0.0-rc.3", features = ["fetch"] }
+vision-calibration = { version = "1.0.0-rc.4", features = ["fetch"] }
 ```
 
 A dataset manifest names the images, the target and the workflow;
