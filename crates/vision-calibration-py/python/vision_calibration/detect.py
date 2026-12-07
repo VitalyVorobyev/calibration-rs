@@ -44,7 +44,9 @@ class Features:
     px² when the detector was asked for it (the manifest's
     ``detector.chess_corners.covariance`` for corners,
     ``detector.ringgrid.covariance`` for photometric ring centres), else it
-    is ``None``.
+    is ``None``. The corner covariance is a report, not a recommended
+    weight: on real images, weighting a calibration by it did not make it
+    more accurate, and it ranks corners in the wrong order.
 
     ``blur_psf_px`` and ``blur_cov`` hold the blur the detector measured at
     each feature (chessboard and PuzzleBoard corners, when the manifest's
