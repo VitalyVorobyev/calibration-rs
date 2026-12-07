@@ -405,15 +405,14 @@ developer guide: `apps/studio/DEVELOPING.md`.
 
 ## Before 1.0.0
 
-- [ ] D4-RELEASE - Release 1.0.0. `v1.0.0-rc.3` is out (2026-12-03); the
+- [ ] D4-RELEASE - Release 1.0.0. `v1.0.0-rc.4` is out (2026-12-07); the
   path from it:
-  1. an API review of the surface added since rc.3 (the target cover, the
-     blur shift, the ring-centre covariance, the sensor tilt from focus),
-     with fixes while it is unreleased;
-  2. `1.0.0-rc.4`;
-  3. a soak: the install smoke test from crates.io and PyPI, the private
-     examples, the Studio installers, and no `semver-break-accepted` PR;
-  4. `1.0.0` with no API change, the CHANGELOG reshaped to one curated
+  1. finish the soak (macOS arm64 is done, findings in #489): the Windows
+     and Linux Studio installers, no `semver-break-accepted` PR, and a
+     decision on `scheimpflug_rig_ringgrid_intrinsics`, whose ellipse-centre
+     route fails its own 0.5 px gate since ringgrid 0.19 (a private
+     example's route or gate, not a library regression);
+  2. `1.0.0` with no API change, the CHANGELOG reshaped to one curated
      `[1.0.0]` section and the rc sections moved to `docs/changelog/`.
 
   Procedure: `RELEASE-RUNBOOK.md` §1. **Done when:** `v1.0.0` is tagged and
