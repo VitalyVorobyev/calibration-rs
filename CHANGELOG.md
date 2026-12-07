@@ -91,6 +91,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key included; one built from its fields writes `kind`, `schema_version`,
   `uncertainty` and empty `diagnostics` beside the keys it wrote before.
 
+### Documentation
+
+- The chess corner covariance (`detector.chess_corners.covariance`,
+  `CornerCovariance`) is documented as a report, not a recommended weight:
+  on real images weighting by it does not improve held-out accuracy, and it
+  ranks corners in the wrong order
+  ([chess-corners-rs issue 136](https://github.com/vitalyvorobyev/chess-corners-rs/issues/136)). The
+  ring-centre covariance is not affected.
+
 ## [1.0.0-rc.3] - 2026-12-03
 
 The third release candidate. It takes the two breaks left open after rc.2,

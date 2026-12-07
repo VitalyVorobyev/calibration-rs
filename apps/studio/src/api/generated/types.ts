@@ -3355,6 +3355,9 @@ export interface ChessCornersDetectorSpec {
    * chessboard and ChArUco images, weighting by it did not improve the
    * accuracy on held-out views and made it slightly worse on some
    * cameras; its stated uncertainty was no closer to the real scatter.
+   * It even ranks corners in the wrong order: corners with a larger
+   * reported covariance agree better with the calibrated geometry. Use it
+   * as a report, not as a weight.
    *
    * Supported by the `chessboard` and `charuco` targets only: the
    * PuzzleBoard detector runs on an upscaled image, for which no

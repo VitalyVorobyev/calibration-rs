@@ -83,6 +83,9 @@ pub struct ChessCornersConfig {
     /// ([`Feature::cov_px`](crate::Feature::cov_px)). `None` (the default)
     /// reports none and leaves detection untouched. Honoured by the
     /// chessboard and ChArUco detectors.
+    ///
+    /// The covariance is a report, not a recommended weight; see
+    /// [`CornerCovariance`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covariance: Option<CornerCovariance>,
 }
@@ -98,6 +101,16 @@ impl ChessCornersConfig {
 ///
 /// The covariance is the image noise propagated through the corner
 /// localizer plus the localizer's systematic-error model.
+///
+/// **A report, not a recommended weight.** Observations that carry it are
+/// whitened by it, but on real chessboard and ChArUco images weighting a
+/// calibration by it did not improve accuracy on held-out views, and on some
+/// cameras it made it worse. Corners with a larger reported covariance even
+/// tend to agree *better* with the calibrated geometry: the covariance ranks
+/// real corners in the wrong order
+/// ([chess-corners-rs issue 136](https://github.com/vitalyvorobyev/chess-corners-rs/issues/136)).
+/// Leave it off for calibration. The ring-grid centre covariance is a
+/// different estimate and is not affected.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]

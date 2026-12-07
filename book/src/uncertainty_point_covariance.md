@@ -15,6 +15,12 @@ ring-centre covariance (`covariance = {}` under `[detector.ringgrid]`), see
 [Calibration Targets and Detection](detection.md). Otherwise state them
 yourself.
 
+The chess corner covariance is a report, not a recommended weight: on real
+images, weighting by it did not make calibrations more accurate, and it
+ranks corners in the wrong order
+([Corner covariance from the detector](detection.md#corner-covariance-from-the-detector)).
+The ring-centre covariance is a different estimate and is not affected.
+
 A covariance is the symmetric 2 × 2 matrix `[[xx, xy], [xy, yy]]` in px²,
 one per point of a view. It must be finite and positive definite (`xx > 0`,
 `yy > 0`, `xy² < xx·yy`); anything else is rejected when the view is built
