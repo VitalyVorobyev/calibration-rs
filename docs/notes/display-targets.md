@@ -268,17 +268,30 @@ cameras gets one rig pose with cameras, extrinsics and cover held):
 |---|---|---|---|---|
 | `tilted_coded_he_eih` (6 cams, 20 views) | none / given 1.5 / estimated | 0.2387 / 0.1826 / 0.1826 | 0.2490 / 0.1858 / 0.1858 | 1.505 ± 0.027 (folds 1.495–1.524) |
 | `tilted_plain_he_eih` (6 cams, 19 views) | none / given / estimated | 0.1854 / 0.1517 / 0.1516 | 0.1980 / 0.1544 / 0.1544 | 1.601 ± 0.039 (folds 1.567–1.645) |
-| `rtv3s_rg_small` (3 cams, 8 views) | none / given / estimated | 0.1008 / 0.0967 / 0.0967 | 0.1109 / 0.1048 / 0.1052 | 1.50 ± 0.30 (folds 1.22–1.66) |
-| `rtv3s_rg_large` (3 cams, 8 views) | none / given / estimated | 0.0977 / 0.0930 / 0.0930 | 0.1067 / 0.0998 / 0.0999 | 1.60 ± 0.27 (folds 1.46–1.71) |
-| `rtv3s_pb_a` (3 cams, 8 views) | none / given / estimated | 0.1253 / 0.1225 / 0.1224 | 0.1331 / 0.1292 / 0.1295 | 1.34 ± 0.31 (folds 1.05–1.45) |
+| `rtv3s_rg_small_pfree` (3 cams, 8 views) | none / given / estimated | 0.0604 / 0.0523 / 0.0522 | 0.0706 / 0.0592 / 0.0593 | 1.61 ± 0.18 (folds 1.49–1.69) |
+| `rtv3s_rg_large_pfree` (3 cams, 8 views) | none / given / estimated | 0.0638 / 0.0551 / 0.0549 | 0.0741 / 0.0616 / 0.0613 | 1.74 ± 0.18 (folds 1.68–1.81) |
+| `rtv3s_pb_a_pfree` (3 cams, 8 views) | none / given / estimated | 0.0803 / 0.0747 / 0.0747 | 0.0870 / 0.0788 / 0.0789 | 1.49 ± 0.16 (folds 1.40–1.55) |
+| `rtv3s_rg_small16_pfree` (3 cams, 16 views) | none / given / estimated | 0.0578 / 0.0505 / 0.0504 | 0.0600 / 0.0519 / 0.0519 | 1.62 ± 0.12 (folds 1.53–1.64) |
 
-Every display capture gains held-out (−25 % and −22 % on the six-camera
-captures, −3 … −6 % on the three-camera ones, whose eight views confirm the
-sign and size of `t` but do not pin it). Modelling the cover moves the
-extrinsics (estimated against none): rotation max 2.03 / median 1.38 mrad,
-translation max 0.131 / median 0.073 mm (coded); 2.69 / 1.84 mrad, 0.106 /
-0.058 mm (plain); 0.7–0.8 mrad and 0.07–0.11 mm (median) on the
-three-camera captures; focal lengths by up to 1.7–1.8 px (0.6 px).
+The three-camera rows free `p1, p2`. The entries without `_pfree` hold
+them, and these lenses have real tangential terms (§ Untilted devices).
+Holding them doubles the per-camera held-out error (0.083–0.12 px against
+0.035–0.067) and biases `t` low by 0.11–0.18 mm on every capture. The
+earlier rows were taken that way (`rtv3s_rg_small` 1.50 ± 0.30,
+`rtv3s_rg_large` 1.60 ± 0.27, `rtv3s_pb_a` 1.34 ± 0.31). The cover's own
+component, √(none² − given²), is the same within 10 % either way.
+
+Every display capture gains held-out: −25 % and −22 % on the six-camera
+captures, −9 … −17 % on the three-camera ones. Modelling the cover moves
+the extrinsics (estimated against none):
+
+| capture | rotation max / median mrad | translation max / median mm |
+|---|---|---|
+| coded | 2.03 / 1.38 | 0.131 / 0.073 |
+| plain | 2.69 / 1.84 | 0.106 / 0.058 |
+| three-camera, `p1, p2` free | 1.6–1.9 / 1.0–1.2 | 0.06–0.18 / 0.05–0.11 |
+
+It also moves the focal lengths by up to 1.7–1.8 px (0.6 px).
 **Agreement**: the two six-camera estimates differ by 0.096 mm, 2.0
 combined stated σ; the delete-a-fold jackknife (g = 5) gives σ 0.020 mm
 (coded, stated 0.027) and 0.060 mm (plain, stated 0.039), against which the
@@ -286,6 +299,37 @@ difference is 1.5σ. So one cover of about 1.5–1.6 mm, and the plain
 capture's stated σ probably short by about 1.5× (hypothesis; a
 delete-one-view jackknife or a third capture decides it). The given 1.5 mm
 and the estimate fit equally well (fitted and held-out equal to 0.0001 px).
+
+**Second device** (measured by the study harness, the library's `vcal run`
+with `target_cover` estimated agrees within 0.005 mm on two captures; harness
+on the local branch `study/cover-falsify`). The three-camera captures are an
+untilted device on the same display, with sharp images.
+
+- **The cover is a property of the display, not of the tilted rig.** Four
+  captures give `t` 1.49–1.74 mm, each 7–11σ from zero counting a 0.035 mm
+  model floor, pooled 1.61 ± 0.09 mm (χ² 0.8 on 3 dof). Ellipse centres give
+  1.57–1.68 mm and PuzzleBoard corners 1.49 mm, within 1σ of the
+  photometric ones. Replicas without a cover predict a held-out loss of
+  +0.003…+0.014 px from imposing 1.5 mm; every capture gains instead.
+- **Whether the cover limits the rig depends on the geometry.** It explains
+  0.75–0.84 of the rig gap, (none² − given²)/(none² − per camera²), on the
+  six-camera captures (blur shift on), and 0.34–0.45 on the three-camera
+  ones. The spread of incidence over the cameras is similar (median 16°
+  against 12–18°). But the incidence is lower (median 18–19° against
+  23–25°), so the displacement beyond the paraxial plane offset is about
+  half, and the scale is 3.9 against 6.6 px/mm. The cover's signal per
+  point is 2.6–4.4× smaller, as is its observed component.
+- **A second rig-only term remains** on both devices after the cover:
+  0.038–0.046 px on the three-camera captures and 0.058–0.098 px on the
+  six-camera ones. On the three-camera captures it is concentrated in views
+  tilted toward +x/+y (0.77–0.78 of its energy on two capture days), where
+  the cover's own spread is smallest. A target-fixed field common to the
+  cameras explains 8–19 % of it, cross-validated. An image-fixed field per
+  camera explains nothing once `p1, p2` are free. Hypothesis: a target-side
+  error that depends on the tilt direction and that per-camera poses absorb
+  (display flatness, or a stack one layer does not describe). The reader
+  rotated 180° in-plane at the same poses decides target side against
+  camera or robot side.
 
 **Negative control: the machined plate, no cover** (measured):
 
