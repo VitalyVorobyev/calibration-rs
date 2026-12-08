@@ -10,7 +10,7 @@ Both interfaces drive the same solvers and expose the same workflow: a session p
 
 ```toml
 [dependencies]
-vision-calibration = { version = "1.0.0-rc.4", features = ["synthetic"] }
+vision-calibration = { version = "1", features = ["synthetic"] }
 anyhow = "1"
 ```
 
@@ -19,7 +19,7 @@ anyhow = "1"
 ### Python
 
 ```bash
-pip install --pre vision-calibration   # the release candidate
+pip install vision-calibration
 ```
 
 Python 3.10 or newer. To build the extension from a checkout instead, run `maturin develop -m crates/vision-calibration-py/Cargo.toml`. The package is `vision_calibration`; the examples below import it as `vc`.
@@ -27,7 +27,7 @@ Python 3.10 or newer. To build the extension from a checkout instead, run `matur
 ### Command line
 
 ```bash
-cargo install vision-calibration-cli --version 1.0.0-rc.4
+cargo install vision-calibration-cli
 ```
 
 The Python package installs the same `vcal` program. It calibrates a folder of images without code: [The Command Line](cli.md).
@@ -169,7 +169,7 @@ The programs below do the same from code. They draft the manifest, `dataset.toml
 
 ```toml
 [dependencies]
-vision-calibration = "1.0.0-rc.4"
+vision-calibration = "1"
 anyhow = "1"
 serde_json = "1"
 toml = "1"
@@ -296,7 +296,7 @@ The library downloads real calibration datasets with a manifest already filled i
 Each sample carries the citation its publisher asks for (`citation` in the catalogue). In Rust, fetching needs the `fetch` feature, which adds an HTTPS client:
 
 ```toml
-vision-calibration = { version = "1.0.0-rc.4", features = ["fetch"] }
+vision-calibration = { version = "1", features = ["fetch"] }
 ```
 
 ```rust,no_run

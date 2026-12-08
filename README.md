@@ -60,11 +60,11 @@ how precisely each camera places a ray across its image.
 
 ```toml
 # Cargo.toml
-vision-calibration = "1.0.0-rc.4"
+vision-calibration = "1"
 ```
 
 ```bash
-pip install --pre vision-calibration   # the release candidate
+pip install vision-calibration
 ```
 
 The Rust facade is module-first — reach for `vision_calibration::<workflow>::…`
@@ -176,7 +176,7 @@ cargo run -p vision-calibration --example measure_board          # stereo measur
 
 Python counterparts live in `crates/vision-calibration-py/examples/`; the
 real-image ones need the optional extras
-(`pip install --pre "vision-calibration[examples]"`).
+(`pip install "vision-calibration[examples]"`).
 
 ## Documentation
 

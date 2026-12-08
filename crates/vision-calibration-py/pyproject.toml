@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "vision-calibration"
-version = "1.0.0-rc.4"
+version = "1.0.0"
 description = "Python bindings for calibration-rs end-to-end camera calibration"
 readme = "README.md"
 authors = [{ name = "Vitaly Vorobyev", email = "vit.vorobiev@gmail.com" }]
@@ -12,7 +12,7 @@ license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.22"]
 classifiers = [
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
