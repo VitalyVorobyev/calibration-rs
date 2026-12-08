@@ -398,18 +398,3 @@ developer guide: `apps/studio/DEVELOPING.md`.
   when:** tiny-solver (a TS-UPSTREAM branch) and factrs both release on
   nalgebra 0.35. Evidence: `notes/lm-stopping.md` § Open questions: solver
   backends.
-
-## Before 1.0.0
-
-- [ ] D4-RELEASE - Release 1.0.0. `v1.0.0-rc.4` is out (2026-12-07); the
-  path from it:
-  1. finish the soak (macOS arm64 is done, findings in #489): the Windows
-     and Linux Studio installers, no `semver-break-accepted` PR, and a
-     decision on `scheimpflug_rig_ringgrid_intrinsics`, whose ellipse-centre
-     route fails its own 0.5 px gate since ringgrid 0.19 (a private
-     example's route or gate, not a library regression);
-  2. `1.0.0` with no API change, the CHANGELOG reshaped to one curated
-     `[1.0.0]` section and the rc sections moved to `docs/changelog/`.
-
-  Procedure: `RELEASE-RUNBOOK.md` §1. **Done when:** `v1.0.0` is tagged and
-  on crates.io and PyPI.
