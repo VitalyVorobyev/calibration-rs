@@ -85,10 +85,6 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   blur bin, or a second tilted capture family (a printed target), decides
   it; a default change waits for a major after 1.0.0. Evidence:
   `notes/display-targets.md` § Tilted captures.
-- [ ] DATA-SUITE-STEREO-DRIFT - Re-freezing the suite images differs from
-  `regression/observations/opencv_stereo.json` (view 10: no left detection
-  committed, 54 corners re-frozen on macOS, calib-targets 0.16.3 and 0.17.0).
-  **Done when:** platform or stale file is decided, before any re-freeze.
 
 ## Bindings and internals (alongside)
 
