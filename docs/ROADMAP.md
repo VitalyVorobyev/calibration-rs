@@ -31,9 +31,10 @@ pipeline from the facade alone; (9) onboarding from a crates.io / PyPI
 install; (10) app CI green; (11) current docs; (12) only `nalgebra` in facade
 signatures (AGENTS.md §7).
 
-`1.0.0-rc.3` is released (2026-12-03); what remains before 1.0.0 is
-backlog D4-RELEASE. The release is a `1.0.0-rc` series and 1.0.0 follows an
-rc that needed no break; the version rules are AGENTS.md §8, the published packages
+`1.0.0` is released (2026-12-08), after four release candidates, with no
+API change from the last of them. The public API, the JSON schemas and the
+meaning of results are frozen under AGENTS.md §8: a break waits for a major
+release, batched with the others. The published packages are
 [`RELEASE-RUNBOOK.md`](RELEASE-RUNBOOK.md) §2.
 
 ## Phases
