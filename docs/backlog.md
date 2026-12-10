@@ -217,6 +217,45 @@ Each model follows AGENTS.md §10 (a camera model).
   table B's bad seeds and the real-data `basin` (×0.5, ×2 focal) pass,
   `accept` unchanged and the `k1` trap avoided, both backends. Evidence:
   `notes/scheimpflug.md` § The seeded solve and its basin.
+- [ ] CAL-INIT-ALTERNATION-RATE - The iterative Zhang / distortion
+  alternation (`estimate_intrinsics_iterative`) converges slowly from a
+  start away from the truth: each homography, fitted to partly undistorted
+  pixels, absorbs most of the remaining radial error, so `k1`'s error
+  shrinks by under 1 % per round (about 400 rounds to 1 % on the unit
+  test's views). Decide whether to change the scheme (e.g. a joint linear
+  solve or a reprojection-space step) and correct the book's "1–2
+  iterations suffice". **Done when:** a seed-error sweep (focal ±10 %,
+  principal point, distortion strength) measures rounds-to-1 % before and
+  after, workflow numbers unchanged or the change opt-in. Evidence:
+  `linear/src/iterative_intrinsics.rs` test
+  `seeded_refinement_honors_either_fixed_radial_coefficient`.
+- [ ] CAL-SEEDED-ALTERNATION - An opt-in "seeded intrinsics, still run the
+  alternating distortion fit" mode in the workflows (today a seeded
+  intrinsics skips Zhang and the distortion fit), on the seed
+  (`IntrinsicsManualInit` / `RigIntrinsicsManualInit`), not the config.
+  Needs: CAL-INIT-ALTERNATION-RATE. **Done when:** the same seed-error sweep
+  shows a wider basin or faster convergence than the 1.0 seeded path.
+- [ ] CAL-HOLD-RIG-TILTED - The rig tilted recovery breaks held parameters:
+  `nominal_tight_refine_solve_opts` (`rig_family/tilted.rs`) frees held
+  intrinsics, and the auto-init multi-start resets held distortion to zero
+  or the bootstrap's linear fit, whichever candidate wins (found by
+  reading). **Done when:** an auto-initialized tilted rig with held
+  `cx`/`cy` and `k1` keeps them at their initial values, a test failing
+  before the fix, suite unchanged for configs that hold nothing.
+- [ ] CAL-HANDEYE-SEEDED-TILT - Single-camera hand-eye runs the staged tilt
+  sweep (bounded ±0.30 rad around 0) even with a seeded tilt, against its
+  module docs (found by reading). **Done when:** a seeded tilt is the start
+  of the tilted solve, pinned by a test, unseeded runs unchanged.
+- [ ] CAL-KB-SEEDED-HOLD - Hold a seeded Kannala–Brandt `k1`/`k2` at the
+  seed's value in the fisheye linear initializer (today a held term starts
+  at zero), the analogue of `intrinsics_init.hold_fixed_k1_k2`. **Done
+  when:** a seeded fisheye run with held terms keeps them at the seed.
+- [~] CAL-HOLD-K1K2-DEFAULT - Make `intrinsics_init.hold_fixed_k1_k2` the
+  default: without it, a `k1`/`k2` the camera holds is fitted linearly and
+  then held at that fit (an unseeded synthetic run kept `k1 = 0.07`,
+  `k2 = −2.06` against a truth of −0.2, 0.05). It moves results, so it is a
+  break (AGENTS.md §8). **Reopen when:** the next major release is planned;
+  batch it with the other breaks.
 - [ ] CAL-MULTI-TARGET - Several targets with unknown relative poses,
   estimated jointly. **Done when:** a synthetic two-target scene recovers
   them and the cameras on both backends.
