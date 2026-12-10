@@ -70,6 +70,32 @@ pub struct IterativeIntrinsicsOptions {
 }
 ```
 
+Use `estimate_intrinsics_iterative_with_seed` to start from a known camera,
+hold either radial coefficient fixed, or do both. The fixed contribution is
+removed from each distortion residual, so the fit solves only for the free
+coefficients. `None` for the camera seed starts with Zhang's estimate.
+
+```rust,no_run
+use vision_calibration::core::{PinholeCamera, PlanarDataset};
+use vision_calibration::init::{
+    IterativeIntrinsicsOptions, RadialConstraints, estimate_intrinsics_iterative_with_seed,
+};
+# fn main() -> anyhow::Result<()> {
+# let dataset: PlanarDataset = unimplemented!("the observed views");
+# let seed: PinholeCamera = unimplemented!("prior calibration");
+let mut radial = RadialConstraints::default();
+radial.fixed_k1 = Some(seed.dist.k1);
+let camera = estimate_intrinsics_iterative_with_seed(
+    &dataset, IterativeIntrinsicsOptions::default(), Some(&seed), radial,
+)?;
+# Ok(())
+# }
+```
+
+For Scheimpflug cameras, the linear crate's `scheimpflug_init` module offers
+`estimate_scheimpflug_intrinsics_iterative_with_seed`. Its optional seed pairs
+the pinhole camera with a starting sensor tilt, which is still free to change.
+
 ## The Undistortion Step
 
 Step 3b converts distorted pixels back to "ideal" pixels by inverting the distortion model:

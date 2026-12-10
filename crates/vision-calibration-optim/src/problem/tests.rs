@@ -140,6 +140,68 @@ impl Residual for SquarePoint {
     }
 }
 
+#[test]
+fn generic_solve_honors_configured_stops() {
+    use crate::backend::SolveTermination;
+
+    let mut problem = Problem::new();
+    let block = problem
+        .add_block("theta", &[1.0], Manifold::Euclidean)
+        .unwrap();
+    problem
+        .add_residual(
+            SquarePoint { x: 1.0, y: 4.0 },
+            &[block],
+            RobustLoss::None,
+            Noise::Stated(1.0),
+        )
+        .unwrap();
+    let defaults = SolveOptions::default();
+    let cases = [
+        (
+            SolveOptions {
+                max_iters: 1,
+                ..defaults.clone()
+            },
+            SolveTermination::MaxIters,
+        ),
+        (
+            SolveOptions {
+                min_error: Some(6.0),
+                verbosity: 2,
+                ..defaults.clone()
+            },
+            SolveTermination::MinError,
+        ),
+        (
+            SolveOptions {
+                min_abs_decrease: Some(10.0),
+                ..defaults.clone()
+            },
+            SolveTermination::MinAbsDecrease,
+        ),
+        (
+            SolveOptions {
+                min_rel_decrease: Some(1.0),
+                ..defaults.clone()
+            },
+            SolveTermination::MinRelDecrease,
+        ),
+    ];
+    for (opts, reason) in cases {
+        let result = solve(&problem, &opts).unwrap();
+        assert_eq!(result.report.termination, Some(reason));
+    }
+    let invalid = SolveOptions {
+        min_error: Some(f64::NAN),
+        ..defaults
+    };
+    assert!(matches!(
+        solve(&problem, &invalid),
+        Err(Error::InvalidInput { .. })
+    ));
+}
+
 /// A linear model has no second-order error: the prediction is exactly 1,
 /// and every probe of the curvature is zero.
 #[test]

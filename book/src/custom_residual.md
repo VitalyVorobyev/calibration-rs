@@ -165,6 +165,19 @@ appears as `ResidualKind::Custom(name)`.
 
 ## Reading the result
 
+`SolveOptions` exposes the iteration budget (`max_iters`) and diagnostic output
+(`verbosity`). Set `min_abs_decrease`, `min_rel_decrease` or `min_error` to tune
+the LM cost-decrease or cost-floor stops. These thresholds use the robust
+objective, which is twice `solution.report.final_cost`; `None` disables the
+corresponding threshold. Other stopping rules still apply.
+
+`solution.report.termination` distinguishes a tolerance stop from
+`NoAcceptedStep`: the latter means none of the damping trials accepted an
+update. The returned values are the last accepted ones (or the initial values
+if nothing was accepted). Although `is_converged()` counts this reason as
+convergence for reporting, it does not certify stationarity or guarantee
+covariance.
+
 `solution.uncertainty` is the same `Uncertainty` the workflows' results
 carry, labelled by coordinate:
 

@@ -88,6 +88,32 @@ let extrinsic_poses = estimate_extrinsics_from_cam_target_poses(
 # }
 ```
 
+### Robust initialization
+
+When some cameras report bad target poses, opt into robust averaging for each
+co-visibility link and each view's rig-frame target pose. The initial medoid is
+refined with Huber weights on a joint residual: the Euclidean norm of the
+rotation angle and translation distance after each is divided by its scale.
+An optional cutoff rejects samples outright. This does not alter which links
+the graph traverses, and with too few observations there may not be enough
+agreement to distinguish inliers from outliers.
+
+```rust,no_run
+use vision_calibration::core::Iso3;
+use vision_calibration::init::{
+    RobustMeanOptions, estimate_extrinsics_from_cam_target_poses_robust,
+};
+# fn main() -> anyhow::Result<()> {
+# let views: Vec<Vec<Option<Iso3>>> = unimplemented!("each camera's board pose per view");
+let mut opts = RobustMeanOptions::default();
+opts.rotation_scale = 2.0_f64.to_radians();
+opts.translation_scale = 0.005; // 5 mm when poses use metres
+opts.rejection_threshold = Some(4.0); // scaled joint residual
+let poses = estimate_extrinsics_from_cam_target_poses_robust(&views, 0, &opts)?;
+# Ok(())
+# }
+```
+
 ## Usage in Calibration Pipeline
 
 In the rig extrinsics calibration pipeline:

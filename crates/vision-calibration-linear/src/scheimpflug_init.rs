@@ -15,7 +15,10 @@
 use crate::{
     Error,
     distortion_fit::DistortionFitOptions,
-    iterative_intrinsics::{IterativeIntrinsicsOptions, estimate_intrinsics_iterative},
+    iterative_intrinsics::{
+        IterativeIntrinsicsOptions, RadialConstraints, estimate_intrinsics_iterative_with_seed,
+        validate_camera_seed,
+    },
     planar_pose::estimate_planar_pose_from_h,
     zhang_intrinsics::PlanarIntrinsicsLinearInit,
 };
@@ -116,15 +119,61 @@ pub fn estimate_scheimpflug_intrinsics_iterative(
     dataset: &PlanarDataset,
     opts: ScheimpflugIntrinsicsInitOptions,
 ) -> Result<ScheimpflugIntrinsicsLinearInit, Error> {
+    estimate_scheimpflug_intrinsics_iterative_with_seed(
+        dataset,
+        opts,
+        None,
+        RadialConstraints::default(),
+    )
+}
+
+/// Estimate Scheimpflug intrinsics with an optional initial camera and sensor
+/// tilt, and independently fixed radial coefficients.
+///
+/// The supplied camera and tilt add a search candidate, its intrinsics seed
+/// the initial tilt grid, and its distortion initializes the fits. The tilt
+/// is not fixed. When a seed or a radial constraint is supplied, the fitted
+/// distortion is retained for scoring and pose recovery instead of applying
+/// the unseeded initializer's distortion damping.
+///
+/// # Errors
+///
+/// The errors of [`estimate_scheimpflug_intrinsics_iterative`] apply. Invalid
+/// camera seeds, non-finite fixed radial values and a seed tilt outside
+/// `opts.max_abs_tilt` also return an error.
+pub fn estimate_scheimpflug_intrinsics_iterative_with_seed(
+    dataset: &PlanarDataset,
+    opts: ScheimpflugIntrinsicsInitOptions,
+    seed: Option<(&PinholeCamera, ScheimpflugParams)>,
+    radial: RadialConstraints,
+) -> Result<ScheimpflugIntrinsicsLinearInit, Error> {
     validate_options(dataset, &opts)?;
+    radial.validate()?;
 
     let pinhole_opts = IterativeIntrinsicsOptions {
         iterations: opts.iterations,
         distortion_opts: opts.distortion_opts,
     };
-    let base = estimate_intrinsics_iterative(dataset, pinhole_opts)?;
+    let (fallback_k, seed_distortion) = if let Some((camera, sensor)) = seed {
+        validate_camera_seed(camera)?;
+        if [sensor.tilt_x, sensor.tilt_y]
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > opts.max_abs_tilt)
+        {
+            return Err(Error::invalid_input(
+                "sensor seed tilt must be finite and within max_abs_tilt",
+            ));
+        }
+        (camera.k, Some(camera.dist))
+    } else {
+        let base = estimate_intrinsics_iterative_with_seed(dataset, pinhole_opts, None, radial)?;
+        (base.k, None)
+    };
     let observed_center = observed_pixel_center(dataset);
-    let mut search = initial_seed_grid(dataset, &base.k, &opts)?;
+    let mut search = initial_seed_grid(dataset, &fallback_k, &opts)?;
+    if let Some((camera, sensor)) = seed {
+        push_candidate_seed(&mut search, camera.k, sensor);
+    }
     let mut global_best: Option<Candidate> = None;
     let mut step = opts.refine_step;
 
@@ -133,9 +182,10 @@ pub fn estimate_scheimpflug_intrinsics_iterative(
         for seed in search.drain(..) {
             let candidate = match evaluate_candidate(
                 dataset,
-                &seed.reference_k,
-                seed.sensor,
+                seed,
                 pinhole_opts,
+                seed_distortion,
+                radial,
                 observed_center,
             ) {
                 Ok(candidate) => candidate,
@@ -478,14 +528,28 @@ fn normalize_symmetric_matrix(m: Mat3) -> Option<Mat3> {
 
 fn evaluate_candidate(
     dataset: &PlanarDataset,
-    reference_k: &FxFyCxCy<Real>,
-    sensor: ScheimpflugParams,
+    seed: CandidateSeed,
     pinhole_opts: IterativeIntrinsicsOptions,
+    seed_distortion: Option<BrownConrady5<Real>>,
+    radial: RadialConstraints,
     observed_center: Pt2,
 ) -> Result<Candidate, Error> {
-    let untilted = untilt_dataset(dataset, reference_k, sensor)?;
-    let mut camera = estimate_intrinsics_iterative(&untilted, pinhole_opts)?;
-    camera.dist = damp_seed_distortion(camera.dist);
+    let CandidateSeed {
+        reference_k,
+        sensor,
+    } = seed;
+    let untilted = untilt_dataset(dataset, &reference_k, sensor)?;
+    let camera_seed =
+        seed_distortion.map(|dist| vision_calibration_core::make_pinhole_camera(reference_k, dist));
+    let mut camera = estimate_intrinsics_iterative_with_seed(
+        &untilted,
+        pinhole_opts,
+        camera_seed.as_ref(),
+        radial,
+    )?;
+    if camera_seed.is_none() && radial.is_unconstrained() {
+        camera.dist = damp_seed_distortion(camera.dist);
+    }
     validate_camera(&camera)?;
     let poses = recover_tilt_aware_poses(dataset, &camera.k, &camera.dist, sensor)?;
     let mean_reproj_error = mean_reproj_error(dataset, &camera, sensor, &poses);
@@ -820,6 +884,52 @@ mod tests {
             "fx={} want {}",
             init.camera.k.fx,
             intrinsics.fx
+        );
+    }
+
+    #[test]
+    fn seeded_tilt_search_scores_and_retains_fixed_radial_distortion() {
+        let k = FxFyCxCy {
+            fx: 800.0,
+            fy: 780.0,
+            cx: 640.0,
+            cy: 360.0,
+        };
+        let distortion = BrownConrady5 {
+            k1: -0.2,
+            k2: 0.05,
+            ..Default::default()
+        };
+        let sensor = ScheimpflugParams {
+            tilt_x: -0.087,
+            tilt_y: 0.004,
+        };
+        let dataset = dataset(k, distortion, sensor, 9, 8);
+        let opts = ScheimpflugIntrinsicsInitOptions {
+            iterations: 0,
+            tilt_x_seeds: vec![0.0],
+            tilt_y_seeds: vec![0.0],
+            refine_rounds: 0,
+            ..Default::default()
+        };
+        let seed = vision_calibration_core::make_pinhole_camera(k, BrownConrady5::default());
+        let radial = RadialConstraints {
+            fixed_k1: Some(distortion.k1),
+            fixed_k2: Some(distortion.k2),
+        };
+        let result = estimate_scheimpflug_intrinsics_iterative_with_seed(
+            &dataset,
+            opts,
+            Some((&seed, sensor)),
+            radial,
+        )
+        .unwrap();
+        assert_eq!(result.camera.dist.k1, distortion.k1);
+        assert_eq!(result.camera.dist.k2, distortion.k2);
+        assert!(
+            result.mean_reproj_error < 1e-4,
+            "{}",
+            result.mean_reproj_error
         );
     }
 

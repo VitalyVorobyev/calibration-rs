@@ -997,6 +997,21 @@ pub struct SolveOptions {
     /// Most Levenberg–Marquardt iterations; a solve that stops on this
     /// budget has no covariance.
     pub max_iters: usize,
+    /// Diagnostics level: `0` is quiet (default), `1` logs relative-step and
+    /// no-accepted-step stops, and `2` also logs accepted LM steps.
+    pub verbosity: usize,
+    /// Stop when an accepted step reduces the robust objective by less than
+    /// this absolute amount in squared residual units. A finite nonnegative
+    /// value; `None` disables it (default).
+    pub min_abs_decrease: Option<f64>,
+    /// Stop when an accepted step reduces the robust objective by less than
+    /// this fraction of its previous value. A finite nonnegative value;
+    /// `None` disables it (default).
+    pub min_rel_decrease: Option<f64>,
+    /// Stop when the robust objective falls below this floor, tested after an
+    /// accepted LM step. A finite nonnegative value; `None` disables it. Default:
+    /// `Some(1e-10)`, for essentially exact fits.
+    pub min_error: Option<f64>,
     /// Progress and cancellation: the solve reports each iteration
     /// ([`Progress::Iteration`](vision_calibration_core::Progress)) and
     /// returns [`Error::Cancelled`] once the token is cancelled. The default
@@ -1014,10 +1029,15 @@ impl SolveOptions {
 impl Default for SolveOptions {
     /// tiny-solver, 100 iterations, no control.
     fn default() -> Self {
+        let backend_opts = BackendSolveOptions::default();
         Self {
-            backend: SolverBackend::default(),
-            max_iters: BackendSolveOptions::default().max_iters,
-            control: RunControl::default(),
+            backend: backend_opts.backend,
+            max_iters: backend_opts.max_iters,
+            verbosity: backend_opts.verbosity,
+            min_abs_decrease: backend_opts.min_abs_decrease,
+            min_rel_decrease: backend_opts.min_rel_decrease,
+            min_error: backend_opts.min_error,
+            control: backend_opts.control,
         }
     }
 }
@@ -1152,14 +1172,29 @@ fn add_consider_share(
 
 /// Solve `problem` from its initial values.
 ///
+/// The cost thresholds use the robust objective, twice
+/// [`SolveReport::final_cost`]. The backend's other stopping rules remain active.
+///
 /// # Errors
 ///
-/// [`Error::InvalidInput`] for a problem with a residual you wrote and the
-/// factrs backend; [`Error::Numerical`] when the solve fails, among others
+/// [`Error::InvalidInput`] for non-finite or negative stopping tolerances, or
+/// a problem with a residual you wrote and the factrs backend;
+/// [`Error::Numerical`] when the solve fails, among others
 /// when a residual or its Jacobian is not finite where the solver
 /// linearizes (a residual not differentiable there);
 /// [`Error::Cancelled`] when `options.control`'s token is cancelled.
 pub fn solve(problem: &Problem, options: &SolveOptions) -> Result<Solution, Error> {
+    for (name, value) in [
+        ("min_abs_decrease", options.min_abs_decrease),
+        ("min_rel_decrease", options.min_rel_decrease),
+        ("min_error", options.min_error),
+    ] {
+        if value.is_some_and(|v| !v.is_finite() || v < 0.0) {
+            return Err(Error::invalid_input(format!(
+                "{name} must be finite and nonnegative"
+            )));
+        }
+    }
     let calibration = problem.calibration.as_ref();
     if calibration.is_some_and(|c| c.usage == Use::Prior) {
         if options.backend == SolverBackend::Factrs {
@@ -1179,6 +1214,10 @@ pub fn solve(problem: &Problem, options: &SolveOptions) -> Result<Solution, Erro
     let opts = BackendSolveOptions {
         backend: options.backend,
         max_iters: options.max_iters,
+        verbosity: options.verbosity,
+        min_abs_decrease: options.min_abs_decrease,
+        min_rel_decrease: options.min_rel_decrease,
+        min_error: options.min_error,
         control: options.control.clone(),
         ..BackendSolveOptions::default()
     };

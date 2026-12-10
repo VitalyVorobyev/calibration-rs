@@ -167,16 +167,33 @@ pub fn estimate_distortion_from_homographies(
     views: &[DistortionView],
     opts: DistortionFitOptions,
 ) -> Result<BrownConrady5<Real>, Error> {
+    fit_distortion(intrinsics, views, opts, [None; 2])
+}
+
+pub(crate) fn fit_distortion(
+    intrinsics: &Mat3,
+    views: &[DistortionView],
+    opts: DistortionFitOptions,
+    fixed_radial: [Option<Real>; 2],
+) -> Result<BrownConrady5<Real>, Error> {
+    let fixed = [
+        fixed_radial[0],
+        fixed_radial[1],
+        opts.fix_k3.then_some(0.0),
+        opts.fix_tangential.then_some(0.0),
+        opts.fix_tangential.then_some(0.0),
+    ];
+    let n_params = fixed.iter().filter(|p| p.is_none()).count();
+    if n_params == 0 {
+        return Ok(BrownConrady5 {
+            k1: fixed_radial[0].unwrap_or(0.0),
+            k2: fixed_radial[1].unwrap_or(0.0),
+            iters: opts.iters,
+            ..BrownConrady5::default()
+        });
+    }
     // Count total points
     let total_points: usize = views.iter().map(|v| v.obs.points_2d.len()).sum();
-
-    // Determine required parameter count
-    let n_params = match (opts.fix_tangential, opts.fix_k3) {
-        (true, true) => 2,   // k1, k2 only
-        (true, false) => 3,  // k1, k2, k3
-        (false, true) => 4,  // k1, k2, p1, p2
-        (false, false) => 5, // All parameters
-    };
 
     #[allow(clippy::manual_div_ceil)] // Type ambiguity with div_ceil on usize
     let min_points = (n_params + 1) / 2 + 2; // Need overdetermined system
@@ -227,7 +244,7 @@ pub fn estimate_distortion_from_homographies(
             }
 
             // Residual (contains distortion effects)
-            let residual = n_obs - n_ideal;
+            let mut residual = n_obs - n_ideal;
 
             // Radial distance squared
             let x = n_ideal.x;
@@ -244,39 +261,29 @@ pub fn estimate_distortion_from_homographies(
             // For radial: distortion_x = x * (k1*r² + k2*r⁴ + k3*r⁶)
             // For tangential: distortion_x += 2*p1*xy + p2*(r² + 2*x²)
 
+            let xy = x * y;
+            let x2 = x * x;
+            let y2 = y * y;
+            let columns = [
+                (x * r2, y * r2),
+                (x * r4, y * r4),
+                (x * r6, y * r6),
+                (2.0 * xy, r2 + 2.0 * y2),
+                (r2 + 2.0 * x2, 2.0 * xy),
+            ];
             let mut col_idx = 0;
-
-            // k1 contribution
-            a[(row_idx, col_idx)] = x * r2;
-            a[(row_idx + 1, col_idx)] = y * r2;
-            col_idx += 1;
-
-            // k2 contribution
-            a[(row_idx, col_idx)] = x * r4;
-            a[(row_idx + 1, col_idx)] = y * r4;
-            col_idx += 1;
-
-            // k3 contribution (if not fixed)
-            if !opts.fix_k3 {
-                a[(row_idx, col_idx)] = x * r6;
-                a[(row_idx + 1, col_idx)] = y * r6;
-                col_idx += 1;
-            }
-
-            // Tangential terms (if not fixed)
-            if !opts.fix_tangential {
-                let xy = x * y;
-                let x2 = x * x;
-                let y2 = y * y;
-
-                // p1 contribution
-                a[(row_idx, col_idx)] = 2.0 * xy;
-                a[(row_idx + 1, col_idx)] = r2 + 2.0 * y2;
-                col_idx += 1;
-
-                // p2 contribution
-                a[(row_idx, col_idx)] = r2 + 2.0 * x2;
-                a[(row_idx + 1, col_idx)] = 2.0 * xy;
+            for ((a_x, a_y), value) in columns.into_iter().zip(fixed) {
+                if let Some(value) = value {
+                    // Zero coefficients contribute nothing, even if an unused
+                    // high-order term overflows at an extreme observation.
+                    if value != 0.0 {
+                        residual -= Vec2::new(a_x, a_y) * value;
+                    }
+                } else {
+                    a[(row_idx, col_idx)] = a_x;
+                    a[(row_idx + 1, col_idx)] = a_y;
+                    col_idx += 1;
+                }
             }
 
             // Observation vector
@@ -305,27 +312,14 @@ pub fn estimate_distortion_from_homographies(
         ));
     }
 
-    // Extract parameters
-    let mut col_idx = 0;
-    let k1 = x[col_idx];
-    col_idx += 1;
-    let k2 = x[col_idx];
-    col_idx += 1;
-    let k3 = if opts.fix_k3 {
-        0.0
-    } else {
-        let val = x[col_idx];
-        col_idx += 1;
-        val
-    };
-    let (p1, p2) = if opts.fix_tangential {
-        (0.0, 0.0)
-    } else {
-        let p1 = x[col_idx];
-        col_idx += 1;
-        let p2 = x[col_idx];
-        (p1, p2)
-    };
+    let mut fitted = x.iter().copied();
+    let [k1, k2, k3, p1, p2] = fixed.map(|value| {
+        value.unwrap_or_else(|| {
+            fitted
+                .next()
+                .expect("one solve column per free coefficient")
+        })
+    });
 
     Ok(BrownConrady5 {
         k1,
@@ -449,6 +443,14 @@ mod tests {
             "k2 error too large"
         );
         assert_eq!(dist_est.k3, 0.0);
+        for fixed in [[Some(dist_gt.k1), None], [None, Some(dist_gt.k2)]] {
+            let constrained = fit_distortion(&kmtx, &views, opts, fixed).unwrap();
+            assert!((constrained.k1 - dist_gt.k1).abs() < 0.002);
+            assert!((constrained.k2 - dist_gt.k2).abs() < 0.002);
+        }
+        let fixed = [Some(dist_gt.k1), Some(dist_gt.k2)];
+        let constrained = fit_distortion(&kmtx, &views, opts, fixed).unwrap();
+        assert_eq!([constrained.k1, constrained.k2], [dist_gt.k1, dist_gt.k2]);
         assert_eq!(dist_est.p1, 0.0);
         assert_eq!(dist_est.p2, 0.0);
     }

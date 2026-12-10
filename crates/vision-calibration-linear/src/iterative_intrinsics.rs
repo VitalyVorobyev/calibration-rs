@@ -68,9 +68,7 @@
 
 use crate::{
     Error,
-    distortion_fit::{
-        DistortionFitOptions, DistortionView, MetaHomography, estimate_distortion_from_homographies,
-    },
+    distortion_fit::{DistortionFitOptions, DistortionView, MetaHomography, fit_distortion},
     zhang_intrinsics::{PlanarIntrinsicsLinearInit, check_board_orientations},
 };
 use serde::{Deserialize, Serialize};
@@ -113,6 +111,40 @@ impl IterativeIntrinsicsOptions {
     /// Construct default iterative intrinsics initialization options (2 iterations).
     pub fn new() -> Self {
         Self::default()
+    }
+}
+
+/// Optional fixed coefficients for the linear Brown–Conrady fit.
+#[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
+pub struct RadialConstraints {
+    /// Fix `k1` to a finite coefficient in normalized camera coordinates.
+    /// `None` (default) estimates it.
+    pub fixed_k1: Option<Real>,
+    /// Fix `k2` to a finite coefficient in normalized camera coordinates.
+    /// `None` (default) estimates it.
+    pub fixed_k2: Option<Real>,
+}
+
+impl RadialConstraints {
+    /// Construct unconstrained radial fit options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn validate(self) -> Result<(), Error> {
+        if [self.fixed_k1, self.fixed_k2]
+            .into_iter()
+            .flatten()
+            .any(|v| !v.is_finite())
+        {
+            return Err(Error::invalid_input("fixed k1 and k2 must be finite"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn is_unconstrained(self) -> bool {
+        self.fixed_k1.is_none() && self.fixed_k2.is_none()
     }
 }
 
@@ -162,6 +194,38 @@ pub fn estimate_intrinsics_iterative(
     dataset: &PlanarDataset,
     opts: IterativeIntrinsicsOptions,
 ) -> Result<PinholeCamera, Error> {
+    estimate_intrinsics_iterative_with_seed(dataset, opts, None, RadialConstraints::default())
+}
+
+/// Estimate pinhole intrinsics with an optional initial camera and fixed
+/// `k1` and/or `k2`.
+///
+/// The seed supplies the starting K and free distortion coefficients instead
+/// of Zhang's initial estimate. Fixed radial values override the seed, enter
+/// pixel undistortion and are subtracted from the distortion fit's right-hand
+/// side before solving for free coefficients. The existing `fix_k3` and
+/// `fix_tangential` options still fix those coefficients to zero.
+///
+/// Fixed coefficients are preserved even with zero iterations or when a
+/// refinement iteration cannot be completed. With no seed and no constraints,
+/// this is equivalent to [`estimate_intrinsics_iterative`].
+///
+/// # Errors
+///
+/// As in [`estimate_intrinsics_iterative`], at least three well-posed,
+/// diverse views are required. Also returns [`Error::InvalidInput`] for
+/// non-finite fixed values or a seed with non-finite parameters or nonpositive
+/// focal lengths.
+pub fn estimate_intrinsics_iterative_with_seed(
+    dataset: &PlanarDataset,
+    opts: IterativeIntrinsicsOptions,
+    seed: Option<&PinholeCamera>,
+    radial: RadialConstraints,
+) -> Result<PinholeCamera, Error> {
+    radial.validate()?;
+    if let Some(seed) = seed {
+        validate_camera_seed(seed)?;
+    }
     if dataset.views.len() < 3 {
         return Err(Error::InsufficientData {
             need: 3,
@@ -187,17 +251,27 @@ pub fn estimate_intrinsics_iterative(
         check_board_orientations(&homographies_iter0, &reference)?;
     }
 
-    let mut current_intrinsics =
-        PlanarIntrinsicsLinearInit::from_homographies(&homographies_iter0)?;
-
-    let mut current_distortion = BrownConrady5 {
-        k1: 0.0,
-        k2: 0.0,
-        k3: 0.0,
-        p1: 0.0,
-        p2: 0.0,
-        iters: opts.distortion_opts.iters,
+    let (mut current_intrinsics, mut current_distortion) = match seed {
+        Some(seed) => (seed.k, seed.dist),
+        None => (
+            PlanarIntrinsicsLinearInit::from_homographies(&homographies_iter0)?,
+            BrownConrady5::default(),
+        ),
     };
+    current_distortion.iters = opts.distortion_opts.iters;
+    if let Some(k1) = radial.fixed_k1 {
+        current_distortion.k1 = k1;
+    }
+    if let Some(k2) = radial.fixed_k2 {
+        current_distortion.k2 = k2;
+    }
+    if opts.distortion_opts.fix_k3 {
+        current_distortion.k3 = 0.0;
+    }
+    if opts.distortion_opts.fix_tangential {
+        current_distortion.p1 = 0.0;
+        current_distortion.p2 = 0.0;
+    }
 
     // The distortion-refinement loop is **best-effort**: each iteration commits
     // its result only if every step is well-posed. If an iteration degenerates
@@ -235,9 +309,12 @@ pub fn estimate_intrinsics_iterative(
             })
             .collect();
 
-        let Ok(new_distortion) =
-            estimate_distortion_from_homographies(&k_mtx, &dist_views, opts.distortion_opts)
-        else {
+        let Ok(new_distortion) = fit_distortion(
+            &k_mtx,
+            &dist_views,
+            opts.distortion_opts,
+            [radial.fixed_k1, radial.fixed_k2],
+        ) else {
             break;
         };
 
@@ -266,6 +343,30 @@ pub fn estimate_intrinsics_iterative(
     }
 
     Ok(make_pinhole_camera(current_intrinsics, current_distortion))
+}
+
+pub(crate) fn validate_camera_seed(seed: &PinholeCamera) -> Result<(), Error> {
+    if seed.k.fx <= 0.0
+        || seed.k.fy <= 0.0
+        || ![
+            seed.k.fx,
+            seed.k.fy,
+            seed.k.cx,
+            seed.k.cy,
+            seed.dist.k1,
+            seed.dist.k2,
+            seed.dist.k3,
+            seed.dist.p1,
+            seed.dist.p2,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
+    {
+        return Err(Error::invalid_input(
+            "camera seed parameters must be finite with positive focal lengths",
+        ));
+    }
+    Ok(())
 }
 
 /// A reference camera for the board-orientation check: square pixels, the
@@ -423,6 +524,66 @@ mod tests {
             result.dist.k1.signum() == dist_gt.k1.signum(),
             "k1 sign mismatch"
         );
+    }
+
+    #[test]
+    fn seeded_refinement_honors_either_fixed_radial_coefficient() {
+        let (k, mut dist) = make_ground_truth();
+        dist.p1 = 0.0;
+        dist.p2 = 0.0;
+        let truth = make_pinhole_camera(k, dist);
+        let dataset = make_dataset(&truth, 5);
+        let opts = IterativeIntrinsicsOptions {
+            iterations: 2,
+            ..Default::default()
+        };
+        for fix_first in [true, false] {
+            let mut seed = truth.clone();
+            seed.dist.k1 += 0.001;
+            seed.dist.k2 += 0.001;
+            let radial = RadialConstraints {
+                fixed_k1: fix_first.then_some(dist.k1),
+                fixed_k2: (!fix_first).then_some(dist.k2),
+            };
+            let result =
+                estimate_intrinsics_iterative_with_seed(&dataset, opts, Some(&seed), radial)
+                    .unwrap();
+            if fix_first {
+                assert_eq!(result.dist.k1, dist.k1);
+                assert!((result.dist.k2 - seed.dist.k2).abs() > 1e-6);
+            } else {
+                assert_eq!(result.dist.k2, dist.k2);
+                assert!((result.dist.k1 - seed.dist.k1).abs() > 1e-6);
+            }
+            assert!(plane_homography_rms(&result, &dataset) < 0.02);
+        }
+    }
+
+    #[test]
+    fn zero_iterations_use_the_seed_and_override_its_radial_values() {
+        let (k, dist) = make_ground_truth();
+        let truth = make_pinhole_camera(k, dist);
+        let dataset = make_dataset(&truth, 5);
+        let mut seed = truth;
+        seed.k.fx = 900.0;
+        let opts = IterativeIntrinsicsOptions {
+            iterations: 0,
+            ..Default::default()
+        };
+        let radial = RadialConstraints {
+            fixed_k1: Some(-0.1),
+            fixed_k2: Some(0.03),
+        };
+        let result =
+            estimate_intrinsics_iterative_with_seed(&dataset, opts, Some(&seed), radial).unwrap();
+        assert_eq!(result.k.fx, 900.0);
+        assert_eq!([result.dist.k1, result.dist.k2], [-0.1, 0.03]);
+
+        seed.k.fx = -1.0;
+        assert!(matches!(
+            estimate_intrinsics_iterative_with_seed(&dataset, opts, Some(&seed), radial),
+            Err(Error::InvalidInput { .. })
+        ));
     }
 
     #[test]

@@ -74,6 +74,178 @@ pub fn average_isometries(poses: &[Iso3]) -> Result<Iso3, Error> {
     Ok(Iso3::from_parts(t_avg, r_avg))
 }
 
+/// Controls for robust pose averaging. Translations use the input pose's
+/// distance units, and rotations are measured in radians.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub struct RobustMeanOptions {
+    /// Maximum reweighting iterations. Zero returns the first sample without averaging.
+    pub max_iters: usize,
+    /// Stop once the dimensionless update norm is at most this value.
+    /// Must be finite; a nonpositive value disables this early stop.
+    pub tolerance: Real,
+    /// Rotation scale in radians (default: one degree). Must be finite and
+    /// positive.
+    pub rotation_scale: Real,
+    /// Translation scale in input distance units (default: one unit).
+    /// Must be finite and positive; adapt this to your target's units.
+    pub translation_scale: Real,
+    /// Huber threshold in standardized residual units (default: 1.345).
+    /// `None` disables Huber weighting; active thresholds must be finite
+    /// and nonnegative. Zero keeps only exact matches to the current mean.
+    pub huber_threshold: Option<Real>,
+    /// Discard residuals above this dimensionless threshold (default: `None`).
+    /// An active threshold must be finite and nonnegative.
+    pub rejection_threshold: Option<Real>,
+}
+
+impl Default for RobustMeanOptions {
+    fn default() -> Self {
+        Self {
+            max_iters: 30,
+            tolerance: 1e-8,
+            rotation_scale: 1.0_f64.to_radians(),
+            translation_scale: 1.0,
+            huber_threshold: Some(1.345),
+            rejection_threshold: None,
+        }
+    }
+}
+
+impl RobustMeanOptions {
+    /// Construct the default robust-mean options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn validate(&self) -> Result<(), Error> {
+        if !self.tolerance.is_finite()
+            || [self.rotation_scale, self.translation_scale]
+                .iter()
+                .any(|v| !v.is_finite() || *v <= 0.0)
+            || self
+                .huber_threshold
+                .is_some_and(|v| !v.is_finite() || v < 0.0)
+            || self
+                .rejection_threshold
+                .is_some_and(|v| !v.is_finite() || v < 0.0)
+        {
+            return Err(Error::invalid_input("invalid robust pose mean options"));
+        }
+        Ok(())
+    }
+
+    fn residual_norm(&self, dt: Vec3, angle: Real) -> Real {
+        let translation = dt.x.hypot(dt.y).hypot(dt.z);
+        (translation / self.translation_scale).hypot(angle / self.rotation_scale)
+    }
+}
+
+/// Average poses using Huber reweighting and optional outlier rejection.
+///
+/// The residual norm combines translation distance and the shortest rotation
+/// angle, divided by their respective scales. Initialization picks the pose
+/// minimizing the sum of these distances (ties favor input order). Iterations
+/// average translation differences and rotation logarithms with the same
+/// weight and apply the rotation update on SO(3). This is intended to
+/// initialize a subsequent refinement, not to estimate uncertainty.
+///
+/// The deterministic medoid search takes quadratic time in the number of poses.
+///
+/// # Errors
+///
+/// [`Error::InsufficientData`] for no poses, [`Error::InvalidInput`] for
+/// invalid options or non-finite poses, or [`Error::Numerical`] when residuals
+/// overflow or a reweighting iteration finds no inliers.
+pub fn average_isometries_robust(
+    poses: &[Iso3],
+    options: &RobustMeanOptions,
+) -> Result<Iso3, Error> {
+    options.validate()?;
+    robust_mean(poses, options)
+}
+
+fn robust_mean(poses: &[Iso3], options: &RobustMeanOptions) -> Result<Iso3, Error> {
+    if poses.is_empty() {
+        return Err(Error::InsufficientData { need: 1, got: 0 });
+    }
+    if poses.iter().any(|p| {
+        !p.translation.vector.iter().all(|v| v.is_finite())
+            || !p.rotation.coords.iter().all(|v| v.is_finite())
+    }) {
+        return Err(Error::invalid_input("pose samples must be finite"));
+    }
+    let mut mean = poses[0];
+    if options.max_iters == 0 {
+        return Ok(mean);
+    }
+    let mut best = Real::INFINITY;
+    let mut medoid_scores = vec![0.0; poses.len()];
+    for (i, a) in poses.iter().enumerate() {
+        for (j, b) in poses.iter().enumerate().take(i) {
+            let distance = options.residual_norm(
+                a.translation.vector - b.translation.vector,
+                a.rotation.angle_to(&b.rotation),
+            ) / poses.len() as Real;
+            medoid_scores[i] += distance;
+            medoid_scores[j] += distance;
+        }
+        if !medoid_scores[i].is_finite() {
+            return Err(Error::numerical("non-finite robust pose distance"));
+        }
+    }
+    for (&pose, score) in poses.iter().zip(medoid_scores) {
+        if score < best {
+            mean = pose;
+            best = score;
+        }
+    }
+
+    for _ in 0..options.max_iters {
+        let mut translation = Vec3::zeros();
+        let mut rotation = Vec3::zeros();
+        let mut total_weight = 0.0;
+        for pose in poses {
+            let dt = pose.translation.vector - mean.translation.vector;
+            let dr = (mean.rotation.inverse() * pose.rotation).scaled_axis();
+            let norm = options.residual_norm(dt, dr.norm());
+            if !norm.is_finite() {
+                return Err(Error::numerical("non-finite robust pose residual"));
+            }
+            if options
+                .rejection_threshold
+                .is_some_and(|limit| norm > limit)
+            {
+                continue;
+            }
+            let weight = match options.huber_threshold {
+                Some(limit) if norm > limit => limit / norm,
+                _ => 1.0,
+            };
+            if weight > 0.0 {
+                total_weight += weight;
+                let fraction = weight / total_weight;
+                translation += (dt - translation) * fraction;
+                rotation += (dr - rotation) * fraction;
+            }
+        }
+        if total_weight == 0.0 {
+            return Err(Error::numerical("robust pose mean found no inliers"));
+        }
+        let step_norm = options.residual_norm(translation, rotation.norm());
+        let updated_translation = mean.translation.vector + translation;
+        if !step_norm.is_finite() || !updated_translation.iter().all(|v| v.is_finite()) {
+            return Err(Error::numerical("non-finite robust pose update"));
+        }
+        mean.translation = Translation3::from(updated_translation);
+        mean.rotation *= UnitQuaternion::from_scaled_axis(rotation);
+        if options.tolerance > 0.0 && step_norm <= options.tolerance {
+            break;
+        }
+    }
+    Ok(mean)
+}
+
 /// Estimate rig extrinsics from per-view camera-to-target poses.
 ///
 /// `cam_se3_target[view][cam] = Some(T_C_T)` where `T_C_T` maps points from the
@@ -91,6 +263,9 @@ pub fn average_isometries(poses: &[Iso3]) -> Result<Iso3, Error> {
 /// them directly. Each link's relative pose is the average over the views
 /// its two cameras share.
 ///
+/// For pose samples that may include outliers, opt into
+/// [`estimate_extrinsics_from_cam_target_poses_robust`] instead.
+///
 /// Returns `ExtrinsicPoses { cam_se3_rig, rig_se3_target }`.
 ///
 /// # Errors
@@ -102,6 +277,36 @@ pub fn average_isometries(poses: &[Iso3]) -> Result<Iso3, Error> {
 pub fn estimate_extrinsics_from_cam_target_poses(
     cam_se3_target: &[Vec<Option<Iso3>>],
     ref_cam_idx: usize,
+) -> Result<ExtrinsicPoses, Error> {
+    estimate_extrinsics(cam_se3_target, ref_cam_idx, average_isometries)
+}
+
+/// Estimate rig extrinsics using [`average_isometries_robust`] for both the
+/// camera co-visibility links and the per-view target poses.
+///
+/// Inputs, reference-frame selection and co-visibility graph traversal match
+/// [`estimate_extrinsics_from_cam_target_poses`]. Rejection is local to an
+/// average; it does not reroute links or remove observations from the inputs.
+///
+/// # Errors
+///
+/// The errors of [`estimate_extrinsics_from_cam_target_poses`] and
+/// [`average_isometries_robust`] apply.
+pub fn estimate_extrinsics_from_cam_target_poses_robust(
+    cam_se3_target: &[Vec<Option<Iso3>>],
+    ref_cam_idx: usize,
+    options: &RobustMeanOptions,
+) -> Result<ExtrinsicPoses, Error> {
+    options.validate()?;
+    estimate_extrinsics(cam_se3_target, ref_cam_idx, |poses| {
+        robust_mean(poses, options)
+    })
+}
+
+fn estimate_extrinsics(
+    cam_se3_target: &[Vec<Option<Iso3>>],
+    ref_cam_idx: usize,
+    average: impl Fn(&[Iso3]) -> Result<Iso3, Error>,
 ) -> Result<ExtrinsicPoses, Error> {
     let num_views = cam_se3_target.len();
     if num_views == 0 {
@@ -170,7 +375,7 @@ pub fn estimate_extrinsics_from_cam_target_poses(
                     _ => None,
                 })
                 .collect();
-            let parent_se3_cam = average_isometries(&candidates)?;
+            let parent_se3_cam = average(&candidates)?;
             let rig_se3_parent =
                 rig_se3_cam[parent].expect("a camera of the current layer is placed");
             rig_se3_cam[cam_idx] = Some(rig_se3_parent * parent_se3_cam);
@@ -213,7 +418,7 @@ pub fn estimate_extrinsics_from_cam_target_poses(
             )));
         }
 
-        let avg = average_isometries(&candidates)?;
+        let avg = average(&candidates)?;
         rig_se3_target.push(avg);
     }
 
@@ -227,6 +432,57 @@ pub fn estimate_extrinsics_from_cam_target_poses(
 mod tests {
     use super::*;
     use vision_calibration_core::synthetic::poses::make_iso;
+
+    #[test]
+    fn robust_rig_initialization_rejects_a_bad_shared_pose() {
+        let (truth, _, mut views) = ring(5);
+        views[0][1] = Some(make_iso((0.5, -0.5, 1.1), (0.8, -0.4, 1.3)));
+        let ordinary = estimate_extrinsics_from_cam_target_poses(&views, 0).unwrap();
+        assert!((truth[1] * ordinary.cam_se3_rig[1]).rotation.angle() > 0.05);
+
+        let opts = RobustMeanOptions {
+            translation_scale: 0.03,
+            rejection_threshold: Some(3.0),
+            ..RobustMeanOptions::default()
+        };
+        let robust = estimate_extrinsics_from_cam_target_poses_robust(&views, 0, &opts).unwrap();
+        for (actual, truth) in robust.cam_se3_rig.iter().zip(truth) {
+            let diff = truth * actual;
+            assert!(diff.translation.vector.norm() < 1e-10);
+            assert!(diff.rotation.angle() < 1e-10);
+        }
+    }
+
+    #[test]
+    fn huber_mean_aligns_rotations_across_a_half_turn() {
+        let inliers = [
+            179.0_f64.to_radians(),
+            -179.0_f64.to_radians(),
+            std::f64::consts::PI,
+        ];
+        let poses: Vec<_> = inliers
+            .into_iter()
+            .map(|angle| make_iso((0.0, 0.0, angle), (1.0, 0.0, 0.0)))
+            .chain([Iso3::identity()])
+            .collect();
+        let options = RobustMeanOptions {
+            translation_scale: 0.01,
+            ..RobustMeanOptions::default()
+        };
+        let mean = average_isometries_robust(&poses, &options).unwrap();
+        let truth = make_iso((0.0, 0.0, std::f64::consts::PI), (1.0, 0.0, 0.0));
+        assert!((truth.inverse() * mean).rotation.angle() < 1.0_f64.to_radians());
+        assert!((mean.translation.vector.x - 1.0).abs() < 0.01);
+
+        let invalid = RobustMeanOptions {
+            rotation_scale: 0.0,
+            ..options
+        };
+        assert!(matches!(
+            average_isometries_robust(&poses, &invalid),
+            Err(Error::InvalidInput { .. })
+        ));
+    }
 
     #[test]
     fn extrinsics_from_cam_target_poses_two_cameras() {

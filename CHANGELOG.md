@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in robust SE(3) averaging for rig initialization, with separate rotation
+  and translation scales, Huber weighting and optional outlier rejection.
+- Seeded linear pinhole and Scheimpflug intrinsics initialization with
+  independently fixed Brown–Conrady `k1` and `k2`.
+- Generic least-squares problem options for absolute and relative cost
+  decrease, a cost floor and solver verbosity, alongside the iteration budget.
+  Defaults are unchanged.
+
+### Documentation
+
+- Clarified that `NoAcceptedStep` retains the last accepted state and does not
+  by itself establish stationarity, without changing solver behavior.
+
 ## [1.0.0] - 2026-12-08
 
 The first stable release. From 1.0.0 on, the public API of the
