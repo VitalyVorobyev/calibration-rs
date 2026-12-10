@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   means: no damped step was accepted, the solution is the last accepted
   state, and the stop counts as convergence without by itself certifying
   a minimum.
+- Robust rig initialization for target poses with outliers:
+  `init::estimate_extrinsics_from_cam_target_poses_robust` averages each
+  camera link and each view's target pose with Huber weights and an optional
+  rejection cutoff, starting from the medoid. `init::average_isometries_robust`
+  exposes the robust pose average on its own, and `init::RobustMeanOptions`
+  (rotation and translation scales required, JSON-serializable) controls
+  both; `RobustMeanOptions::validate` checks a configuration up front. The
+  existing `estimate_extrinsics_from_cam_target_poses` is unchanged.
 
 ## [1.0.0] - 2026-12-08
 
