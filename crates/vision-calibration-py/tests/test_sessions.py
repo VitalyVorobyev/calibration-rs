@@ -290,6 +290,34 @@ class RigExtrinsicsSessionTest(unittest.TestCase):
         reference = run_payload("rig_extrinsics", payload, config.to_payload())
         self.assertEqual(session.export().cam_se3_rig, reference.cam_se3_rig)
 
+    def test_robust_pose_averaging_reaches_the_rig_init(self) -> None:
+        payload = observation("synth_rig")
+        robust = vc.RobustMeanOptions(math.radians(2.0), 0.005)
+        bad = vc.RigConfig(pose_averaging=vc.RobustMeanOptions(0.0, 0.005))
+        with self.assertRaises(ValueError):  # checked before any step
+            vc.RigExtrinsicsSession().set_config(vc.RigExtrinsicsConfig(rig=bad))
+
+        def rig_init(config: vc.RigExtrinsicsConfig, options: Any = None) -> Any:
+            session = vc.RigExtrinsicsSession()
+            session.set_input(payload)
+            session.set_config(config)
+            session.step_intrinsics_init_all()
+            session.step_intrinsics_optimize_all()
+            return session.step_rig_init(options)
+
+        mean = rig_init(vc.RigExtrinsicsConfig())
+        robust_config = vc.RigExtrinsicsConfig(rig=vc.RigConfig(pose_averaging=robust))
+        self.assertEqual(
+            rig_init(robust_config, vc.RigInitOptions(pose_averaging=vc.MeanPoseAveraging())),
+            mean,
+        )
+        robust_init = rig_init(robust_config)
+        self.assertEqual(
+            rig_init(vc.RigExtrinsicsConfig(), vc.RigInitOptions(pose_averaging=robust)),
+            robust_init,
+        )
+        self.assertEqual(len(robust_init.initial_cam_se3_rig), 2)
+
     def test_seeded_rig_init_is_the_seed(self) -> None:
         session = vc.RigExtrinsicsSession()
         session.set_input(observation("synth_rig"))

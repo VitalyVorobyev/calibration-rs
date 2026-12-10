@@ -67,7 +67,7 @@ pub struct RigHandeyeConfig {
     pub intrinsics_optimize: IntrinsicsOptimizeConfig, // per-camera refinement: reprojection_loss
     pub camera: CameraConfig,               // camera model + fix lists shared by every camera
     pub camera_overrides: Vec<CameraOverride>, // per-camera replacement of `camera`
-    pub rig: RigConfig,                     // reference_camera_idx, refine_intrinsics, refine_sensor, reprojection_loss
+    pub rig: RigConfig,                     // reference_camera_idx, refine_intrinsics, refine_sensor, reprojection_loss, pose_averaging
     pub handeye_init: HandeyeInitConfig,    // handeye_mode, method, min_motion_angle_deg
     pub handeye_optimize: HandeyeOptimizeConfig, // reprojection_loss, robot_poses, refine_intrinsics, refine_cam_se3_rig, refine_sensor
     pub solver: SolverConfig,               // max_iters, verbosity, backend

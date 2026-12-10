@@ -147,12 +147,15 @@ impl HandeyeOptimizeOptions {
 
 /// Options for a rig initialization step.
 ///
-/// The linear rig fit has no per-call overrides yet; the struct keeps
-/// `step_rig_init` in the same shape as every other step.
+/// These options override session config for a single step invocation.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
-pub struct RigInitOptions {}
+pub struct RigInitOptions {
+    /// Override `rig.pose_averaging`, how the linear rig fit averages the
+    /// per-camera target poses. A seeded rig skips the fit and ignores it.
+    pub pose_averaging: Option<config::PoseAveraging>,
+}
 
 impl RigInitOptions {
     /// Construct empty step overrides.

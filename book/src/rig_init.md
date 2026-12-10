@@ -123,3 +123,36 @@ In the rig extrinsics calibration pipeline:
 2. **Per-camera poses** are recovered from the calibration board
 3. **Rig extrinsics** are initialized via averaging (this chapter)
 4. **Rig bundle adjustment** jointly optimizes all parameters
+
+The rig extrinsics and rig hand-eye workflows (and the joint rig laser
+workflow, through its hand-eye stage) choose the average with
+`rig.pose_averaging`: `PoseAveraging::Mean`, the plain average, by default, or
+`PoseAveraging::Robust` with the options above. The scales are in radians and
+in the target's point units. `step_rig_init` takes `RigInitOptions` with the
+same field to override the config for one call; a seeded rig skips the fit.
+Invalid scales are a config error before any step runs. With one or two
+samples in an average there is nothing to outvote an outlier, so robust
+averaging helps where three or more cameras see a view or two cameras share
+three or more views.
+
+```rust,no_run
+use vision_calibration::common::RigInitOptions;
+use vision_calibration::common::config::PoseAveraging;
+use vision_calibration::init::RobustMeanOptions;
+use vision_calibration::rig_extrinsics::{RigExtrinsicsProblem, step_rig_init};
+use vision_calibration::session::CalibrationSession;
+# fn main() -> anyhow::Result<()> {
+let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
+// 2 degrees and 5 mm on a target in metres
+let robust = PoseAveraging::Robust(RobustMeanOptions::new(2.0_f64.to_radians(), 0.005));
+session.update_config(|c| c.rig.pose_averaging = robust)?;
+// ... set the input and run the per-camera intrinsics steps ...
+
+// One call with the plain mean instead, whatever the config says.
+let mut opts = RigInitOptions::new();
+opts.pose_averaging = Some(PoseAveraging::Mean);
+step_rig_init(&mut session, Some(opts))?;
+# Ok(())
+# }
+```
+

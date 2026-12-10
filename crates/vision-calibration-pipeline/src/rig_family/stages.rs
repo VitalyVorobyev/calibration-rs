@@ -11,7 +11,9 @@ use vision_calibration_core::{
     BlurShift, CameraParams, DistortionParams, FxFyCxCy, Iso3, Real, RigDataset, ScheimpflugParams,
     SensorKind, TargetCover,
 };
-use vision_calibration_linear::extrinsics::estimate_extrinsics_from_cam_target_poses;
+use vision_calibration_linear::extrinsics::{
+    estimate_extrinsics_from_cam_target_poses, estimate_extrinsics_from_cam_target_poses_robust,
+};
 use vision_calibration_optim::{
     BackendSolveOptions, PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions,
     RigExtrinsicsEstimate, RigExtrinsicsParams, RigExtrinsicsSolveOptions, RobustLoss,
@@ -25,8 +27,8 @@ use super::{
 };
 use crate::Error;
 use crate::common::config::{
-    CameraConfig, IntrinsicsInitConfig, IntrinsicsOptimizeConfig, RigConfig, SolverConfig,
-    TargetConfig,
+    CameraConfig, IntrinsicsInitConfig, IntrinsicsOptimizeConfig, PoseAveraging, RigConfig,
+    SolverConfig, TargetConfig,
 };
 use crate::common::{
     IntrinsicsInitOptions, IntrinsicsOptimizeOptions, RigInitOptions, RigOptimizeOptions,
@@ -614,10 +616,12 @@ fn refine_camera_blur_shift<M>(
 }
 
 /// Initialize the rig extrinsics from the seeds, or by the linear fit of
-/// the per-camera target poses with the reference camera as the rig frame.
+/// the per-camera target poses with the reference camera as the rig frame,
+/// averaged as `opts.pose_averaging`, else `rig.pose_averaging`, says.
 ///
 /// # Errors
 ///
+/// - The `pose_averaging` override is invalid.
 /// - The intrinsics stage was not run.
 /// - The seeds break the coupling rule (one of `cam_se3_rig`,
 ///   `rig_se3_target` without the other) or their lengths differ from the
@@ -628,7 +632,10 @@ pub(crate) fn init_rig<P: RigStages>(
     manual: RigManualInit,
     opts: Option<RigInitOptions>,
 ) -> Result<RigInitResult, Error> {
-    let RigInitOptions {} = opts.unwrap_or_default();
+    let RigInitOptions { pose_averaging } = opts.unwrap_or_default();
+    if let Some(averaging) = &pose_averaging {
+        averaging.validate("RigInitOptions.pose_averaging")?;
+    }
     session.validate()?;
     let input = P::dataset(session.require_input()?);
     if !P::stages(&session.state).has_per_cam_intrinsics() {
@@ -639,7 +646,9 @@ pub(crate) fn init_rig<P: RigStages>(
 
     let num_views = input.num_views();
     let num_cameras = input.num_cameras;
-    let reference_camera_idx = P::rig_config(&session.config).reference_camera_idx;
+    let rig = P::rig_config(&session.config);
+    let reference_camera_idx = rig.reference_camera_idx;
+    let pose_averaging = pose_averaging.unwrap_or(rig.pose_averaging);
 
     let mut provenance = Provenance::default();
     let seeded = match manual.poses {
@@ -672,6 +681,7 @@ pub(crate) fn init_rig<P: RigStages>(
     };
     provenance.note("cam_se3_rig", seeded.is_some());
     provenance.note("rig_se3_target", seeded.is_some());
+    let fitted = seeded.is_none();
 
     let (cam_se3_rig, rig_se3_target) = match seeded {
         Some(seeded) => seeded,
@@ -680,11 +690,17 @@ pub(crate) fn init_rig<P: RigStages>(
                 .cam_se3_target
                 .as_ref()
                 .ok_or_else(|| Error::not_available("per-camera target poses"))?;
-            let extrinsic_result =
-                estimate_extrinsics_from_cam_target_poses(cam_se3_target, reference_camera_idx)
-                    .map_err(|e| {
-                        Error::numerical(format!("rig extrinsics initialization failed: {e}"))
-                    })?;
+            let extrinsic_result = match pose_averaging {
+                PoseAveraging::Mean => {
+                    estimate_extrinsics_from_cam_target_poses(cam_se3_target, reference_camera_idx)
+                }
+                PoseAveraging::Robust(options) => estimate_extrinsics_from_cam_target_poses_robust(
+                    cam_se3_target,
+                    reference_camera_idx,
+                    &options,
+                ),
+            }
+            .map_err(|e| Error::numerical(format!("rig extrinsics initialization failed: {e}")))?;
             (
                 extrinsic_result.cam_se3_rig,
                 extrinsic_result.rig_se3_target,
@@ -692,6 +708,12 @@ pub(crate) fn init_rig<P: RigStages>(
         }
     };
 
+    // The plain mean keeps the note it always had; a robust fit says so.
+    let robust = if fitted && !pose_averaging.is_mean() {
+        ", robust pose averaging"
+    } else {
+        ""
+    };
     let stages = P::stages_mut(&mut session.state);
     stages.initial_cam_se3_rig = Some(cam_se3_rig.clone());
     stages.initial_rig_se3_target = Some(rig_se3_target.clone());
@@ -699,7 +721,7 @@ pub(crate) fn init_rig<P: RigStages>(
     session.log_success_with_notes(
         "rig_init",
         format!(
-            "ref_cam={reference_camera_idx}, {num_views} views {}",
+            "ref_cam={reference_camera_idx}, {num_views} views {}{robust}",
             provenance.source()
         ),
     );

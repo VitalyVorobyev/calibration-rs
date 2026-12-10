@@ -255,6 +255,66 @@ export type RobotPoseConfig =
  */
 export type LaserlineResidualType = "point_to_plane" | "line_dist_normalized";
 /**
+ * How the linear rig fit averages a set of pose samples: each camera link
+ * over the views two cameras share, and each view's rig-from-target pose
+ * over the cameras that see it (see [`RigConfig::pose_averaging`]).
+ *
+ * In JSON, tagged by `kind`: `{"kind": "mean"}`, or `{"kind": "robust",
+ * "rotation_scale": …, "translation_scale": …}` with the remaining
+ * [`RobustMeanOptions`] fields optional.
+ */
+export type PoseAveraging =
+  | {
+      kind: "mean";
+    }
+  | {
+      /**
+       * Huber threshold in scaled residual units (default `Some(1.345)`, the
+       * threshold with 95 % efficiency on Gaussian inliers). A sample whose
+       * residual exceeds it is down-weighted by `threshold / residual`.
+       * `None` gives every sample weight one; an active threshold must be
+       * finite and nonnegative, and zero keeps only exact matches to the
+       * current mean.
+       */
+      huber_threshold?: number | null;
+      kind: "robust";
+      /**
+       * Maximum reweighting iterations, `0` or more (default 30). Zero returns
+       * the medoid, the iteration's starting point, without reweighting. The
+       * default is ample: on a cluster of inliers the iteration converges in
+       * a handful of steps.
+       */
+      max_iters?: number;
+      /**
+       * Discard samples whose residual, in scaled residual units, exceeds
+       * this value (default `None`: no rejection). An active threshold must
+       * be finite and nonnegative. Off by default because a hard cutoff is
+       * only safe with scales that match the data; Huber weighting alone
+       * degrades gracefully.
+       */
+      rejection_threshold?: number | null;
+      /**
+       * Rotation scale in radians: a rotation error of this size counts as
+       * one unit of residual. Must be finite and positive; set it near the
+       * rotation noise expected of an inlier (for example two degrees).
+       */
+      rotation_scale: number;
+      /**
+       * Stop once an update's norm, in scaled residual units, is at most this
+       * value (default `1e-8`). Must be finite; a nonpositive value disables
+       * the early stop and runs all `max_iters`. The default lies far below
+       * any noise the scales describe, so the result does not depend on it.
+       */
+      tolerance?: number;
+      /**
+       * Translation scale in the input poses' distance units: a translation
+       * error of this size counts as one unit of residual. Must be finite and
+       * positive; set it near the translation noise expected of an inlier
+       * (for example 5 mm when poses are in metres).
+       */
+      translation_scale: number;
+    };
+/**
  * How image paths for a camera are listed.
  */
 export type ImagePattern =
@@ -1882,6 +1942,7 @@ export interface StudioApiTypes {
   PlaneOptimizeConfig?: PlaneOptimizeConfig;
   PlaneParameter?: PlaneParameter;
   PointRejection?: PointRejection;
+  PoseAveraging?: PoseAveraging;
   PoseColumnMap?: PoseColumnMap;
   PoseConvention?: PoseConvention;
   PoseDifference?: PoseDifference;
@@ -2873,6 +2934,25 @@ export interface CameraOverride {
  * The `rig` group of `RigExtrinsicsConfig` and `RigHandeyeConfig`.
  */
 export interface RigConfig {
+  /**
+   * How `step_rig_init` averages the per-camera target poses into the
+   * initial rig. The linear rig fit averages each camera link (the
+   * camera's pose relative to its neighbour toward the reference camera)
+   * over the views the two cameras share, and each view's rig-from-target
+   * pose over the cameras that see it. Default `mean`: the plain average
+   * of every sample. `robust` down-weights samples that disagree with the
+   * rest (Huber weights, optionally a rejection cutoff), so a few bad
+   * target poses do not pull the start of the rig bundle adjustment;
+   * its translation scale is in the target's point units and its
+   * rotation scale in radians.
+   *
+   * A seeded rig (`step_rig_init_with_seed`) skips the fit and this
+   * setting. An average of one or two samples cannot reject an outlier;
+   * with two, the robust result depends on their order. The Scheimpflug
+   * tilt recovery inside the per-camera intrinsics stage keeps the plain
+   * mean. Omitted from JSON when `mean`.
+   */
+  pose_averaging?: PoseAveraging;
   /**
    * Reference camera index for the rig frame (identity extrinsics).
    */

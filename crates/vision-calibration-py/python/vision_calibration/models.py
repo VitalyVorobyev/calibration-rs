@@ -411,6 +411,87 @@ class HandeyeInitConfig:
         return cfg
 
 
+@dataclass(frozen=True, slots=True)
+class MeanPoseAveraging:
+    """The plain average of every pose sample (the default
+    ``RigConfig.pose_averaging``): the mean translation and the normalized
+    mean quaternion."""
+
+    def to_payload(self) -> dict[str, Any]:
+        return {"kind": "mean"}
+
+
+@dataclass(frozen=True, slots=True)
+class RobustMeanOptions:
+    """Robust pose averaging: Huber weights from the medoid of the samples,
+    optionally a rejection cutoff, so a few bad target poses do not pull
+    the average.
+
+    The two scales are required, as they depend on the target's units and
+    the expected noise: ``rotation_scale`` in radians and
+    ``translation_scale`` in the target's point units (for example two
+    degrees and 5 mm on a target in metres), each near the error expected
+    of a good pose. Residuals are in units of these scales.
+    """
+
+    rotation_scale: float
+    translation_scale: float
+    #: Maximum reweighting iterations; 0 returns the medoid.
+    max_iters: int = 30
+    #: Stop once an update is at most this size (scaled units); a
+    #: nonpositive value runs every iteration.
+    tolerance: float = 1e-8
+    #: Huber threshold (scaled units); ``None`` weights every sample alike.
+    huber_threshold: float | None = 1.345
+    #: Discard samples beyond this residual (scaled units); ``None`` keeps all.
+    rejection_threshold: float | None = None
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "kind": "robust",
+            "rotation_scale": float(self.rotation_scale),
+            "translation_scale": float(self.translation_scale),
+            "max_iters": int(self.max_iters),
+            "tolerance": float(self.tolerance),
+            "huber_threshold": _optional_float(self.huber_threshold),
+            "rejection_threshold": _optional_float(self.rejection_threshold),
+        }
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> "RobustMeanOptions":
+        """The options of a ``{"kind": "robust", ...}`` payload: the scales
+        required, the rest defaulted, an unknown key an error."""
+        values = {key: value for key, value in payload.items() if key != "kind"}
+        try:
+            return cls(**values)
+        except TypeError as err:  # a missing scale or an unknown key
+            raise ValueError(f"RobustMeanOptions: {err}") from None
+
+
+PoseAveraging: TypeAlias = MeanPoseAveraging | RobustMeanOptions
+"""How the linear rig fit averages pose samples: the plain mean (default) or
+the robust mean."""
+
+
+def _optional_float(value: Any) -> float | None:
+    return None if value is None else float(value)
+
+
+def _pose_averaging_from_value(value: Any) -> PoseAveraging:
+    if isinstance(value, (MeanPoseAveraging, RobustMeanOptions)):
+        return value
+    payload = cast(Mapping[str, Any], value)
+    kind = payload.get("kind")
+    if kind == "mean":
+        extra = sorted(set(payload) - {"kind"})
+        if extra:
+            raise ValueError(f"unknown MeanPoseAveraging fields: {extra}")
+        return MeanPoseAveraging()
+    if kind == "robust":
+        return RobustMeanOptions.from_payload(payload)
+    raise ValueError(f"unknown pose averaging kind: {kind!r}")
+
+
 @dataclass(slots=True)
 class RigConfig:
     """Shared multi-camera rig frame options: reference camera and
@@ -428,22 +509,35 @@ class RigConfig:
     #: Robust loss on the target-corner reprojection residuals of the rig
     #: bundle adjustment (scale in pixels). Default ``none``.
     reprojection_loss: RobustLoss = field(default_factory=_loss_none)
+    #: How ``step_rig_init`` averages the per-camera target poses: each
+    #: camera link over the views two cameras share, each view's rig pose
+    #: over its cameras. :class:`MeanPoseAveraging` (default) or
+    #: :class:`RobustMeanOptions`, which down-weights a few bad poses. A
+    #: seeded rig skips the fit; an average of one or two samples cannot
+    #: reject an outlier. Left out of the payload when the mean.
+    pose_averaging: PoseAveraging = field(default_factory=MeanPoseAveraging)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "reference_camera_idx": int(self.reference_camera_idx),
             "refine_intrinsics": bool(self.refine_intrinsics),
             "refine_sensor": bool(self.refine_sensor),
             "reprojection_loss": cast(Any, self.reprojection_loss),
         }
+        if not isinstance(self.pose_averaging, MeanPoseAveraging):
+            payload["pose_averaging"] = self.pose_averaging.to_payload()
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "RigConfig":
         cfg = cls()
         for key, value in mapping.items():
-            if not hasattr(cfg, key):
+            if key == "pose_averaging":
+                cfg.pose_averaging = _pose_averaging_from_value(value)
+            elif not hasattr(cfg, key):
                 raise ValueError(f"unknown RigConfig field: {key}")
-            setattr(cfg, key, value)
+            else:
+                setattr(cfg, key, value)
         return cfg
 
 

@@ -296,6 +296,7 @@ impl ProblemType for RigExtrinsicsProblem {
             config.rig.reprojection_loss,
             "rig.reprojection_loss",
         )?;
+        config.rig.validate()?;
         config.target.validate()?;
         validate_rig_cameras(&config.camera, &config.camera_overrides)
     }
@@ -454,6 +455,7 @@ mod tests {
                 refine_intrinsics: true,
                 refine_sensor: true,
                 reprojection_loss: vision_calibration_optim::RobustLoss::Huber { scale: 2.5 },
+                ..RigConfig::default()
             },
             ..Default::default()
         };

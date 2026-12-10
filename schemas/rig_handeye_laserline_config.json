@@ -428,6 +428,81 @@
       ],
       "type": "object"
     },
+    "PoseAveraging": {
+      "description": "How the linear rig fit averages a set of pose samples: each camera link\nover the views two cameras share, and each view's rig-from-target pose\nover the cameras that see it (see [`RigConfig::pose_averaging`]).\n\nIn JSON, tagged by `kind`: `{\"kind\": \"mean\"}`, or `{\"kind\": \"robust\",\n\"rotation_scale\": …, \"translation_scale\": …}` with the remaining\n[`RobustMeanOptions`] fields optional.",
+      "oneOf": [
+        {
+          "description": "The plain average: the mean translation and the normalized mean\nquaternion of every sample.",
+          "properties": {
+            "kind": {
+              "const": "mean",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Huber-weighted average from the medoid of the samples, with an\noptional rejection cutoff.",
+          "properties": {
+            "huber_threshold": {
+              "default": 1.345,
+              "description": "Huber threshold in scaled residual units (default `Some(1.345)`, the\nthreshold with 95 % efficiency on Gaussian inliers). A sample whose\nresidual exceeds it is down-weighted by `threshold / residual`.\n`None` gives every sample weight one; an active threshold must be\nfinite and nonnegative, and zero keeps only exact matches to the\ncurrent mean.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "robust",
+              "type": "string"
+            },
+            "max_iters": {
+              "default": 30,
+              "description": "Maximum reweighting iterations, `0` or more (default 30). Zero returns\nthe medoid, the iteration's starting point, without reweighting. The\ndefault is ample: on a cluster of inliers the iteration converges in\na handful of steps.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rejection_threshold": {
+              "default": null,
+              "description": "Discard samples whose residual, in scaled residual units, exceeds\nthis value (default `None`: no rejection). An active threshold must\nbe finite and nonnegative. Off by default because a hard cutoff is\nonly safe with scales that match the data; Huber weighting alone\ndegrades gracefully.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "rotation_scale": {
+              "description": "Rotation scale in radians: a rotation error of this size counts as\none unit of residual. Must be finite and positive; set it near the\nrotation noise expected of an inlier (for example two degrees).",
+              "format": "double",
+              "type": "number"
+            },
+            "tolerance": {
+              "default": 1e-8,
+              "description": "Stop once an update's norm, in scaled residual units, is at most this\nvalue (default `1e-8`). Must be finite; a nonpositive value disables\nthe early stop and runs all `max_iters`. The default lies far below\nany noise the scales describe, so the result does not depend on it.",
+              "format": "double",
+              "type": "number"
+            },
+            "translation_scale": {
+              "description": "Translation scale in the input poses' distance units: a translation\nerror of this size counts as one unit of residual. Must be finite and\npositive; set it near the translation noise expected of an inlier\n(for example 5 mm when poses are in metres).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "rotation_scale",
+            "translation_scale"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ProjectionKind": {
       "description": "Which projection model a camera uses.",
       "oneOf": [
@@ -447,6 +522,10 @@
       "additionalProperties": false,
       "description": "The rig stage: the reference-camera gauge, and the scope and loss of the\nrig bundle adjustment.\n\nThe `rig` group of `RigExtrinsicsConfig` and `RigHandeyeConfig`.",
       "properties": {
+        "pose_averaging": {
+          "$ref": "#/$defs/PoseAveraging",
+          "description": "How `step_rig_init` averages the per-camera target poses into the\ninitial rig. The linear rig fit averages each camera link (the\ncamera's pose relative to its neighbour toward the reference camera)\nover the views the two cameras share, and each view's rig-from-target\npose over the cameras that see it. Default `mean`: the plain average\nof every sample. `robust` down-weights samples that disagree with the\nrest (Huber weights, optionally a rejection cutoff), so a few bad\ntarget poses do not pull the start of the rig bundle adjustment;\nits translation scale is in the target's point units and its\nrotation scale in radians.\n\nA seeded rig (`step_rig_init_with_seed`) skips the fit and this\nsetting. An average of one or two samples cannot reject an outlier;\nwith two, the robust result depends on their order. The Scheimpflug\ntilt recovery inside the per-camera intrinsics stage keeps the plain\nmean. Omitted from JSON when `mean`."
+        },
         "reference_camera_idx": {
           "description": "Reference camera index for the rig frame (identity extrinsics).",
           "format": "uint",

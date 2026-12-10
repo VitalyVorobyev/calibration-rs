@@ -519,6 +519,33 @@ mod tests {
         assert!(restored.joint_optimize.fix.is_empty());
     }
 
+    /// The hand-eye warm start's `rig.pose_averaging` reaches the joint
+    /// config, round-trips, and is checked by its validation.
+    #[test]
+    fn config_accepts_the_nested_pose_averaging() {
+        use crate::common::config::PoseAveraging;
+        use vision_calibration_linear::extrinsics::RobustMeanOptions;
+
+        let mut value = serde_json::to_value(RigHandeyeLaserlineConfig::default()).unwrap();
+        assert!(value["handeye"]["rig"].get("pose_averaging").is_none());
+        value["handeye"]["rig"]["pose_averaging"] = serde_json::json!({
+            "kind": "robust", "rotation_scale": 0.03, "translation_scale": 0.005
+        });
+        let cfg: RigHandeyeLaserlineConfig = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            cfg.handeye.rig.pose_averaging,
+            PoseAveraging::Robust(RobustMeanOptions::new(0.03, 0.005))
+        );
+        assert!(RigHandeyeLaserlineProblem::validate_config(&cfg).is_ok());
+
+        value["handeye"]["rig"]["pose_averaging"]["rotation_scale"] = serde_json::json!(0.0);
+        let bad: RigHandeyeLaserlineConfig = serde_json::from_value(value).unwrap();
+        let err = RigHandeyeLaserlineProblem::validate_config(&bad)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("rig.pose_averaging"), "{err}");
+    }
+
     /// The joint stage holds by default nothing its warm start estimated:
     /// for every camera model, with the model's default fix lists and with
     /// lists a configuration set, each parameter the joint stage holds is

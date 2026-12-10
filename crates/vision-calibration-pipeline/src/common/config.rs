@@ -20,6 +20,7 @@ use vision_calibration_core::{
     ProjectionKind, RunControl, SensorKind, TargetCover,
 };
 use vision_calibration_dataset::TargetCoverSpec;
+use vision_calibration_linear::extrinsics::RobustMeanOptions;
 use vision_calibration_linear::handeye::HandeyeMethod;
 use vision_calibration_linear::prelude::{
     DistortionFitOptions, EquidistantInitOptions, IterativeIntrinsicsOptions,
@@ -820,6 +821,24 @@ pub struct RigConfig {
     /// Robust loss on the target-corner reprojection residuals of the rig
     /// bundle adjustment; its scale is in pixels. Default `none`.
     pub reprojection_loss: RobustLoss,
+    /// How `step_rig_init` averages the per-camera target poses into the
+    /// initial rig. The linear rig fit averages each camera link (the
+    /// camera's pose relative to its neighbour toward the reference camera)
+    /// over the views the two cameras share, and each view's rig-from-target
+    /// pose over the cameras that see it. Default `mean`: the plain average
+    /// of every sample. `robust` down-weights samples that disagree with the
+    /// rest (Huber weights, optionally a rejection cutoff), so a few bad
+    /// target poses do not pull the start of the rig bundle adjustment;
+    /// its translation scale is in the target's point units and its
+    /// rotation scale in radians.
+    ///
+    /// A seeded rig (`step_rig_init_with_seed`) skips the fit and this
+    /// setting. An average of one or two samples cannot reject an outlier;
+    /// with two, the robust result depends on their order. The Scheimpflug
+    /// tilt recovery inside the per-camera intrinsics stage keeps the plain
+    /// mean. Omitted from JSON when `mean`.
+    #[serde(default, skip_serializing_if = "PoseAveraging::is_mean")]
+    pub pose_averaging: PoseAveraging,
 }
 
 impl Default for RigConfig {
@@ -829,6 +848,57 @@ impl Default for RigConfig {
             refine_intrinsics: true,
             refine_sensor: true,
             reprojection_loss: RobustLoss::None,
+            pose_averaging: PoseAveraging::Mean,
+        }
+    }
+}
+
+impl RigConfig {
+    /// Check the stage as the `rig` group of a config: a robust
+    /// `pose_averaging` has valid options.
+    pub(crate) fn validate(&self) -> Result<(), crate::Error> {
+        self.pose_averaging.validate("rig.pose_averaging")
+    }
+}
+
+/// How the linear rig fit averages a set of pose samples: each camera link
+/// over the views two cameras share, and each view's rig-from-target pose
+/// over the cameras that see it (see [`RigConfig::pose_averaging`]).
+///
+/// In JSON, tagged by `kind`: `{"kind": "mean"}`, or `{"kind": "robust",
+/// "rotation_scale": …, "translation_scale": …}` with the remaining
+/// [`RobustMeanOptions`] fields optional.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PoseAveraging {
+    /// The plain average: the mean translation and the normalized mean
+    /// quaternion of every sample.
+    #[default]
+    Mean,
+    /// The Huber-weighted average from the medoid of the samples, with an
+    /// optional rejection cutoff.
+    Robust(RobustMeanOptions),
+}
+
+impl PoseAveraging {
+    /// Whether this is the plain mean, the default.
+    pub fn is_mean(&self) -> bool {
+        matches!(self, Self::Mean)
+    }
+
+    /// Check the robust options, naming `field` in the error.
+    pub(crate) fn validate(&self, field: &str) -> Result<(), crate::Error> {
+        match self {
+            Self::Mean => Ok(()),
+            Self::Robust(options) => options.validate().map_err(|e| {
+                let reason = match e {
+                    vision_calibration_linear::Error::InvalidInput { reason } => reason,
+                    other => other.to_string(),
+                };
+                crate::Error::invalid_input(format!("{field} (robust): {reason}"))
+            }),
         }
     }
 }
@@ -1369,5 +1439,67 @@ mod tests {
         let err = bad.validate().unwrap_err().to_string();
         assert!(err.contains("tilt_x"), "{err}");
         assert!(serde_json::from_str::<CameraConfig>(r#"{"model": {}, "extra": 1}"#).is_err());
+    }
+
+    #[test]
+    fn pose_averaging_json_is_tagged_and_strict() {
+        let robust = PoseAveraging::Robust(RobustMeanOptions::new(0.03, 0.005));
+        let json = serde_json::to_value(robust).unwrap();
+        assert_eq!(json["kind"], "robust");
+        assert_eq!(json["rotation_scale"], 0.03);
+        assert_eq!(json["translation_scale"], 0.005);
+        assert_eq!(
+            serde_json::from_value::<PoseAveraging>(json).unwrap(),
+            robust
+        );
+        assert_eq!(
+            serde_json::to_value(PoseAveraging::Mean).unwrap(),
+            serde_json::json!({"kind": "mean"})
+        );
+
+        // The scales are required, the rest defaults; an unknown key of the
+        // robust options fails. (Serde ignores keys beside the tag of a unit
+        // variant such as `mean`, as for every tagged enum of the configs.)
+        let minimal: PoseAveraging = serde_json::from_str(
+            r#"{"kind": "robust", "rotation_scale": 0.03, "translation_scale": 0.005}"#,
+        )
+        .unwrap();
+        assert_eq!(minimal, robust);
+        for bad in [
+            r#"{"kind": "robust", "rotation_scale": 0.03}"#,
+            r#"{"kind": "robust", "rotation_scale": 0.03, "translation_scale": 0.005, "bogus": 1}"#,
+            r#"{"kind": "median"}"#,
+        ] {
+            assert!(serde_json::from_str::<PoseAveraging>(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn rig_config_pose_averaging_defaults_to_mean_and_is_omitted() {
+        let cfg = RigConfig::default();
+        assert!(cfg.pose_averaging.is_mean());
+        let json = serde_json::to_value(&cfg).unwrap();
+        assert!(json.get("pose_averaging").is_none(), "{json}");
+        let back: RigConfig = serde_json::from_value(json).unwrap();
+        assert!(back.pose_averaging.is_mean());
+
+        let robust = PoseAveraging::Robust(RobustMeanOptions::new(0.03, 0.005));
+        let cfg = RigConfig {
+            pose_averaging: robust,
+            ..RigConfig::default()
+        };
+        let back: RigConfig = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(back.pose_averaging, robust);
+        assert!(back.validate().is_ok());
+
+        let bad = RigConfig {
+            pose_averaging: PoseAveraging::Robust(RobustMeanOptions::new(0.03, -1.0)),
+            ..RigConfig::default()
+        };
+        let err = bad.validate().unwrap_err().to_string();
+        assert!(
+            err.contains("rig.pose_averaging") && err.contains("translation_scale"),
+            "{err}"
+        );
     }
 }

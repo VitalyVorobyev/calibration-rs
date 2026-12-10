@@ -143,6 +143,7 @@
 "common::config::IntrinsicsInitConfig" = "IntrinsicsInitConfig"
 "common::config::IntrinsicsOptimizeConfig" = "IntrinsicsOptimizeConfig"
 "common::config::RigConfig" = "RigConfig"
+"common::config::PoseAveraging" = ["PoseAveraging", "MeanPoseAveraging"]
 "common::config::RobotPoseConfig" = "RobotPoseConfig"
 "common::config::RobotPosePrior" = "RobotPosePrior"
 "common::RobotPoseSigma" = "RobotPoseSigma"
@@ -381,6 +382,7 @@
 "laserline_device::step_optimize" = "laserline_device.LaserlineDeviceSession.step_optimize"
 "optim::Error" = "builtins.RuntimeError"
 "init::HandeyeMethod" = "types.HandeyeMethod"
+"init::RobustMeanOptions" = "RobustMeanOptions"
 "optim::HandeyeMode" = "types.HandeyeMode"
 "optim::LaserlineResidualType" = "types.LaserlineResidualType"
 "core::LaserPlane" = "LaserPlane"
@@ -620,7 +622,6 @@
 "init::estimate_planar_pose_from_h" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
 "init::ExtrinsicPoses" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
 "init::estimate_extrinsics_from_cam_target_poses" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
-"init::RobustMeanOptions" = "opt-in tuning for custom Rust rig initialization; the Python workflows retain their existing initialization"
 "init::average_isometries_robust" = "building block for custom Rust rig and pose initialization; Python calibrates through the workflows"
 "init::estimate_extrinsics_from_cam_target_poses_robust" = "custom Rust problems can opt into robust pose averaging; Python calibrates through the workflows"
 "init::estimate_planar_pose_from_bearings" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
