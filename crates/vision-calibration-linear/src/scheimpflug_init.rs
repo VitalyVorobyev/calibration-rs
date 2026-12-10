@@ -15,7 +15,10 @@
 use crate::{
     Error,
     distortion_fit::DistortionFitOptions,
-    iterative_intrinsics::{IterativeIntrinsicsOptions, estimate_intrinsics_iterative},
+    iterative_intrinsics::{
+        IterativeIntrinsicsOptions, estimate_intrinsics_iterative,
+        estimate_intrinsics_iterative_with_seed, validate_camera_seed,
+    },
     planar_pose::estimate_planar_pose_from_h,
     zhang_intrinsics::PlanarIntrinsicsLinearInit,
 };
@@ -25,7 +28,7 @@ use vision_calibration_core::linalg::null_space;
 use vision_calibration_core::{
     BrownConrady5, Camera, CorrespondenceView, DistortionModel, FxFyCxCy, IntrinsicsModel, Iso3,
     Mat3, NoMeta, Pinhole, PinholeCamera, PlanarDataset, Pt2, Real, ScheimpflugParams, SensorModel,
-    View, mean_finite_reproj_error,
+    View, make_pinhole_camera, mean_finite_reproj_error,
 };
 use vision_geometry::homography::dlt_homography;
 
@@ -57,6 +60,7 @@ impl Default for ScheimpflugIntrinsicsInitOptions {
                 fix_tangential: true,
                 fix_k3: true,
                 iters: 8,
+                ..DistortionFitOptions::default()
             },
             // Covers roughly +/-9 degrees, including the common +/-5 degree
             // Scheimpflug region, without assuming the sign.
@@ -111,20 +115,89 @@ struct CandidateSeed {
 /// # Errors
 ///
 /// Returns [`Error`] if there are fewer than three views, the tilt search has no
-/// valid candidates, homographies are degenerate, or pose recovery fails.
+/// valid candidates, homographies are degenerate, or pose recovery fails, and
+/// [`Error::InvalidInput`] for a non-finite `fixed_k1` / `fixed_k2` in
+/// `opts.distortion_opts`.
+///
+/// # Fixed coefficients
+///
+/// The radial coefficients `opts.distortion_opts` holds keep their fixed
+/// values in every candidate's fit and in the result. Without them, each
+/// candidate's radial coefficients are returned as zero, since the linear fit
+/// trades them against the tilt; with `fixed_k1` or `fixed_k2` set, the
+/// fitted distortion is kept and scored.
 pub fn estimate_scheimpflug_intrinsics_iterative(
     dataset: &PlanarDataset,
     opts: ScheimpflugIntrinsicsInitOptions,
 ) -> Result<ScheimpflugIntrinsicsLinearInit, Error> {
+    search_tilt(dataset, opts, None)
+}
+
+/// [`estimate_scheimpflug_intrinsics_iterative`] seeded with a known camera
+/// and sensor tilt.
+///
+/// The seed adds a candidate to the tilt search: `sensor` with `camera`'s
+/// intrinsics, which also replace the unseeded initial estimate around which
+/// the tilt grid is evaluated. Every candidate's iterative fit starts from
+/// `camera`'s distortion, and the fitted distortion is kept and scored. The
+/// tilt is not held: the search may move away from `sensor`. Coefficients
+/// `opts.distortion_opts` holds override the seed's values.
+///
+/// # Errors
+///
+/// The errors of [`estimate_scheimpflug_intrinsics_iterative`], and
+/// [`Error::InvalidInput`] for a camera with a non-finite parameter or a
+/// focal length that is not positive, or a tilt that is not finite or
+/// exceeds `opts.max_abs_tilt` on either axis.
+pub fn estimate_scheimpflug_intrinsics_iterative_with_seed(
+    dataset: &PlanarDataset,
+    opts: ScheimpflugIntrinsicsInitOptions,
+    camera: &PinholeCamera,
+    sensor: ScheimpflugParams,
+) -> Result<ScheimpflugIntrinsicsLinearInit, Error> {
+    search_tilt(dataset, opts, Some((camera, sensor)))
+}
+
+/// The bounded tilt search, optionally seeded with a camera and a tilt.
+fn search_tilt(
+    dataset: &PlanarDataset,
+    opts: ScheimpflugIntrinsicsInitOptions,
+    seed: Option<(&PinholeCamera, ScheimpflugParams)>,
+) -> Result<ScheimpflugIntrinsicsLinearInit, Error> {
     validate_options(dataset, &opts)?;
+    opts.distortion_opts.validate()?;
 
     let pinhole_opts = IterativeIntrinsicsOptions {
         iterations: opts.iterations,
         distortion_opts: opts.distortion_opts,
     };
-    let base = estimate_intrinsics_iterative(dataset, pinhole_opts)?;
+    let fallback_k = match seed {
+        Some((camera, sensor)) => {
+            validate_camera_seed(camera)?;
+            if [sensor.tilt_x, sensor.tilt_y]
+                .iter()
+                .any(|v| !v.is_finite() || v.abs() > opts.max_abs_tilt)
+            {
+                return Err(Error::invalid_input(
+                    "seed sensor tilt must be finite and within max_abs_tilt",
+                ));
+            }
+            camera.k
+        }
+        None => estimate_intrinsics_iterative(dataset, pinhole_opts)?.k,
+    };
+    let seed_distortion = seed.map(|(camera, _)| camera.dist);
+    // The linear fit trades radial distortion against the tilt, so an
+    // unconstrained fit's radial terms are damped to zero; a seeded or
+    // fixed distortion is kept.
+    let damp_distortion = seed_distortion.is_none()
+        && opts.distortion_opts.fixed_k1.is_none()
+        && opts.distortion_opts.fixed_k2.is_none();
     let observed_center = observed_pixel_center(dataset);
-    let mut search = initial_seed_grid(dataset, &base.k, &opts)?;
+    let mut search = initial_seed_grid(dataset, &fallback_k, &opts)?;
+    if let Some((camera, sensor)) = seed {
+        push_candidate_seed(&mut search, camera.k, sensor);
+    }
     let mut global_best: Option<Candidate> = None;
     let mut step = opts.refine_step;
 
@@ -133,9 +206,10 @@ pub fn estimate_scheimpflug_intrinsics_iterative(
         for seed in search.drain(..) {
             let candidate = match evaluate_candidate(
                 dataset,
-                &seed.reference_k,
-                seed.sensor,
+                seed,
                 pinhole_opts,
+                seed_distortion,
+                damp_distortion,
                 observed_center,
             ) {
                 Ok(candidate) => candidate,
@@ -476,16 +550,32 @@ fn normalize_symmetric_matrix(m: Mat3) -> Option<Mat3> {
     Some(m / norm)
 }
 
+/// Fit and score one candidate. With `seed_distortion`, the iterative fit
+/// starts from the candidate's reference intrinsics and that distortion.
 fn evaluate_candidate(
     dataset: &PlanarDataset,
-    reference_k: &FxFyCxCy<Real>,
-    sensor: ScheimpflugParams,
+    seed: CandidateSeed,
     pinhole_opts: IterativeIntrinsicsOptions,
+    seed_distortion: Option<BrownConrady5<Real>>,
+    damp_distortion: bool,
     observed_center: Pt2,
 ) -> Result<Candidate, Error> {
-    let untilted = untilt_dataset(dataset, reference_k, sensor)?;
-    let mut camera = estimate_intrinsics_iterative(&untilted, pinhole_opts)?;
-    camera.dist = damp_seed_distortion(camera.dist);
+    let CandidateSeed {
+        reference_k,
+        sensor,
+    } = seed;
+    let untilted = untilt_dataset(dataset, &reference_k, sensor)?;
+    let mut camera = match seed_distortion {
+        Some(dist) => estimate_intrinsics_iterative_with_seed(
+            &untilted,
+            pinhole_opts,
+            &make_pinhole_camera(reference_k, dist),
+        )?,
+        None => estimate_intrinsics_iterative(&untilted, pinhole_opts)?,
+    };
+    if damp_distortion {
+        camera.dist = damp_seed_distortion(camera.dist);
+    }
     validate_camera(&camera)?;
     let poses = recover_tilt_aware_poses(dataset, &camera.k, &camera.dist, sensor)?;
     let mean_reproj_error = mean_reproj_error(dataset, &camera, sensor, &poses);
@@ -821,6 +911,114 @@ mod tests {
             init.camera.k.fx,
             intrinsics.fx
         );
+    }
+
+    /// A seed at the true tilt, outside the (single, untilted) grid, with the
+    /// radial coefficients held at their true values: the seeded candidate
+    /// wins and keeps the held distortion, which damping would have zeroed.
+    #[test]
+    fn seeded_tilt_search_scores_and_keeps_fixed_radial_distortion() {
+        let k = FxFyCxCy {
+            fx: 800.0,
+            fy: 780.0,
+            cx: 640.0,
+            cy: 360.0,
+        };
+        let distortion = BrownConrady5 {
+            k1: -0.2,
+            k2: 0.05,
+            ..Default::default()
+        };
+        let sensor = ScheimpflugParams {
+            tilt_x: -0.087,
+            tilt_y: 0.004,
+        };
+        let dataset = dataset(k, distortion, sensor, 9, 8);
+        let mut opts = ScheimpflugIntrinsicsInitOptions {
+            iterations: 0,
+            tilt_x_seeds: vec![0.0],
+            tilt_y_seeds: vec![0.0],
+            refine_rounds: 0,
+            ..Default::default()
+        };
+        opts.distortion_opts.fixed_k1 = Some(distortion.k1);
+        opts.distortion_opts.fixed_k2 = Some(distortion.k2);
+        let seed = make_pinhole_camera(k, BrownConrady5::default());
+        let result = estimate_scheimpflug_intrinsics_iterative_with_seed(
+            &dataset,
+            opts.clone(),
+            &seed,
+            sensor,
+        )
+        .unwrap();
+        assert_eq!(result.camera.dist.k1, distortion.k1);
+        assert_eq!(result.camera.dist.k2, distortion.k2);
+        assert_eq!(result.sensor.tilt_x, sensor.tilt_x);
+        assert_eq!(result.sensor.tilt_y, sensor.tilt_y);
+        assert!(
+            result.mean_reproj_error < 1e-4,
+            "{}",
+            result.mean_reproj_error
+        );
+
+        // Unseeded, the held coefficients survive the search too.
+        let unseeded = estimate_scheimpflug_intrinsics_iterative(&dataset, opts).unwrap();
+        assert_eq!(unseeded.camera.dist.k1, distortion.k1);
+        assert_eq!(unseeded.camera.dist.k2, distortion.k2);
+    }
+
+    #[test]
+    fn seeded_init_rejects_an_invalid_seed() {
+        let k = FxFyCxCy {
+            fx: 800.0,
+            fy: 780.0,
+            cx: 640.0,
+            cy: 360.0,
+        };
+        let dataset = dataset(
+            k,
+            BrownConrady5::default(),
+            ScheimpflugParams::default(),
+            6,
+            5,
+        );
+        let opts = ScheimpflugIntrinsicsInitOptions::default();
+        let camera = make_pinhole_camera(k, BrownConrady5::default());
+        let mut bad_camera = camera.clone();
+        bad_camera.k.fx = 0.0;
+        let cases = [
+            (&bad_camera, ScheimpflugParams::default()),
+            (
+                &camera,
+                ScheimpflugParams {
+                    tilt_x: opts.max_abs_tilt + 0.01,
+                    tilt_y: 0.0,
+                },
+            ),
+            (
+                &camera,
+                ScheimpflugParams {
+                    tilt_x: 0.0,
+                    tilt_y: Real::NAN,
+                },
+            ),
+        ];
+        for (camera, sensor) in cases {
+            let err = estimate_scheimpflug_intrinsics_iterative_with_seed(
+                &dataset,
+                opts.clone(),
+                camera,
+                sensor,
+            )
+            .expect_err("invalid seed");
+            assert!(matches!(err, Error::InvalidInput { .. }), "{err:?}");
+        }
+        let mut nan = opts;
+        nan.distortion_opts.fixed_k2 = Some(Real::NAN);
+        assert!(matches!(
+            estimate_scheimpflug_intrinsics_iterative(&dataset, nan),
+            Err(Error::InvalidInput { .. })
+        ));
     }
 
     #[test]

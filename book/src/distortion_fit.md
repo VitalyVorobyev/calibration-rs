@@ -70,11 +70,15 @@ pub struct DistortionFitOptions {
     pub fix_tangential: bool,  // Fix p1 = p2 = 0
     pub fix_k3: bool,          // Fix k3 = 0 (default: true)
     pub iters: u32,            // Undistortion iterations
+    pub fixed_k1: Option<f64>, // Hold k1 at this value (default: None, estimated)
+    pub fixed_k2: Option<f64>, // Hold k2 at this value (default: None, estimated)
 }
 ```
 
 - **`fix_k3`** (default `true`): Removes $k_3$ from the system, reducing to a 4-parameter or 2-parameter model. Recommended unless the lens has strong higher-order radial distortion.
 - **`fix_tangential`** (default `false`): Removes $p_1, p_2$, estimating only radial distortion. Useful when tangential distortion is known to be negligible.
+
+- **`fixed_k1`, `fixed_k2`** (default `None`): hold a radial coefficient at a known value. Its term is subtracted from $\mathbf{b}$ and only the free coefficients are solved for.
 
 When parameters are fixed, the corresponding columns are removed from $A$.
 

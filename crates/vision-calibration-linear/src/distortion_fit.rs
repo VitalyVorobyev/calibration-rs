@@ -65,6 +65,27 @@ pub struct DistortionFitOptions {
     /// This does not affect the estimation process, only the iterative
     /// undistortion behavior of the returned distortion model.
     pub iters: u32,
+
+    /// Hold the first radial coefficient `k1` at this value instead of
+    /// estimating it.
+    ///
+    /// Dimensionless: the coefficient of `r²`, with `r` in normalized camera
+    /// coordinates. Any finite value; a non-finite one is an
+    /// [`Error::InvalidInput`]. The fixed term is removed from the residual
+    /// before the solve, so the free coefficients are fitted around it. The
+    /// default `None` estimates `k1`, as the fit always has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_k1: Option<Real>,
+
+    /// Hold the second radial coefficient `k2` at this value instead of
+    /// estimating it.
+    ///
+    /// Dimensionless: the coefficient of `r⁴`, with `r` in normalized camera
+    /// coordinates. Any finite value; a non-finite one is an
+    /// [`Error::InvalidInput`]. The default `None` estimates `k2`, as the fit
+    /// always has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_k2: Option<Real>,
 }
 
 impl Default for DistortionFitOptions {
@@ -73,6 +94,8 @@ impl Default for DistortionFitOptions {
             fix_tangential: false,
             fix_k3: true, // Conservative default: k1, k2, p1, p2 (k3 fixed)
             iters: 8,
+            fixed_k1: None,
+            fixed_k2: None,
         }
     }
 }
@@ -81,6 +104,43 @@ impl DistortionFitOptions {
     /// Construct default linear distortion-fit options (`fix_k3 = true`, `iters = 8`).
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The value of each coefficient the fit holds, in the order
+    /// `k1, k2, k3, p1, p2`; `None` for an estimated one.
+    fn fixed_coefficients(&self) -> [Option<Real>; 5] {
+        [
+            self.fixed_k1,
+            self.fixed_k2,
+            self.fix_k3.then_some(0.0),
+            self.fix_tangential.then_some(0.0),
+            self.fix_tangential.then_some(0.0),
+        ]
+    }
+
+    /// Reject a non-finite fixed radial coefficient.
+    pub(crate) fn validate(&self) -> Result<(), Error> {
+        if [self.fixed_k1, self.fixed_k2]
+            .into_iter()
+            .flatten()
+            .any(|v| !v.is_finite())
+        {
+            return Err(Error::invalid_input("fixed_k1 and fixed_k2 must be finite"));
+        }
+        Ok(())
+    }
+
+    /// The starting distortion of an iterative fit: `distortion` with the
+    /// coefficients these options hold set to their fixed values.
+    pub(crate) fn apply_fixed(&self, mut distortion: BrownConrady5<Real>) -> BrownConrady5<Real> {
+        let [k1, k2, k3, p1, p2] = self.fixed_coefficients();
+        distortion.k1 = k1.unwrap_or(distortion.k1);
+        distortion.k2 = k2.unwrap_or(distortion.k2);
+        distortion.k3 = k3.unwrap_or(distortion.k3);
+        distortion.p1 = p1.unwrap_or(distortion.p1);
+        distortion.p2 = p2.unwrap_or(distortion.p2);
+        distortion.iters = self.iters;
+        distortion
     }
 }
 
@@ -120,8 +180,17 @@ pub type DistortionView = View<MetaHomography>;
 ///
 /// - [`Error::InsufficientData`]: Insufficient points for the requested parameter count
 /// - [`Error::Singular`]: `K` matrix is singular or the normal system is singular
-/// - [`Error::InvalidInput`]: All points near image center (no radial diversity)
+/// - [`Error::InvalidInput`]: All points near image center (no radial
+///   diversity), or a non-finite `fixed_k1` / `fixed_k2`
 /// - [`Error::Numerical`]: Non-finite distortion parameters computed
+///
+/// # Fixed coefficients
+///
+/// A coefficient the options hold (`fixed_k1`, `fixed_k2`, and `k3`, `p1`,
+/// `p2` at zero under `fix_k3` / `fix_tangential`) is not a column of the
+/// solve: its contribution is subtracted from each residual and the
+/// returned model carries the fixed value. With every coefficient held, no
+/// solve is needed and the fixed values are returned as they are.
 ///
 /// # Coordinate Conventions
 ///
@@ -167,16 +236,15 @@ pub fn estimate_distortion_from_homographies(
     views: &[DistortionView],
     opts: DistortionFitOptions,
 ) -> Result<BrownConrady5<Real>, Error> {
+    opts.validate()?;
+    let fixed = opts.fixed_coefficients();
+    let n_params = fixed.iter().filter(|p| p.is_none()).count();
+    if n_params == 0 {
+        return Ok(opts.apply_fixed(BrownConrady5::default()));
+    }
+
     // Count total points
     let total_points: usize = views.iter().map(|v| v.obs.points_2d.len()).sum();
-
-    // Determine required parameter count
-    let n_params = match (opts.fix_tangential, opts.fix_k3) {
-        (true, true) => 2,   // k1, k2 only
-        (true, false) => 3,  // k1, k2, k3
-        (false, true) => 4,  // k1, k2, p1, p2
-        (false, false) => 5, // All parameters
-    };
 
     #[allow(clippy::manual_div_ceil)] // Type ambiguity with div_ceil on usize
     let min_points = (n_params + 1) / 2 + 2; // Need overdetermined system
@@ -227,7 +295,7 @@ pub fn estimate_distortion_from_homographies(
             }
 
             // Residual (contains distortion effects)
-            let residual = n_obs - n_ideal;
+            let mut residual = n_obs - n_ideal;
 
             // Radial distance squared
             let x = n_ideal.x;
@@ -244,39 +312,30 @@ pub fn estimate_distortion_from_homographies(
             // For radial: distortion_x = x * (k1*r² + k2*r⁴ + k3*r⁶)
             // For tangential: distortion_x += 2*p1*xy + p2*(r² + 2*x²)
 
+            let xy = x * y;
+            let x2 = x * x;
+            let y2 = y * y;
+            // Columns in the order k1, k2, k3, p1, p2.
+            let columns = [
+                (x * r2, y * r2),
+                (x * r4, y * r4),
+                (x * r6, y * r6),
+                (2.0 * xy, r2 + 2.0 * y2),
+                (r2 + 2.0 * x2, 2.0 * xy),
+            ];
             let mut col_idx = 0;
-
-            // k1 contribution
-            a[(row_idx, col_idx)] = x * r2;
-            a[(row_idx + 1, col_idx)] = y * r2;
-            col_idx += 1;
-
-            // k2 contribution
-            a[(row_idx, col_idx)] = x * r4;
-            a[(row_idx + 1, col_idx)] = y * r4;
-            col_idx += 1;
-
-            // k3 contribution (if not fixed)
-            if !opts.fix_k3 {
-                a[(row_idx, col_idx)] = x * r6;
-                a[(row_idx + 1, col_idx)] = y * r6;
-                col_idx += 1;
-            }
-
-            // Tangential terms (if not fixed)
-            if !opts.fix_tangential {
-                let xy = x * y;
-                let x2 = x * x;
-                let y2 = y * y;
-
-                // p1 contribution
-                a[(row_idx, col_idx)] = 2.0 * xy;
-                a[(row_idx + 1, col_idx)] = r2 + 2.0 * y2;
-                col_idx += 1;
-
-                // p2 contribution
-                a[(row_idx, col_idx)] = r2 + 2.0 * x2;
-                a[(row_idx + 1, col_idx)] = 2.0 * xy;
+            for ((a_x, a_y), value) in columns.into_iter().zip(fixed) {
+                if let Some(value) = value {
+                    // A zero coefficient contributes nothing, even where an
+                    // unused high-order term overflows at an extreme point.
+                    if value != 0.0 {
+                        residual -= Vec2::new(a_x, a_y) * value;
+                    }
+                } else {
+                    a[(row_idx, col_idx)] = a_x;
+                    a[(row_idx + 1, col_idx)] = a_y;
+                    col_idx += 1;
+                }
             }
 
             // Observation vector
@@ -305,27 +364,14 @@ pub fn estimate_distortion_from_homographies(
         ));
     }
 
-    // Extract parameters
-    let mut col_idx = 0;
-    let k1 = x[col_idx];
-    col_idx += 1;
-    let k2 = x[col_idx];
-    col_idx += 1;
-    let k3 = if opts.fix_k3 {
-        0.0
-    } else {
-        let val = x[col_idx];
-        col_idx += 1;
-        val
-    };
-    let (p1, p2) = if opts.fix_tangential {
-        (0.0, 0.0)
-    } else {
-        let p1 = x[col_idx];
-        col_idx += 1;
-        let p2 = x[col_idx];
-        (p1, p2)
-    };
+    let mut fitted = x.iter().copied();
+    let [k1, k2, k3, p1, p2] = fixed.map(|value| {
+        value.unwrap_or_else(|| {
+            fitted
+                .next()
+                .expect("the solve has one column per free coefficient")
+        })
+    });
 
     Ok(BrownConrady5 {
         k1,
@@ -435,6 +481,7 @@ mod tests {
             fix_tangential: true,
             fix_k3: true,
             iters: 8,
+            ..DistortionFitOptions::default()
         };
 
         let dist_est = estimate_distortion_from_homographies(&kmtx, &views, opts).unwrap();
@@ -451,6 +498,79 @@ mod tests {
         assert_eq!(dist_est.k3, 0.0);
         assert_eq!(dist_est.p1, 0.0);
         assert_eq!(dist_est.p2, 0.0);
+
+        // Either radial coefficient held at its true value: the other one is
+        // fitted around it, closer to the truth than the joint fit.
+        let mut fixed_k1 = opts;
+        fixed_k1.fixed_k1 = Some(dist_gt.k1);
+        let d = estimate_distortion_from_homographies(&kmtx, &views, fixed_k1).unwrap();
+        assert_eq!(d.k1, dist_gt.k1);
+        assert!((d.k2 - dist_gt.k2).abs() < 0.002, "k2 = {}", d.k2);
+
+        let mut fixed_k2 = opts;
+        fixed_k2.fixed_k2 = Some(dist_gt.k2);
+        let d = estimate_distortion_from_homographies(&kmtx, &views, fixed_k2).unwrap();
+        assert_eq!(d.k2, dist_gt.k2);
+        assert!((d.k1 - dist_gt.k1).abs() < 0.002, "k1 = {}", d.k1);
+
+        // Every coefficient held: the fixed values come back as they are.
+        let mut all_fixed = fixed_k1;
+        all_fixed.fixed_k2 = Some(dist_gt.k2);
+        let d = estimate_distortion_from_homographies(&kmtx, &views, all_fixed).unwrap();
+        assert_eq!(
+            [d.k1, d.k2, d.k3, d.p1, d.p2],
+            [dist_gt.k1, dist_gt.k2, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(d.iters, all_fixed.iters);
+    }
+
+    #[test]
+    fn non_finite_fixed_coefficient_is_invalid_input() {
+        let views: Vec<DistortionView> = Vec::new();
+        for (k1, k2) in [
+            (Some(Real::NAN), None),
+            (None, Some(Real::INFINITY)),
+            (Some(0.1), Some(Real::NEG_INFINITY)),
+        ] {
+            let opts = DistortionFitOptions {
+                fixed_k1: k1,
+                fixed_k2: k2,
+                ..DistortionFitOptions::default()
+            };
+            let err = estimate_distortion_from_homographies(&make_kmtx(), &views, opts)
+                .expect_err("non-finite fixed value");
+            assert!(matches!(err, Error::InvalidInput { .. }), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn options_json_round_trip() {
+        // Without the fixed coefficients the JSON is what it always was, and
+        // that JSON still reads.
+        let default = DistortionFitOptions::default();
+        let json = serde_json::to_value(default).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"fix_tangential": false, "fix_k3": true, "iters": 8})
+        );
+        let back: DistortionFitOptions = serde_json::from_value(json).unwrap();
+        assert_eq!(back.fixed_k1, None);
+        assert_eq!(back.fixed_k2, None);
+        assert_eq!(
+            (back.fix_tangential, back.fix_k3, back.iters),
+            (false, true, 8)
+        );
+
+        let fixed = DistortionFitOptions {
+            fixed_k1: Some(-0.25),
+            fixed_k2: Some(0.0625),
+            ..DistortionFitOptions::default()
+        };
+        let json = serde_json::to_string(&fixed).unwrap();
+        assert!(json.contains("\"fixed_k1\":-0.25"), "{json}");
+        let back: DistortionFitOptions = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.fixed_k1, Some(-0.25));
+        assert_eq!(back.fixed_k2, Some(0.0625));
     }
 
     #[test]
@@ -505,6 +625,7 @@ mod tests {
             fix_tangential: false,
             fix_k3: true,
             iters: 8,
+            ..DistortionFitOptions::default()
         };
 
         let dist_est = estimate_distortion_from_homographies(&kmtx, &views, opts).unwrap();
@@ -569,6 +690,7 @@ mod tests {
             fix_tangential: true,
             fix_k3: true,
             iters: 8,
+            ..DistortionFitOptions::default()
         };
         let err = estimate_distortion_from_homographies(&kmtx, &views, opts).unwrap_err();
         assert!(matches!(err, crate::Error::InvalidInput { .. }), "{err:?}");

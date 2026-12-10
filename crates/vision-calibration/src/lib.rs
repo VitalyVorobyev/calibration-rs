@@ -792,6 +792,7 @@ pub mod init {
     /// views of a plane: Zhang's method alternated with a distortion fit.
     pub use vision_calibration_linear::iterative_intrinsics::{
         IterativeIntrinsicsOptions, estimate_intrinsics_iterative,
+        estimate_intrinsics_iterative_with_seed,
     };
     /// A plane through 3D points, such as laser points in the camera frame:
     /// closed-form, or by seeded RANSAC for points with outliers.
@@ -802,6 +803,13 @@ pub mod init {
     /// pixels' bearings where there is no homography.
     pub use vision_calibration_linear::planar_pose::{
         estimate_planar_pose_from_bearings, estimate_planar_pose_from_h,
+    };
+    /// Pinhole intrinsics, distortion and a Scheimpflug sensor tilt from three
+    /// or more views of a plane, by a bounded search over the tilt.
+    pub use vision_calibration_linear::scheimpflug_init::{
+        ScheimpflugIntrinsicsInitOptions, ScheimpflugIntrinsicsLinearInit,
+        estimate_scheimpflug_intrinsics_iterative,
+        estimate_scheimpflug_intrinsics_iterative_with_seed,
     };
     /// Zhang's pinhole intrinsics from three or more plane homographies.
     pub use vision_calibration_linear::zhang_intrinsics::estimate_intrinsics_from_homographies;
