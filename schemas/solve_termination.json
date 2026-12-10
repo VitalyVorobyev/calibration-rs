@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Why a Levenberg–Marquardt solve stopped.\n\nEvery reason but [`MaxIters`](Self::MaxIters) and\n[`StalledStep`](Self::StalledStep) is convergence\n([`is_converged`](Self::is_converged)): the loop could not improve the\nsolution further, and only then is its covariance computed. A cancelled\nsolve, or one whose cost is not finite, returns an error instead of a\nsolution. The cost the thresholds are compared with is the robust\nobjective `Σᵢ ρᵢ(‖rᵢ‖²)`, twice the report's\n[`final_cost`](SolveReport::final_cost).",
+  "description": "Why a Levenberg–Marquardt solve stopped.\n\nEvery reason but [`MaxIters`](Self::MaxIters) and\n[`StalledStep`](Self::StalledStep) counts as convergence for\n[`is_converged`](Self::is_converged), and only then is the solution's\ncovariance computed. [`NoAcceptedStep`](Self::NoAcceptedStep) keeps the\nlast accepted state and does not by itself certify stationarity. A\ncancelled solve, or one whose cost is not finite, returns an error\ninstead of a solution. The cost the thresholds are compared with is the robust\nobjective `Σᵢ ρᵢ(‖rᵢ‖²)`, twice the report's\n[`final_cost`](SolveReport::final_cost).",
   "oneOf": [
     {
       "const": "relative_step",
@@ -24,7 +24,7 @@
     },
     {
       "const": "no_accepted_step",
-      "description": "No step lowered the cost, with the damping doubled on each of 32\ntries: a minimum to working precision, or a parameter held on its\nbound (the covariance then names it).",
+      "description": "None of the 32 damping attempts produced an acceptable LM update.\nThe solver retains its last accepted state (or the initial state if\nnone was accepted). This can happen at a minimum to working precision,\nat a parameter bound, or when candidate steps fail the numerical or\ncost-decrease checks. Callers who require positive evidence of\nconvergence can distinguish this outcome from the tolerance stops.",
       "type": "string"
     },
     {

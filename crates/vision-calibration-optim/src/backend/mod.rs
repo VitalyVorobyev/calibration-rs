@@ -108,11 +108,12 @@ fn default_sigma_tolerance() -> f64 {
 /// Why a Levenberg–Marquardt solve stopped.
 ///
 /// Every reason but [`MaxIters`](Self::MaxIters) and
-/// [`StalledStep`](Self::StalledStep) is convergence
-/// ([`is_converged`](Self::is_converged)): the loop could not improve the
-/// solution further, and only then is its covariance computed. A cancelled
-/// solve, or one whose cost is not finite, returns an error instead of a
-/// solution. The cost the thresholds are compared with is the robust
+/// [`StalledStep`](Self::StalledStep) counts as convergence for
+/// [`is_converged`](Self::is_converged), and only then is the solution's
+/// covariance computed. [`NoAcceptedStep`](Self::NoAcceptedStep) keeps the
+/// last accepted state and does not by itself certify stationarity. A
+/// cancelled solve, or one whose cost is not finite, returns an error
+/// instead of a solution. The cost the thresholds are compared with is the robust
 /// objective `Σᵢ ρᵢ(‖rᵢ‖²)`, twice the report's
 /// [`final_cost`](SolveReport::final_cost).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -131,9 +132,12 @@ pub enum SolveTermination {
     /// An accepted step lowered the cost by less than `min_rel_decrease`
     /// of the cost before it. Off by default.
     MinRelDecrease,
-    /// No step lowered the cost, with the damping doubled on each of 32
-    /// tries: a minimum to working precision, or a parameter held on its
-    /// bound (the covariance then names it).
+    /// None of the 32 damping attempts produced an acceptable LM update.
+    /// The solver retains its last accepted state (or the initial state if
+    /// none was accepted). This can happen at a minimum to working precision,
+    /// at a parameter bound, or when candidate steps fail the numerical or
+    /// cost-decrease checks. Callers who require positive evidence of
+    /// convergence can distinguish this outcome from the tolerance stops.
     NoAcceptedStep,
     /// The iteration budget, `max_iters`, ran out before a stopping rule
     /// was met; the solution has no covariance.
@@ -156,8 +160,10 @@ pub enum SolveTermination {
 }
 
 impl SolveTermination {
-    /// Whether the solve reached its minimum: every reason but
-    /// [`MaxIters`](Self::MaxIters) and [`StalledStep`](Self::StalledStep).
+    /// Whether the solve stopped on a convergence rule: every reason but
+    /// [`MaxIters`](Self::MaxIters) and [`StalledStep`](Self::StalledStep)
+    /// (see [`NoAcceptedStep`](Self::NoAcceptedStep) for what that stop
+    /// does not certify).
     /// The covariance of a solution is computed only then.
     pub fn is_converged(self) -> bool {
         !matches!(self, Self::MaxIters | Self::StalledStep)
