@@ -276,6 +276,14 @@ mount tilt (`device_seed::scheimpflug_seed`) — and a seeded tilt makes
 - Fixed parameters are `CameraFix` lists named in each model's own
   coefficients; a `None` slot takes `CameraModelSpec::default_fix`, which
   under a Scheimpflug sensor holds all but `k1, k2` (Division1's `lambda`).
+- A held coefficient is neither swept nor freed in Phase A: a held leading
+  term gives Phase A one start at its initial value, and held `k1`/`k2`
+  stay out of A1's free set (measured: before this, a held `k1`, `k2` or
+  `lambda` ended at Phase A's value, e.g. a `k2` held at 0.03 ended at
+  0.072). The staged cold start likewise seeds only the free tilt
+  components. Pinned by the `held_*` tests of
+  `tests/scheimpflug_distortion_models.rs` and
+  `staged_solve_keeps_a_held_tilt_component_at_its_initial_value`.
 - Unseeded `step_init` remains, experimental, with a warning.
 
 **A seeded `k1` is replaced by Phase A's best start, and that does not

@@ -51,6 +51,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RigInitOptions.pose_averaging`, a `MeanPoseAveraging` or a
   `RobustMeanOptions`.
 
+### Fixed
+
+- A Scheimpflug camera's held parameters keep their initial values through
+  the tilted solve's starting sweeps. With a seeded tilt, planar intrinsics
+  swept and pre-fitted the low-order radial terms whatever `camera.fix` held,
+  so a held `k1`, `k2` or division `lambda` ended at the sweep's value
+  instead of its seed; a held leading term is now not swept and held terms
+  stay out of the pre-fit. The staged tilt multi-start (the planar cold start
+  and the tilted camera solve of the laserline device, the single-camera
+  hand-eye and the rigs) replaced a held `tilt_x` or `tilt_y` with its sweep
+  values; a held component is now not swept. Configurations that hold none
+  of these parameters give the same results as before.
+
 ## [1.0.0] - 2026-12-08
 
 The first stable release. From 1.0.0 on, the public API of the

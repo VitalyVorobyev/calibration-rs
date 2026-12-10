@@ -840,6 +840,8 @@ impl DeviceSeed {
     /// everything within bounds around the seed: `fx` and `fy` within
     /// `[0.75, 1.5]` times the seed, the principal point within `0.15·f`,
     /// the tilt within `0.35` rad. A solution on a bound has no covariance.
+    /// A coefficient the camera's fix list holds is neither swept nor
+    /// refined: a held `k1` keeps the seed.
     ///
     /// # Errors
     ///
