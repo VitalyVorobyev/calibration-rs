@@ -135,8 +135,11 @@ result's covariance shows it, and a rig's joint solve (`refine_sensor`)
 determines it far better. Without a tilt
 seed (**cold start**, experimental) it runs a staged multi-start: a cheap
 tilt sweep with the principal point frozen, a refine of the winning basin,
-and a bounded joint refine. The init log warns when the intrinsics are not
-seeded, because a from-scratch start can settle in a wrong tilt/focal basin.
+and a bounded joint refine. Either way a parameter `camera.fix` holds keeps
+its initial value: a held `k1` (or `lambda`) is not swept, a held `k2` stays
+out of the radial pre-fit, and a held tilt component is not swept. The init
+log warns when the intrinsics are not seeded, because a from-scratch start
+can settle in a wrong tilt/focal basin.
 
 ```rust,no_run
 use vision_calibration::common::IntrinsicsManualInit;

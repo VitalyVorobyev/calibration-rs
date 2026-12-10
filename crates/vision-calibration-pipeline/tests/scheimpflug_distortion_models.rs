@@ -411,3 +411,111 @@ fn config_camera_model_json_roundtrip() {
         );
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Held radial terms: the trusted warm start sweeps and frees the low-order
+// radial terms before its joint solve. A term the config holds keeps its
+// initial value through every stage, exactly.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Runs the seeded pipeline with distortion seed `values` of `model`, holding
+/// `fixed`; returns the exported distortion values and the reprojection RMS.
+fn held_run(
+    dataset: &PlanarDataset,
+    model: DistortionKind,
+    values: &[f64],
+    fixed: &[&str],
+) -> (Vec<f64>, f64) {
+    let mut manual = near_gt_manual();
+    manual.distortion = Some(DistortionParams::from_values(model, values).unwrap());
+    let fixed = fixed.iter().map(|s| s.to_string()).collect();
+    let (export, _s) = run_pipeline(dataset, model, Some(fixed), manual);
+    let rms = reproj_rms(&export, dataset);
+    (export.camera.distortion.values(), rms)
+}
+
+fn bc5_gt_dataset() -> PlanarDataset {
+    let dist_gt = BrownConrady5 {
+        k1: -0.10,
+        k2: 0.03,
+        k3: 0.0,
+        p1: 0.0,
+        p2: 0.0,
+        iters: 8,
+    };
+    let cam_gt = Camera::new(Pinhole, dist_gt, gt_sensor().compile(), gt_intrinsics());
+    make_dataset(&cam_gt, &gt_poses())
+}
+
+#[test]
+fn held_k1_keeps_its_seed_through_the_warm_start() {
+    let dataset = bc5_gt_dataset();
+    let bc5 = DistortionKind::BrownConrady5;
+    let fixed = ["k1", "k3", "p1", "p2"];
+    // At the truth: k1 does not move and the fit converges.
+    let (values, rms) = held_run(&dataset, bc5, &[-0.10, 0.03, 0.0, 0.0, 0.0], &fixed);
+    println!("[held k1 at truth] k1={:.15} rms={rms:.4e}", values[0]);
+    assert_eq!(values[0], -0.10, "a held k1 moved");
+    assert!(rms < 1e-2, "held-k1 reproj RMS too large: {rms:.4e}");
+
+    // Off the truth: k1 stays where the config holds it.
+    let (values, rms) = held_run(&dataset, bc5, &[-0.08, 0.03, 0.0, 0.0, 0.0], &fixed);
+    println!("[held k1 off truth] k1={:.15} rms={rms:.4e}", values[0]);
+    assert_eq!(values[0], -0.08, "a held k1 moved");
+}
+
+#[test]
+fn held_k1_k2_keep_their_seed_through_the_warm_start() {
+    let dataset = bc5_gt_dataset();
+    let (values, rms) = held_run(
+        &dataset,
+        DistortionKind::BrownConrady5,
+        &[-0.10, 0.03, 0.0, 0.0, 0.0],
+        &["k1", "k2", "k3", "p1", "p2"],
+    );
+    println!(
+        "[held k1,k2] k1={:.15} k2={:.15} rms={rms:.4e}",
+        values[0], values[1]
+    );
+    assert_eq!((values[0], values[1]), (-0.10, 0.03), "a held term moved");
+    assert!(rms < 1e-2, "held-k1,k2 reproj RMS too large: {rms:.4e}");
+}
+
+#[test]
+fn held_k2_keeps_its_seed_and_free_k1_is_still_found() {
+    let dataset = bc5_gt_dataset();
+    // k1 free from a zero start (the sweep still has to find its basin), k2
+    // held at the truth.
+    let (values, rms) = held_run(
+        &dataset,
+        DistortionKind::BrownConrady5,
+        &[0.0, 0.03, 0.0, 0.0, 0.0],
+        &["k2", "k3", "p1", "p2"],
+    );
+    println!(
+        "[held k2] k1={:.15} k2={:.15} rms={rms:.4e}",
+        values[0], values[1]
+    );
+    assert_eq!(values[1], 0.03, "a held k2 moved");
+    assert!(
+        (values[0] + 0.10).abs() < 1e-6,
+        "k1 not recovered: {}",
+        values[0]
+    );
+    assert!(rms < 1e-2, "held-k2 reproj RMS too large: {rms:.4e}");
+}
+
+#[test]
+fn held_division_lambda_keeps_its_seed_through_the_warm_start() {
+    let cam_gt = Camera::new(
+        Pinhole,
+        Division { lambda: -0.20 },
+        gt_sensor().compile(),
+        gt_intrinsics(),
+    );
+    let dataset = make_dataset(&cam_gt, &gt_poses());
+    let (values, rms) = held_run(&dataset, DistortionKind::Division1, &[-0.20], &["lambda"]);
+    println!("[held lambda] lambda={:.15} rms={rms:.4e}", values[0]);
+    assert_eq!(values[0], -0.20, "a held lambda moved");
+    assert!(rms < 1e-2, "held-lambda reproj RMS too large: {rms:.4e}");
+}

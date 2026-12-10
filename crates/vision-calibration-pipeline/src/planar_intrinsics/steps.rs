@@ -223,6 +223,11 @@ pub fn step_init(
 /// - otherwise (**cold start**): the staged multi-start tilt sweep of
 ///   `optimize_scheimpflug_intrinsics_staged`.
 ///
+/// Either way, a parameter `camera.fix` holds keeps its initial value: a
+/// held leading radial coefficient is not swept (the sweep has the one start
+/// at its initial value), a held radial term stays out of the A1 pre-fit,
+/// and a held tilt component is not swept.
+///
 /// Requires that [`step_init`] has been run first, with the camera sensor the
 /// config still names.
 ///
@@ -348,12 +353,14 @@ fn refine_blur_shift(
     )?)
 }
 
-/// Every distortion coefficient of `kind` except the low-order radial terms
-/// (`k1`, `k2`; the division model's `lambda`).
-fn all_but_low_order_radial(kind: DistortionKind) -> Vec<String> {
+/// The distortion coefficients the warm start's radial pre-fit (Phase A1)
+/// holds: every term beyond the low-order radial ones (`k1`, `k2`; the
+/// division model's `lambda`), and every term in `held`, the coefficients
+/// the config holds.
+fn radial_prefit_held(kind: DistortionKind, held: &[&str]) -> Vec<String> {
     kind.param_names()
         .iter()
-        .filter(|n| !matches!(**n, "k1" | "k2" | "lambda"))
+        .filter(|n| held.contains(n) || !matches!(**n, "k1" | "k2" | "lambda"))
         .map(|n| n.to_string())
         .collect()
 }
@@ -417,8 +424,29 @@ fn optimize_tilted(
     // cleanly distinguishes the correct k1 basin (low reproj) from the k1≈0
     // local minimum (high reproj). The winner feeds Phase B for the final
     // joint refine.
+    //
+    // A coefficient the config holds keeps its initial value through every
+    // stage: a held leading term is not swept (one start, at its initial
+    // value), and the held terms stay out of A1's free set.
     let model = config.camera.model;
-    let k1_seeds = [0.0_f64, -0.20, -0.40];
+    let distortion_names = model.distortion.param_names();
+    let held: Vec<&str> = config
+        .camera
+        .fix
+        .resolve(model)?
+        .distortion
+        .iter()
+        .map(|&i| distortion_names[i])
+        .collect();
+    let sweeps_leading = model
+        .distortion
+        .leading_radial()
+        .is_some_and(|name| !held.contains(&name));
+    let k1_seeds: &[Option<f64>] = if sweeps_leading {
+        &[Some(0.0), Some(-0.20), Some(-0.40)]
+    } else {
+        &[None]
+    };
     // A0: everything but the poses held.
     let pose_only = PlanarIntrinsicsSolveOptions {
         robust_loss: RobustLoss::None,
@@ -427,9 +455,10 @@ fn optimize_tilted(
         bounds: None,
         estimate_blur_shift: false,
     };
-    // A1: intrinsics and tilt held; the low-order radial terms free.
+    // A1: intrinsics and tilt held; the low-order radial terms the config
+    // does not hold free.
     let mut low_order_radial_free = CameraFix::all(model);
-    low_order_radial_free.distortion = Some(all_but_low_order_radial(model.distortion));
+    low_order_radial_free.distortion = Some(radial_prefit_held(model.distortion, &held));
     let free_low_order_radial = PlanarIntrinsicsSolveOptions {
         robust_loss: RobustLoss::None,
         fix: low_order_radial_free,
@@ -442,15 +471,16 @@ fn optimize_tilted(
     // seed without spending too much on an intermediate sub-problem.
     let pose_adapt_iters = pre_iters.min(20);
     let mut best_prefit: Option<PlanarIntrinsicsEstimate> = None;
-    for &k1_seed in &k1_seeds {
+    for &k1_seed in k1_seeds {
         backend_opts.control.check()?;
         // Sweep the leading barrel coefficient (k1 for BC5/Rational8/ThinPrism9,
-        // lambda for Division1).
+        // lambda for Division1), unless the config holds it.
+        let distortion = match k1_seed {
+            Some(value) => with_leading_radial(&initial.camera.distortion, value),
+            None => initial.camera.distortion.clone(),
+        };
         let seed_initial = PlanarIntrinsicsParams::new(
-            initial
-                .camera
-                .clone()
-                .with_distortion(with_leading_radial(&initial.camera.distortion, k1_seed)),
+            initial.camera.clone().with_distortion(distortion),
             initial.cam_se3_target.clone(),
         )?
         .with_target_cover(initial.target_cover);

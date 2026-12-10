@@ -236,7 +236,8 @@ fn with_tilt(initial: &PlanarIntrinsicsParams, tilt: ScheimpflugParams) -> Plana
 /// robust loss and fixed poses); the earlier stages are derived from it. See
 /// [`ScheimpflugStagedInitOptions`] for the algorithm. When `final_opts`
 /// fixes both tilts there is no degeneracy to break, and this is a single
-/// direct solve.
+/// direct solve; when it fixes one, that component is not swept and keeps
+/// its value in `initial`.
 ///
 /// # Errors
 ///
@@ -260,9 +261,24 @@ pub fn optimize_scheimpflug_intrinsics_staged(
         })?;
 
     // No tilt to estimate ⇒ no degeneracy ⇒ a single direct solve suffices.
-    if final_opts.fix.resolve(spec)?.sensor.len() == spec.sensor.dim() {
+    let held_tilt = final_opts.fix.resolve(spec)?.sensor;
+    if held_tilt.len() == spec.sensor.dim() {
         return optimize_planar_intrinsics(dataset, initial, final_opts, backend_opts);
     }
+    // A held tilt component is not swept: its one seed is its initial value.
+    let initial_tilt = match initial.camera.sensor {
+        SensorParams::Scheimpflug { params } => params,
+        _ => unreachable!("the spec check above admits only a Scheimpflug sensor"),
+    };
+    let axis_seeds = |axis: usize, seeds: &[f64], initial: f64| -> Vec<f64> {
+        if held_tilt.contains(&axis) {
+            vec![initial]
+        } else {
+            seeds.to_vec()
+        }
+    };
+    let tilt_x_seeds = axis_seeds(0, &staged_opts.tilt_x_seeds, initial_tilt.tilt_x);
+    let tilt_y_seeds = axis_seeds(1, &staged_opts.tilt_y_seeds, initial_tilt.tilt_y);
 
     let max_iters = backend_opts.max_iters.max(1);
     let sweep_iters = staged_opts.sweep_max_iters.clamp(1, max_iters);
@@ -275,8 +291,8 @@ pub fn optimize_scheimpflug_intrinsics_staged(
     let mut best: Option<PlanarIntrinsicsEstimate> = None;
     let mut last_err: Option<Error> = None;
 
-    for &tilt_x in &staged_opts.tilt_x_seeds {
-        for &tilt_y in &staged_opts.tilt_y_seeds {
+    for &tilt_x in &tilt_x_seeds {
+        for &tilt_y in &tilt_y_seeds {
             let seed = with_tilt(initial, ScheimpflugParams { tilt_x, tilt_y });
             match solve_stage_warm(
                 &sweep_dataset,
@@ -669,6 +685,53 @@ mod tests {
             "reprojection error too high: {}",
             est.mean_reproj_error
         );
+    }
+
+    /// A tilt component the fix list holds keeps its initial value: the
+    /// sweep seeds only the free components.
+    #[test]
+    fn staged_solve_keeps_a_held_tilt_component_at_its_initial_value() {
+        use vision_calibration_core::CameraFix;
+
+        let (gt_k, gt_dist, gt_sensor) = gt_camera();
+        let poses = gt_poses();
+        let dataset = build_dataset(gt_k, gt_dist, gt_sensor, &poses);
+        let initial = with_tilt(&cold_start(&poses), gt_sensor);
+        for held in ["tilt_x", "tilt_y"] {
+            let mut fix = CameraFix::default();
+            fix.sensor = Some(vec![held.to_string()]);
+            let est = optimize_scheimpflug_intrinsics_staged(
+                &dataset,
+                &initial,
+                PlanarIntrinsicsSolveOptions {
+                    fix,
+                    ..Default::default()
+                },
+                &ScheimpflugStagedInitOptions::default(),
+                BackendSolveOptions {
+                    max_iters: 80,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let SensorParams::Scheimpflug { params: tilt } = est.params.camera.sensor else {
+                panic!("Scheimpflug sensor expected");
+            };
+            let (got, want) = match held {
+                "tilt_x" => (tilt.tilt_x, gt_sensor.tilt_x),
+                _ => (tilt.tilt_y, gt_sensor.tilt_y),
+            };
+            eprintln!(
+                "held {held}: {got} (initial {want}), reproj={:.3e}px",
+                est.mean_reproj_error
+            );
+            assert_eq!(got, want, "a held {held} moved");
+            assert!(
+                est.mean_reproj_error < 1e-3,
+                "held {held}: reprojection error {}",
+                est.mean_reproj_error
+            );
+        }
     }
 
     #[test]
