@@ -41,7 +41,7 @@ A Scheimpflug sensor (`camera.model.sensor = SensorKind::Scheimpflug`) changes t
 - The default distortion fix list keeps only `k1`, `k2` (or `lambda`) free: the tilt can absorb tangential-distortion-like signal, so leaving `p1` and `p2` free overfits.
 - The linear stage holds `p1` and `p2` at zero while the tilt is estimated, even when the fix list frees them: a free tangential term is ill-posed next to the tilt in the linear fit. The non-linear solve, which separates them, then moves them.
 
-In every workflow the linear stage fits only the distortion terms the camera's solves estimate: a term the fix list holds stays at zero from the start, rather than at a linear fit the later solves would keep.
+In every workflow the linear stage fits `k3`, `p1` and `p2` only where the camera's solves estimate them: one the fix list holds stays at zero from the start, rather than at a linear fit the later solves would keep. `k1` and `k2` are fitted linearly whatever the fix list says, so a held one keeps that fit, unless `intrinsics_init.hold_fixed_k1_k2` is set (see [Hold known radial terms](#hold-known-radial-terms)).
 
 The tilt itself is the `sensor` slot of the same fix list (`camera.fix.sensor = Some(vec!["tilt_y".into()])` holds `tilt_y`), since the tilt is a sensor parameter, not a distortion one.
 
@@ -84,6 +84,39 @@ session.update_config(|c| {
 # Ok(())
 # }
 ```
+
+### Hold known radial terms
+
+When `k1` or `k2` is known, from the lens datasheet or an earlier calibration of the same lens, hold it in the fix list, give its value in a distortion seed, and set `intrinsics_init.hold_fixed_k1_k2`. The linear stage then holds each `k1`, `k2` the camera does not estimate at the seed's value of that name (zero without a seed, or for a model without the term), so Zhang's method estimates the intrinsics under the distortion the solves keep. Without the flag (the default) those terms are fitted linearly first: the intrinsics start from that fit, and a held term without a seed stays at the fitted value.
+
+```rust,no_run
+use vision_calibration::common::IntrinsicsManualInit;
+use vision_calibration::core::{BrownConrady5, DistortionParams, PlanarDataset};
+use vision_calibration::planar_intrinsics::{
+    PlanarIntrinsicsConfig, PlanarIntrinsicsProblem, step_init_with_seed, step_optimize,
+};
+use vision_calibration::session::CalibrationSession;
+# fn main() -> anyhow::Result<()> {
+# let dataset: PlanarDataset = unimplemented!("the observed views");
+# let lens: BrownConrady5<f64> = unimplemented!("from the lens datasheet");
+
+let mut config = PlanarIntrinsicsConfig::default();
+config.camera.fix.distortion = Some(vec!["k1".into(), "k2".into(), "k3".into()]);
+config.intrinsics_init.hold_fixed_k1_k2 = true;
+
+let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
+session.set_input(dataset)?;
+session.set_config(config)?;
+
+let mut seed = IntrinsicsManualInit::default();
+seed.distortion = Some(DistortionParams::BrownConrady5 { params: lens });
+step_init_with_seed(&mut session, seed, None)?; // Zhang's method under the lens's k1, k2
+step_optimize(&mut session, None)?;             // k1, k2 stay exactly at the seed
+# Ok(())
+# }
+```
+
+In JSON the flag is `"intrinsics_init": {"iterations": 2, "fix_k3": true, "hold_fixed_k1_k2": true}`; a config without the key leaves it off. It changes nothing where there is no linear stage (seeded intrinsics) or for a fisheye camera, whose initializer already holds the terms it does not estimate at zero; the planar Scheimpflug start from a seeded tilt and focal length still chooses its own leading radial start.
 
 ### A tilted sensor, seeded
 

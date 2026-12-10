@@ -40,6 +40,23 @@ class DistortionModelSchemaTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             vc.IntrinsicsInitConfig.from_mapping({"fix_tangential": True})
 
+    def test_hold_fixed_k1_k2_is_written_only_when_on(self) -> None:
+        # Off is the default and leaves the payload as it was before the
+        # flag; a payload without the key reads the flag off.
+        default = vc.IntrinsicsInitConfig()
+        self.assertEqual(default.to_payload(), {"iterations": 2, "fix_k3": True})
+        self.assertFalse(
+            vc.IntrinsicsInitConfig.from_mapping({"iterations": 2, "fix_k3": True}).hold_fixed_k1_k2
+        )
+        on = vc.IntrinsicsInitConfig(hold_fixed_k1_k2=True)
+        payload = on.to_payload()
+        self.assertIs(payload["hold_fixed_k1_k2"], True)
+        self.assertTrue(vc.IntrinsicsInitConfig.from_mapping(payload).hold_fixed_k1_k2)
+        # It survives the round-trip of a whole problem config.
+        cfg = vc.PlanarIntrinsicsConfig(intrinsics_init=on)
+        restored = vc.PlanarIntrinsicsConfig.from_mapping(cfg.to_payload())
+        self.assertTrue(restored.intrinsics_init.hold_fixed_k1_k2)
+
     def test_planar_distortion_roundtrips_each_model(self) -> None:
         for model in ("none", "brown_conrady5", "rational8", "thin_prism9", "division1"):
             cfg = vc.PlanarIntrinsicsConfig(

@@ -69,7 +69,7 @@ Settings are grouped by stage; the shared sub-structs (`IntrinsicsInitConfig`, `
 ```rust,ignore
 pub struct RigExtrinsicsConfig {
     // Per-camera linear-initialization stage settings.
-    pub intrinsics_init: IntrinsicsInitConfig, // { iterations, fix_k3 }
+    pub intrinsics_init: IntrinsicsInitConfig, // { iterations, fix_k3, hold_fixed_k1_k2 }
     // (fits only the distortion terms each camera's solves estimate)
 
     // Per-camera non-linear refinement, each camera on its own views.

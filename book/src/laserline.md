@@ -109,7 +109,8 @@ and `optimize` groups the laser-specific bundle-adjustment settings:
 pub struct LaserlineDeviceConfig {
     // Per-camera linear-initialization stage settings.
     pub intrinsics_init: IntrinsicsInitConfig,
-    // { iterations: usize = 2, fix_k3: bool = true }; it fits only the
+    // { iterations: usize = 2, fix_k3: bool = true,
+    //   hold_fixed_k1_k2: bool = false }; it fits only the
     //   distortion terms the bundle adjustment estimates
 
     // The camera model (any distortion kind, an identity or Scheimpflug

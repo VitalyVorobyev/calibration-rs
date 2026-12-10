@@ -509,6 +509,7 @@ mod tests {
             intrinsics_init: IntrinsicsInitConfig {
                 iterations: 5,
                 fix_k3: true,
+                ..Default::default()
             },
             ..Default::default()
         };
