@@ -2895,13 +2895,8 @@ class InputDigest(_InputDigestRequired, total=False):
     """
 
 
-class IntrinsicsInitConfig(TypedDict):
-    """Per-camera linear-initialization stage (Zhang's method + iterative
-    Brown-Conrady distortion fit).
-
-    Shared by every intrinsics-bearing problem's `intrinsics_init` config
-    group.
-    """
+class _IntrinsicsInitConfigRequired(TypedDict):
+    """The keys of `IntrinsicsInitConfig` that every payload has."""
 
     fix_k3: bool
     """Hold `k3` at zero in the linear stage even where the camera's
@@ -2910,9 +2905,9 @@ class IntrinsicsInitConfig(TypedDict):
     starts it from zero).
 
     Which terms the linear stage fits otherwise follows the camera: a
-    term the camera holds fixed, or its
-    model lacks, stays at zero, and so do the tangential terms of a
-    camera whose tilt is estimated.
+    `k3`, `p1` or `p2` the camera holds fixed, or its model lacks, stays
+    at zero, and so do the tangential terms of a camera whose tilt is
+    estimated; `k1` and `k2` follow `hold_fixed_k1_k2`.
     """
 
     iterations: int
@@ -2923,6 +2918,34 @@ class IntrinsicsInitConfig(TypedDict):
     re-estimate of the matrix remove most of the bias distortion puts
     in Zhang's method; more rounds change the start little, and the
     non-linear solves refine it anyway.
+    """
+
+
+class IntrinsicsInitConfig(_IntrinsicsInitConfigRequired, total=False):
+    """Per-camera linear-initialization stage (Zhang's method + iterative
+    Brown-Conrady distortion fit).
+
+    Shared by every intrinsics-bearing problem's `intrinsics_init` config
+    group.
+    """
+
+    hold_fixed_k1_k2: bool
+    """Hold `k1` and `k2` in the linear stage wherever the camera does not
+    estimate them (held by `camera.fix.distortion`, or absent from its
+    distortion model): each at the value of that name in the distortion
+    seed when a seed gives one, else at zero. Zhang's method then
+    estimates the intrinsics matrix under the distortion the non-linear
+    solves start from and keep.
+
+    Default `false`: those terms are fitted linearly like free ones, and
+    a held one stays at that fit. Turn it on when `k1` or `k2` is held
+    at a known value (a lens spec, an earlier calibration), so the
+    intrinsics start consistent with it.
+
+    The planar Scheimpflug warm start from a seeded tilt and focal
+    length chooses its own leading radial start and is not affected; a
+    fisheye (Kannala-Brandt) camera already holds the terms it does not
+    estimate at zero.
     """
 
 

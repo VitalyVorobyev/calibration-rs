@@ -58,7 +58,7 @@ Every problem's `*Config` embeds the same small structs by stage:
 
 | Type | Fields | Purpose |
 |------|--------|---------|
-| `IntrinsicsInitConfig` | `iterations, fix_k3` | Per-camera linear initialization; fits only the distortion terms the camera's solves estimate |
+| `IntrinsicsInitConfig` | `iterations, fix_k3, hold_fixed_k1_k2` | Per-camera linear initialization; fits only the distortion terms the camera's solves estimate |
 | `SolverConfig` | `max_iters, verbosity, backend` | Solver engine |
 | `IntrinsicsOptimizeConfig` | `reprojection_loss` | Per-camera intrinsics refinement in the single-camera hand-eye and rig configs |
 | `RobotPoseConfig` | `Exact` or `Refine(RobotPosePrior { rot_sigma, trans_sigma, estimate_sigma, discount_view_scatter })` | Robot-pose refinement in hand-eye bundle adjustment |

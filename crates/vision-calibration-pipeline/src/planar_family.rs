@@ -522,8 +522,9 @@ pub(crate) fn bootstrap_camera(
 /// tilted variant that also sweeps the tilt (a seeded tilt replaces the
 /// sweep) — then per-view poses. The linear stage fits Brown-Conrady
 /// coefficients, embedded into the model's distortion (extra coefficients
-/// start at zero); a distortion seed replaces the result as given and feeds
-/// no linear step.
+/// start at zero); a distortion seed replaces the result as given. The seed
+/// feeds the linear stage only through the `k1`, `k2` it holds
+/// ([`held_radial_at_seed`]).
 ///
 /// # Errors
 ///
@@ -539,6 +540,7 @@ fn bootstrap_pinhole(
     seed: &CameraSeed,
     init_opts: IterativeIntrinsicsOptions,
 ) -> Result<CameraBootstrap, Error> {
+    let init_opts = held_radial_at_seed(init_opts, seed.distortion.as_ref());
     let (camera, sensor, poses) = match model.sensor {
         SensorKind::Identity => {
             let camera = seeded_or_fitted_camera(cam_idx, seed, dataset, init_opts)?;
@@ -583,6 +585,36 @@ fn bootstrap_pinhole(
         camera,
         cam_se3_target: poses,
     })
+}
+
+/// `opts` with each `k1`, `k2` its distortion fit holds
+/// ([`IntrinsicsInitConfig::hold_fixed_k1_k2`]) moved to the distortion
+/// seed's coefficient of that name, where the seed has one; a coefficient
+/// the fit estimates stays free.
+///
+/// [`IntrinsicsInitConfig::hold_fixed_k1_k2`]: crate::common::config::IntrinsicsInitConfig::hold_fixed_k1_k2
+fn held_radial_at_seed(
+    mut opts: IterativeIntrinsicsOptions,
+    seed: Option<&DistortionParams>,
+) -> IterativeIntrinsicsOptions {
+    let Some(seed) = seed else {
+        return opts;
+    };
+    let names = seed.kind().param_names();
+    let values = seed.values();
+    let seeded = |name: &str| names.iter().position(|n| *n == name).map(|i| values[i]);
+    let fit = &mut opts.distortion_opts;
+    if fit.fixed_k1.is_some()
+        && let Some(k1) = seeded("k1")
+    {
+        fit.fixed_k1 = Some(k1);
+    }
+    if fit.fixed_k2.is_some()
+        && let Some(k2) = seeded("k2")
+    {
+        fit.fixed_k2 = Some(k2);
+    }
+    opts
 }
 
 /// Linear bootstrap of an untilted equidistant (fisheye) camera: seeded
@@ -869,6 +901,42 @@ pub(crate) fn unsupported_sensor(kind: SensorKind) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_radial_term_moves_to_the_seed_of_its_name() {
+        let held = |k1: Option<Real>, k2: Option<Real>| {
+            let mut opts = IterativeIntrinsicsOptions::default();
+            opts.distortion_opts.fixed_k1 = k1;
+            opts.distortion_opts.fixed_k2 = k2;
+            opts
+        };
+        let fixed = |opts: IterativeIntrinsicsOptions| {
+            (opts.distortion_opts.fixed_k1, opts.distortion_opts.fixed_k2)
+        };
+        let bc5 = DistortionParams::BrownConrady5 {
+            params: BrownConrady5 {
+                k1: -0.2,
+                k2: 0.05,
+                ..BrownConrady5::default()
+            },
+        };
+        // Without a seed the zero stays.
+        let opts = held_radial_at_seed(held(Some(0.0), Some(0.0)), None);
+        assert_eq!(fixed(opts), (Some(0.0), Some(0.0)));
+        // A held term takes the seed's value; a free one stays free.
+        let opts = held_radial_at_seed(held(Some(0.0), Some(0.0)), Some(&bc5));
+        assert_eq!(fixed(opts), (Some(-0.2), Some(0.05)));
+        let opts = held_radial_at_seed(held(None, Some(0.0)), Some(&bc5));
+        assert_eq!(fixed(opts), (None, Some(0.05)));
+        // The flag off holds nothing, seed or not.
+        let opts = held_radial_at_seed(held(None, None), Some(&bc5));
+        assert_eq!(fixed(opts), (None, None));
+        // A seed without the names (the division model's `lambda`) leaves
+        // the zero.
+        let division = DistortionParams::Division { lambda: -0.3 };
+        let opts = held_radial_at_seed(held(Some(0.0), Some(0.0)), Some(&division));
+        assert_eq!(fixed(opts), (Some(0.0), Some(0.0)));
+    }
 
     #[test]
     fn camera_solve_opts_frees_every_pose() {

@@ -181,7 +181,11 @@
       "description": "Per-camera linear-initialization stage (Zhang's method + iterative\nBrown-Conrady distortion fit).\n\nShared by every intrinsics-bearing problem's `intrinsics_init` config\ngroup.",
       "properties": {
         "fix_k3": {
-          "description": "Hold `k3` at zero in the linear stage even where the camera's\nnon-linear solves estimate it (default `true`: a sixth-order term\nfitted linearly overfits typical data, and the solve that frees it\nstarts it from zero).\n\nWhich terms the linear stage fits otherwise follows the camera: a\nterm the camera holds fixed, or its\nmodel lacks, stays at zero, and so do the tangential terms of a\ncamera whose tilt is estimated.",
+          "description": "Hold `k3` at zero in the linear stage even where the camera's\nnon-linear solves estimate it (default `true`: a sixth-order term\nfitted linearly overfits typical data, and the solve that frees it\nstarts it from zero).\n\nWhich terms the linear stage fits otherwise follows the camera: a\n`k3`, `p1` or `p2` the camera holds fixed, or its model lacks, stays\nat zero, and so do the tangential terms of a camera whose tilt is\nestimated; `k1` and `k2` follow `hold_fixed_k1_k2`.",
+          "type": "boolean"
+        },
+        "hold_fixed_k1_k2": {
+          "description": "Hold `k1` and `k2` in the linear stage wherever the camera does not\nestimate them (held by `camera.fix.distortion`, or absent from its\ndistortion model): each at the value of that name in the distortion\nseed when a seed gives one, else at zero. Zhang's method then\nestimates the intrinsics matrix under the distortion the non-linear\nsolves start from and keep.\n\nDefault `false`: those terms are fitted linearly like free ones, and\na held one stays at that fit. Turn it on when `k1` or `k2` is held\nat a known value (a lens spec, an earlier calibration), so the\nintrinsics start consistent with it.\n\nThe planar Scheimpflug warm start from a seeded tilt and focal\nlength chooses its own leading radial start and is not affected; a\nfisheye (Kannala-Brandt) camera already holds the terms it does not\nestimate at zero.",
           "type": "boolean"
         },
         "iterations": {

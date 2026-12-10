@@ -45,12 +45,25 @@ class IntrinsicsInitConfig:
     #: Hold ``k3`` at zero in the linear stage even where the camera's solves
     #: estimate it.
     fix_k3: bool = True
+    #: Hold ``k1`` and ``k2`` in the linear stage wherever the camera does not
+    #: estimate them (held by ``camera.fix.distortion``, or absent from its
+    #: distortion model): each at the distortion seed's value of that name
+    #: when a seed gives one, else at zero, so Zhang's method estimates the
+    #: intrinsics under the distortion the solves keep. Default ``False``:
+    #: those terms are fitted linearly, and a held one stays at that fit. The
+    #: planar Scheimpflug warm start from a seeded tilt and focal length
+    #: chooses its own leading radial start; a fisheye camera already holds
+    #: the terms it does not estimate at zero.
+    hold_fixed_k1_k2: bool = False
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "iterations": int(self.iterations),
             "fix_k3": bool(self.fix_k3),
         }
+        if self.hold_fixed_k1_k2:
+            payload["hold_fixed_k1_k2"] = True
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "IntrinsicsInitConfig":

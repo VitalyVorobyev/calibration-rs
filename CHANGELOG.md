@@ -50,6 +50,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the key out of its JSON. In Python: `RigConfig.pose_averaging` and
   `RigInitOptions.pose_averaging`, a `MeanPoseAveraging` or a
   `RobustMeanOptions`.
+- `intrinsics_init.hold_fixed_k1_k2` (default `false`, off as before; a
+  config without the key reads as before and the default does not write
+  it): every workflow's linear stage holds `k1` and `k2` wherever the
+  camera does not estimate them, at the distortion seed's value of that
+  name, else zero, so Zhang's method estimates the intrinsics under the
+  distortion the non-linear solves keep. Off, those terms are fitted
+  linearly and a held one stays at that fit. Python:
+  `IntrinsicsInitConfig(hold_fixed_k1_k2=True)`.
 
 ## [1.0.0] - 2026-12-08
 
