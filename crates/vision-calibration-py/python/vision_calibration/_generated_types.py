@@ -7100,11 +7100,12 @@ SolveTermination: TypeAlias = Literal[
 """Why a Levenberg–Marquardt solve stopped.
 
 Every reason but `MaxIters` and
-`StalledStep` is convergence
-(`is_converged`): the loop could not improve the
-solution further, and only then is its covariance computed. A cancelled
-solve, or one whose cost is not finite, returns an error instead of a
-solution. The cost the thresholds are compared with is the robust
+`StalledStep` counts as convergence for
+`is_converged`, and only then is the solution's
+covariance computed. `NoAcceptedStep` keeps the
+last accepted state and does not by itself certify stationarity. A
+cancelled solve, or one whose cost is not finite, returns an error
+instead of a solution. The cost the thresholds are compared with is the robust
 objective `Σᵢ ρᵢ(‖rᵢ‖²)`, twice the report's
 `final_cost`.
 
@@ -7115,9 +7116,12 @@ objective `Σᵢ ρᵢ(‖rᵢ‖²)`, twice the report's
   Off by default.
 - ``"min_rel_decrease"``: An accepted step lowered the cost by less than `min_rel_decrease`
   of the cost before it. Off by default.
-- ``"no_accepted_step"``: No step lowered the cost, with the damping doubled on each of 32
-  tries: a minimum to working precision, or a parameter held on its
-  bound (the covariance then names it).
+- ``"no_accepted_step"``: None of the 32 damping attempts produced an acceptable LM update.
+  The solver retains its last accepted state (or the initial state if
+  none was accepted). This can happen at a minimum to working precision,
+  at a parameter bound, or when candidate steps fail the numerical or
+  cost-decrease checks. Callers who require positive evidence of
+  convergence can distinguish this outcome from the tolerance stops.
 - ``"max_iters"``: The iteration budget, `max_iters`, ran out before a stopping rule
   was met; the solution has no covariance.
 - ``"all_parameters_fixed"``: Every parameter is fixed: no iteration ran.

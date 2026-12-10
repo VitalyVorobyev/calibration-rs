@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `optim::problem::SolveOptions` gains `verbosity`, `min_abs_decrease`,
+  `min_rel_decrease` and `min_error`, so a solve of your own residuals can
+  tune the Levenberg–Marquardt cost-decrease and cost-floor stops and print
+  its progress. The defaults are the solver's (quiet, both decrease stops
+  off, a floor of 10⁻¹⁰), so existing solves are unchanged; a negative or
+  non-finite threshold is refused with an invalid-input error. The
+  documentation of `SolveTermination::NoAcceptedStep` now says what it
+  means: no damped step was accepted, the solution is the last accepted
+  state, and the stop counts as convergence without by itself certifying
+  a minimum.
+
 ## [1.0.0] - 2026-12-08
 
 The first stable release. From 1.0.0 on, the public API of the
