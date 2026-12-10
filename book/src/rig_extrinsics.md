@@ -83,14 +83,14 @@ pub struct RigExtrinsicsConfig {
     pub camera_overrides: Vec<CameraOverride>, // { camera, model, fix }
 
     // Rig frame options.
-    pub rig: RigConfig, // { reference_camera_idx, refine_intrinsics, refine_sensor, reprojection_loss }
+    pub rig: RigConfig, // { reference_camera_idx, refine_intrinsics, refine_sensor, reprojection_loss, pose_averaging }
 
     // Solver engine, shared by every stage.
     pub solver: SolverConfig, // { max_iters, verbosity, backend }
 }
 ```
 
-Each stage carries its own robust loss: `intrinsics_optimize.reprojection_loss` for the per-camera solves and `rig.reprojection_loss` for the rig bundle adjustment (see [Robust Loss Functions](robust_loss.md)). Every camera uses `camera` unless `camera_overrides` names it. An override replaces the model and the fix lists of one camera, so a rig can mix distortion kinds and sensors. A camera index out of range or listed twice is a validation error. A slot left out of `fix` keeps the model's default. With `rig.refine_intrinsics` set, each camera's fix lists are held during the rig bundle adjustment.
+Each stage carries its own robust loss: `intrinsics_optimize.reprojection_loss` for the per-camera solves and `rig.reprojection_loss` for the rig bundle adjustment (see [Robust Loss Functions](robust_loss.md)). Every camera uses `camera` unless `camera_overrides` names it. An override replaces the model and the fix lists of one camera, so a rig can mix distortion kinds and sensors. A camera index out of range or listed twice is a validation error. A slot left out of `fix` keeps the model's default. With `rig.refine_intrinsics` set, each camera's fix lists are held during the rig bundle adjustment. `rig.pose_averaging` chooses how `step_rig_init` averages the per-camera target poses: the plain mean by default, or a robust mean that resists a few bad poses (see [Multi-Camera Rig Initialization](rig_init.md)).
 
 ```rust
 use vision_calibration::common::config::CameraOverride;

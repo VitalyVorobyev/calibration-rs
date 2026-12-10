@@ -551,6 +551,7 @@ impl ProblemType for RigHandeyeProblem {
             config.handeye_optimize.reprojection_loss,
             "handeye_optimize.reprojection_loss",
         )?;
+        config.rig.validate()?;
         config.target.validate()?;
         validate_rig_cameras(&config.camera, &config.camera_overrides)
     }
@@ -713,6 +714,9 @@ mod tests {
                 refine_intrinsics: true,
                 refine_sensor: false,
                 reprojection_loss: RobustLoss::Huber { scale: 2.5 },
+                pose_averaging: crate::common::config::PoseAveraging::Robust(
+                    vision_calibration_linear::extrinsics::RobustMeanOptions::new(0.03, 0.005),
+                ),
             },
             handeye_init: HandeyeInitConfig {
                 handeye_mode: HandeyeMode::EyeToHand,
@@ -744,6 +748,7 @@ mod tests {
             RobustLoss::None
         );
         assert!(restored.rig.refine_intrinsics);
+        assert_eq!(restored.rig.pose_averaging, config.rig.pose_averaging);
         assert!(matches!(
             restored.handeye_optimize.robot_poses,
             RobotPoseConfig::Exact

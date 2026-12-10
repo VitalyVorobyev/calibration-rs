@@ -39,6 +39,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   module (`estimate_scheimpflug_intrinsics_iterative`, its options and
   result), with `estimate_scheimpflug_intrinsics_iterative_with_seed`, which
   adds a known camera and sensor tilt to the tilt search.
+- Robust rig initialization in the rig workflows: the rig extrinsics, rig
+  hand-eye and joint rig laser configs take `rig.pose_averaging`
+  (`common::config::PoseAveraging`), `{"kind": "mean"}` by default or
+  `{"kind": "robust", "rotation_scale": …, "translation_scale": …}`, so a few
+  bad per-camera target poses do not pull the initial rig. `step_rig_init`
+  takes the same field in `RigInitOptions` to override the config for one
+  call. Invalid scales fail config validation before any step runs. The
+  default and its results are unchanged, and a config with the mean leaves
+  the key out of its JSON. In Python: `RigConfig.pose_averaging` and
+  `RigInitOptions.pose_averaging`, a `MeanPoseAveraging` or a
+  `RobustMeanOptions`.
 
 ## [1.0.0] - 2026-12-08
 

@@ -224,8 +224,8 @@ pub mod common {
     pub mod config {
         pub use vision_calibration_pipeline::common::config::{
             BlurShiftConfig, CameraConfig, CameraOverride, HandeyeInitConfig, IntrinsicsInitConfig,
-            IntrinsicsOptimizeConfig, RigConfig, RobotPoseConfig, RobotPosePrior, SolverConfig,
-            TargetConfig,
+            IntrinsicsOptimizeConfig, PoseAveraging, RigConfig, RobotPoseConfig, RobotPosePrior,
+            SolverConfig, TargetConfig,
         };
     }
 }

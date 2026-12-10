@@ -97,6 +97,7 @@ pub fn step_intrinsics_optimize_all(
 ///   without the other).
 /// - Vector length mismatches: `cam_se3_rig.len() != input.num_cameras`, or
 ///   `rig_se3_target.len() != input.num_views()`.
+/// - `opts.pose_averaging` is robust with invalid options.
 /// - Auto-init linear estimation fails.
 pub fn step_rig_init_with_seed(
     session: &mut CalibrationSession<RigExtrinsicsProblem>,
@@ -106,7 +107,9 @@ pub fn step_rig_init_with_seed(
     rig_family::init_rig(session, manual, opts)
 }
 
-/// Initialize rig extrinsics using full auto-init (linear extrinsics fit).
+/// Initialize rig extrinsics using full auto-init (linear extrinsics fit),
+/// averaging the per-camera target poses as `rig.pose_averaging` (or
+/// `opts.pose_averaging`) says.
 ///
 /// Convenience wrapper around [`step_rig_init_with_seed`] with default seeds.
 pub fn step_rig_init(
@@ -476,6 +479,321 @@ mod tests {
         for (a, b) in export.cam_se3_rig.iter().zip(cam_se3_rig.iter()) {
             let dt = (a.translation.vector - b.translation.vector).norm();
             assert!(dt < 1e-10, "export translation error {}", dt);
+        }
+    }
+
+    /// `rig.pose_averaging` in `step_rig_init`: a three-camera rig over
+    /// twelve views whose per-camera target poses are replaced, after the
+    /// intrinsics stage, by the ground truth with a small deterministic
+    /// perturbation and, where a test asks, gross outliers.
+    mod pose_averaging {
+        use super::*;
+        use crate::common::config::PoseAveraging;
+        use crate::rig_extrinsics::RigExtrinsicsConfig;
+        use crate::session::ProblemType;
+        use vision_calibration_core::synthetic::poses::{pose_error, rig_layout};
+        use vision_calibration_linear::extrinsics::RobustMeanOptions;
+
+        const NUM_CAMERAS: usize = 3;
+        const NUM_VIEWS: usize = 12;
+        /// Views and cameras whose target pose is replaced by a gross outlier.
+        const OUTLIERS: [(usize, usize); 3] = [(2, 1), (7, 2), (9, 1)];
+
+        struct Scene {
+            input: RigExtrinsicsInput,
+            cam_se3_rig: Vec<Iso3>,
+            rig_se3_target: Vec<Iso3>,
+            /// Distance units per metre: 1 for metres, 1000 for millimetres.
+            unit: f64,
+        }
+
+        /// The rig in metres (`unit = 1`) or millimetres (`unit = 1000`).
+        fn scene(unit: f64) -> Scene {
+            let cam_se3_rig: Vec<Iso3> = rig_layout(NUM_CAMERAS, 0.1, 0.03)
+                .into_iter()
+                .map(|p| scaled(p, unit))
+                .collect();
+            let board_pts: Vec<Pt3> = (0..6)
+                .flat_map(|i| {
+                    (0..5)
+                        .map(move |j| Pt3::new(i as f64 * 0.04 * unit, j as f64 * 0.04 * unit, 0.0))
+                })
+                .collect();
+            let rig_se3_target: Vec<Iso3> = (0..NUM_VIEWS)
+                .map(|k| {
+                    let k = k as f64;
+                    make_iso(
+                        (
+                            0.25 * k.sin(),
+                            0.25 * (1.3 * k).cos(),
+                            0.1 * (0.7 * k).sin(),
+                        ),
+                        (
+                            (0.05 + 0.03 * (0.9 * k).sin()) * unit,
+                            (-0.08 + 0.03 * (1.1 * k).cos()) * unit,
+                            (1.0 + 0.1 * (0.5 * k).sin()) * unit,
+                        ),
+                    )
+                })
+                .collect();
+            let cameras: Vec<PinholeCamera> = (0..NUM_CAMERAS)
+                .map(|i| make_test_camera(5.0 * i as f64))
+                .collect();
+            let views = rig_se3_target
+                .iter()
+                .map(|rig_se3_target| {
+                    let obs = cameras
+                        .iter()
+                        .zip(&cam_se3_rig)
+                        .map(|(cam, cam_se3_rig)| {
+                            let pose = cam_se3_rig * rig_se3_target;
+                            let pixels = board_pts
+                                .iter()
+                                .map(|p| {
+                                    cam.project_point_c(&pose.transform_point(p).coords)
+                                        .unwrap()
+                                })
+                                .collect();
+                            Some(CorrespondenceView::new(board_pts.clone(), pixels).unwrap())
+                        })
+                        .collect();
+                    RigView::new(RigViewObs::new(obs), NoMeta)
+                })
+                .collect();
+            Scene {
+                input: RigDataset::new(views, NUM_CAMERAS).unwrap(),
+                cam_se3_rig,
+                rig_se3_target,
+                unit,
+            }
+        }
+
+        fn scaled(mut pose: Iso3, unit: f64) -> Iso3 {
+            pose.translation.vector *= unit;
+            pose
+        }
+
+        /// A deterministic value in `[-1, 1]` for sample `(view, cam, k)`.
+        fn jitter(view: usize, cam: usize, k: usize) -> f64 {
+            ((view * 31 + cam * 7 + k * 3) as f64 * 1.618_033_988_75).sin()
+        }
+
+        /// Each camera's target pose: the ground truth, moved by up to 0.2°
+        /// per axis and 1 mm per axis, and the listed `outliers` moved further
+        /// by about 25° and 27 cm.
+        fn perturbed_poses(scene: &Scene, outliers: &[(usize, usize)]) -> Vec<Vec<Option<Iso3>>> {
+            let unit = scene.unit;
+            let rot = 0.2_f64.to_radians();
+            (0..NUM_VIEWS)
+                .map(|v| {
+                    (0..NUM_CAMERAS)
+                        .map(|c| {
+                            let j = |k| jitter(v, c, k);
+                            let noise = make_iso(
+                                (rot * j(0), rot * j(1), rot * j(2)),
+                                (
+                                    0.001 * j(3) * unit,
+                                    0.001 * j(4) * unit,
+                                    0.001 * j(5) * unit,
+                                ),
+                            );
+                            let mut pose = noise * scene.cam_se3_rig[c] * scene.rig_se3_target[v];
+                            if outliers.contains(&(v, c)) {
+                                let gross = (0.15 * unit, -0.1 * unit, 0.2 * unit);
+                                pose = make_iso((0.3, -0.2, 0.25), gross) * pose;
+                            }
+                            Some(pose)
+                        })
+                        .collect()
+                })
+                .collect()
+        }
+
+        /// A session past the intrinsics stage, its target poses replaced.
+        fn session_at_rig_init(
+            scene: &Scene,
+            config: RigExtrinsicsConfig,
+            outliers: &[(usize, usize)],
+        ) -> CalibrationSession<RigExtrinsicsProblem> {
+            let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
+            session.set_config(config).unwrap();
+            session.set_input(scene.input.clone()).unwrap();
+            step_intrinsics_init_all(&mut session, None).unwrap();
+            step_intrinsics_optimize_all(&mut session, None).unwrap();
+            session.state.rig.cam_se3_target = Some(perturbed_poses(scene, outliers));
+            session
+        }
+
+        fn config(pose_averaging: PoseAveraging) -> RigExtrinsicsConfig {
+            let mut config = RigExtrinsicsConfig::default();
+            config.rig.pose_averaging = pose_averaging;
+            config
+        }
+
+        /// Robust averaging at one degree and 2 mm, in the scene's unit.
+        fn robust(scene: &Scene) -> PoseAveraging {
+            PoseAveraging::Robust(RobustMeanOptions::new(
+                1.0_f64.to_radians(),
+                0.002 * scene.unit,
+            ))
+        }
+
+        /// The worst rotation (degrees) and translation (metres) error of the
+        /// initial rig against the ground truth, over cameras and views.
+        fn init_error(scene: &Scene, init: &RigInitResult) -> (f64, f64) {
+            let cameras = init.initial_cam_se3_rig.iter().zip(&scene.cam_se3_rig);
+            let views = init
+                .initial_rig_se3_target
+                .iter()
+                .zip(&scene.rig_se3_target);
+            cameras
+                .chain(views)
+                .fold((0.0_f64, 0.0_f64), |(rot, trans), (a, b)| {
+                    let e = pose_error(a, b);
+                    (rot.max(e.rot_deg), trans.max(e.trans / scene.unit))
+                })
+        }
+
+        fn run(
+            scene: &Scene,
+            config_averaging: PoseAveraging,
+            override_averaging: Option<PoseAveraging>,
+            outliers: &[(usize, usize)],
+        ) -> (CalibrationSession<RigExtrinsicsProblem>, RigInitResult) {
+            let mut session = session_at_rig_init(scene, config(config_averaging), outliers);
+            let opts = RigInitOptions {
+                pose_averaging: override_averaging,
+            };
+            let init = step_rig_init(&mut session, Some(opts)).unwrap();
+            (session, init)
+        }
+
+        fn last_note(session: &CalibrationSession<RigExtrinsicsProblem>) -> String {
+            session.log().last().unwrap().notes.clone().unwrap()
+        }
+
+        #[test]
+        fn robust_init_resists_outliers_the_mean_does_not() {
+            let scene = scene(1.0);
+            let (_, mean) = run(&scene, PoseAveraging::Mean, None, &OUTLIERS);
+            let (session, robust) = run(&scene, robust(&scene), None, &OUTLIERS);
+            let (mean_rot, mean_trans) = init_error(&scene, &mean);
+            let (robust_rot, robust_trans) = init_error(&scene, &robust);
+            eprintln!(
+                "outliers: mean {mean_rot:.3} deg / {:.2} mm, robust {robust_rot:.3} deg / {:.2} mm",
+                mean_trans * 1e3,
+                robust_trans * 1e3
+            );
+            assert!(
+                mean_rot > 3.0 && mean_trans > 0.03,
+                "the outliers pull the mean"
+            );
+            assert!(
+                robust_rot < 0.5 && robust_trans < 0.005,
+                "robust stays near the truth"
+            );
+            assert!(robust_rot < mean_rot / 5.0 && robust_trans < mean_trans / 5.0);
+            let note = last_note(&session);
+            assert!(note.ends_with(", robust pose averaging"), "{note}");
+        }
+
+        #[test]
+        fn robust_and_mean_agree_on_clean_poses() {
+            let scene = scene(1.0);
+            let (session, mean) = run(&scene, PoseAveraging::Mean, None, &[]);
+            let (_, robust) = run(&scene, robust(&scene), None, &[]);
+            let (mean_rot, mean_trans) = init_error(&scene, &mean);
+            let (robust_rot, robust_trans) = init_error(&scene, &robust);
+            eprintln!(
+                "clean: mean {mean_rot:.3} deg / {:.2} mm, robust {robust_rot:.3} deg / {:.2} mm",
+                mean_trans * 1e3,
+                robust_trans * 1e3
+            );
+            for (rot, trans) in [(mean_rot, mean_trans), (robust_rot, robust_trans)] {
+                assert!(rot < 0.5 && trans < 0.005, "{rot} deg, {trans} m");
+            }
+            for (a, b) in mean
+                .initial_cam_se3_rig
+                .iter()
+                .zip(&robust.initial_cam_se3_rig)
+            {
+                let e = pose_error(a, b);
+                assert!(e.rot_deg < 0.05 && e.trans < 0.0005, "{e:?}");
+            }
+            // The plain mean keeps the note it always had.
+            let note = last_note(&session);
+            assert!(!note.contains("robust"), "{note}");
+        }
+
+        #[test]
+        fn robust_init_is_the_same_in_millimetres() {
+            let metres = scene(1.0);
+            let millimetres = scene(1000.0);
+            let (_, m) = run(&metres, robust(&metres), None, &OUTLIERS);
+            let (_, mm) = run(&millimetres, robust(&millimetres), None, &OUTLIERS);
+            let cameras = m.initial_cam_se3_rig.iter().zip(&mm.initial_cam_se3_rig);
+            let views = m
+                .initial_rig_se3_target
+                .iter()
+                .zip(&mm.initial_rig_se3_target);
+            for (a, b) in cameras.chain(views) {
+                let e = pose_error(&scaled(*a, 1000.0), b);
+                assert!(e.rot_deg < 1e-9 && e.trans < 1e-8, "{e:?}");
+            }
+        }
+
+        #[test]
+        fn the_step_override_wins_over_the_config() {
+            let scene = scene(1.0);
+            let robust = robust(&scene);
+            let (_, mean) = run(&scene, PoseAveraging::Mean, None, &OUTLIERS);
+            let (_, robust_config) = run(&scene, robust, None, &OUTLIERS);
+            let (_, mean_override) = run(&scene, robust, Some(PoseAveraging::Mean), &OUTLIERS);
+            let (_, robust_override) = run(&scene, PoseAveraging::Mean, Some(robust), &OUTLIERS);
+            assert_eq!(mean_override.initial_cam_se3_rig, mean.initial_cam_se3_rig);
+            assert_eq!(
+                mean_override.initial_rig_se3_target,
+                mean.initial_rig_se3_target
+            );
+            assert_eq!(
+                robust_override.initial_cam_se3_rig,
+                robust_config.initial_cam_se3_rig
+            );
+            assert_eq!(
+                robust_override.initial_rig_se3_target,
+                robust_config.initial_rig_se3_target
+            );
+            assert_ne!(mean.initial_cam_se3_rig, robust_config.initial_cam_se3_rig);
+        }
+
+        #[test]
+        fn invalid_scales_fail_before_any_step() {
+            let scene = scene(1.0);
+            let bad = PoseAveraging::Robust(RobustMeanOptions::new(0.0, 0.002));
+            let err = RigExtrinsicsProblem::validate_config(&config(bad))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("rig.pose_averaging") && err.contains("rotation_scale"),
+                "{err}"
+            );
+            let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
+            assert!(session.set_config(config(bad)).is_err());
+
+            // A per-call override is checked before the step does any work.
+            let mut session = session_at_rig_init(&scene, config(PoseAveraging::Mean), &[]);
+            let bad = PoseAveraging::Robust(RobustMeanOptions::new(0.01, f64::NAN));
+            let opts = RigInitOptions {
+                pose_averaging: Some(bad),
+            };
+            let err = step_rig_init(&mut session, Some(opts))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("pose_averaging") && err.contains("translation_scale"),
+                "{err}"
+            );
+            assert!(session.state.rig.initial_cam_se3_rig.is_none());
         }
     }
 }

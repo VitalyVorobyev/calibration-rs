@@ -25,7 +25,14 @@ from dataclasses import dataclass, fields
 from typing import Any, cast
 
 from ._generated_types import HandeyeMethod
-from .models import CameraParams, Distortion, PinholeIntrinsics, Pose, ScheimpflugSensor
+from .models import (
+    CameraParams,
+    Distortion,
+    PinholeIntrinsics,
+    Pose,
+    PoseAveraging,
+    ScheimpflugSensor,
+)
 from .session import (
     _camera,
     _cameras,
@@ -114,7 +121,17 @@ class HandeyeOptimizeOptions(_StepOptions):
 
 @dataclass(slots=True)
 class RigInitOptions(_StepOptions):
-    """Options of a rig initialization step (the linear rig fit has none)."""
+    """Options of a rig initialization step."""
+
+    pose_averaging: PoseAveraging | None = None
+    """How the linear rig fit averages the per-camera target poses
+    (:class:`MeanPoseAveraging` or :class:`RobustMeanOptions`), overriding
+    ``RigConfig.pose_averaging``. A seeded rig skips the fit."""
+
+    def to_payload(self) -> dict[str, Any]:
+        if self.pose_averaging is None:
+            return {}
+        return {"pose_averaging": self.pose_averaging.to_payload()}
 
 
 @dataclass(slots=True)

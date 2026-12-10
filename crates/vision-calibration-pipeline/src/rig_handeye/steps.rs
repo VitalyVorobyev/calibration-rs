@@ -131,6 +131,7 @@ pub fn step_intrinsics_optimize_all(
 /// - Input not set
 /// - Per-camera intrinsics not computed
 /// - Insufficient overlapping views between cameras
+/// - `opts.pose_averaging` is robust with invalid options
 pub fn step_rig_init_with_seed(
     session: &mut CalibrationSession<RigHandeyeProblem>,
     manual: RigManualInit,
@@ -139,7 +140,9 @@ pub fn step_rig_init_with_seed(
     rig_family::init_rig(session, manual, opts)
 }
 
-/// Initialize rig extrinsics using full auto-init (linear extrinsics fit).
+/// Initialize rig extrinsics using full auto-init (linear extrinsics fit),
+/// averaging the per-camera target poses as `rig.pose_averaging` (or
+/// `opts.pose_averaging`) says.
 ///
 /// Convenience wrapper around [`step_rig_init_with_seed`] with default seeds.
 pub fn step_rig_init(

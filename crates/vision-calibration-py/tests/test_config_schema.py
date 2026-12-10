@@ -245,6 +245,71 @@ class BlurShiftSchemaTest(unittest.TestCase):
         self.assertIsNone(vc.BlurShift.from_payload(None))
 
 
+class PoseAveragingSchemaTest(unittest.TestCase):
+    def test_mean_is_the_default_and_left_out(self) -> None:
+        config = vc.RigExtrinsicsConfig()
+        self.assertIsInstance(config.rig.pose_averaging, vc.MeanPoseAveraging)
+        self.assertNotIn("pose_averaging", config.to_payload()["rig"])
+        back = vc.RigConfig.from_mapping({"pose_averaging": {"kind": "mean"}})
+        self.assertEqual(back.pose_averaging, vc.MeanPoseAveraging())
+
+    def test_robust_payload_matches_serde_and_roundtrips(self) -> None:
+        config = vc.RigHandeyeConfig()
+        config.rig.pose_averaging = vc.RobustMeanOptions(0.03, 0.005)
+        payload = config.to_payload()
+        self.assertEqual(
+            payload["rig"]["pose_averaging"],
+            {
+                "kind": "robust",
+                "rotation_scale": 0.03,
+                "translation_scale": 0.005,
+                "max_iters": 30,
+                "tolerance": 1e-8,
+                "huber_threshold": 1.345,
+                "rejection_threshold": None,
+            },
+        )
+        back = vc.RigHandeyeConfig.from_mapping(payload)
+        self.assertEqual(back.rig.pose_averaging, config.rig.pose_averaging)
+        minimal = vc.RigConfig.from_mapping(
+            {
+                "pose_averaging": {
+                    "kind": "robust",
+                    "rotation_scale": 0.03,
+                    "translation_scale": 0.005,
+                    "rejection_threshold": 4.0,
+                }
+            }
+        )
+        self.assertEqual(
+            minimal.pose_averaging,
+            vc.RobustMeanOptions(0.03, 0.005, rejection_threshold=4.0),
+        )
+        laser = vc.RigHandeyeLaserlineConfig()
+        laser.handeye.rig.pose_averaging = vc.RobustMeanOptions(0.03, 0.005)
+        restored = vc.RigHandeyeLaserlineConfig.from_mapping(laser.to_payload())
+        self.assertEqual(restored.to_payload(), laser.to_payload())
+
+    def test_unknown_or_missing_keys_are_rejected(self) -> None:
+        for bad in (
+            {"kind": "robust", "rotation_scale": 0.03},
+            {"kind": "robust", "rotation_scale": 0.03, "translation_scale": 0.005, "bogus": 1},
+            {"kind": "mean", "rotation_scale": 0.03},
+            {"kind": "median"},
+        ):
+            with self.assertRaises(ValueError):
+                vc.RigConfig.from_mapping({"pose_averaging": bad})
+
+    def test_step_override_payload(self) -> None:
+        self.assertEqual(vc.RigInitOptions().to_payload(), {})
+        self.assertEqual(
+            vc.RigInitOptions(pose_averaging=vc.MeanPoseAveraging()).to_payload(),
+            {"pose_averaging": {"kind": "mean"}},
+        )
+        robust = vc.RigInitOptions(pose_averaging=vc.RobustMeanOptions(0.03, 0.005))
+        self.assertEqual(robust.to_payload()["pose_averaging"]["kind"], "robust")
+
+
 class SolverConfigSchemaTest(unittest.TestCase):
     def test_solver_has_no_robust_loss(self) -> None:
         with self.assertRaises(ValueError):
