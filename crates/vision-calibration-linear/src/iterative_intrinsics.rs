@@ -148,9 +148,19 @@ impl IterativeIntrinsicsOptions {
 ///   image extent the views cover, so it reads the perspective the views
 ///   show.
 /// - [`Error::Singular`]: the linear solve fails on non-finite input.
+/// - [`Error::InvalidInput`]: a non-finite `fixed_k1` / `fixed_k2` in
+///   `opts.distortion_opts`.
 ///
 /// A failure of a later distortion iteration is not an error: the last
 /// estimate that succeeded is returned.
+///
+/// # Fixed coefficients
+///
+/// The coefficients `opts.distortion_opts` holds (`fixed_k1`, `fixed_k2`,
+/// and `k3`, `p1`, `p2` at zero under `fix_k3` / `fix_tangential`) carry
+/// their fixed values from the start: they undistort the pixels of the
+/// first iteration, and the returned camera has them even with zero
+/// iterations or when an iteration fails.
 ///
 /// # Complexity
 ///
@@ -162,6 +172,41 @@ pub fn estimate_intrinsics_iterative(
     dataset: &PlanarDataset,
     opts: IterativeIntrinsicsOptions,
 ) -> Result<PinholeCamera, Error> {
+    iterate_intrinsics(dataset, opts, None)
+}
+
+/// [`estimate_intrinsics_iterative`] started from a known camera instead of
+/// Zhang's closed-form estimate.
+///
+/// The seed's intrinsics and distortion are the starting estimate the
+/// iterations refine; with `opts.iterations = 0` they are returned as they
+/// are. A coefficient `opts.distortion_opts` holds overrides the seed's
+/// value (see [Fixed coefficients](estimate_intrinsics_iterative#fixed-coefficients)),
+/// so a prior calibration can seed the fit while, for example, `k1` stays
+/// at a known value.
+///
+/// # Errors
+///
+/// The errors of [`estimate_intrinsics_iterative`], except that Zhang's
+/// initial solve is not run. Also [`Error::InvalidInput`] for a seed with a
+/// non-finite parameter or a focal length that is not positive.
+pub fn estimate_intrinsics_iterative_with_seed(
+    dataset: &PlanarDataset,
+    opts: IterativeIntrinsicsOptions,
+    seed: &PinholeCamera,
+) -> Result<PinholeCamera, Error> {
+    validate_camera_seed(seed)?;
+    iterate_intrinsics(dataset, opts, Some(seed))
+}
+
+/// The iterative K / distortion fit, from `seed` or, without one, from
+/// Zhang's estimate on the distorted pixels.
+fn iterate_intrinsics(
+    dataset: &PlanarDataset,
+    opts: IterativeIntrinsicsOptions,
+    seed: Option<&PinholeCamera>,
+) -> Result<PinholeCamera, Error> {
+    opts.distortion_opts.validate()?;
     if dataset.views.len() < 3 {
         return Err(Error::InsufficientData {
             need: 3,
@@ -187,17 +232,14 @@ pub fn estimate_intrinsics_iterative(
         check_board_orientations(&homographies_iter0, &reference)?;
     }
 
-    let mut current_intrinsics =
-        PlanarIntrinsicsLinearInit::from_homographies(&homographies_iter0)?;
-
-    let mut current_distortion = BrownConrady5 {
-        k1: 0.0,
-        k2: 0.0,
-        k3: 0.0,
-        p1: 0.0,
-        p2: 0.0,
-        iters: opts.distortion_opts.iters,
+    let (mut current_intrinsics, seed_distortion) = match seed {
+        Some(seed) => (seed.k, seed.dist),
+        None => (
+            PlanarIntrinsicsLinearInit::from_homographies(&homographies_iter0)?,
+            BrownConrady5::default(),
+        ),
     };
+    let mut current_distortion = opts.distortion_opts.apply_fixed(seed_distortion);
 
     // The distortion-refinement loop is **best-effort**: each iteration commits
     // its result only if every step is well-posed. If an iteration degenerates
@@ -266,6 +308,22 @@ pub fn estimate_intrinsics_iterative(
     }
 
     Ok(make_pinhole_camera(current_intrinsics, current_distortion))
+}
+
+/// Reject a seed camera with a non-finite parameter or a focal length that
+/// is not positive.
+pub(crate) fn validate_camera_seed(seed: &PinholeCamera) -> Result<(), Error> {
+    let k = &seed.k;
+    let d = &seed.dist;
+    let finite = [k.fx, k.fy, k.cx, k.cy, d.k1, d.k2, d.k3, d.p1, d.p2]
+        .iter()
+        .all(|v| v.is_finite());
+    if !finite || k.fx <= 0.0 || k.fy <= 0.0 {
+        return Err(Error::invalid_input(
+            "seed camera parameters must be finite, with positive focal lengths",
+        ));
+    }
+    Ok(())
 }
 
 /// A reference camera for the board-orientation check: square pixels, the
@@ -400,6 +458,7 @@ mod tests {
                 fix_k3: true,
                 fix_tangential: false,
                 iters: 8,
+                ..DistortionFitOptions::default()
             },
         };
 
@@ -425,6 +484,114 @@ mod tests {
         );
     }
 
+    /// One radial coefficient held at its true value: the held one is
+    /// returned exactly and the free one goes to the truth. Seeded at the
+    /// truth, the fit stays there, to the 1e-4 its iterative undistortion
+    /// leaves (the held term is removed from the residual, not absorbed by
+    /// the free one). Seeded away from it, the alternation converges to it,
+    /// slowly: each iteration's homography, fitted to the partly undistorted
+    /// pixels, absorbs most of the remaining radial error, so on these views
+    /// the free coefficient's error shrinks by under 1 % per iteration (k1)
+    /// and needs a few hundred of them to come within 1 % of the truth.
+    #[test]
+    fn seeded_refinement_honors_either_fixed_radial_coefficient() {
+        let (k, mut dist) = make_ground_truth();
+        dist.p1 = 0.0;
+        dist.p2 = 0.0;
+        let truth = make_pinhole_camera(k, dist);
+        let dataset = make_dataset(&truth, 5);
+        let mut perturbed = truth.clone();
+        perturbed.k.fx *= 1.02;
+        perturbed.k.fy *= 0.98;
+        perturbed.dist.k1 += 0.03;
+        perturbed.dist.k2 -= 0.02;
+        for (seed, iterations, tol) in [(&truth, 3, 1e-4), (&perturbed, 400, 0.01)] {
+            for fix_k1 in [true, false] {
+                let mut opts = IterativeIntrinsicsOptions {
+                    iterations,
+                    ..IterativeIntrinsicsOptions::default()
+                };
+                opts.distortion_opts.fix_tangential = true;
+                if fix_k1 {
+                    opts.distortion_opts.fixed_k1 = Some(dist.k1);
+                } else {
+                    opts.distortion_opts.fixed_k2 = Some(dist.k2);
+                }
+                let result = estimate_intrinsics_iterative_with_seed(&dataset, opts, seed).unwrap();
+                let (held, free, free_truth) = if fix_k1 {
+                    (result.dist.k1 - dist.k1, result.dist.k2, dist.k2)
+                } else {
+                    (result.dist.k2 - dist.k2, result.dist.k1, dist.k1)
+                };
+                assert_eq!(held, 0.0);
+                assert!(
+                    (free - free_truth).abs() < tol * free_truth.abs(),
+                    "{iterations} iterations, fix_k1 = {fix_k1}: free {free}, truth {free_truth}"
+                );
+                for (est, want) in [(result.k.fx, k.fx), (result.k.fy, k.fy)] {
+                    assert!((est - want).abs() < tol * want, "focal {est}, truth {want}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn zero_iterations_return_the_seed_with_its_fixed_coefficients() {
+        let (k, dist) = make_ground_truth();
+        let truth = make_pinhole_camera(k, dist);
+        let dataset = make_dataset(&truth, 5);
+        let mut seed = truth;
+        seed.k.fx = 900.0;
+        let mut opts = IterativeIntrinsicsOptions {
+            iterations: 0,
+            ..IterativeIntrinsicsOptions::default()
+        };
+        opts.distortion_opts.fixed_k1 = Some(-0.1);
+        opts.distortion_opts.fixed_k2 = Some(0.03);
+        let result = estimate_intrinsics_iterative_with_seed(&dataset, opts, &seed).unwrap();
+        assert_eq!(result.k.fx, 900.0);
+        assert_eq!([result.dist.k1, result.dist.k2], [-0.1, 0.03]);
+        // `fix_k3` (the default) holds k3 at zero; the free tangential
+        // coefficients keep the seed's values.
+        assert_eq!(result.dist.k3, 0.0);
+        assert_eq!([result.dist.p1, result.dist.p2], [dist.p1, dist.p2]);
+
+        // Unseeded, the fixed values survive zero iterations too.
+        let result = estimate_intrinsics_iterative(&dataset, opts).unwrap();
+        assert_eq!([result.dist.k1, result.dist.k2], [-0.1, 0.03]);
+    }
+
+    #[test]
+    fn invalid_seed_or_fixed_value_is_invalid_input() {
+        let (k, dist) = make_ground_truth();
+        let truth = make_pinhole_camera(k, dist);
+        let dataset = make_dataset(&truth, 5);
+        let opts = IterativeIntrinsicsOptions::default();
+        for bad in [
+            |c: &mut PinholeCamera| c.k.fx = -1.0,
+            |c: &mut PinholeCamera| c.k.fy = 0.0,
+            |c: &mut PinholeCamera| c.k.cx = Real::NAN,
+            |c: &mut PinholeCamera| c.dist.p2 = Real::INFINITY,
+        ] {
+            let mut seed = truth.clone();
+            bad(&mut seed);
+            assert!(matches!(
+                estimate_intrinsics_iterative_with_seed(&dataset, opts, &seed),
+                Err(Error::InvalidInput { .. })
+            ));
+        }
+        let mut nan = opts;
+        nan.distortion_opts.fixed_k1 = Some(Real::NAN);
+        assert!(matches!(
+            estimate_intrinsics_iterative(&dataset, nan),
+            Err(Error::InvalidInput { .. })
+        ));
+        assert!(matches!(
+            estimate_intrinsics_iterative_with_seed(&dataset, nan, &truth),
+            Err(Error::InvalidInput { .. })
+        ));
+    }
+
     #[test]
     fn iteration_improves_estimates() {
         let (intr_gt, dist_gt) = make_ground_truth();
@@ -437,6 +604,7 @@ mod tests {
                 fix_k3: true,
                 fix_tangential: false,
                 iters: 8,
+                ..DistortionFitOptions::default()
             },
         };
 

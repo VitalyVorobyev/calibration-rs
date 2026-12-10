@@ -27,6 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (rotation and translation scales required, JSON-serializable) controls
   both; `RobustMeanOptions::validate` checks a configuration up front. The
   existing `estimate_extrinsics_from_cam_target_poses` is unchanged.
+- The linear distortion fit can hold `k1` and `k2` at known values:
+  `DistortionFitOptions` gains `fixed_k1` and `fixed_k2` (default `None`,
+  estimated, as before; a JSON options object without them reads as
+  before). The iterative pinhole and Scheimpflug initializers honour them
+  through their `distortion_opts`, and the returned camera carries the held
+  values exactly.
+- `init::estimate_intrinsics_iterative_with_seed` starts the iterative
+  pinhole initializer from a known camera instead of Zhang's estimate.
+- The tilt-aware Scheimpflug initializer is now in the facade's `init`
+  module (`estimate_scheimpflug_intrinsics_iterative`, its options and
+  result), with `estimate_scheimpflug_intrinsics_iterative_with_seed`, which
+  adds a known camera and sensor tilt to the tilt search.
 
 ## [1.0.0] - 2026-12-08
 

@@ -66,8 +66,76 @@ More iterations are safe but rarely improve the estimate significantly. The defa
 ```rust,ignore
 pub struct IterativeIntrinsicsOptions {
     pub iterations: usize,                    // 1-3 typical (default: 2)
-    pub distortion_opts: DistortionFitOptions, // Controls fix_k3, fix_tangential, iters
+    pub distortion_opts: DistortionFitOptions, // fix_k3, fix_tangential, fixed_k1, fixed_k2, iters
 }
+```
+
+## Fixed Radial Coefficients and Seeding
+
+When a radial coefficient is already known, for example from the lens
+datasheet or an earlier calibration of the same lens, hold it with
+`distortion_opts.fixed_k1` or `distortion_opts.fixed_k2` (dimensionless, in
+normalized camera coordinates; `None`, the default, estimates it). A held
+coefficient takes part in every undistortion step, its term is subtracted
+from each residual of the distortion fit, and only the free coefficients are
+solved for. The returned camera carries the held value exactly, also with
+zero iterations or when a later iteration fails.
+
+`estimate_intrinsics_iterative_with_seed` starts the iterations from a given
+camera instead of Zhang's estimate on the distorted pixels: its intrinsics
+and distortion are the first estimate, and with `iterations = 0` they come
+back as they are, with any held coefficient in place. The alternation
+converges slowly from a start away from the truth (each homography absorbs
+much of the remaining radial error), so a seed is most useful when it is
+already close, such as a previous calibration of the same camera.
+
+```rust,no_run
+use vision_calibration::core::{PinholeCamera, PlanarDataset};
+use vision_calibration::init::{
+    IterativeIntrinsicsOptions, estimate_intrinsics_iterative_with_seed,
+};
+# fn main() -> anyhow::Result<()> {
+# let dataset: PlanarDataset = unimplemented!("the observed views");
+# let previous: PinholeCamera = unimplemented!("an earlier calibration");
+
+let mut opts = IterativeIntrinsicsOptions::default();
+opts.distortion_opts.fixed_k1 = Some(previous.dist.k1); // k2, p1, p2 are fitted
+let camera = estimate_intrinsics_iterative_with_seed(&dataset, opts, &previous)?;
+assert_eq!(camera.dist.k1, previous.dist.k1);
+# Ok(())
+# }
+```
+
+For a camera with a tilted (Scheimpflug) sensor,
+`estimate_scheimpflug_intrinsics_iterative` searches a bounded grid of sensor
+tilts, runs this initializer on each candidate with the tilt removed, and
+keeps the candidate with the lowest reprojection error through the full
+model. It honours the same held coefficients. Without them, each candidate's
+radial distortion is set to zero, since the linear fit trades it against the
+tilt; with a held coefficient or a seed, the fitted distortion is kept.
+`estimate_scheimpflug_intrinsics_iterative_with_seed` adds a known camera and
+tilt to the search: the tilt is a candidate, not a constraint.
+
+```rust,no_run
+use vision_calibration::core::{PinholeCamera, PlanarDataset, ScheimpflugParams};
+use vision_calibration::init::{
+    ScheimpflugIntrinsicsInitOptions, estimate_scheimpflug_intrinsics_iterative_with_seed,
+};
+# fn main() -> anyhow::Result<()> {
+# let dataset: PlanarDataset = unimplemented!("the observed views");
+# let camera: PinholeCamera = unimplemented!("an earlier calibration");
+# let sensor: ScheimpflugParams = unimplemented!("its sensor tilt");
+
+let mut opts = ScheimpflugIntrinsicsInitOptions::default();
+opts.distortion_opts.fixed_k1 = Some(camera.dist.k1);
+opts.distortion_opts.fixed_k2 = Some(camera.dist.k2);
+let init = estimate_scheimpflug_intrinsics_iterative_with_seed(&dataset, opts, &camera, sensor)?;
+println!(
+    "tilt ({:.4}, {:.4}) rad, {:.3} px",
+    init.sensor.tilt_x, init.sensor.tilt_y, init.mean_reproj_error
+);
+# Ok(())
+# }
 ```
 
 ## The Undistortion Step
