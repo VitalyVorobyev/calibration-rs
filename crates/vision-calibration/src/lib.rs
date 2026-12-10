@@ -776,7 +776,9 @@ pub mod init {
     };
     /// Rig extrinsics from each camera's pose of the same target.
     pub use vision_calibration_linear::extrinsics::{
-        ExtrinsicPoses, estimate_extrinsics_from_cam_target_poses,
+        ExtrinsicPoses, RobustMeanOptions, average_isometries_robust,
+        estimate_extrinsics_from_cam_target_poses,
+        estimate_extrinsics_from_cam_target_poses_robust,
     };
     /// Hand-eye from robot poses and target poses, eye-in-hand or
     /// eye-to-hand, by one of four closed-form methods (Tsai–Lenz,
