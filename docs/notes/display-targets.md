@@ -331,6 +331,52 @@ untilted device on the same display, with sharp images.
   rotated 180° in-plane at the same poses decides target side against
   camera or robot side.
 
+**Through the library route** (measured 2026-12-11 on the `RigHandeyeProblem`
+steps as `calib-bench run` takes them; no cover, stated 1.5 mm, and estimated
+from 0; held-out by 5 folds over views, one rig pose solved per held-out view
+with everything else held; tiny-solver and factrs agree to 1e-10 px on the rig
+stage). The rig-stage numbers above reproduce to the last digit:
+
+| capture | held-out rig RMS px, none / stated / estimated | gain, stated | `t` mm, estimated |
+|---|---|---|---|
+| `tilted_coded_he_eih` | 0.2421 / 0.1737 / 0.1737 | −28 % | 1.534 ± 0.027 |
+| `tilted_plain_he_eih` | 0.1761 / 0.1231 / 0.1229 | −30 % | 1.636 ± 0.036 |
+| `tilted_coded_ell_he_eih` | 0.6067 / 0.5700 / 0.5675 | −6 % | 2.05 ± 0.06 |
+| `tilted_plain_ell_he_eih` | 0.6464 / 0.6316 / 0.6316 | −2 % | 1.60 |
+| `rtv3s_rg_small_pfree` | 0.0706 / 0.0592 / 0.0593 | −16 % | 1.61 ± 0.16 |
+| `rtv3s_rg_large_pfree` | 0.0741 / 0.0616 / 0.0613 | −17 % | 1.74 ± 0.16 |
+| `rtv3s_pb_a_pfree` | 0.0870 / 0.0788 / 0.0789 | −9 % | 1.49 ± 0.14 |
+| `rtv3s_rg_small16_pfree` | 0.0600 / 0.0519 / 0.0519 | −13 % | 1.62 ± 0.10 |
+
+The σ come from the hand-eye export, with the robot poses refined.
+
+- Every camera of every capture improves, fitted and held-out (45 of 45);
+  the three-camera ellipse-centre captures gain 4–9 %. The three-camera
+  captures pool to 1.609 ± 0.066 mm (χ² 1.5 on 3 dof).
+- **Replicas with no cover:** imposing 1.5 mm worsens the held-out RMS in
+  120 of 120 draws (+0.005…+0.014 px on the three-camera captures, +0.043…+0.076 px
+  on the six-camera ones; Gaussian and wild-by-view noise), with `t̂`
+  within ±0.08 mm of zero. Every capture gains instead, by about what the
+  1.5 mm replicas predict. A stated thickness adds no parameter, so the gain
+  is a cover in the data, not freedom of the model.
+- **Hand-eye with rigid robot poses** (three-camera `_pfree_rigid`): a
+  stated cover lowers the fitted hand-eye RMS by 0.006–0.008 px, and the
+  held-out error of views predicted from the robot pose alone by
+  0.010–0.014 px. An *estimated* thickness there comes out at 2.1–3.5 mm
+  (folds 1.2–4.2 mm, several times its stated σ), and it predicts held-out
+  views worse than the stated value: it takes up robot error. State the
+  thickness for hand-eye work, and estimate it only at the rig stage. When
+  the robot poses are refined, the per-view corrections absorb the cover,
+  and the hand-eye stage repeats the rig stage.
+- **Ellipse centres** on `tilted_coded_ell_he_eih` give 2.05 ± 0.06 mm,
+  against 1.57–1.68 mm with ellipse centres elsewhere. Hypothesis: the
+  ellipse centre's perspective bias grows with the viewing angle and enters
+  the thickness. An image-level replica (ellipses rendered with no cover)
+  would decide it.
+- The six-camera hand-eye stage does not close on these captures with rigid
+  robot poses, with or without a cover (CAL-TILTED-HANDEYE-CLOSE), so the
+  cover's effect on that hand-eye is not measured.
+
 **Negative control: the machined plate, no cover** (measured):
 
 | capture | cover | fitted RMS px | held-out RMS px | `t` mm |

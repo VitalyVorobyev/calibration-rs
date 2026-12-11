@@ -235,6 +235,18 @@ Each model follows AGENTS.md §10 (a camera model).
   (`IntrinsicsManualInit` / `RigIntrinsicsManualInit`), not the config.
   Needs: CAL-INIT-ALTERNATION-RATE. **Done when:** the same seed-error sweep
   shows a wider basin or faster convergence than the 1.0 seeded path.
+- [ ] CAL-TILTED-HANDEYE-CLOSE - The six-camera tilted captures'
+  hand-eye stage does not close without robot-pose refinement:
+  `tilted_*_he_eih_rigid` ends at 14–17 px fitted (17–19 px predicted from
+  the robot), `tilted_*_he_eth` diverges (1e21 px), and
+  `tilted_*_he_eth_rigid` fails with a singular matrix or a non-finite
+  Jacobian in 7–10 of 15 fold fits. Their accept gate passes only because
+  the refined robot poses absorb the chain. Decide whether the cause is the
+  robot data (poses, convention, mode) or the solver. A divergence or a
+  non-finite Jacobian is a typed failure, never a result. **Done when:** the
+  cause is pinned, and the rigid fits either close or are refused with a
+  typed reason. Evidence: `notes/display-targets.md` § Target cover, Through
+  the library route.
 - [ ] CAL-RIG-SEEDED-TILT - The rig workflows' per-camera intrinsics stage
   runs the staged tilt sweep (bounded ±0.30 rad around 0) for a camera
   whose tilt `per_cam_sensors` seeded (`rig_family/stages.rs`, the
