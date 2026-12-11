@@ -603,6 +603,7 @@
 "init::EquidistantInitOptions" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
 "init::EquidistantIntrinsicsLinearInit" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
 "init::estimate_equidistant_intrinsics" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
+"init::estimate_equidistant_intrinsics_with_held" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
 "init::Error" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
 "init::EyeInHandEstimate" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"
 "init::EyeToHandEstimate" = "the closed-form initializers start a problem built with optim::problem, which is Rust-only; Python calibrates through the workflows, whose init steps run them"

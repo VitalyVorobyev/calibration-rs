@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `intrinsics_init.hold_fixed_k1_k2` now covers fisheye cameras: a
+  Kannala-Brandt `k1`, `k2` the camera holds is held at the distortion
+  seed's value in the bearing-based initializer, instead of at zero, so the
+  initial focal length, principal point and poses are estimated under the
+  lens's distortion. Off (the default) the fisheye initializer holds them at
+  zero as before, and an unseeded camera starts as before either way.
+- `init::estimate_equidistant_intrinsics_with_held` runs the fisheye
+  initializer with the coefficients it does not fit held at given values
+  (`k3`, `k4` always, `k1`, `k2` where the options do not fit them); a
+  non-finite value is refused with an invalid-input error.
+
 ### Fixed
 
 - A rig of tilted (Scheimpflug) cameras initialized from scratch now keeps

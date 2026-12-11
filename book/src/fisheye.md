@@ -68,7 +68,9 @@ Its linear stage is the
 [bearing-based fisheye initializer](fisheye_init.md) in place of Zhang's
 method, so no focal length or image size is needed; the initializer fits
 `k1`, `k2` unless the camera holds them, and the refinement frees the
-rest.
+rest. A held one starts at zero, or with `intrinsics_init.hold_fixed_k1_k2`
+at the distortion seed's value (see
+[Hold known radial terms](distortion_selection.md#hold-known-radial-terms)).
 
 ```rust
 use vision_calibration::core::{CameraModelSpec, DistortionKind, ProjectionKind, SensorKind};

@@ -19,6 +19,12 @@
 //!
 //! Pixels are square (`fx = fy`) and `k3`, `k4` start at zero; the
 //! non-linear refinement frees them.
+//!
+//! A coefficient the initializer does not fit (`k1`, `k2` per
+//! [`EquidistantInitOptions`], and `k3`, `k4`) is held at zero, or with
+//! [`estimate_equidistant_intrinsics_with_held`] at a known value: every
+//! candidate carries it, so "without distortion" above means without the
+//! fitted coefficients.
 
 use crate::Error;
 use crate::planar_pose::estimate_planar_pose_from_bearings;
@@ -29,7 +35,8 @@ use vision_calibration_core::{
 };
 
 /// Which Kannala-Brandt coefficients the linear stage fits; a coefficient
-/// it does not fit stays at zero.
+/// it does not fit stays at zero, or at its held value
+/// ([`estimate_equidistant_intrinsics_with_held`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct EquidistantInitOptions {
@@ -63,7 +70,8 @@ impl EquidistantInitOptions {
 pub struct EquidistantIntrinsicsLinearInit {
     /// Focal length (`fx = fy`, pixels per radian) and principal point.
     pub intrinsics: FxFyCxCy<Real>,
-    /// Kannala-Brandt coefficients; `k3` and `k4` are zero.
+    /// Kannala-Brandt coefficients; a coefficient the initializer does not
+    /// fit (`k3` and `k4` always) is zero, or its held value.
     pub distortion: KannalaBrandt4<Real>,
     /// Per-view board pose (`cam_se3_target`), one per dataset view.
     pub poses: Vec<Iso3>,
@@ -98,6 +106,46 @@ const K2_STEP: Real = 0.002;
 pub fn estimate_equidistant_intrinsics(
     dataset: &PlanarDataset,
     opts: EquidistantInitOptions,
+) -> Result<EquidistantIntrinsicsLinearInit, Error> {
+    search_intrinsics(dataset, opts, &KannalaBrandt4::default())
+}
+
+/// [`estimate_equidistant_intrinsics`] with the coefficients it does not fit
+/// held at known values instead of zero: `k1` and `k2` where `opts` does not
+/// fit them, and `k3`, `k4` always, each at its value in `held` (a lens
+/// datasheet, an earlier calibration). A fitted coefficient ignores its
+/// value in `held`; `held.iters` is not used.
+///
+/// Every candidate the search scores carries the held values, so the focal
+/// length, principal point and poses are estimated under the distortion
+/// they describe, and the result's distortion carries them exactly. An
+/// all-zero `held` is [`estimate_equidistant_intrinsics`].
+///
+/// # Errors
+///
+/// Those of [`estimate_equidistant_intrinsics`], and
+/// [`Error::InvalidInput`] for a non-finite held coefficient.
+pub fn estimate_equidistant_intrinsics_with_held(
+    dataset: &PlanarDataset,
+    opts: EquidistantInitOptions,
+    held: &KannalaBrandt4<Real>,
+) -> Result<EquidistantIntrinsicsLinearInit, Error> {
+    if ![held.k1, held.k2, held.k3, held.k4]
+        .iter()
+        .all(|v| v.is_finite())
+    {
+        return Err(Error::invalid_input(
+            "held Kannala-Brandt coefficients must be finite",
+        ));
+    }
+    search_intrinsics(dataset, opts, held)
+}
+
+/// The search of [`estimate_equidistant_intrinsics_with_held`].
+fn search_intrinsics(
+    dataset: &PlanarDataset,
+    opts: EquidistantInitOptions,
+    held: &KannalaBrandt4<Real>,
 ) -> Result<EquidistantIntrinsicsLinearInit, Error> {
     if dataset.views.len() < 3 {
         return Err(Error::InsufficientData {
@@ -141,9 +189,19 @@ pub fn estimate_equidistant_intrinsics(
             "the observations span no area; a camera needs points across the image",
         ));
     }
-    let search = SearchSpace { centre, radius };
+    let search = SearchSpace {
+        centre,
+        radius,
+        k3: held.k3,
+        k4: held.k4,
+    };
+    // The values of `k1`, `k2` while they are not searched: held, or zero
+    // until stage 3 fits them.
+    let held_k1 = (!opts.fit_k1).then_some(held.k1);
+    let held_k2 = (!opts.fit_k2).then_some(held.k2);
+    let (k1_0, k2_0) = (held_k1.unwrap_or(0.0), held_k2.unwrap_or(0.0));
 
-    // 1. The focal sweep, without distortion.
+    // 1. The focal sweep, without the fitted distortion.
     let (ln_lo, ln_hi) = (
         (radius / SWEEP_MAX_ANGLE).ln(),
         (radius / SWEEP_MIN_ANGLE).ln(),
@@ -152,7 +210,7 @@ pub fn estimate_equidistant_intrinsics(
     let mut x = [0.0; 5];
     let mut best = Real::INFINITY;
     for i in 0..FOCAL_SWEEP {
-        let candidate = [ln_lo + sweep_step * i as Real, 0.0, 0.0, 0.0, 0.0];
+        let candidate = [ln_lo + sweep_step * i as Real, 0.0, 0.0, k1_0, k2_0];
         let cost = search.cost(&views, &candidate);
         if cost < best {
             (x, best) = (candidate, cost);
@@ -164,7 +222,7 @@ pub fn estimate_equidistant_intrinsics(
         ));
     }
 
-    // 2. Focal length and principal point, without distortion.
+    // 2. Focal length and principal point, without the fitted distortion.
     let steps = [sweep_step, CENTRE_STEP, CENTRE_STEP, K1_STEP, K2_STEP];
     x = nelder_mead(x, steps, &[0, 1, 2], &|x| search.cost(&views, x));
 
@@ -176,7 +234,7 @@ pub fn estimate_equidistant_intrinsics(
         let mut x_joint = nelder_mead(x, steps, &free, &|cand| search.cost(&views, cand));
         let (k, distortion) = search.camera(&x);
         if let Some((_, poses)) = fit(&views, &k, &distortion)
-            && let Some((f, k1, k2)) = fit_radial(&views, &poses, &k, opts)
+            && let Some((f, k1, k2)) = fit_radial(&views, &poses, &k, [held_k1, held_k2], &search)
         {
             let seeded = [f.ln(), x[1], x[2], k1, k2];
             if search.cost(&views, &seeded).is_finite() {
@@ -202,10 +260,12 @@ pub fn estimate_equidistant_intrinsics(
 }
 
 /// The search coordinates `x = (ln f, Δcx / R, Δcy / R, k1, k2)` about the
-/// centre and radius `R` of the observations.
+/// centre and radius `R` of the observations, with `k3`, `k4` held.
 struct SearchSpace {
     centre: Pt2,
     radius: Real,
+    k3: Real,
+    k4: Real,
 }
 
 impl SearchSpace {
@@ -220,8 +280,8 @@ impl SearchSpace {
         let distortion = KannalaBrandt4 {
             k1: x[3],
             k2: x[4],
-            k3: 0.0,
-            k4: 0.0,
+            k3: self.k3,
+            k4: self.k4,
             iters: 0,
         };
         (intrinsics, distortion)
@@ -263,17 +323,22 @@ fn fit(
     sse.is_finite().then_some((sse, poses))
 }
 
-/// Least-squares `f`, `k1`, `k2` of `r = f θ + f k1 θ³ + f k2 θ⁵` from each
-/// point's observed radius about the principal point and its incidence angle
-/// under `poses`; a coefficient `opts` does not fit stays zero. `None` when
-/// the system is singular or the focal length comes out non-positive.
+/// Least-squares `f`, `k1`, `k2` of `r = f θ (1 + k1 θ² + k2 θ⁴ + k3 θ⁶ +
+/// k4 θ⁸)` from each point's observed radius about the principal point and
+/// its incidence angle under `poses`. A held coefficient (`held[0]` for
+/// `k1`, `held[1]` for `k2`, and the search's `k3`, `k4`) is returned as
+/// given, its term joining the `f` column; the others are linear in
+/// `(f, f k1, f k2)`. `None` when the system is singular or the focal
+/// length comes out non-positive.
 fn fit_radial(
     views: &[(Vec<Pt2>, &[Pt2])],
     poses: &[Iso3],
     k: &FxFyCxCy<Real>,
-    opts: EquidistantInitOptions,
+    held: [Option<Real>; 2],
+    search: &SearchSpace,
 ) -> Option<(Real, Real, Real)> {
-    let active = [true, opts.fit_k1, opts.fit_k2];
+    let active = [true, held[0].is_none(), held[1].is_none()];
+    let (h1, h2) = (held[0].unwrap_or(0.0), held[1].unwrap_or(0.0));
     let mut ata = Matrix3::<Real>::zeros();
     let mut atb = Vector3::<Real>::zeros();
     for ((board, pixels), pose) in views.iter().zip(poses) {
@@ -282,7 +347,9 @@ fn fit_radial(
             let theta = p_c.coords.xy().norm().atan2(p_c.z);
             let r = (p.x - k.cx).hypot(p.y - k.cy);
             let t2 = theta * theta;
-            let row = Vector3::new(theta, theta * t2, theta * t2 * t2);
+            // The held terms' radial factor; exactly 1 with nothing held.
+            let factor = 1.0 + t2 * (h1 + t2 * (h2 + t2 * (search.k3 + t2 * search.k4)));
+            let row = Vector3::new(theta * factor, theta * t2, theta * t2 * t2);
             let row = Vector3::from_fn(|i, _| if active[i] { row[i] } else { 0.0 });
             ata += row * row.transpose();
             atb += row * r;
@@ -298,7 +365,8 @@ fn fit_radial(
     if !f.is_finite() || f <= 0.0 || !a[1].is_finite() || !a[2].is_finite() {
         return None;
     }
-    let (k1, k2) = (a[1] / f, a[2] / f);
+    let k1 = held[0].unwrap_or(a[1] / f);
+    let k2 = held[1].unwrap_or(a[2] / f);
     (k1.is_finite() && k2.is_finite()).then_some((f, k1, k2))
 }
 
@@ -495,6 +563,90 @@ mod tests {
             estimate_equidistant_intrinsics(&dataset, EquidistantInitOptions::new(false, false))
                 .unwrap();
         assert_eq!((none.distortion.k1, none.distortion.k2), (0.0, 0.0));
+    }
+
+    #[test]
+    fn held_coefficients_are_carried_through_the_search() {
+        let lens = KannalaBrandt4 {
+            k1: -0.02,
+            k2: 0.002,
+            k3: -0.0001,
+            k4: 0.0,
+            iters: 20,
+        };
+        let (dataset, poses) = fisheye_dataset(lens, truth());
+
+        // Every coefficient held at the truth: the search lands on the true
+        // camera and poses, and returns the held values exactly.
+        let all = estimate_equidistant_intrinsics_with_held(
+            &dataset,
+            EquidistantInitOptions::new(false, false),
+            &lens,
+        )
+        .unwrap();
+        let (k, d) = (all.intrinsics, all.distortion);
+        assert!((k.fx - 330.0).abs() < 1e-3, "{k:?}");
+        assert!(
+            (k.cx - 645.0).abs() < 1e-3 && (k.cy - 395.0).abs() < 1e-3,
+            "{k:?}"
+        );
+        assert_eq!((d.k1, d.k2, d.k3, d.k4), (-0.02, 0.002, -0.0001, 0.0));
+        assert!(all.rms_error < 1e-4, "{}", all.rms_error);
+        for (est, gt) in all.poses.iter().zip(&poses) {
+            assert!((est.translation.vector - gt.translation.vector).norm() < 1e-5);
+            assert!(est.rotation.angle_to(&gt.rotation) < 1e-5);
+        }
+        // Held at zero instead, the same views start off the truth.
+        let zero =
+            estimate_equidistant_intrinsics(&dataset, EquidistantInitOptions::new(false, false))
+                .unwrap();
+        assert!((zero.intrinsics.fx - 330.0).abs() > 1.0, "{zero:?}");
+
+        // k2 held, k1 fitted: the held value stays, the fitted one moves
+        // off its held value toward the truth.
+        let mut held = lens;
+        held.k1 = 0.5;
+        let one = estimate_equidistant_intrinsics_with_held(
+            &dataset,
+            EquidistantInitOptions::new(true, false),
+            &held,
+        )
+        .unwrap();
+        assert_eq!(one.distortion.k2, 0.002);
+        assert!(
+            (one.distortion.k1 + 0.02).abs() < 1e-3,
+            "{:?}",
+            one.distortion
+        );
+        assert!((one.intrinsics.fx / 330.0 - 1.0).abs() < 1e-3, "{one:?}");
+
+        // An all-zero hold is the plain initializer, bit for bit.
+        for opts in [
+            EquidistantInitOptions::default(),
+            EquidistantInitOptions::new(true, false),
+            EquidistantInitOptions::new(false, false),
+        ] {
+            let plain = estimate_equidistant_intrinsics(&dataset, opts).unwrap();
+            let zero = estimate_equidistant_intrinsics_with_held(
+                &dataset,
+                opts,
+                &KannalaBrandt4::default(),
+            )
+            .unwrap();
+            assert_eq!(format!("{plain:?}"), format!("{zero:?}"));
+        }
+
+        // A non-finite held value is refused, even for a fitted coefficient.
+        let mut bad = lens;
+        bad.k1 = Real::NAN;
+        assert!(matches!(
+            estimate_equidistant_intrinsics_with_held(
+                &dataset,
+                EquidistantInitOptions::default(),
+                &bad
+            ),
+            Err(Error::InvalidInput { .. })
+        ));
     }
 
     #[test]

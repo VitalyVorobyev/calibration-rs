@@ -116,7 +116,9 @@ step_optimize(&mut session, None)?;             // k1, k2 stay exactly at the se
 # }
 ```
 
-In JSON the flag is `"intrinsics_init": {"iterations": 2, "fix_k3": true, "hold_fixed_k1_k2": true}`; a config without the key leaves it off. It changes nothing where there is no linear stage (seeded intrinsics) or for a fisheye camera, whose initializer already holds the terms it does not estimate at zero; the planar Scheimpflug start from a seeded tilt and focal length still chooses its own leading radial start.
+In JSON the flag is `"intrinsics_init": {"iterations": 2, "fix_k3": true, "hold_fixed_k1_k2": true}`; a config without the key leaves it off. It changes nothing where there is no linear stage (seeded intrinsics); the planar Scheimpflug start from a seeded tilt and focal length still chooses its own leading radial start.
+
+A fisheye camera's initializer never fits a term the camera holds: without the flag it holds it at zero, seed or not, and the seed replaces the zero only after the linear stage. With the flag, a held `k1`, `k2` is held at the seed's value from the start, so the focal length, principal point and poses are estimated under the lens's distortion. The seed's `k3` and `k4` still reach the camera only after the linear stage.
 
 ### A tilted sensor, seeded
 

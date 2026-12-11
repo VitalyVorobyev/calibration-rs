@@ -324,19 +324,21 @@ pub struct IntrinsicsInitConfig {
     /// Hold `k1` and `k2` in the linear stage wherever the camera does not
     /// estimate them (held by `camera.fix.distortion`, or absent from its
     /// distortion model): each at the value of that name in the distortion
-    /// seed when a seed gives one, else at zero. Zhang's method then
-    /// estimates the intrinsics matrix under the distortion the non-linear
-    /// solves start from and keep.
+    /// seed when a seed gives one, else at zero. Zhang's method, or for a
+    /// fisheye camera the bearing-based initializer, then estimates the
+    /// intrinsics under the distortion the non-linear solves start from and
+    /// keep.
     ///
-    /// Default `false`: those terms are fitted linearly like free ones, and
-    /// a held one stays at that fit. Turn it on when `k1` or `k2` is held
-    /// at a known value (a lens spec, an earlier calibration), so the
-    /// intrinsics start consistent with it.
+    /// Default `false`: for a pinhole camera those terms are fitted linearly
+    /// like free ones, and a held one stays at that fit; a fisheye
+    /// (Kannala-Brandt) camera's initializer holds them at zero, seed or
+    /// not. Turn it on when `k1` or `k2` is held at a known value (a lens
+    /// spec, an earlier calibration), so the intrinsics start consistent
+    /// with it.
     ///
     /// The planar Scheimpflug warm start from a seeded tilt and focal
-    /// length chooses its own leading radial start and is not affected; a
-    /// fisheye (Kannala-Brandt) camera already holds the terms it does not
-    /// estimate at zero.
+    /// length chooses its own leading radial start and is not affected.
+    /// `k3` and `k4` of a fisheye seed do not reach the linear stage.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hold_fixed_k1_k2: bool,
 }
@@ -427,7 +429,9 @@ impl IntrinsicsInitConfig {
     /// The per-camera linear-init options for `camera`: Zhang's method with
     /// its distortion fit ([`Self::iterative_opts`]) for a pinhole camera,
     /// and the Kannala-Brandt coefficients the fisheye initializer fits —
-    /// `k1`, `k2` unless the camera holds them.
+    /// `k1`, `k2` unless the camera holds them — with, under
+    /// [`Self::hold_fixed_k1_k2`], the held ones at the distortion seed's
+    /// values.
     pub(crate) fn camera_init_opts(
         &self,
         iterations_override: Option<usize>,
@@ -439,6 +443,7 @@ impl IntrinsicsInitConfig {
                 camera.fits_distortion_term("k1"),
                 camera.fits_distortion_term("k2"),
             ),
+            fisheye_holds_seed: self.hold_fixed_k1_k2,
         }
     }
 }
@@ -451,6 +456,10 @@ pub(crate) struct CameraInitOptions {
     pub pinhole: IterativeIntrinsicsOptions,
     /// The bearing-based fisheye initializer (equidistant projection).
     pub fisheye: EquidistantInitOptions,
+    /// Whether the fisheye initializer holds the `k1`, `k2` it does not fit
+    /// at the distortion seed's values rather than at zero
+    /// ([`IntrinsicsInitConfig::hold_fixed_k1_k2`]).
+    pub fisheye_holds_seed: bool,
 }
 
 impl CameraConfig {
@@ -1330,6 +1339,13 @@ mod tests {
         camera.model.distortion = DistortionKind::None;
         let opts = init.camera_init_opts(None, &camera).fisheye;
         assert_eq!((opts.fit_k1, opts.fit_k2), (false, false));
+        // The held terms take the seed's values only under the flag.
+        assert!(!init.camera_init_opts(None, &camera).fisheye_holds_seed);
+        let hold = IntrinsicsInitConfig {
+            hold_fixed_k1_k2: true,
+            ..IntrinsicsInitConfig::default()
+        };
+        assert!(hold.camera_init_opts(None, &camera).fisheye_holds_seed);
     }
 
     #[test]

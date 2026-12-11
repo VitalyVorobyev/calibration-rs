@@ -27,7 +27,9 @@ The search runs in three stages:
 
 Pixels are square ($f_x = f_y$), and $k_3$, $k_4$ start at zero; the
 non-linear refinement frees them. A coefficient the caller holds is not
-fitted and stays at zero (`EquidistantInitOptions`).
+fitted and stays at zero (`EquidistantInitOptions`), or at a known value
+with `estimate_equidistant_intrinsics_with_held`: every candidate carries
+the held values, so the search estimates the camera under them.
 
 ```rust,no_run
 use vision_calibration::core::PlanarDataset;
@@ -37,6 +39,28 @@ use vision_calibration::init::{EquidistantInitOptions, estimate_equidistant_intr
 
 let init = estimate_equidistant_intrinsics(&dataset, EquidistantInitOptions::default())?;
 // init.intrinsics, init.distortion, init.poses, init.rms_error
+# Ok(())
+# }
+```
+
+With `k1`, `k2` known from the lens datasheet, hold them there and fit
+the rest:
+
+```rust,no_run
+use vision_calibration::core::{KannalaBrandt4, PlanarDataset};
+use vision_calibration::init::{
+    EquidistantInitOptions, estimate_equidistant_intrinsics_with_held,
+};
+# fn main() -> anyhow::Result<()> {
+# let dataset: PlanarDataset = unimplemented!("at least three planar views");
+
+let lens = KannalaBrandt4 { k1: -0.05, k2: 0.003, ..KannalaBrandt4::default() };
+let init = estimate_equidistant_intrinsics_with_held(
+    &dataset,
+    EquidistantInitOptions::new(false, false), // fit neither k1 nor k2
+    &lens,
+)?;
+assert_eq!((init.distortion.k1, init.distortion.k2), (-0.05, 0.003));
 # Ok(())
 # }
 ```
