@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rig's well-fitted ones started held parameters at those cameras' values
   and freed held intrinsics. Configs that hold no parameter beyond the
   defaults run as before.
+- Single-camera hand-eye now starts the intrinsics solve of a Scheimpflug
+  camera from a seeded tilt, bounded around it, as planar intrinsics does.
+  Before, it ran the unseeded tilt search, which keeps the tilt within
+  ±0.30 rad of zero, so a seed beyond that window could not be reached.
+  Runs without a tilt seed are unchanged.
 
 ## [1.1.0] - 2026-12-10
 

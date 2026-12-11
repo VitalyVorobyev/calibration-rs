@@ -11,7 +11,8 @@
 //!    estimation, embedded into the configured camera model (`camera.model`);
 //!    for a Scheimpflug sensor, the linear tilt sweep (or a tilt seed)
 //! 2. **Intrinsics optimization**: Non-linear refinement of camera parameters
-//!    (the staged tilt multi-start for a Scheimpflug sensor without a seed)
+//!    (for a Scheimpflug sensor, a solve bounded around a seeded tilt, or the
+//!    staged tilt multi-start without a seed)
 //! 3. **Hand-eye initialization**: closed-form estimation (`handeye_init.method`)
 //! 4. **Hand-eye optimization**: Bundle adjustment with optional robot pose refinement
 //!

@@ -235,10 +235,16 @@ Each model follows AGENTS.md §10 (a camera model).
   (`IntrinsicsManualInit` / `RigIntrinsicsManualInit`), not the config.
   Needs: CAL-INIT-ALTERNATION-RATE. **Done when:** the same seed-error sweep
   shows a wider basin or faster convergence than the 1.0 seeded path.
-- [ ] CAL-HANDEYE-SEEDED-TILT - Single-camera hand-eye runs the staged tilt
-  sweep (bounded ±0.30 rad around 0) even with a seeded tilt, against its
-  module docs (found by reading). **Done when:** a seeded tilt is the start
-  of the tilted solve, pinned by a test, unseeded runs unchanged.
+- [ ] CAL-RIG-SEEDED-TILT - The rig workflows' per-camera intrinsics stage
+  runs the staged tilt sweep (bounded ±0.30 rad around 0) for a camera
+  whose tilt `per_cam_sensors` seeded (`rig_family/stages.rs`, the
+  `optimize_camera` call of `step_intrinsics_optimize_all`): the seed
+  only replaces the linear stage's sweep. Single-camera hand-eye and planar
+  intrinsics start from the seed through `planar_family::optimize_seeded_tilt`;
+  the rig needs a per-camera seeded flag in its stage state to route there.
+  It moves seeded rig results, so it is opt-in or measured first.
+  **Done when:** a seeded rig tilt starts the tilted solve, pinned by a
+  test failing before the fix, unseeded rigs unchanged.
 - [ ] CAL-KB-SEEDED-HOLD - Hold a seeded Kannala–Brandt `k1`/`k2` at the
   seed's value in the fisheye linear initializer (today a held term starts
   at zero), the analogue of `intrinsics_init.hold_fixed_k1_k2`. **Done

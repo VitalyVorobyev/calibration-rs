@@ -26,6 +26,13 @@ pub(crate) struct SingleCamHandeyeState {
     /// Initial target poses (cam_se3_target) per view from PnP.
     pub initial_cam_se3_target: Option<Vec<Iso3>>,
 
+    /// Whether the initial tilt of a Scheimpflug camera was a seed. When
+    /// `true`, the intrinsics optimization starts the tilted solve from that
+    /// tilt instead of running the staged tilt multi-start. Absent from the
+    /// session JSON when `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub initial_sensor_manual: bool,
+
     // ─────────────────────────────────────────────────────────────────────────
     // From intrinsics optimization
     // ─────────────────────────────────────────────────────────────────────────

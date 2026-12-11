@@ -235,9 +235,9 @@ What a seed carries, and what it does not:
 - **All or none per field.** A rig's intrinsics stage takes every camera's distortion or none, so a seed that has calibrated lenses for some cameras and nominal ones for others is a typed error for it rather than zeros for the nominal ones; likewise for the laser planes.
 - **Typed errors.** An unknown or repeated camera id, a hand-eye of the other mode, a reference camera out of range, mounts on some cameras only, a non-finite value: each is a `DeviceSeedError` before any work.
 
-Two workflows treat a seeded value as more than a start:
+Three workflows treat a seeded value as more than a start:
 
-- **Planar intrinsics with a Scheimpflug sensor.** A seeded tilt makes the solve trust it. It sweeps the leading radial coefficient over fixed starting values (`0`, `-0.20`, `-0.40`) with the intrinsics and the tilt held, so a seeded `k1` is replaced by the sweep's best start, then refines everything within bounds around the seed: `fx` and `fy` within `[0.75, 1.5]` times the seed, the principal point within `0.15·f` of it, the tilt within `0.35` rad. A seed far from the truth ends on a bound, and a solution on a bound has no covariance. A coefficient `camera.fix` holds is neither swept nor refined: a held `k1` keeps its seed.
+- **Planar intrinsics and single-camera hand-eye with a Scheimpflug sensor.** A seeded tilt makes the intrinsics solve trust it. It sweeps the leading radial coefficient over fixed starting values (`0`, `-0.20`, `-0.40`) with the intrinsics and the tilt held, so a seeded `k1` is replaced by the sweep's best start, then refines everything within bounds around the seed: `fx` and `fy` within `[0.75, 1.5]` times the seed, the principal point within `0.15·f` of it, the tilt within `0.35` rad. A seed far from the truth ends on a bound, and a solution on a bound has no covariance. A coefficient `camera.fix` holds is neither swept nor refined: a held `k1` keeps its seed.
 - **The laserline device** holds a Scheimpflug camera's tilt at its seed unless `camera.fix.sensor` lists the tilts to estimate, so a seed from a previous calibration keeps that calibration's tilt.
 
 A seed is stored as JSON (`serde_json::to_string(&seed)`), with a `version`; `DeviceSeed::validate` checks one read back.
