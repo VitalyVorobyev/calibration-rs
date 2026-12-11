@@ -104,7 +104,8 @@ pub fn step_intrinsics_init_all(
 /// after a full auto-init it runs a wider multi-start over
 /// linear tilt seeds instead, and a Brown-Conrady tilted camera that still
 /// fits badly is re-solved from a nominal seed built from the well-fitted
-/// ones.
+/// ones. Every candidate keeps a parameter the camera's `fix` lists hold at
+/// its initial value.
 ///
 /// Requires [`step_intrinsics_init_all`] to be run first.
 ///

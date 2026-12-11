@@ -14,6 +14,9 @@
 //!   noise floor; the wide tilt multi-start must bring every camera's own
 //!   solve below that, and the rig solve to the noise floor and the truth,
 //!   on both solver backends.
+//! - The three-camera rig with `cx`, `cy` and `k1` held: every candidate of
+//!   the multi-start and of the nominal recovery keeps a held parameter at
+//!   its initial value.
 
 use nalgebra::{Isometry3, Rotation3, Translation3};
 use vision_calibration_core::synthetic::{noise::UniformPixelNoise, planar, poses};
@@ -29,7 +32,7 @@ use vision_calibration_pipeline::rig_extrinsics::{
     step_intrinsics_optimize_all, step_rig_init, step_rig_optimize,
 };
 use vision_calibration_pipeline::rig_handeye::{
-    RigHandeyeConfig, RigHandeyeProblem, run_calibration,
+    self as rig_handeye, RigHandeyeConfig, RigHandeyeProblem, run_calibration,
 };
 use vision_calibration_pipeline::session::CalibrationSession;
 
@@ -186,6 +189,54 @@ fn a_noisy_tilted_camera_goes_through_the_nominal_recovery() {
     let handeye = *export.handeye.handeye().pose();
     let dt = (handeye.translation.vector - handeye_gt.translation.vector).norm();
     assert!(dt < 0.02, "hand-eye translation error {dt:.4} m");
+}
+
+/// The value of parameter `name` of a camera's intrinsics or distortion.
+fn param(camera: &CameraParams, name: &str) -> Real {
+    let k = camera.intrinsics;
+    match name {
+        "cx" => k.cx,
+        "cy" => k.cy,
+        _ => {
+            let names = camera.distortion.kind().param_names();
+            let i = names.iter().position(|n| *n == name).expect("a parameter");
+            camera.distortion.values()[i]
+        }
+    }
+}
+
+#[test]
+fn held_parameters_keep_their_initial_values_through_the_recovery() {
+    let noise = [0.05, 0.05, 1.0];
+    let (dataset, _, _) = make_dataset(
+        noise,
+        ScheimpflugParams {
+            tilt_x: -0.04,
+            tilt_y: 0.02,
+        },
+    );
+    let mut config = scheimpflug_handeye_config();
+    config.camera.fix.intrinsics = Some(vec!["cx".into(), "cy".into()]);
+    // `k1`, and the terms a tilted camera holds by default.
+    config.camera.fix.distortion = Some(vec!["k1".into(), "k3".into(), "p1".into(), "p2".into()]);
+    let mut session = CalibrationSession::<RigHandeyeProblem>::new();
+    session.set_config(config).unwrap();
+    session.set_input(dataset).unwrap();
+
+    let init = rig_handeye::step_intrinsics_init_all(&mut session, None).unwrap();
+    let stage = rig_handeye::step_intrinsics_optimize_all(&mut session, None).unwrap();
+    // The noisy camera fits worse than the recovery threshold, so it goes
+    // through the nominal recovery.
+    assert!(stage.per_cam_reproj_errors[2] > 0.5);
+    for (i, (initial, solved)) in init.cameras.iter().zip(&stage.cameras).enumerate() {
+        for name in ["cx", "cy", "k1"] {
+            assert_eq!(
+                param(solved, name),
+                param(initial, name),
+                "camera {i}: held {name} moved"
+            );
+        }
+    }
 }
 
 /// Per-axis pixel noise of the four-camera rig, px.

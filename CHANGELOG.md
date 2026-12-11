@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A rig of tilted (Scheimpflug) cameras initialized from scratch now keeps
+  every parameter a camera's fix lists hold at its initial value through
+  the per-camera stage. The wide multi-start over linear tilt seeds replaced
+  held intrinsics, tilt and distortion with each seed's values (a held `k1`
+  restarted at zero), and the re-solve of a badly fitting camera from the
+  rig's well-fitted ones started held parameters at those cameras' values
+  and freed held intrinsics. Configs that hold no parameter beyond the
+  defaults run as before.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added
