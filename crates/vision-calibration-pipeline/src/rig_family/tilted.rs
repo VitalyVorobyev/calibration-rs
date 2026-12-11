@@ -8,15 +8,17 @@
 //! seed built from the well-fitted cameras of the rig (and, failing that,
 //! against their rig). The stage runs before any hand-eye or rig coupling,
 //! so the recovery serves a rig with or without robot poses alike; seeded
-//! cameras skip it.
+//! cameras skip it. Every candidate keeps each parameter the camera's fix
+//! lists hold at its initial value ([`HeldParams`]).
 
 use crate::Error;
 use crate::common::config::{CameraConfig, IntrinsicsInitConfig};
 use crate::planar_family::{camera_solve_opts, embed_distortion};
 use vision_calibration_core::{
     BrownConrady5, CameraFix, CameraModelSpec, CameraParams, CorrespondenceView, DistortionKind,
-    DistortionModel, FxFyCxCy, IntrinsicsModel, Iso3, NoMeta, PlanarDataset, Pt2, RigDataset,
-    RigView, RigViewObs, ScheimpflugParams, SensorKind, SensorModel, SensorParams, Uncertainty,
+    DistortionModel, DistortionParams, FixedParams, FxFyCxCy, INTRINSICS_PARAM_NAMES,
+    IntrinsicsModel, Iso3, NoMeta, PlanarDataset, ProjectionParams, Pt2, RigDataset, RigView,
+    RigViewObs, ScheimpflugParams, SensorKind, SensorModel, SensorParams, Uncertainty,
     mean_finite_reproj_error,
 };
 use vision_calibration_linear::extrinsics::{
@@ -52,6 +54,109 @@ struct NominalScheimpflugSeed {
     intrinsics: FxFyCxCy<f64>,
     distortion: BrownConrady5<f64>,
     sensor: ScheimpflugParams,
+}
+
+impl NominalScheimpflugSeed {
+    /// The seed with each parameter `held` holds at its initial value.
+    fn holding(self, held: &HeldParams) -> Result<Self, Error> {
+        let camera = held.apply(CameraParams::new(
+            ProjectionParams::Pinhole,
+            DistortionParams::BrownConrady5 {
+                params: self.distortion,
+            },
+            SensorParams::Scheimpflug {
+                params: self.sensor,
+            },
+            self.intrinsics,
+        ))?;
+        Ok(Self {
+            intrinsics: camera.intrinsics,
+            distortion: rig_distortion(&camera),
+            sensor: rig_tilt(&camera),
+        })
+    }
+}
+
+/// The parameters a camera's fix lists hold, at their initial values. A
+/// candidate of the multi-start or of the nominal recovery starts from other
+/// values (a linear seed, the rig's nominal camera); [`Self::apply`] puts
+/// the held ones back, so the solves, which hold them, keep them there.
+#[derive(Debug, Clone)]
+struct HeldParams {
+    spec: CameraModelSpec,
+    initial: CameraParams,
+    fixed: FixedParams,
+}
+
+impl HeldParams {
+    fn new(initial: &CameraParams, fix: &CameraFix) -> Result<Self, Error> {
+        let spec = initial.spec().ok_or_else(|| {
+            Error::invalid_input("a tilted camera has a general homography sensor")
+        })?;
+        Ok(Self {
+            spec,
+            initial: initial.clone(),
+            fixed: fix.resolve(spec)?,
+        })
+    }
+
+    /// Whether the fix lists hold the parameter named `name`.
+    fn holds(&self, name: &str) -> bool {
+        let held = |names: &[&str], fixed: &[usize]| {
+            names
+                .iter()
+                .position(|n| *n == name)
+                .is_some_and(|i| fixed.contains(&i))
+        };
+        held(&INTRINSICS_PARAM_NAMES, &self.fixed.intrinsics)
+            || held(self.spec.distortion.param_names(), &self.fixed.distortion)
+            || held(self.spec.sensor.param_names(), &self.fixed.sensor)
+    }
+
+    /// `offsets` for a parameter the fix lists leave free; the one zero
+    /// offset for a held one.
+    fn offsets<'a>(&self, name: &str, offsets: &'a [f64]) -> &'a [f64] {
+        if self.holds(name) { &[0.0] } else { offsets }
+    }
+
+    /// `camera`, a camera of the initial camera's model, with each held
+    /// parameter at its initial value.
+    fn apply(&self, mut camera: CameraParams) -> Result<CameraParams, Error> {
+        let initial = &self.initial;
+        for &i in &self.fixed.intrinsics {
+            let (k, k0) = (&mut camera.intrinsics, initial.intrinsics);
+            match i {
+                0 => k.fx = k0.fx,
+                1 => k.fy = k0.fy,
+                2 => k.cx = k0.cx,
+                _ => k.cy = k0.cy,
+            }
+        }
+        if !self.fixed.distortion.is_empty() {
+            let initial_values = initial.distortion.values();
+            let mut values = camera.distortion.values();
+            if values.len() != initial_values.len() {
+                return Err(Error::invalid_input(
+                    "a recovery candidate changed the camera's distortion model",
+                ));
+            }
+            for &i in &self.fixed.distortion {
+                values[i] = initial_values[i];
+            }
+            camera.distortion = camera.distortion.with_values(&values)?;
+        }
+        if let (SensorParams::Scheimpflug { params }, SensorParams::Scheimpflug { params: p0 }) =
+            (&mut camera.sensor, &initial.sensor)
+        {
+            for &i in &self.fixed.sensor {
+                match i {
+                    0 => params.tilt_x = p0.tilt_x,
+                    _ => params.tilt_y = p0.tilt_y,
+                }
+            }
+        }
+        Ok(camera)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +255,7 @@ fn optimize_scheimpflug_intrinsics_auto_multistart(
     distortion_opts: DistortionFitOptions,
 ) -> Result<PlanarIntrinsicsEstimate, Error> {
     solve_opts.fix_poses.clear();
+    let held = HeldParams::new(&initial.camera, &solve_opts.fix)?;
     let distortion_kind = initial
         .camera
         .spec()
@@ -175,22 +281,25 @@ fn optimize_scheimpflug_intrinsics_auto_multistart(
                 continue;
             }
         };
-        // Each linear seed starts from zero distortion in the camera's model.
+        // Each linear seed starts from zero distortion in the camera's model,
+        // the held parameters at their initial values.
         let params = PlanarIntrinsicsParams::new(
-            initial
-                .camera
-                .clone()
-                .with_distortion(embed_distortion(
-                    &BrownConrady5 {
-                        iters: 8,
-                        ..BrownConrady5::default()
-                    },
-                    distortion_kind,
-                ))
-                .with_sensor(SensorParams::Scheimpflug {
-                    params: init.sensor,
-                })
-                .with_intrinsics(init.camera.k),
+            held.apply(
+                initial
+                    .camera
+                    .clone()
+                    .with_distortion(embed_distortion(
+                        &BrownConrady5 {
+                            iters: 8,
+                            ..BrownConrady5::default()
+                        },
+                        distortion_kind,
+                    ))
+                    .with_sensor(SensorParams::Scheimpflug {
+                        params: init.sensor,
+                    })
+                    .with_intrinsics(init.camera.k),
+            )?,
             init.poses,
         )?
         .with_target_cover(initial.target_cover);
@@ -462,7 +571,11 @@ fn recover_one_scheimpflug_camera_from_nominal(
     backend_opts: &BackendSolveOptions,
 ) -> Result<Option<PlanarIntrinsicsEstimate>, Error> {
     let solve_opts = &item.solve_opts;
-    let mut scored = score_nominal_scheimpflug_seeds(&item.dataset, nominal);
+    // Every candidate keeps the held parameters at their initial values: the
+    // seeds start there and do not vary them, and the solves hold them.
+    let held = HeldParams::new(&item.initial.camera, &solve_opts.fix)?;
+    let nominal = nominal.holding(&held)?;
+    let mut scored = score_nominal_scheimpflug_seeds(&item.dataset, nominal, &held);
     // The initial camera is a `TILTED_BROWN_CONRADY` one, so its parts
     // rebuild it exactly.
     let initial = &item.initial.camera;
@@ -499,7 +612,7 @@ fn recover_one_scheimpflug_camera_from_nominal(
         let candidate = optimize_planar_intrinsics_warm_start(
             &item.dataset,
             &candidate.params,
-            nominal_tight_refine_solve_opts(solve_opts.clone(), nominal),
+            nominal_tight_refine_solve_opts(solve_opts.clone(), nominal, &held),
             BackendSolveOptions {
                 max_iters: (backend_opts.max_iters * 2).max(100),
                 ..backend_opts.clone()
@@ -534,7 +647,7 @@ fn recover_one_scheimpflug_camera_from_nominal(
             .collect::<Vec<_>>();
         rig_scored.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-        let mut rig_candidates = nominal_rig_anchor_seeds(&item.dataset, nominal);
+        let mut rig_candidates = nominal_rig_anchor_seeds(&item.dataset, nominal, &held);
         rig_candidates.extend(
             rig_scored
                 .into_iter()
@@ -709,19 +822,21 @@ fn estimate_candidate_rig_se3_cam(
     average_isometries(&candidates).ok()
 }
 
+/// Seeds around `nominal`, scored; a parameter `held` holds is not varied.
 fn score_nominal_scheimpflug_seeds(
     dataset: &PlanarDataset,
     nominal: NominalScheimpflugSeed,
+    held: &HeldParams,
 ) -> Vec<ScoredScheimpflugSeed> {
     let mut scored = Vec::new();
     let pp_offsets = [-24.0, -12.0, 0.0, 12.0, 24.0];
     let tilt_x_offsets = [-0.020, -0.010, 0.0, 0.010, 0.020];
     let tilt_y_offsets = [-0.010, 0.0, 0.010];
 
-    for dcx in pp_offsets {
-        for dcy in pp_offsets {
-            for dtx in tilt_x_offsets {
-                for dty in tilt_y_offsets {
+    for &dcx in held.offsets("cx", &pp_offsets) {
+        for &dcy in held.offsets("cy", &pp_offsets) {
+            for &dtx in held.offsets("tilt_x", &tilt_x_offsets) {
+                for &dty in held.offsets("tilt_y", &tilt_y_offsets) {
                     let mut k = nominal.intrinsics;
                     k.cx += dcx;
                     k.cy += dcy;
@@ -748,8 +863,8 @@ fn score_nominal_scheimpflug_seeds(
         .cloned()
         .collect::<Vec<_>>();
     for base in scored.iter().take(SCHEIMPFLUG_NOMINAL_RIG_EXPAND_SOURCE) {
-        for dk1 in [-0.04, 0.0, 0.04] {
-            for dk2 in [-0.08, 0.0, 0.08] {
+        for &dk1 in held.offsets("k1", &[-0.04, 0.0, 0.04]) {
+            for &dk2 in held.offsets("k2", &[-0.08, 0.0, 0.08]) {
                 if dk1 == 0.0 && dk2 == 0.0 {
                     continue;
                 }
@@ -769,11 +884,16 @@ fn score_nominal_scheimpflug_seeds(
     expanded
 }
 
+/// Fixed offsets from `nominal`, scored; a parameter `held` holds is not
+/// offset (and the offsets that then coincide are tried once).
 fn nominal_rig_anchor_seeds(
     dataset: &PlanarDataset,
     nominal: NominalScheimpflugSeed,
+    held: &HeldParams,
 ) -> Vec<ScoredScheimpflugSeed> {
+    let free = |name: &str, offset: f64| if held.holds(name) { 0.0 } else { offset };
     let mut scored = Vec::new();
+    let mut tried = Vec::new();
     for (dcx, dcy, dk1, dk2, dty) in [
         (12.0, 24.0, -0.04, 0.08, 0.0),
         (12.0, 24.0, -0.04, 0.12, 0.0),
@@ -786,6 +906,18 @@ fn nominal_rig_anchor_seeds(
         (12.0, 24.0, -0.02, 0.08, 0.0),
         (12.0, 24.0, -0.04, 0.08, -0.01),
     ] {
+        let offsets = [
+            free("cx", dcx),
+            free("cy", dcy),
+            free("k1", dk1),
+            free("k2", dk2),
+            free("tilt_y", dty),
+        ];
+        if tried.contains(&offsets) {
+            continue;
+        }
+        tried.push(offsets);
+        let [dcx, dcy, dk1, dk2, dty] = offsets;
         let mut k = nominal.intrinsics;
         k.cx += dcx;
         k.cy += dcy;
@@ -841,20 +973,29 @@ fn nominal_pose_only_solve_opts(
     opts
 }
 
+/// The camera's own fix lists, every pose free, and the free intrinsics and
+/// tilt bounded around `nominal` (a held parameter is not bounded).
 fn nominal_tight_refine_solve_opts(
     mut opts: PlanarIntrinsicsSolveOptions,
     nominal: NominalScheimpflugSeed,
+    held: &HeldParams,
 ) -> PlanarIntrinsicsSolveOptions {
     let k = nominal.intrinsics;
-    opts.fix.intrinsics = Some(Vec::new());
+    let free = |name: &str, bound: (f64, f64)| (!held.holds(name)).then_some(bound);
     opts.fix_poses.clear();
     opts.bounds = Some(CameraBounds {
-        fx: Some((0.94 * k.fx, 1.06 * k.fx)),
-        fy: Some((0.94 * k.fy, 1.06 * k.fy)),
-        cx: Some((k.cx - 60.0, k.cx + 60.0)),
-        cy: Some((k.cy - 60.0, k.cy + 60.0)),
-        tilt_x: Some((nominal.sensor.tilt_x - 0.06, nominal.sensor.tilt_x + 0.06)),
-        tilt_y: Some((nominal.sensor.tilt_y - 0.04, nominal.sensor.tilt_y + 0.04)),
+        fx: free("fx", (0.94 * k.fx, 1.06 * k.fx)),
+        fy: free("fy", (0.94 * k.fy, 1.06 * k.fy)),
+        cx: free("cx", (k.cx - 60.0, k.cx + 60.0)),
+        cy: free("cy", (k.cy - 60.0, k.cy + 60.0)),
+        tilt_x: free(
+            "tilt_x",
+            (nominal.sensor.tilt_x - 0.06, nominal.sensor.tilt_x + 0.06),
+        ),
+        tilt_y: free(
+            "tilt_y",
+            (nominal.sensor.tilt_y - 0.04, nominal.sensor.tilt_y + 0.04),
+        ),
     });
     opts
 }

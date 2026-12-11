@@ -235,13 +235,6 @@ Each model follows AGENTS.md §10 (a camera model).
   (`IntrinsicsManualInit` / `RigIntrinsicsManualInit`), not the config.
   Needs: CAL-INIT-ALTERNATION-RATE. **Done when:** the same seed-error sweep
   shows a wider basin or faster convergence than the 1.0 seeded path.
-- [ ] CAL-HOLD-RIG-TILTED - The rig tilted recovery breaks held parameters:
-  `nominal_tight_refine_solve_opts` (`rig_family/tilted.rs`) frees held
-  intrinsics, and the auto-init multi-start resets held distortion to zero
-  or the bootstrap's linear fit, whichever candidate wins (found by
-  reading). **Done when:** an auto-initialized tilted rig with held
-  `cx`/`cy` and `k1` keeps them at their initial values, a test failing
-  before the fix, suite unchanged for configs that hold nothing.
 - [ ] CAL-HANDEYE-SEEDED-TILT - Single-camera hand-eye runs the staged tilt
   sweep (bounded ±0.30 rad around 0) even with a seeded tilt, against its
   module docs (found by reading). **Done when:** a seeded tilt is the start
