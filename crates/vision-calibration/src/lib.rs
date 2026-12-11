@@ -773,6 +773,7 @@ pub mod init {
     /// where Zhang's homography does not hold.
     pub use vision_calibration_linear::equidistant_init::{
         EquidistantInitOptions, EquidistantIntrinsicsLinearInit, estimate_equidistant_intrinsics,
+        estimate_equidistant_intrinsics_with_held,
     };
     /// Rig extrinsics from each camera's pose of the same target.
     pub use vision_calibration_linear::extrinsics::{

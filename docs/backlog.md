@@ -245,10 +245,6 @@ Each model follows AGENTS.md §10 (a camera model).
   It moves seeded rig results, so it is opt-in or measured first.
   **Done when:** a seeded rig tilt starts the tilted solve, pinned by a
   test failing before the fix, unseeded rigs unchanged.
-- [ ] CAL-KB-SEEDED-HOLD - Hold a seeded Kannala–Brandt `k1`/`k2` at the
-  seed's value in the fisheye linear initializer (today a held term starts
-  at zero), the analogue of `intrinsics_init.hold_fixed_k1_k2`. **Done
-  when:** a seeded fisheye run with held terms keeps them at the seed.
 - [~] CAL-HOLD-K1K2-DEFAULT - Make `intrinsics_init.hold_fixed_k1_k2` the
   default: without it, a `k1`/`k2` the camera holds is fitted linearly and
   then held at that fit (an unseeded synthetic run kept `k1 = 0.07`,

@@ -2933,19 +2933,21 @@ class IntrinsicsInitConfig(_IntrinsicsInitConfigRequired, total=False):
     """Hold `k1` and `k2` in the linear stage wherever the camera does not
     estimate them (held by `camera.fix.distortion`, or absent from its
     distortion model): each at the value of that name in the distortion
-    seed when a seed gives one, else at zero. Zhang's method then
-    estimates the intrinsics matrix under the distortion the non-linear
-    solves start from and keep.
+    seed when a seed gives one, else at zero. Zhang's method, or for a
+    fisheye camera the bearing-based initializer, then estimates the
+    intrinsics under the distortion the non-linear solves start from and
+    keep.
 
-    Default `false`: those terms are fitted linearly like free ones, and
-    a held one stays at that fit. Turn it on when `k1` or `k2` is held
-    at a known value (a lens spec, an earlier calibration), so the
-    intrinsics start consistent with it.
+    Default `false`: for a pinhole camera those terms are fitted linearly
+    like free ones, and a held one stays at that fit; a fisheye
+    (Kannala-Brandt) camera's initializer holds them at zero, seed or
+    not. Turn it on when `k1` or `k2` is held at a known value (a lens
+    spec, an earlier calibration), so the intrinsics start consistent
+    with it.
 
     The planar Scheimpflug warm start from a seeded tilt and focal
-    length chooses its own leading radial start and is not affected; a
-    fisheye (Kannala-Brandt) camera already holds the terms it does not
-    estimate at zero.
+    length chooses its own leading radial start and is not affected.
+    `k3` and `k4` of a fisheye seed do not reach the linear stage.
     """
 
 

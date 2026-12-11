@@ -10,19 +10,19 @@
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
     BrownConrady5, CameraFix, CameraModel, CameraModelSpec, CameraParams, CorrespondenceView,
-    DistortionKind, DistortionParams, FxFyCxCy, Iso3, LaserPlane, Mat3, NoMeta, PinholeCamera,
-    PlanarDataset, ProjectionKind, ProjectionParams, Pt2, Real, ScheimpflugParams, SensorKind,
-    SensorParams, View, make_pinhole_camera, stated_covariance,
+    DistortionKind, DistortionParams, FxFyCxCy, Iso3, KannalaBrandt4, LaserPlane, Mat3, NoMeta,
+    PinholeCamera, PlanarDataset, ProjectionKind, ProjectionParams, Pt2, Real, ScheimpflugParams,
+    SensorKind, SensorParams, View, make_pinhole_camera, stated_covariance,
 };
 use vision_calibration_linear::laserline::{LaserlinePlaneSolver, PlaneFitView};
 
 use crate::Error;
 use crate::common::config::{CameraConfig, CameraInitOptions};
 use crate::planar_intrinsics::MIN_VIEW_POINTS;
+use vision_calibration_linear::equidistant_init::estimate_equidistant_intrinsics_with_held;
 use vision_calibration_linear::prelude::{
     EquidistantInitOptions, IterativeIntrinsicsOptions, dlt_homography,
-    estimate_equidistant_intrinsics, estimate_intrinsics_iterative,
-    estimate_planar_pose_from_bearings, estimate_planar_pose_from_h,
+    estimate_intrinsics_iterative, estimate_planar_pose_from_bearings, estimate_planar_pose_from_h,
 };
 use vision_calibration_linear::scheimpflug_init::{
     ScheimpflugIntrinsicsInitOptions as LinearScheimpflugIntrinsicsInitOptions,
@@ -511,9 +511,14 @@ pub(crate) fn bootstrap_camera(
         ProjectionKind::Pinhole => {
             bootstrap_pinhole(cam_idx, model, dataset, seed, init_opts.pinhole)
         }
-        ProjectionKind::Equidistant => {
-            bootstrap_fisheye(cam_idx, model, dataset, seed, init_opts.fisheye)
-        }
+        ProjectionKind::Equidistant => bootstrap_fisheye(
+            cam_idx,
+            model,
+            dataset,
+            seed,
+            init_opts.fisheye,
+            init_opts.fisheye_holds_seed,
+        ),
         other => Err(unsupported_projection(other)),
     }
 }
@@ -601,29 +606,67 @@ fn held_radial_at_seed(
     let Some(seed) = seed else {
         return opts;
     };
-    let names = seed.kind().param_names();
-    let values = seed.values();
-    let seeded = |name: &str| names.iter().position(|n| *n == name).map(|i| values[i]);
     let fit = &mut opts.distortion_opts;
     if fit.fixed_k1.is_some()
-        && let Some(k1) = seeded("k1")
+        && let Some(k1) = seed_coefficient(seed, "k1")
     {
         fit.fixed_k1 = Some(k1);
     }
     if fit.fixed_k2.is_some()
-        && let Some(k2) = seeded("k2")
+        && let Some(k2) = seed_coefficient(seed, "k2")
     {
         fit.fixed_k2 = Some(k2);
     }
     opts
 }
 
+/// The coefficient named `name` of a distortion seed, if its model has one.
+fn seed_coefficient(seed: &DistortionParams, name: &str) -> Option<Real> {
+    let names = seed.kind().param_names();
+    names
+        .iter()
+        .position(|n| *n == name)
+        .map(|i| seed.values()[i])
+}
+
+/// The values at which the fisheye initializer holds the coefficients it
+/// does not fit: with `holds_seed`
+/// ([`IntrinsicsInitConfig::hold_fixed_k1_k2`]), each `k1`, `k2` `opts`
+/// does not fit at the distortion seed's value of that name; zero
+/// otherwise, and for `k3`, `k4` (the seed's replace them after the linear
+/// stage).
+///
+/// [`IntrinsicsInitConfig::hold_fixed_k1_k2`]: crate::common::config::IntrinsicsInitConfig::hold_fixed_k1_k2
+fn fisheye_held_at_seed(
+    opts: EquidistantInitOptions,
+    holds_seed: bool,
+    seed: Option<&DistortionParams>,
+) -> KannalaBrandt4<Real> {
+    let mut held = KannalaBrandt4::default();
+    let Some(seed) = seed.filter(|_| holds_seed) else {
+        return held;
+    };
+    if !opts.fit_k1
+        && let Some(k1) = seed_coefficient(seed, "k1")
+    {
+        held.k1 = k1;
+    }
+    if !opts.fit_k2
+        && let Some(k2) = seed_coefficient(seed, "k2")
+    {
+        held.k2 = k2;
+    }
+    held
+}
+
 /// Linear bootstrap of an untilted equidistant (fisheye) camera: seeded
 /// intrinsics with the seeded distortion (zero without one), or the
-/// bearing-based initializer ([`estimate_equidistant_intrinsics`]), whose
-/// Kannala-Brandt `k1`, `k2` are embedded into the model's distortion by
-/// name and replaced by a distortion seed; per-view poses from the bearings
-/// of the pixels back-projected through the full camera.
+/// bearing-based initializer ([`estimate_equidistant_intrinsics_with_held`]),
+/// whose Kannala-Brandt `k1`, `k2` are embedded into the model's distortion
+/// by name and replaced by a distortion seed; per-view poses from the
+/// bearings of the pixels back-projected through the full camera. The
+/// initializer holds what it does not fit at zero, or under `holds_seed` a
+/// held `k1`, `k2` at the seed's value ([`fisheye_held_at_seed`]).
 ///
 /// # Errors
 ///
@@ -635,6 +678,7 @@ fn bootstrap_fisheye(
     dataset: &PlanarDataset,
     seed: &CameraSeed,
     opts: EquidistantInitOptions,
+    holds_seed: bool,
 ) -> Result<CameraBootstrap, Error> {
     if model.sensor != SensorKind::Identity {
         return Err(unsupported_sensor(model.sensor));
@@ -658,7 +702,8 @@ fn bootstrap_fisheye(
             cam_se3_target: poses,
         });
     }
-    let init = estimate_equidistant_intrinsics(dataset, opts).map_err(|e| {
+    let held = fisheye_held_at_seed(opts, holds_seed, seed.distortion.as_ref());
+    let init = estimate_equidistant_intrinsics_with_held(dataset, opts, &held).map_err(|e| {
         Error::numerical(format!(
             "fisheye intrinsics initialization failed for camera {cam_idx}: {e}"
         ))
@@ -1132,6 +1177,37 @@ mod tests {
         let division = DistortionParams::Division { lambda: -0.3 };
         let opts = held_radial_at_seed(held(Some(0.0), Some(0.0)), Some(&division));
         assert_eq!(fixed(opts), (Some(0.0), Some(0.0)));
+    }
+
+    #[test]
+    fn a_held_fisheye_term_moves_to_the_seed_only_under_the_flag() {
+        let held = |opts, holds, seed| {
+            let h = fisheye_held_at_seed(opts, holds, seed);
+            (h.k1, h.k2, h.k3, h.k4)
+        };
+        let kb = DistortionParams::KannalaBrandt4 {
+            params: KannalaBrandt4 {
+                k1: -0.05,
+                k2: 0.003,
+                k3: 1e-4,
+                k4: -1e-5,
+                iters: 20,
+            },
+        };
+        let none_fitted = EquidistantInitOptions::new(false, false);
+        // Off, or without a seed, everything held is zero.
+        assert_eq!(held(none_fitted, false, Some(&kb)), (0.0, 0.0, 0.0, 0.0));
+        assert_eq!(held(none_fitted, true, None), (0.0, 0.0, 0.0, 0.0));
+        // On, the held k1, k2 take the seed's values; k3, k4 stay zero.
+        assert_eq!(held(none_fitted, true, Some(&kb)), (-0.05, 0.003, 0.0, 0.0));
+        // A fitted coefficient keeps no held value.
+        assert_eq!(
+            held(EquidistantInitOptions::new(true, false), true, Some(&kb)),
+            (0.0, 0.003, 0.0, 0.0)
+        );
+        // A seed without the names leaves the zeros.
+        let none = DistortionParams::None;
+        assert_eq!(held(none_fitted, true, Some(&none)), (0.0, 0.0, 0.0, 0.0));
     }
 
     #[test]

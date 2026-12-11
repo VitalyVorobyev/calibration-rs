@@ -387,8 +387,127 @@ fn models_without_k1_k2() {
     }
 }
 
-/// A fisheye camera already holds the terms it does not estimate at zero:
-/// the flag changes nothing.
+/// Fisheye intrinsics of the seeded test.
+const FISHEYE_K: FxFyCxCy<Real> = FxFyCxCy {
+    fx: 330.0,
+    fy: 330.0,
+    cx: 645.0,
+    cy: 395.0,
+};
+
+/// Six noise-free views of a 9×7 board through `truth`, close to the camera
+/// and far off-axis, some beyond 90°.
+fn fisheye_input(truth: &CameraParams) -> PlanarDataset {
+    let model = truth.build().unwrap();
+    let poses = [
+        ([0.0, 0.0, 0.0], [-0.2, -0.15, 0.35]),
+        ([0.3, -0.5, 0.1], [-0.4, -0.1, 0.25]),
+        ([-0.4, 0.6, -0.2], [0.15, -0.2, 0.3]),
+        ([0.0, 1.4, 0.0], [0.3, -0.15, 0.05]),
+        ([0.2, -1.5, 0.3], [-0.3, -0.1, 0.0]),
+        ([1.3, 0.2, 0.0], [-0.2, 0.25, 0.05]),
+    ];
+    let views = poses
+        .iter()
+        .map(|(r, t)| {
+            let pose = Isometry3::from_parts(
+                Translation3::new(t[0], t[1], t[2]),
+                Rotation3::from_euler_angles(r[0], r[1], r[2]).into(),
+            );
+            let board: Vec<Pt3> = (0..9)
+                .flat_map(|i| {
+                    (0..7).map(move |j| Pt3::new(i as Real * 0.05, j as Real * 0.05, 0.0))
+                })
+                .collect();
+            let pixels = board
+                .iter()
+                .map(|p| model.project_point(&pose.transform_point(p)).unwrap())
+                .collect();
+            View::without_meta(CorrespondenceView::new(board, pixels).unwrap())
+        })
+        .collect();
+    PlanarDataset::new(views).unwrap()
+}
+
+/// The largest relative error of the four intrinsics against `want`.
+fn k_error_to(camera: &CameraParams, want: FxFyCxCy<Real>) -> Real {
+    let k = camera.intrinsics;
+    [
+        (k.fx, want.fx),
+        (k.fy, want.fy),
+        (k.cx, want.cx),
+        (k.cy, want.cy),
+    ]
+    .iter()
+    .map(|(est, want)| ((est - want) / want).abs())
+    .fold(0.0, Real::max)
+}
+
+/// A fisheye camera holding `k1`, `k2` with a Kannala-Brandt seed at the
+/// truth: with the flag, the bearing-based initializer runs under the
+/// seeded `k1`, `k2` and starts on the true intrinsics; off, it holds them
+/// at zero and starts off the truth. The seeded values reach the result
+/// exactly either way (a distortion seed replaces the linear stage's), and
+/// the solve recovers the intrinsics.
+#[test]
+fn fisheye_seeded() {
+    let lens =
+        DistortionParams::from_values(DistortionKind::KannalaBrandt4, &[-0.05, 0.003, 0.0, 0.0])
+            .unwrap();
+    let truth = CameraParams::new(
+        ProjectionParams::Equidistant,
+        lens.clone(),
+        SensorParams::Identity,
+        FISHEYE_K,
+    );
+    let mut camera = CameraConfig::new(CameraModelSpec::new(
+        ProjectionKind::Equidistant,
+        DistortionKind::KannalaBrandt4,
+        SensorKind::Identity,
+    ));
+    camera.fix.distortion = Some(vec!["k1".into(), "k2".into()]);
+    let run = |hold: bool| {
+        let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
+        session.set_input(fisheye_input(&truth)).unwrap();
+        let mut config = session.config().clone();
+        config.camera = camera.clone();
+        config.intrinsics_init.hold_fixed_k1_k2 = hold;
+        session.set_config(config).unwrap();
+        let init = step_init_with_seed(&mut session, seed(lens.clone()), None).unwrap();
+        step_optimize(&mut session, None).unwrap();
+        (init.camera, session.export().unwrap().camera)
+    };
+    let (on_init, on) = run(true);
+    let (off_init, off) = run(false);
+    eprintln!(
+        "fisheye seeded: init K error on {:.3e}, off {:.3e}; final on {:.3e}, off {:.3e}",
+        k_error_to(&on_init, FISHEYE_K),
+        k_error_to(&off_init, FISHEYE_K),
+        k_error_to(&on, FISHEYE_K),
+        k_error_to(&off, FISHEYE_K)
+    );
+    for camera in [&on_init, &on, &off_init, &off] {
+        assert_eq!(radial(camera), (-0.05, 0.003));
+    }
+    // Exact views and the true k1, k2 (k3 = k4 = 0): the initializer lands
+    // on the truth.
+    assert!(
+        k_error_to(&on_init, FISHEYE_K) < 1e-4,
+        "{:?}",
+        on_init.intrinsics
+    );
+    assert!(k_error_to(&off_init, FISHEYE_K) > 1e-3);
+    for camera in [&on, &off] {
+        assert!(
+            k_error_to(camera, FISHEYE_K) < 1e-6,
+            "{:?}",
+            camera.intrinsics
+        );
+    }
+}
+
+/// Unseeded, a fisheye camera already holds the terms it does not estimate
+/// at zero: the flag changes nothing.
 #[test]
 fn fisheye_is_unaffected() {
     let model = CameraModelSpec::new(

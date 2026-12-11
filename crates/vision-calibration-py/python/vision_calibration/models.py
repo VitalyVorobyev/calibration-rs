@@ -49,11 +49,12 @@ class IntrinsicsInitConfig:
     #: estimate them (held by ``camera.fix.distortion``, or absent from its
     #: distortion model): each at the distortion seed's value of that name
     #: when a seed gives one, else at zero, so Zhang's method estimates the
-    #: intrinsics under the distortion the solves keep. Default ``False``:
-    #: those terms are fitted linearly, and a held one stays at that fit. The
-    #: planar Scheimpflug warm start from a seeded tilt and focal length
-    #: chooses its own leading radial start; a fisheye camera already holds
-    #: the terms it does not estimate at zero.
+    #: intrinsics under the distortion the solves keep (for a fisheye camera,
+    #: the bearing-based initializer does). Default ``False``: for a pinhole
+    #: camera those terms are fitted linearly, and a held one stays at that
+    #: fit; a fisheye camera holds them at zero, seed or not. The planar
+    #: Scheimpflug warm start from a seeded tilt and focal length chooses its
+    #: own leading radial start.
     hold_fixed_k1_k2: bool = False
 
     def to_payload(self) -> dict[str, Any]:
