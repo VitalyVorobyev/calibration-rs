@@ -16,6 +16,7 @@ use vision_calibration_core::{
     CameraFix, CameraModelSpec, CameraParams, Iso3, RigDataset, RigView, RigViewObs, TargetCover,
     Uncertainty,
 };
+use vision_calibration_dataset::LaserScatter;
 use vision_calibration_optim::{
     HandeyeMode, LaserlineResidualType, RigHandeyeLaserlineDataset, RigHandeyeLaserlineEstimate,
     RigHandeyeLaserlinePerCamStats, RigHandeyeLaserlineView, RigLaserlineDataset, RobotRefinement,
@@ -222,6 +223,10 @@ pub struct RigHandeyeLaserlineExport {
     /// were fitted to the lines on its top surface. Absent without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// Where the laser lines were taken to scatter on the cover
+    /// ([`LaserScatter`]); present with a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_scatter: Option<LaserScatter>,
     /// Joint per-camera stats.
     pub per_cam_stats: Vec<RigHandeyeLaserlinePerCamStats>,
     /// Per-camera parameters, each in its camera's model.
@@ -333,6 +338,10 @@ impl ProblemType for RigHandeyeLaserlineProblem {
 
     fn validate_config(config: &Self::Config) -> Result<(), Error> {
         RigHandeyeProblem::validate_config(&config.handeye)?;
+        config
+            .handeye
+            .target
+            .require_laser_scatter("handeye.target")?;
         if config.handeye.target.cover.is_some()
             && config.joint_optimize.robot_poses.prior().is_some()
             && config.solver.backend == SolverBackend::Factrs
@@ -397,15 +406,16 @@ impl ProblemType for RigHandeyeLaserlineProblem {
     fn export(
         input: &Self::Input,
         output: &Self::Output,
-        _config: &Self::Config,
+        config: &Self::Config,
     ) -> Result<Self::Export, Error> {
-        export_joint(input, output)
+        export_joint(input, output, config.handeye.target.laser_scatter())
     }
 }
 
 pub(crate) fn export_joint(
     input: &RigHandeyeLaserlineInput,
     estimate: &RigHandeyeLaserlineEstimate,
+    laser_scatter: Option<LaserScatter>,
 ) -> Result<RigHandeyeLaserlineExport, Error> {
     let params = &estimate.params;
     let cam_se3_rig = params.cam_se3_rig.clone();
@@ -451,6 +461,7 @@ pub(crate) fn export_joint(
         laser_planes_rig: estimate.laser_planes_rig.clone(),
         laser_planes_cam: params.laser_planes_cam.clone(),
         target_cover: params.target_cover,
+        laser_scatter,
         per_cam_stats: estimate.per_cam_stats.clone(),
         cameras: params.cameras.clone(),
         cam_se3_rig,

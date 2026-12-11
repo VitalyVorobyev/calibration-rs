@@ -226,6 +226,7 @@
 "dataset::ImagePattern" = "types.ImagePattern"
 "dataset::LaserExtractionSpec" = "types.LaserExtractionSpec"
 "dataset::LaserScanAxis" = "types.LaserScanAxis"
+"dataset::LaserScatter" = "types.LaserScatter"
 "dataset::PosePairing" = "types.PosePairing"
 "dataset::SniffError" = "SniffError"
 "dataset::samples::Sample" = "samples.Sample"

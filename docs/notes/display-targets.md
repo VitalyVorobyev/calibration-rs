@@ -397,9 +397,10 @@ The σ come from the hand-eye export, with the robot poses refined.
   estimate is not a test for whether a cover exists; a cover is declared
   only for a target that has one.
 
-**Laser** (ADR 0036 § Laser stages): the line scatters at the cover's top
-surface, so laser points lie on the plane `z = ±t` of the target frame,
-unrefracted. Code: `TargetCover::top_surface_in_view`,
+**Laser** (ADR 0036 § Laser stages): where the line scatters is declared
+on the cover (`laser_scatter`, no default). On the top (`cover_top`, the
+one surface modelled) the laser points lie on the plane `z = ±t` of the
+target frame, unrefracted. Code: `TargetCover::top_surface_in_view`,
 `optim::factors::laserline` (`laser_surface_pose`, `on_cover`), the three
 laser problems. Tests: `pipeline/tests/laser_target_cover.rs`, the backend
 parity test over every camera model, `optim/tests/rig_laserline_consider.rs`
@@ -419,6 +420,8 @@ single-camera test the full 21 × 16):
 | laserline device, stated 1.5 mm, full board | plane RMS at the stripe 2.5 µm with, 34.1 µm without (mean −17.9) |
 | rig laserline device, upstream truth and cover | plane RMS 0.9–1.1 µm with, 378–423 µm without |
 | Monte-Carlo, joint, 300 trials | RMS z: thickness 0.968, plane normal 1.016, plane d 1.013, plane at the stripe 1.008 |
+| wrong surface: line on the pattern (exact ray tracing, apex at each camera's foot on its plane) fitted as `cover_top` | planes −368, −176, −207 µm at the stripe (z −5.3, −2.2, −3.6); joint `t` 1.4922 ± 0.0126 mm vs corners alone 1.4929 ± 0.0136; laser residual 15.1, 19.1, 16.8 µm vs 14.8, 15.7, 15.0 on top-scattered data; noise-free misfit 6–10 µm; no laser cover term instead: −311, +86, +38 µm |
+| `Pattern` by a collimated sheet (rejected; ray-traced bound, `n` 1.5) | max error about 0.3·`a²` mm at `t` 2 mm and θ 45–60°; 2 mm, `a` 0.29 (± 60 mm at 0.2 m): 8–25 µm max, 3–9 µm mean over θ 15–60°; `a` 0.51: up to 87 µm |
 
 How much of the offset the uncovered fit absorbs depends on the plane's
 tilt against the board: one camera's plane moves by 59 µm, the other two by

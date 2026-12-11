@@ -132,13 +132,26 @@ above.
 
 ## Laser lines on a covered target
 
-A laser line on the target scatters at the cover's top surface, not at the
-pattern, and the camera sees it there directly, without refraction: the
-laser points lie on the plane $z = \pm t$ of the target frame, on the
-camera's side. The laser workflows intersect each laser pixel's ray with
-that surface; the corners are still seen through the cover. Left out, the
-cover biases the laser planes by the part of the offset the target poses do
-not absorb.
+Where a laser line projected on a covered target scatters depends on the
+cover: a matte or anti-glare top scatters it on the cover's top surface,
+clear glass lets it through to the pattern underneath. The cover states
+which, as `laser_scatter`, and there is no default: a laser workflow with a
+cover and no `laser_scatter` is refused before any work, and the other
+workflows ignore it. The one surface modelled is the top
+(`LaserScatter::CoverTop`, `"cover_top"` in JSON): the camera sees the line
+there directly, without refraction, so the laser points lie on the plane
+$z = \pm t$ of the target frame, on the camera's side. The laser workflows
+intersect each laser pixel's ray with that surface; the corners are still
+seen through the cover. Left out, the cover biases the laser planes by the
+part of the offset the target poses do not absorb.
+
+Declaring the wrong surface costs as much as leaving the cover out: on a
+synthetic rig whose line scatters on the pattern under a 1.5 mm cover,
+fitting it on the top leaves the planes 180 to 370 µm off, two to five
+standard deviations, while the fitted thickness still agrees with the
+corners' own and the laser residual barely grows. Check where your target
+scatters (a stripe on an object of known shape, or the same laser on an
+uncovered target) before relying on the planes.
 
 - The **joint rig hand-eye laser calibration** takes the cover from its
   hand-eye stage, `handeye.target`. An estimated thickness is refined in the
@@ -147,21 +160,24 @@ not absorb.
 - A **laserline device** (one camera) takes a stated thickness in its
   `target` group, as a planar calibration does.
 - A **rig laserline device** takes the cover of its upstream calibration
-  (`target_cover` of the rig hand-eye export it is built from, or
-  `RigUpstreamCalibration::with_target_cover`); its manifest declares none.
+  (`target_cover` and `laser_scatter` of the rig hand-eye export it is
+  built from, or `RigUpstreamCalibration::with_target_cover` and
+  `with_laser_scatter`); its manifest declares none.
   An estimated upstream thickness's standard deviation enters the planes'
   covariance with the other upstream parameters.
 
 ```rust
-use vision_calibration::dataset::TargetCoverSpec;
+use vision_calibration::dataset::{LaserScatter, TargetCoverSpec};
 use vision_calibration::laserline_device::LaserlineDeviceConfig;
 use vision_calibration::rig_handeye_laserline::RigHandeyeLaserlineConfig;
 
 let mut device = LaserlineDeviceConfig::default();
-device.target.cover = Some(TargetCoverSpec::stated(0.0015));
+device.target.cover =
+    Some(TargetCoverSpec::stated(0.0015).with_laser_scatter(LaserScatter::CoverTop));
 
 let mut joint = RigHandeyeLaserlineConfig::default();
-joint.handeye.target.cover = Some(TargetCoverSpec::estimated(0.0));
+joint.handeye.target.cover =
+    Some(TargetCoverSpec::estimated(0.0).with_laser_scatter(LaserScatter::CoverTop));
 # assert!(!device.target.is_default());
 ```
 

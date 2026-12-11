@@ -9,10 +9,10 @@
 
 use nalgebra::{Rotation3, Translation3, UnitQuaternion, Vector3};
 use vision_calibration_core::{
-    BrownConrady5, Camera, CorrespondenceView, FxFyCxCy, Iso3, LaserPlane, Pt2, Pt3, TargetCover,
-    View, make_pinhole_camera, pinhole_camera_params,
+    BrownConrady5, Camera, CorrespondenceView, FxFyCxCy, Iso3, LaserPlane, Pt2, Pt3, RigDataset,
+    RigView, RigViewObs, TargetCover, View, make_pinhole_camera, pinhole_camera_params,
 };
-use vision_calibration_dataset::TargetCoverSpec;
+use vision_calibration_dataset::{LaserScatter, TargetCoverSpec};
 use vision_calibration_optim::{
     HandeyeMode, RigLaserlineDataset, RigLaserlineView, RobotPoseMeta, SolverBackend,
 };
@@ -20,6 +20,7 @@ use vision_calibration_pipeline::common::config::{BlurShiftConfig, RobotPoseConf
 use vision_calibration_pipeline::laserline_device::{
     LaserlineDataset, LaserlineDeviceConfig, LaserlineDeviceProblem, LaserlineMeta,
 };
+use vision_calibration_pipeline::rig_handeye::RigHandeyeProblem;
 use vision_calibration_pipeline::rig_handeye_laserline::{
     RigHandeyeLaserlineConfig, RigHandeyeLaserlineExport, RigHandeyeLaserlineInput,
     RigHandeyeLaserlineProblem, RigHandeyeLaserlineView,
@@ -160,6 +161,52 @@ fn scene(thickness: f64) -> Scene {
 /// `stride`-th row and column of the board; the geometry is the same for
 /// every seed.
 fn scene_with_noise(thickness: f64, seed: u64, stride: usize, noise_px: f64) -> Scene {
+    scene_with(thickness, seed, stride, noise_px, Scatter::CoverTop)
+}
+
+/// Where the synthetic laser line scatters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Scatter {
+    /// On the cover's top surface, seen directly.
+    CoverTop,
+    /// On the pattern under the cover, exactly ray-traced: a fan from an
+    /// apex on the laser plane (the foot of the camera centre on it)
+    /// refracts entering the cover, and the line is seen through it.
+    Pattern,
+}
+
+/// The point `P` on the pattern (`z = 0`, target frame) lit through the
+/// cover by the fan from `apex`: the ray from the apex to `P` enters the
+/// cover at `Q = exit_point(apex, P)`, which lies on the laser plane
+/// `(n, d)`. Solved by the secant method along `across`, from `start`.
+fn lit_on_pattern(
+    cover: &TargetCover,
+    apex: &Pt3,
+    n: &Vector3<f64>,
+    d: f64,
+    start: Pt3,
+    across: &Vector3<f64>,
+) -> (Pt3, Pt3) {
+    let f = |y: f64| {
+        let p = start + across * y;
+        n.dot(&cover.exit_point(apex, &p).coords) + d
+    };
+    let (mut y0, mut y1) = (0.0, 1e-3);
+    let (mut f0, mut f1) = (f(y0), f(y1));
+    for _ in 0..50 {
+        if f1 == f0 || f1.abs() < 1e-15 {
+            break;
+        }
+        let y2 = y1 - f1 * (y1 - y0) / (f1 - f0);
+        (y0, f0, y1) = (y1, f1, y2);
+        f1 = f(y1);
+    }
+    let p = start + across * y1;
+    (p, cover.exit_point(apex, &p))
+}
+
+/// [`scene_with_noise`] with the laser line scattering at `scatter`.
+fn scene_with(thickness: f64, seed: u64, stride: usize, noise_px: f64, scatter: Scatter) -> Scene {
     let camera = camera();
     let cover = (thickness != 0.0).then(|| TargetCover::new(thickness, INDEX).unwrap());
     let board = board(stride);
@@ -218,6 +265,24 @@ fn scene_with_noise(thickness: f64, seed: u64, stride: usize, noise_px: f64) -> 
                 (p3.len() >= 40 / (stride * stride))
                     .then(|| CorrespondenceView::new(p3, p2).unwrap()),
             );
+            if scatter == Scatter::Pattern
+                && let Some(cover) = cover
+            {
+                let (points, pixels) =
+                    pattern_stripe(&camera, &cover, &cam_se3_target, &planes_cam[c]);
+                laser_points[c].extend(points);
+                let pixels: Vec<Pt2> = pixels
+                    .iter()
+                    .map(|uv| {
+                        Pt2::new(
+                            uv.x + noise_px * noise.gauss(),
+                            uv.y + noise_px * noise.gauss(),
+                        )
+                    })
+                    .collect();
+                lasers.push((pixels.len() >= 10).then_some(pixels));
+                continue;
+            }
             // The line on the surface it scatters on, seen directly.
             let surface = cover.map_or(cam_se3_target, |cover| {
                 cover.top_surface_in_view(&cam_se3_target)
@@ -269,6 +334,46 @@ fn scene_with_noise(thickness: f64, seed: u64, stride: usize, noise_px: f64) -> 
     }
 }
 
+/// The exact stripe of a laser plane (camera frame) scattering on the
+/// pattern under `cover`: for samples along the line, the lit pattern point
+/// seen through the cover, and the point where its light entered the cover
+/// (on the laser plane, camera frame) as the plane's reference point.
+fn pattern_stripe(
+    camera: &PinholeCamera,
+    cover: &TargetCover,
+    cam_se3_target: &Iso3,
+    plane: &LaserPlane,
+) -> (Vec<Pt3>, Vec<Pt2>) {
+    let target_se3_cam = cam_se3_target.inverse();
+    let n_cam = plane.normal().into_inner();
+    // The apex: the foot of the camera centre on the plane.
+    let apex = target_se3_cam * Pt3::from(-plane.distance() * n_cam);
+    let n = target_se3_cam.rotation * n_cam;
+    let d = plane.distance() - n.dot(&target_se3_cam.translation.vector);
+    // The line where the plane meets z = 0, and the direction across it.
+    let along = Vector3::z().cross(&n).normalize();
+    let across = Vector3::new(n.x, n.y, 0.0).normalize();
+    let foot = Pt3::from(across * (-d / Vector3::new(n.x, n.y, 0.0).norm()));
+    let (mut points, mut pixels) = (Vec::new(), Vec::new());
+    for k in 0..41 {
+        let start = foot + along * (-0.08 + 0.16 * k as f64 / 40.0);
+        let (p, q) = lit_on_pattern(cover, &apex, &n, d, start, &across);
+        if p.x.abs() > 0.06 || p.y.abs() > 0.045 {
+            continue;
+        }
+        let seen = cover.exit_point_in_view(cam_se3_target, &p);
+        let Some(uv) = camera.project_point(&(cam_se3_target * seen)) else {
+            continue;
+        };
+        if !in_image(&uv) {
+            continue;
+        }
+        points.push(cam_se3_target * q);
+        pixels.push(uv);
+    }
+    (points, pixels)
+}
+
 /// The RMS and mean signed distance (µm) of camera `c`'s true laser points
 /// from `plane`: how far the fitted plane is from the light where it was
 /// measured.
@@ -283,12 +388,17 @@ fn plane_error_um(scene: &Scene, c: usize, plane: &LaserPlane) -> (f64, f64) {
     )
 }
 
+/// `cover` with the laser line on its top surface.
+fn on_top(cover: TargetCoverSpec) -> TargetCoverSpec {
+    cover.with_laser_scatter(LaserScatter::CoverTop)
+}
+
 fn joint_config(
     cover: Option<TargetCoverSpec>,
     backend: SolverBackend,
 ) -> RigHandeyeLaserlineConfig {
     let mut config = RigHandeyeLaserlineConfig::default();
-    config.handeye.target.cover = cover;
+    config.handeye.target.cover = cover.map(on_top);
     config.handeye.handeye_init.handeye_mode = HandeyeMode::EyeInHand;
     config.handeye.solver.backend = backend;
     config.laserline.solver.backend = backend;
@@ -372,6 +482,7 @@ fn joint_laser_calibration_estimates_the_cover() {
             joint_config(Some(TargetCoverSpec::estimated(0.0)), backend),
         );
         let t = export.target_cover.unwrap().thickness_m();
+        assert_eq!(export.laser_scatter, Some(LaserScatter::CoverTop));
         let cov = export.uncertainty.covariance().unwrap();
         let s = cov.std_dev(LABEL).unwrap();
         let errors = plane_errors(&scene, &export.laser_planes_cam);
@@ -518,7 +629,7 @@ fn laserline_device_applies_a_stated_cover() {
     let scene = scene_with_noise(TRUTH_M, 17, 1, 0.1);
     let run = |cover: Option<TargetCoverSpec>| {
         let mut config = LaserlineDeviceConfig::default();
-        config.target.cover = cover;
+        config.target.cover = cover.map(on_top);
         let mut session = CalibrationSession::<LaserlineDeviceProblem>::new();
         session.set_config(config).unwrap();
         session.set_input(device_input(&scene)).unwrap();
@@ -547,11 +658,15 @@ fn laserline_device_applies_a_stated_cover() {
     assert!(cov.fixed.iter().any(|l| l == LABEL), "{:?}", cov.fixed);
 
     let mut config = LaserlineDeviceConfig::default();
-    config.target.cover = Some(TargetCoverSpec::estimated(0.0));
+    config.target.cover = Some(on_top(TargetCoverSpec::estimated(0.0)));
     let mut session = CalibrationSession::<LaserlineDeviceProblem>::new();
     let err = session.set_config(config.clone()).unwrap_err();
     assert!(err.to_string().contains("cannot estimate"), "{err}");
+    // Where the line scatters has no default.
     config.target.cover = Some(TargetCoverSpec::stated(TRUTH_M));
+    let err = session.set_config(config.clone()).unwrap_err();
+    assert!(err.to_string().contains("laser_scatter"), "{err}");
+    config.target.cover = Some(on_top(TargetCoverSpec::stated(TRUTH_M)));
     config.target.blur_shift = Some(BlurShiftConfig::new());
     let err = session.set_config(config.clone()).unwrap_err();
     assert!(err.to_string().contains("blur shift"), "{err}");
@@ -563,6 +678,7 @@ fn laserline_device_applies_a_stated_cover() {
         serde_json::json!({ "cover": {
             "thickness": { "kind": "stated", "thickness_m": TRUTH_M },
             "refractive_index": 1.5,
+            "laser_scatter": "cover_top",
         }})
     );
     let back: LaserlineDeviceConfig = serde_json::from_value(json).unwrap();
@@ -589,7 +705,8 @@ fn rig_laserline_device_takes_the_cover_from_the_upstream() {
             scene.cam_se3_rig.clone(),
             scene.rig_se3_target.clone(),
         )
-        .with_target_cover(cover);
+        .with_target_cover(cover)
+        .with_laser_scatter(cover.map(|_| LaserScatter::CoverTop));
         let mut session = CalibrationSession::<RigLaserlineDeviceProblem>::new();
         session
             .set_input(RigLaserlineDeviceInput::new(dataset.clone(), upstream))
@@ -611,19 +728,46 @@ fn rig_laserline_device_takes_the_cover_from_the_upstream() {
         assert!(without[c].0 > 100.0, "camera {c}: {} µm", without[c].0);
     }
 
-    let upstream =
-        RigUpstreamCalibration::new(cameras, Vec::new(), Vec::new()).with_target_cover(Some(cover));
+    assert_eq!(covered.laser_scatter, Some(LaserScatter::CoverTop));
+
+    // A cover without where the line scatters, or the reverse, is refused
+    // with the input, before any work.
+    let upstream = RigUpstreamCalibration::new(
+        cameras.clone(),
+        scene.cam_se3_rig.clone(),
+        scene.rig_se3_target.clone(),
+    );
+    for (cover, scatter) in [(Some(cover), None), (None, Some(LaserScatter::CoverTop))] {
+        let mut session = CalibrationSession::<RigLaserlineDeviceProblem>::new();
+        let input = RigLaserlineDeviceInput::new(
+            dataset.clone(),
+            upstream
+                .clone()
+                .with_target_cover(cover)
+                .with_laser_scatter(scatter),
+        );
+        let err = session.set_input(input).unwrap_err();
+        assert!(err.to_string().contains("laser_scatter"), "{err}");
+    }
+
+    let upstream = RigUpstreamCalibration::new(cameras, Vec::new(), Vec::new())
+        .with_target_cover(Some(cover))
+        .with_laser_scatter(Some(LaserScatter::CoverTop));
     let json = serde_json::to_value(&upstream).unwrap();
     assert_eq!(json["target_cover"]["thickness_m"], TRUTH_M);
+    assert_eq!(json["laser_scatter"], "cover_top");
     let back: RigUpstreamCalibration = serde_json::from_value(json).unwrap();
     assert_eq!(back.target_cover, Some(cover));
-    let plain = serde_json::to_value(upstream.with_target_cover(None)).unwrap();
-    assert!(plain.get("target_cover").is_none());
+    assert_eq!(back.laser_scatter, Some(LaserScatter::CoverTop));
+    let plain =
+        serde_json::to_value(upstream.with_target_cover(None).with_laser_scatter(None)).unwrap();
+    assert!(plain.get("target_cover").is_none() && plain.get("laser_scatter").is_none());
 }
 
 /// The joint calibration refuses, at `set_config`, a cover with refined
 /// robot poses on the factrs backend (a covered laser residual with a
-/// robot-pose correction has seven variables); tiny-solver takes it.
+/// robot-pose correction has seven variables), and a cover that does not
+/// say where the laser line scatters; tiny-solver takes the first.
 #[test]
 fn factrs_refuses_a_cover_with_refined_robot_poses() {
     let mut config = joint_config(
@@ -635,7 +779,131 @@ fn factrs_refuses_a_cover_with_refined_robot_poses() {
     let err = session.set_config(config.clone()).unwrap_err();
     assert!(err.to_string().contains("tiny-solver"), "{err}");
     config.solver.backend = SolverBackend::TinySolver;
-    session.set_config(config).unwrap();
+    session.set_config(config.clone()).unwrap();
+
+    // Where the line scatters has no default.
+    config.handeye.target.cover = Some(TargetCoverSpec::stated(TRUTH_M));
+    let err = session.set_config(config).unwrap_err();
+    assert!(err.to_string().contains("laser_scatter"), "{err}");
+}
+
+/// The corner-only thickness of `scene`: the rig hand-eye calibration the
+/// joint one warm-starts from, alone.
+fn corner_thickness(scene: &Scene) -> (f64, f64) {
+    let views = scene
+        .input
+        .views
+        .iter()
+        .map(|v| RigView::new(RigViewObs::new(v.obs.cameras.clone()), v.meta.clone()))
+        .collect();
+    let config = joint_config(
+        Some(TargetCoverSpec::estimated(0.0)),
+        SolverBackend::TinySolver,
+    );
+    let mut session = CalibrationSession::<RigHandeyeProblem>::new();
+    session.set_config(config.handeye).unwrap();
+    session
+        .set_input(RigDataset::new(views, CAMERAS).unwrap())
+        .unwrap();
+    vision_calibration_pipeline::rig_handeye::run_calibration(&mut session).unwrap();
+    let export = session.export().unwrap();
+    let cov = export.uncertainty.covariance().unwrap();
+    (
+        export.target_cover.unwrap().thickness_m(),
+        cov.std_dev(LABEL).unwrap(),
+    )
+}
+
+/// A laser line that scatters on the pattern under the cover (exact ray
+/// tracing: a fan from an apex near each camera refracts entering the
+/// cover, the line is seen through it), fitted as if it lay on the cover's
+/// top surface, against the same fit of a line that does scatter on the
+/// top. Declaring the wrong surface biases the planes beyond their σ; the
+/// joint thickness does not show it (it stays the corners'), and the laser
+/// residual grows only by the misfit, a few µm against the noise.
+#[test]
+#[ignore = "release-only: sixteen calibrations; run in release with --ignored"]
+fn a_line_on_the_pattern_fitted_on_the_cover_top() {
+    let mut rows = Vec::new();
+    for scatter in [Scatter::CoverTop, Scatter::Pattern] {
+        let scene = scene_with(TRUTH_M, 17, 2, 0.1, scatter);
+        let joint = run_joint(
+            &scene,
+            joint_config(
+                Some(TargetCoverSpec::estimated(0.0)),
+                SolverBackend::TinySolver,
+            ),
+        );
+        let cov = joint.uncertainty.covariance().unwrap();
+        let t = joint.target_cover.unwrap().thickness_m();
+        let s = cov.std_dev(LABEL).unwrap();
+        let (tc, sc) = corner_thickness(&scene);
+        let errors = plane_errors(&scene, &joint.laser_planes_cam);
+        let z: Vec<f64> = (0..CAMERAS)
+            .map(|c| errors[c].1 / centroid_sigma_um(&scene, c, &joint))
+            .collect();
+        let laser_rms: Vec<f64> = joint
+            .per_cam_stats
+            .iter()
+            .map(|s| s.mean_laser_error_m * 1e6)
+            .collect();
+        let stated = run_joint(
+            &scene,
+            joint_config(
+                Some(TargetCoverSpec::stated(TRUTH_M)),
+                SolverBackend::TinySolver,
+            ),
+        );
+        let stated_errors = plane_errors(&scene, &stated.laser_planes_cam);
+        // The misfit alone: the same scene without noise, the thickness
+        // stated.
+        let exact = scene_with(TRUTH_M, 17, 2, 0.0, scatter);
+        let misfit: Vec<f64> = run_joint(
+            &exact,
+            joint_config(
+                Some(TargetCoverSpec::stated(TRUTH_M)),
+                SolverBackend::TinySolver,
+            ),
+        )
+        .per_cam_stats
+        .iter()
+        .map(|s| s.mean_laser_error_m * 1e6)
+        .collect();
+        let uncovered = plane_errors(
+            &scene,
+            &run_joint(&scene, joint_config(None, SolverBackend::TinySolver)).laser_planes_cam,
+        );
+        eprintln!(
+            "{scatter:?} truth, cover-top fit: joint t = {:.4} ± {:.4} mm, corners alone {:.4} \
+             ± {:.4} mm; plane offset at the stripe µm {:.1?} (z {z:.2?}); mean laser \
+             residual µm {laser_rms:.1?}; with t stated: plane offset µm {:.1?}, noise-free \
+             mean laser residual µm {misfit:.2?}; no cover term: plane offset µm {:.1?}",
+            t * 1e3,
+            s * 1e3,
+            tc * 1e3,
+            sc * 1e3,
+            errors.iter().map(|e| e.1).collect::<Vec<_>>(),
+            stated_errors.iter().map(|e| e.1).collect::<Vec<_>>(),
+            uncovered.iter().map(|e| e.1).collect::<Vec<_>>(),
+        );
+        rows.push((t, s, tc, sc, z));
+    }
+    // The right surface: the planes within their σ, the joint thickness
+    // the corners'.
+    let (t, s, tc, sc, z) = &rows[0];
+    assert!(
+        (t - tc).abs() < 3.0 * s.hypot(*sc),
+        "cover top: {t} vs {tc}"
+    );
+    assert!(z.iter().all(|v| v.abs() < 3.0), "cover top: {z:?}");
+    // The wrong one: the planes biased beyond their σ, while the thickness
+    // still agrees with the corners', so it does not reveal the mistake.
+    let (t, s, tc, sc, z) = &rows[1];
+    assert!(
+        z.iter().fold(0.0, |m: f64, v| m.max(v.abs())) > 3.0,
+        "pattern: {z:?}"
+    );
+    assert!((t - tc).abs() < 3.0 * s.hypot(*sc), "pattern: {t} vs {tc}");
 }
 
 /// Noise redraws of the Monte-Carlo gate. A single label's RMS z from `n`

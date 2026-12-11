@@ -326,6 +326,16 @@
         }
       ]
     },
+    "LaserScatter": {
+      "description": "Where a laser line projected on a covered target scatters, and so where\nthe laser workflows put its points.",
+      "oneOf": [
+        {
+          "const": "cover_top",
+          "description": "On the cover's top surface (a matte or anti-glare top): the line's\npoints lie on the plane the cover's thickness above the pattern, on\nthe camera's side, and the cameras see them directly, without\nrefraction.",
+          "type": "string"
+        }
+      ]
+    },
     "PoseColumnMap": {
       "additionalProperties": false,
       "description": "Mapping from user-defined column / field names to the canonical\npose fields. All seven of `tx, ty, tz, qx, qy, qz, qw` are required\nwhen `rotation_format` is a quaternion; the runner rejects partial\nmappings as a fail-fast event.",
@@ -688,6 +698,17 @@
       "additionalProperties": false,
       "description": "A transparent plane-parallel cover over a planar target: its thickness,\nstated or estimated, and its refractive index.\n\nA camera sees each feature through the cover, displaced by refraction\ntoward its own foot point on the target. Only the part of the\ndisplacement that changes with the viewing angle is observable: its\nconstant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is\nthe same as moving the target along its normal, which the target pose\ntakes up. So the thickness is estimable only where one target pose is\nseen from several directions (two or more cameras in one view), and the\nindex is given, not estimated.",
       "properties": {
+        "laser_scatter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LaserScatter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where a laser line projected on the target scatters: a property of\nthe cover's surface, with no default. The laser workflows require it\nwith a cover and refuse to guess; the other workflows ignore it."
+        },
         "refractive_index": {
           "default": 1.5,
           "description": "Refractive index of the cover (≥ 1). Default 1.5, a typical glass or\nacrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ\nby under 0.001 px, so a datasheet value serves; a wrong index changes\nthe fitted thickness (by up to about 16 % over that range), not the\ncalibration.",
@@ -1007,7 +1028,7 @@
           "type": "null"
         }
       ],
-      "description": "A transparent plane-parallel cover over the target's pattern (the\nfront glass of a display showing it, a protective plate), which\nrefracts every camera's view of the pattern; a laser line lies on its\ntop surface. Accepted by the `rig_extrinsics`, `rig_handeye` and\n`rig_handeye_laserline` topologies, and by `planar_intrinsics` and\n`laserline_device` with a stated thickness; rejected elsewhere (a\n`rig_laserline_device` takes the cover from its upstream\ncalibration)."
+      "description": "A transparent plane-parallel cover over the target's pattern (the\nfront glass of a display showing it, a protective plate), which\nrefracts every camera's view of the pattern; a laser line lies on its\ntop surface. Accepted by the `rig_extrinsics`, `rig_handeye` and\n`rig_handeye_laserline` topologies, and by `planar_intrinsics` and\n`laserline_device` with a stated thickness; rejected elsewhere (a\n`rig_laserline_device` takes the cover from its upstream\ncalibration). The laser topologies also need its `laser_scatter`."
     },
     "topology": {
       "$ref": "#/$defs/ProblemKind",

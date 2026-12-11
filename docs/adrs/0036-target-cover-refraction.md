@@ -97,9 +97,26 @@ with known motion (a hand-eye chain over one target pose).
 
 ## Laser stages (addendum)
 
-**Physics.** The corners are seen through the cover, as above. The laser
-line scatters on the cover's top surface and is seen directly, without
-refraction: its points lie on the plane `z = ±t` of the target frame, on the
+**Where the line scatters is a declared property, with no default.** A
+matte or anti-glare top scatters the line on the cover's top surface; clear
+glass passes it to the pattern (an e-ink pigment) underneath, where it
+scatters and is seen through the cover. Which one a target does is not
+known in general, and a wrong guess biases the planes by hundreds of µm
+(measured below), so it is a typed choice on the cover,
+`TargetCoverSpec.laser_scatter: Option<LaserScatter>`: one JSON shape for
+the manifest and the config, a property of the physical target. A laser
+workflow with a cover and no choice is a typed error at `set_config` (the
+laserline device's `target`, the joint calibration's `handeye.target`), at
+`set_input` for a rig laserline device (its upstream's `laser_scatter`),
+and in the manifest validator; the other workflows ignore it. A rig
+hand-eye export echoes the declaration (`laser_scatter`) so that
+`to_upstream_calibration` carries it to a downstream laser fit, and the
+laser exports record it. `LaserScatter` has one variant, `CoverTop`;
+`Pattern` is not shipped (below), and lands as an additive variant.
+
+**Physics (`CoverTop`).** The corners are seen through the cover, as above.
+The laser line scatters on the cover's top surface and is seen directly,
+without refraction: its points lie on the plane `z = ±t` of the target frame, on the
 camera's side (the sign of the camera centre's `z`, from the model's pose
 chain). Both laser residuals (point-to-plane, line distance) intersect the
 pixel's ray with that surface instead of `z = 0`; the surface's pose is
@@ -146,6 +163,59 @@ plane per camera, 12 views, 0.1 px on corners and laser pixels;
 `pipeline/tests/laser_target_cover.rs`): see
 `docs/notes/display-targets.md` § Target cover.
 
+**`Pattern`: designed, measured, not shipped.** On the pattern the line
+lies on `z = 0` and is seen through the cover, as a corner is: the
+observed pixel's ray refracted at the top surface and continued to `z = 0`
+(the back-projection of the laser residual, which has no model point to
+project). The laser sheet also refracts entering the cover, and the model
+has a plane `(n, d)` but no fan apex, so the refracted sheet is not a
+plane: a ray along the line (direction component `a` along it) refracts
+more steeply than the ray across it. The apex-free approximation is a
+collimated sheet: every ray taken along the steepest in-plane direction
+`w`, refracted by Snell to `w'`; a lit pattern point `P` then entered the
+cover at `Q = P − w'·t/(w'·m)` and the residual is `n·Q + d`. Its error,
+from the exact fan (rays from an apex at distance `ρ` from the entry line,
+`a = s/√(s² + ρ²)` at `s` along it, plane incidence `θ`), measured by ray
+tracing (`n = 1.5`; plane distance at the stripe):
+
+| t | θ | a at the stripe ends | max error | mean over the stripe |
+|---|---|---|---|---|
+| 1 mm | 15–60° | 0.15 (± 30 mm at 0.2 m) | 1.1–3.3 µm | 0.4–1.1 µm |
+| 1 mm | 15–60° | 0.29 (± 60 mm at 0.2 m) | 4.2–12.6 µm | 1.4–4.3 µm |
+| 2 mm | 15–60° | 0.15 | 2.2–6.5 µm | 0.7–2.2 µm |
+| 2 mm | 15–60° | 0.29 | 8.4–25.1 µm | 2.9–8.6 µm |
+| 2 mm | 15–60° | 0.45 (± 100 mm at 0.2 m) | 21.9–63.8 µm | 7.7–22.7 µm |
+| 2 mm | 15–60° | 0.51 (± 60 mm at 0.1 m) | 30.3–86.9 µm | 10.8–31.6 µm |
+
+To second order the error is `y₀·cos θ·(a²/2)(n² − 1)/(n² − sin²θ)` with
+`y₀ = t·sin θ/√(n² − sin²θ)` the sheet's lateral shift in the cover; it is
+one-signed (a bow toward the entry line), so the planes cannot absorb it,
+and it does not shrink with more data. Against the planes' σ at the stripe
+(30–80 µm in the synthetic 12-view scene, smaller on a long capture) it is
+negligible only for a narrow fan (`a ≲ 0.15`); a typical line laser
+spanning a display at 0.1–0.2 m reaches `a` 0.3–0.5 and 10–30 µm of
+mean bias. Not shipped. The alternative is exact: the apex `A` of each
+laser (a point in its camera's frame, projected onto the current plane)
+makes the entry point `Q = exit_point(A, P)`, the corners' exit-point map
+with `A` in place of the camera centre, and the residual `n·Q + d`, with no
+approximation. The apex is a device property, stated from the mechanical
+design: an error `δ` along the line moves `a` by `δ/ρ`, and to first order
+5 mm at 0.2 m (at `a` = 0.3, `t` = 2 mm) leaves about 5 µm. Estimating it instead (two in-plane
+degrees of freedom) rests on the second-order bow alone and is weakly
+observable.
+
+**Choosing the surface on a real capture** (measured, synthetic, exact
+ray tracing of a line on the pattern under a 1.5 mm cover, the apex at the
+foot of each camera centre on its plane, fitted as `CoverTop`): the planes
+are off by −368, −176, −207 µm at the stripe (−5.3, −2.2, −3.6 σ; fitted
+with no laser cover term: −311, +86, +38 µm); the joint thickness stays the
+corners' (1.4922 ± 0.0126 vs 1.4929 ± 0.0136 mm), so it does not reveal
+the mistake; the noise-free laser misfit is 6–10 µm, against 15 µm mean
+laser residual at 0.1 px (+2 to +22 % at that noise). A capture decides
+with an independent reference (a stripe on an object of known geometry,
+or the same laser on an uncovered target), or by the residual's misfit
+on a large capture; see the backlog.
+
 **Open questions.**
 - *Hypothesis*: a single camera's laser residuals over many plane
   orientations relative to the board may determine `t`: the line's height
@@ -171,5 +241,8 @@ plane per camera, 12 views, 0.1 px on corners and laser pixels;
 - **A cover field on the rig laserline device's config**: a second
   declaration of what the upstream calibration already states, which could
   disagree with it.
-- **Refraction of the laser line**: the line scatters on the top surface;
-  no ray reaches the camera through the cover.
+- **A default scatter surface**: which surface scatters depends on the
+  cover's finish and is not known for the display captures; a wrong
+  guess biases the planes beyond their σ without showing in the thickness.
+- **`Pattern` by a collimated sheet**: its bow reaches the planes' σ for
+  common fans (table above); the exact apex model replaces it.

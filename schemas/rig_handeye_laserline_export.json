@@ -716,6 +716,16 @@
       ],
       "type": "object"
     },
+    "LaserScatter": {
+      "description": "Where a laser line projected on a covered target scatters, and so where\nthe laser workflows put its points.",
+      "oneOf": [
+        {
+          "const": "cover_top",
+          "description": "On the cover's top surface (a matte or anti-glare top): the line's\npoints lie on the plane the cover's thickness above the pattern, on\nthe camera's side, and the cameras see them directly, without\nrefraction.",
+          "type": "string"
+        }
+      ]
+    },
     "ParameterCovariance": {
       "description": "The covariance of a result's estimated parameters.",
       "properties": {
@@ -1630,6 +1640,17 @@
         "$ref": "#/$defs/LaserPlane"
       },
       "type": "array"
+    },
+    "laser_scatter": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LaserScatter"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Where the laser lines were taken to scatter on the cover\n([`LaserScatter`]); present with a cover."
     },
     "mean_reproj_error": {
       "description": "Mean target reprojection error (pixels).",

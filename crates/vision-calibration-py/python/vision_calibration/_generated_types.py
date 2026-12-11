@@ -1065,7 +1065,7 @@ class DatasetSpec(_DatasetSpecRequired, total=False):
     `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
     `laserline_device` with a stated thickness; rejected elsewhere (a
     `rig_laserline_device` takes the cover from its upstream
-    calibration).
+    calibration). The laser topologies also need its `laser_scatter`.
     """
 
     upstream_calibration: str | None
@@ -3214,6 +3214,17 @@ LaserScanAxis: TypeAlias = Literal["cols", "rows"]
 """
 
 
+LaserScatter: TypeAlias = Literal["cover_top"]
+"""Where a laser line projected on a covered target scatters, and so where
+the laser workflows put its points.
+
+- ``"cover_top"``: On the cover's top surface (a matte or anti-glare top): the line's
+  points lie on the plane the cover's thickness above the pattern, on
+  the camera's side, and the cameras see them directly, without
+  refraction.
+"""
+
+
 class _LaserlineDeviceConfigRequired(TypedDict):
     """The keys of `LaserlineDeviceConfig` that every payload has."""
 
@@ -3310,6 +3321,11 @@ class LaserlineDeviceExport(_LaserlineDeviceExportRequired, total=False):
     `stats.mean_laser_error` and `stats.per_view_laser_errors`: metres for
     `point_to_plane`, pixels for `line_dist_normalized`. Absent in exports
     written before this field existed.
+    """
+
+    laser_scatter: LaserScatter | None
+    """Where the laser lines were taken to scatter on the cover
+    (`LaserScatter`); present with a cover.
     """
 
     target_cover: TargetCover | None
@@ -5476,6 +5492,14 @@ class RigHandeyeExport(_RigHandeyeExportRequired, total=False):
     the shifted prediction. Absent without a blur shift.
     """
 
+    laser_scatter: LaserScatter | None
+    """Where a laser line on the cover scatters, as the config's cover
+    declares it (`target.cover.laser_scatter`). This calibration does not
+    use it; a laser fit against it as an upstream does
+    (`to_upstream_calibration`). Absent
+    when not declared.
+    """
+
     target_cover: TargetCover | None
     """The transparent cover over the target the calibration modelled, its
     thickness stated or estimated (the standard deviation of an estimated
@@ -5584,6 +5608,11 @@ class _RigHandeyeLaserlineExportRequired(TypedDict):
 
 class RigHandeyeLaserlineExport(_RigHandeyeLaserlineExportRequired, total=False):
     """Export format for joint rig hand-eye laserline calibration."""
+
+    laser_scatter: LaserScatter | None
+    """Where the laser lines were taken to scatter on the cover
+    (`LaserScatter`); present with a cover.
+    """
 
     target_cover: TargetCover | None
     """The transparent cover over the target the calibration modelled, its
@@ -5804,6 +5833,11 @@ class RigLaserlineDeviceExport(_RigLaserlineDeviceExportRequired, total=False):
     written before this field existed.
     """
 
+    laser_scatter: LaserScatter | None
+    """Where the laser lines were taken to scatter on the cover
+    (`LaserScatter`); present with a cover.
+    """
+
     target_cover: TargetCover | None
     """The upstream calibration's cover over the target: the planes were
     fitted to the lines on its top surface. Absent without a cover.
@@ -5867,6 +5901,13 @@ class RigUpstreamCalibration(_RigUpstreamCalibrationRequired, total=False):
 
     The planes are fitted with these parameters held at their values; their
     `uncertainty` decides whether the planes' covariance carries theirs.
+    """
+
+    laser_scatter: LaserScatter | None
+    """Where the laser lines scatter on `target_cover`, required with a
+    cover (there is no default) and refused without one.
+    `RigHandeyeExport::to_upstream_calibration` fills it from the
+    hand-eye calibration's declaration.
     """
 
     target_cover: TargetCover | None
@@ -7438,6 +7479,12 @@ class TargetCoverSpec(_TargetCoverSpecRequired, total=False):
     index is given, not estimated.
     """
 
+    laser_scatter: LaserScatter | None
+    """Where a laser line projected on the target scatters: a property of
+    the cover's surface, with no default. The laser workflows require it
+    with a cover and refuse to guess; the other workflows ignore it.
+    """
+
     refractive_index: float
     """Refractive index of the cover (≥ 1). Default 1.5, a typical glass or
     acrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ
@@ -8135,6 +8182,7 @@ __all__ = [
     "LaserLineTrace",
     "LaserPlane",
     "LaserScanAxis",
+    "LaserScatter",
     "LaserlineDeviceConfig",
     "LaserlineDeviceExport",
     "LaserlineDeviceInput",

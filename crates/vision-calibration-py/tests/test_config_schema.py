@@ -231,13 +231,32 @@ class TargetCoverSchemaTest(unittest.TestCase):
     def test_the_laser_workflows_carry_the_cover(self) -> None:
         cover = {"thickness_m": 0.0015, "refractive_index": 1.5}
         upstream = vc.RigUpstreamCalibration.from_payload(
-            {"cameras": [], "cam_se3_rig": [], "rig_se3_target": [], "target_cover": cover}
+            {
+                "cameras": [],
+                "cam_se3_rig": [],
+                "rig_se3_target": [],
+                "target_cover": cover,
+                "laser_scatter": "cover_top",
+            }
         )
         assert upstream.target_cover is not None
         self.assertEqual(upstream.target_cover.thickness_m, 0.0015)
+        self.assertEqual(upstream.laser_scatter, "cover_top")
         self.assertEqual(upstream.to_payload()["target_cover"], cover)
+        self.assertEqual(upstream.to_payload()["laser_scatter"], "cover_top")
         upstream.target_cover = None
+        upstream.laser_scatter = None
         self.assertNotIn("target_cover", upstream.to_payload())
+        self.assertNotIn("laser_scatter", upstream.to_payload())
+        # Where a laser line scatters on the cover: no default, one value.
+        spec = vc.TargetCoverSpec.stated(0.0015, laser_scatter="cover_top")
+        self.assertEqual(spec.to_payload()["laser_scatter"], "cover_top")
+        self.assertEqual(vc.TargetCoverSpec.from_payload(spec.to_payload()), spec)
+        self.assertNotIn("laser_scatter", vc.TargetCoverSpec.stated(0.0015).to_payload())
+        with self.assertRaises(ValueError):
+            vc.TargetCoverSpec.from_payload(
+                {"thickness": {"kind": "stated", "thickness_m": 0.001}, "laser_scatter": "glass"}
+            )
 
     def test_unknown_cover_fields_are_rejected(self) -> None:
         with self.assertRaises(ValueError):

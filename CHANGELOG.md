@@ -31,7 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RigUpstreamCalibration::target_cover` (filled from a rig hand-eye
   export, its thickness σ entering the planes' covariance). The laser
   exports carry `target_cover`. The manifest accepts `target_cover` on the
-  `laserline_device` (stated) and `rig_handeye_laserline` topologies. On
+  `laserline_device` (stated) and `rig_handeye_laserline` topologies.
+  Where the laser line scatters is declared on the cover,
+  `TargetCoverSpec::laser_scatter` (`LaserScatter::CoverTop`, the cover's
+  top surface), with no default: a laser workflow with a cover and no
+  `laser_scatter` is refused before any work, and a rig hand-eye export
+  carries the declaration to its laser fits. On
   the factrs solver, a cover together with refined robot poses in the joint
   laser calibration is refused when the config is set; the default solver
   runs it. Without a cover every result is unchanged.

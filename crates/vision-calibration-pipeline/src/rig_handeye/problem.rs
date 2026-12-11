@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
     BlurShift, CameraParams, Iso3, RigDataset, TargetCover, Uncertainty,
 };
+use vision_calibration_dataset::LaserScatter;
 use vision_calibration_optim::{
     HandeyeDataset, HandeyeEstimate, HandeyeMode, HandeyeSolveOptions, RobotPoseMeta,
     RobotRefinement, RobustLoss, handeye_observer_se3_target,
@@ -216,6 +217,14 @@ pub struct RigHandeyeExport {
     /// without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+
+    /// Where a laser line on the cover scatters, as the config's cover
+    /// declares it (`target.cover.laser_scatter`). This calibration does not
+    /// use it; a laser fit against it as an upstream does
+    /// ([`to_upstream_calibration`](Self::to_upstream_calibration)). Absent
+    /// when not declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_scatter: Option<LaserScatter>,
 
     /// Each camera's blur shift, one per camera, when the config models
     /// one: a feature of blur width `σ` is predicted at its projection plus
@@ -564,7 +573,7 @@ impl ProblemType for RigHandeyeProblem {
     fn export(
         input: &Self::Input,
         output: &Self::Output,
-        _config: &Self::Config,
+        config: &Self::Config,
     ) -> Result<Self::Export, Error> {
         let params = &output.params;
         let cam_se3_rig = params.cam_se3_rig.clone();
@@ -604,6 +613,7 @@ impl ProblemType for RigHandeyeProblem {
             handeye: solution,
             robot_refinement: output.robot_refinement.clone(),
             target_cover: params.target_cover,
+            laser_scatter: config.target.laser_scatter(),
             blur_shifts: params.blur_shifts.clone(),
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),

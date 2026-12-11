@@ -43,7 +43,7 @@ pub struct DatasetSpec {
     /// `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
     /// `laserline_device` with a stated thickness; rejected elsewhere (a
     /// `rig_laserline_device` takes the cover from its upstream
-    /// calibration).
+    /// calibration). The laser topologies also need its `laser_scatter`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCoverSpec>,
 
@@ -156,6 +156,25 @@ pub struct TargetCoverSpec {
     /// calibration.
     #[serde(default = "default_refractive_index")]
     pub refractive_index: f64,
+    /// Where a laser line projected on the target scatters: a property of
+    /// the cover's surface, with no default. The laser workflows require it
+    /// with a cover and refuse to guess; the other workflows ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_scatter: Option<LaserScatter>,
+}
+
+/// Where a laser line projected on a covered target scatters, and so where
+/// the laser workflows put its points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LaserScatter {
+    /// On the cover's top surface (a matte or anti-glare top): the line's
+    /// points lie on the plane the cover's thickness above the pattern, on
+    /// the camera's side, and the cameras see them directly, without
+    /// refraction.
+    CoverTop,
 }
 
 /// Serde default of a cover's refractive index.
@@ -169,6 +188,7 @@ impl TargetCoverSpec {
         Self {
             thickness: CoverThickness::Stated { thickness_m },
             refractive_index: default_refractive_index(),
+            laser_scatter: None,
         }
     }
 
@@ -178,12 +198,19 @@ impl TargetCoverSpec {
         Self {
             thickness: CoverThickness::Estimate { initial_m },
             refractive_index: default_refractive_index(),
+            laser_scatter: None,
         }
     }
 
     /// This cover with refractive index `refractive_index`.
     pub fn with_refractive_index(mut self, refractive_index: f64) -> Self {
         self.refractive_index = refractive_index;
+        self
+    }
+
+    /// This cover with a laser line scattering at `laser_scatter`.
+    pub fn with_laser_scatter(mut self, laser_scatter: LaserScatter) -> Self {
+        self.laser_scatter = Some(laser_scatter);
         self
     }
 

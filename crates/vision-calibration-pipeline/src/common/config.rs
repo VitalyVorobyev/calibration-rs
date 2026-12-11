@@ -19,7 +19,7 @@ use vision_calibration_core::{
     BlurSpread, CameraFix, CameraModelSpec, CorrespondenceView, FixedParams, MIN_BLUR_SPREAD,
     ProjectionKind, RunControl, SensorKind, TargetCover,
 };
-use vision_calibration_dataset::TargetCoverSpec;
+use vision_calibration_dataset::{LaserScatter, TargetCoverSpec};
 use vision_calibration_linear::extrinsics::RobustMeanOptions;
 use vision_calibration_linear::handeye::HandeyeMethod;
 use vision_calibration_linear::prelude::{
@@ -1057,6 +1057,23 @@ impl TargetConfig {
             TargetCover::new(c.initial_thickness_m(), c.refractive_index)
                 .expect("a validated cover spec is a valid cover")
         })
+    }
+
+    /// Where a laser line on the cover scatters, as the cover declares it.
+    pub(crate) fn laser_scatter(&self) -> Option<LaserScatter> {
+        self.cover.as_ref().and_then(|c| c.laser_scatter)
+    }
+
+    /// `Err` when the config has a cover that does not say where a laser
+    /// line scatters on it: `workflow` fits laser lines and has no default.
+    pub(crate) fn require_laser_scatter(&self, field: &str) -> Result<(), crate::Error> {
+        if self.cover.is_some() && self.laser_scatter().is_none() {
+            return Err(crate::Error::invalid_input(format!(
+                "{field}.cover.laser_scatter: a laser line on a covered target needs where it \
+                 scatters (`cover_top`, on the cover's top surface); there is no default"
+            )));
+        }
+        Ok(())
     }
 
     /// Whether the cover's thickness is estimated.

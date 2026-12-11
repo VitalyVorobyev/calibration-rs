@@ -156,6 +156,18 @@ Each model follows AGENTS.md §10 (a camera model).
   dependence on the start. **Done when:** results and solve counts are
   measured on `kuka_1`, `ds8`, `synth_handeye`, both backends. Evidence:
   `notes/lm-stopping.md` § Stopping on the distance to the minimum.
+- [ ] CAL-LASER-SCATTER - Where the laser scatters on a covered display
+  target (ADR 0036 § Laser stages): the cover's top or the pattern under
+  clear glass. (a) The exact `Pattern` model: the entry point
+  `exit_point(apex, P)` with each laser's apex stated in its camera frame
+  (the collimated-sheet approximation is rejected: its bow reaches 10–30 µm
+  for common fans). (b) Decide on a real laser capture of a display target
+  which surface it scatters on, by an independent reference (a stripe on an
+  object of known geometry, or the laser on an uncovered target), since the
+  fitted thickness does not reveal a wrong surface; then whether a default
+  is warranted. **Done when:** (a) recovers synthetic planes on both
+  backends with the no-gain and Monte-Carlo tests, and (b) is measured and
+  recorded in `notes/display-targets.md`.
 - [ ] CAL-TARGET-COVER-FOLLOWUPS - The target cover (ADR 0036) in (b) the
   single-camera hand-eye, with a no-gain test under robot error; (c) the
   planner and floor reports, if a capture needs it; and (d) explain the

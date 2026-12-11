@@ -22,6 +22,7 @@ use crate::common::{
     read_schema_version,
 };
 use crate::session::{ProblemState, ProblemType};
+use vision_calibration_dataset::LaserScatter;
 
 use super::state::LaserlineDeviceState;
 
@@ -264,6 +265,10 @@ pub struct LaserlineDeviceExport {
     /// its top surface. Absent without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// Where the laser lines were taken to scatter on the cover
+    /// ([`LaserScatter`]); present with a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_scatter: Option<LaserScatter>,
     /// Laserline statistics payload.
     pub stats: LaserlineStats,
     /// The laser residual the plane was fitted with, which sets the unit of
@@ -342,6 +347,7 @@ impl ProblemType for LaserlineDeviceProblem {
         config.target.validate()?;
         config.target.require_stated_thickness("laserline device")?;
         config.target.refuse_blur_shift("laserline device")?;
+        config.target.require_laser_scatter("target")?;
         check_laser_residual(
             config.optimize.laser_residual_type,
             config.camera.model,
@@ -389,6 +395,7 @@ impl ProblemType for LaserlineDeviceProblem {
             cam_se3_target: output.estimate.params.cam_se3_target.clone(),
             laser_plane: output.estimate.params.laser_plane.clone(),
             target_cover: output.estimate.params.target_cover,
+            laser_scatter: config.target.laser_scatter(),
             stats: output.stats.clone(),
             laser_residual_type: Some(config.optimize.laser_residual_type),
             mean_reproj_error: output.stats.mean_reproj_error,

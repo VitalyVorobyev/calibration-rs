@@ -147,6 +147,11 @@ export type RobustLoss =
  */
 export type SolverBackend = "tiny_solver" | "factrs";
 /**
+ * Where a laser line projected on a covered target scatters, and so where
+ * the laser workflows put its points.
+ */
+export type LaserScatter = "cover_top";
+/**
  * How a cover's thickness enters the calibration:
  * `{"kind": "stated", "thickness_m": …}` or
  * `{"kind": "estimate", "initial_m": …}`.
@@ -1908,6 +1913,7 @@ export interface StudioApiTypes {
   LaserLineTrace?: LaserLineTrace;
   LaserPlane?: LaserPlane;
   LaserScanAxis?: LaserScanAxis;
+  LaserScatter?: LaserScatter;
   LaserlineDeviceConfig?: LaserlineDeviceConfig;
   LaserlineDeviceExport?: LaserlineDeviceExport;
   LaserlineResidualType?: LaserlineResidualType;
@@ -2676,6 +2682,12 @@ export interface TargetConfig {
  */
 export interface TargetCoverSpec {
   /**
+   * Where a laser line projected on the target scatters: a property of
+   * the cover's surface, with no default. The laser workflows require it
+   * with a cover and refuse to guess; the other workflows ignore it.
+   */
+  laser_scatter?: LaserScatter | null;
+  /**
    * Refractive index of the cover (≥ 1). Default 1.5, a typical glass or
    * acrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ
    * by under 0.001 px, so a datasheet value serves; a wrong index changes
@@ -3338,7 +3350,7 @@ export interface DatasetSpec {
    * `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
    * `laserline_device` with a stated thickness; rejected elsewhere (a
    * `rig_laserline_device` takes the cover from its upstream
-   * calibration).
+   * calibration). The laser topologies also need its `laser_scatter`.
    */
   target_cover?: TargetCoverSpec | null;
   /**
@@ -6858,6 +6870,11 @@ export interface LaserlineDeviceExport {
    */
   laser_residual_type?: LaserlineResidualType | null;
   /**
+   * Where the laser lines were taken to scatter on the cover
+   * ([`LaserScatter`]); present with a cover.
+   */
+  laser_scatter?: LaserScatter | null;
+  /**
    * Mean reprojection error (pixels).
    */
   mean_reproj_error: number;
@@ -7840,6 +7857,14 @@ export interface RigHandeyeExport {
    */
   kind: ProblemKind;
   /**
+   * Where a laser line on the cover scatters, as the config's cover
+   * declares it (`target.cover.laser_scatter`). This calibration does not
+   * use it; a laser fit against it as an upstream does
+   * ([`to_upstream_calibration`](Self::to_upstream_calibration)). Absent
+   * when not declared.
+   */
+  laser_scatter?: LaserScatter | null;
+  /**
    * Mean reprojection error (pixels).
    */
   mean_reproj_error: number;
@@ -7956,6 +7981,11 @@ export interface RigHandeyeLaserlineExport {
    * Per-camera laser planes in rig frame.
    */
   laser_planes_rig: LaserPlane[];
+  /**
+   * Where the laser lines were taken to scatter on the cover
+   * ([`LaserScatter`]); present with a cover.
+   */
+  laser_scatter?: LaserScatter | null;
   /**
    * Mean target reprojection error (pixels).
    */
@@ -8088,6 +8118,11 @@ export interface RigLaserlineDeviceExport {
    * written before this field existed.
    */
   laser_residual_type?: LaserlineResidualType | null;
+  /**
+   * Where the laser lines were taken to scatter on the cover
+   * ([`LaserScatter`]); present with a cover.
+   */
+  laser_scatter?: LaserScatter | null;
   /**
    * Mean target reprojection error (pixels) against the frozen
    * upstream. Diagnostic echo — this problem type does not optimize

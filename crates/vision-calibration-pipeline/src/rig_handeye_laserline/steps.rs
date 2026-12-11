@@ -145,7 +145,8 @@ pub(crate) fn run_seeded(
     let target_cover = joint_cover(&config, &rig_export);
     let upstream = rig_export
         .to_upstream_calibration(rig_export.rig_se3_target.clone())?
-        .with_target_cover(target_cover);
+        .with_target_cover(target_cover)
+        .with_laser_scatter(target_cover.and(config.handeye.target.laser_scatter()));
     let mut laser_session =
         CalibrationSession::<RigLaserlineDeviceProblem>::with_description("joint_warmstart_laser");
     laser_session.set_input(RigLaserlineDeviceInput {

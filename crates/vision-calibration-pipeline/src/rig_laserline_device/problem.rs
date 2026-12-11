@@ -17,6 +17,7 @@ use crate::common::config::{SolverConfig, check_laser_residual};
 use crate::common::{ExportDiagnostics, ProblemKind, VersionedExport, read_schema_version};
 use crate::rig_family::{add_rig_laser_residuals, rig_target_residuals};
 use crate::session::{ProblemState, ProblemType};
+use vision_calibration_dataset::LaserScatter;
 
 use super::state::RigLaserlineDeviceState;
 
@@ -69,6 +70,12 @@ pub struct RigUpstreamCalibration {
     /// hand-eye calibration's. Absent for an uncovered target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// Where the laser lines scatter on `target_cover`, required with a
+    /// cover (there is no default) and refused without one.
+    /// [`RigHandeyeExport::to_upstream_calibration`] fills it from the
+    /// hand-eye calibration's declaration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_scatter: Option<LaserScatter>,
 }
 
 impl RigUpstreamCalibration {
@@ -86,6 +93,7 @@ impl RigUpstreamCalibration {
             rig_se3_target,
             uncertainty: Uncertainty::default(),
             target_cover: None,
+            laser_scatter: None,
         }
     }
 
@@ -93,6 +101,13 @@ impl RigUpstreamCalibration {
     /// uncovered target).
     pub fn with_target_cover(mut self, cover: Option<TargetCover>) -> Self {
         self.target_cover = cover;
+        self
+    }
+
+    /// This calibration with the laser lines scattering at `laser_scatter`
+    /// on its cover (`None`: not declared).
+    pub fn with_laser_scatter(mut self, laser_scatter: Option<LaserScatter>) -> Self {
+        self.laser_scatter = laser_scatter;
         self
     }
 }
@@ -108,7 +123,8 @@ impl RigHandeyeExport {
     /// T_G_R⁻¹ · T_B_G⁻¹ · T_B_T`; `EyeToHand`: `T_R_T = T_R_B · T_B_G ·
     /// T_G_T`).
     ///
-    /// The upstream's cover is this calibration's `target_cover`. Its
+    /// The upstream's cover is this calibration's `target_cover`, with its
+    /// declared `laser_scatter`. Its
     /// `uncertainty` is this calibration's, in the upstream's terms: the cameras and extrinsics as they are, and the
     /// hand-eye and target poses as each view's `rig_se3_target`, correlated
     /// across views and with the cameras. The robot poses, with any per-view
@@ -142,6 +158,7 @@ impl RigHandeyeExport {
             rig_se3_target,
             uncertainty,
             target_cover: self.target_cover,
+            laser_scatter: self.laser_scatter,
         })
     }
 }
@@ -244,6 +261,10 @@ pub struct RigLaserlineDeviceExport {
     /// fitted to the lines on its top surface. Absent without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// Where the laser lines were taken to scatter on the cover
+    /// ([`LaserScatter`]); present with a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_scatter: Option<LaserScatter>,
     /// Per-camera stats (reprojection + laser residuals).
     pub per_cam_stats: Vec<LaserlineStats>,
     /// The laser residual the planes were fitted with, which sets the unit
@@ -339,6 +360,22 @@ impl ProblemType for RigLaserlineDeviceProblem {
         let n = input.dataset.num_cameras;
         if input.dataset.views.is_empty() || n == 0 {
             return Err(Error::InsufficientData { need: 1, got: 0 });
+        }
+        match (&input.upstream.target_cover, input.upstream.laser_scatter) {
+            (Some(_), None) => {
+                return Err(Error::invalid_input(
+                    "upstream.laser_scatter: a laser line on a covered target needs where it \
+                     scatters (`cover_top`, on the cover's top surface); there is no default. \
+                     Declare it on the upstream calibration's cover \
+                     (`target.cover.laser_scatter`) or set it on the upstream",
+                ));
+            }
+            (None, Some(_)) => {
+                return Err(Error::invalid_input(
+                    "upstream.laser_scatter: set without a target_cover",
+                ));
+            }
+            _ => {}
         }
         let mut cam_has_laser = vec![false; n];
         for (view_idx, view) in input.dataset.views.iter().enumerate() {
@@ -476,6 +513,7 @@ impl ProblemType for RigLaserlineDeviceProblem {
             laser_planes_rig: output.laser_planes_rig.clone(),
             laser_planes_cam: output.laser_planes_cam.clone(),
             target_cover: upstream.target_cover,
+            laser_scatter: upstream.laser_scatter,
             per_cam_stats: output.per_cam_stats.clone(),
             laser_residual_type: Some(config.optimize.laser_residual_type),
             cameras: upstream.cameras.clone(),
@@ -506,6 +544,7 @@ mod tests {
             laser_planes_rig: Vec::new(),
             laser_planes_cam: Vec::new(),
             target_cover: None,
+            laser_scatter: None,
             per_cam_stats: Vec::new(),
             laser_residual_type: None,
             cameras: Vec::new(),
