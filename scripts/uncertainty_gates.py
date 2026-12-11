@@ -82,7 +82,7 @@ GATES: list[Gate] = [
     ("vision-calibration", "rig_extrinsics_scheimpflug", (), 1025),
     # 300 joint rig laser calibrations under a cover, on every core. Not yet
     # measured on CI: estimated from 13 s of one core per trial locally.
-    ("vision-calibration-pipeline", "laser_target_cover", ("monte_carlo",), 1000),
+    ("vision-calibration-pipeline", "laser_target_cover", ("monte_carlo",), 3290),
     # 36 captures on their own threads.
     (
         "vision-calibration-pipeline",

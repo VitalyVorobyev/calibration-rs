@@ -61,7 +61,7 @@ jobs:
           --exclude vision-calibration-bench --lib --bins --tests
 
   # The long tier of `scripts/uncertainty_gates.py` (gates of 3 min or more
-  # on a CI runner), in 6 shards of about equal time, one runner each.
+  # on a CI runner), in 7 shards of about equal time, one runner each.
   long-gates:
     if: >-
       github.event_name != 'pull_request'
@@ -69,8 +69,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [ 1, 2, 3, 4, 5, 6 ]
-    name: Long uncertainty gates (${{ matrix.shard }}/6)
+        shard: [ 1, 2, 3, 4, 5, 6, 7 ]
+    name: Long uncertainty gates (${{ matrix.shard }}/7)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -96,4 +96,4 @@ jobs:
 
       - name: Long gates
         if: steps.scope.outputs.run == 'true'
-        run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/6
+        run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/7
