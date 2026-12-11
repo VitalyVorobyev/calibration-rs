@@ -304,6 +304,7 @@ fn rig_handeye_report_with_rig_stage_has_three_levels() {
         mean_reproj_error: 0.0,
         per_cam_reproj_errors: vec![0.0, 0.0],
         target_cover: None,
+        laser_scatter: None,
         diagnostics: crate::common::ExportDiagnostics::new(per_feature_residuals),
         uncertainty: Default::default(),
         blur_shifts: None,

@@ -1,5 +1,10 @@
 {
   "$defs": {
+    "BlurShiftConfig": {
+      "additionalProperties": false,
+      "description": "The blur shift of a target's features: each feature's observed centre\nmoves by `σ·c` with its blur width `σ`, `c` estimated per camera; see\n[`TargetConfig::blur_shift`].\n\nIn JSON / TOML: `{}`. It has no options yet.",
+      "type": "object"
+    },
     "CameraConfig": {
       "additionalProperties": false,
       "description": "The camera model a workflow calibrates, and which of its parameters stay\nfixed.\n\nThe model names one kind per slot — projection, distortion and sensor —\nso a tilted (Scheimpflug) sensor is a value of `model.sensor`, not a\nseparate workflow. Behaviour that depends on the sensor (default fix\nlists, the linear stage's tangential terms, the tilt multi-start) follows\nfrom the model.",
@@ -89,6 +94,51 @@
         "sensor"
       ],
       "type": "object"
+    },
+    "CoverThickness": {
+      "description": "How a cover's thickness enters the calibration:\n`{\"kind\": \"stated\", \"thickness_m\": …}` or\n`{\"kind\": \"estimate\", \"initial_m\": …}`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A known thickness in metres (≥ 0), held fixed.",
+          "properties": {
+            "kind": {
+              "const": "stated",
+              "type": "string"
+            },
+            "thickness_m": {
+              "description": "The thickness in metres.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "thickness_m"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Estimated, starting from `initial_m` metres; 0 is a fine start.\nThe result carries the estimate and its standard deviation.",
+          "properties": {
+            "initial_m": {
+              "description": "The value the solve starts from, in metres.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "estimate",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "initial_m"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "DeviceOptimizeConfig": {
       "additionalProperties": false,
@@ -200,6 +250,16 @@
         "fix_k3"
       ],
       "type": "object"
+    },
+    "LaserScatter": {
+      "description": "Where a laser line projected on a covered target scatters, and so where\nthe laser workflows put its points.",
+      "oneOf": [
+        {
+          "const": "cover_top",
+          "description": "On the cover's top surface (a matte or anti-glare top): the line's\npoints lie on the plane the cover's thickness above the pattern, on\nthe camera's side, and the cameras see them directly, without\nrefraction.",
+          "type": "string"
+        }
+      ]
     },
     "LaserlineResidualType": {
       "description": "Type of laser plane residual to use.",
@@ -363,6 +423,66 @@
         "verbosity"
       ],
       "type": "object"
+    },
+    "TargetConfig": {
+      "additionalProperties": false,
+      "description": "The calibration target beyond its nominal points: what the cameras see\nof it. Default: the pattern seen directly, each feature observed where\nits point projects.\n\nThe `target` group of the configs of the workflows that support it.",
+      "properties": {
+        "blur_shift": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlurShiftConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Model each feature's observed centre as shifted by its blur: every\ncamera gets a shift `c = (u, v)` per pixel of blur width, and a\nfeature of blur width `σ` is predicted at its projection plus `σ·c`.\nThe shift is a property of the camera with this target and detector,\nnot of the camera model: it is estimated by each camera's solve and\nexported beside the cameras (`blur_shift`, or `blur_shifts` with one\nper camera in a rig), with its standard deviation in the covariance\n(`blur_shift.u`, `blur_shift.v`; `cam<i>.blur_shift.u` in a rig).\n\nEvery feature needs a measured blur (ring-grid photometric centres\nand chessboard corners carry one), and a camera's blur widths must\nvary by at least 5 % of their mean: at one common blur the shift is\na principal-point shift. Either failure is an error before any\nsolve. Default: none, every feature observed where its point\nprojects."
+        },
+        "cover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TargetCoverSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A transparent plane-parallel layer over the pattern, such as the\nfront glass of a display the pattern is shown on. Every camera then\nsees each feature displaced by refraction toward its own foot point\non the target. Default: none."
+        }
+      },
+      "type": "object"
+    },
+    "TargetCoverSpec": {
+      "additionalProperties": false,
+      "description": "A transparent plane-parallel cover over a planar target: its thickness,\nstated or estimated, and its refractive index.\n\nA camera sees each feature through the cover, displaced by refraction\ntoward its own foot point on the target. Only the part of the\ndisplacement that changes with the viewing angle is observable: its\nconstant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is\nthe same as moving the target along its normal, which the target pose\ntakes up. So the thickness is estimable only where one target pose is\nseen from several directions (two or more cameras in one view), and the\nindex is given, not estimated.",
+      "properties": {
+        "laser_scatter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LaserScatter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where a laser line projected on the target scatters: a property of\nthe cover's surface, with no default. The laser workflows require it\nwith a cover and refuse to guess; the other workflows ignore it."
+        },
+        "refractive_index": {
+          "default": 1.5,
+          "description": "Refractive index of the cover (≥ 1). Default 1.5, a typical glass or\nacrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ\nby under 0.001 px, so a datasheet value serves; a wrong index changes\nthe fitted thickness (by up to about 16 % over that range), not the\ncalibration.",
+          "format": "double",
+          "type": "number"
+        },
+        "thickness": {
+          "$ref": "#/$defs/CoverThickness",
+          "description": "The cover's thickness: stated (held fixed) or estimated from an\ninitial value."
+        }
+      },
+      "required": [
+        "thickness"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -392,6 +512,10 @@
     "solver": {
       "$ref": "#/$defs/SolverConfig",
       "description": "Solver engine settings."
+    },
+    "target": {
+      "$ref": "#/$defs/TargetConfig",
+      "description": "The target beyond its points: a transparent cover over the pattern\nof a stated thickness. The corners are then seen through the cover\nand the laser line, which scatters on the cover's top surface, lies\non the plane the thickness above the pattern, toward the camera. One\ncamera's views do not determine the thickness (each view's pose\ntakes up almost all of the refraction), so an estimated thickness is\nan error here; estimate it with a rig. A blur shift is not supported\nin this workflow. Default: none."
     }
   },
   "required": [

@@ -68,6 +68,7 @@ fn fixture(role: &str, dim: usize) -> DVector<f64> {
             DVector::from_row_slice(&[n.x, n.y, n.z])
         }
         ("plane_distance", 1) => DVector::from_row_slice(&[-0.33]),
+        ("cover_thickness", 1) => DVector::from_row_slice(&[0.0015]),
         other => panic!("no fixture for {other:?}"),
     }
 }
@@ -163,16 +164,92 @@ fn all_factors() -> Vec<FactorKind> {
                 chain,
                 laser_pixel,
                 w,
+                on_cover: false,
             });
             out.push(FactorKind::LaserLineDistance {
                 model,
                 chain,
                 laser_pixel,
                 w,
+                on_cover: false,
             });
         }
     }
     out
+}
+
+/// Every laser factor on a cover's top surface, but the one factrs cannot
+/// take (a robot-pose correction: seven variables).
+fn covered_laser_factors() -> Vec<FactorKind> {
+    let robot = [0.0, 0.0, 0.0, 1.0, 0.08, -0.04, 0.06];
+    let mut out = Vec::new();
+    for model in MODELS {
+        for chain in [
+            LaserChain::SinglePose,
+            LaserChain::Rig,
+            LaserChain::RigHandeye {
+                base_se3_gripper: robot,
+                mode: HandeyeMode::EyeToHand,
+            },
+        ] {
+            let (laser_pixel, w) = ([702.0, 391.0], 1.3);
+            out.push(FactorKind::LaserPointToPlane {
+                model,
+                chain,
+                laser_pixel,
+                w,
+                on_cover: true,
+            });
+            out.push(FactorKind::LaserLineDistance {
+                model,
+                chain,
+                laser_pixel,
+                w,
+                on_cover: true,
+            });
+        }
+    }
+    out
+}
+
+#[test]
+fn covered_laser_factors_linearize_identically_in_both_backends() {
+    for factor in covered_laser_factors() {
+        let (ir, init) = one_residual_ir(factor.clone(), RobustLoss::None);
+        let (rt, jt, _) = tiny_solver_backend::linearize_at(&ir, &init);
+        let (rf, jf, _) = factrs_backend::linearize_at(&ir, &init);
+        assert!(
+            (&rt - &rf).amax() <= 1e-12 * rt.amax().max(1.0),
+            "{factor:?}: residual {rt} vs {rf}"
+        );
+        let j_scale = jt.amax().max(1.0);
+        assert!(
+            (&jt - &jf).amax() <= 1e-9 * j_scale,
+            "{factor:?}: Jacobians differ"
+        );
+        // The thickness reaches the residual (its column is the last).
+        let last = jt.ncols() - 1;
+        assert!(jt[(0, last)].abs() > 0.0, "{factor:?}: no thickness column");
+    }
+}
+
+#[test]
+fn a_covered_laser_factor_with_a_robot_delta_is_refused_by_factrs_only() {
+    let factor = FactorKind::LaserPointToPlane {
+        model: MODELS[1],
+        chain: LaserChain::RigHandeyeRobotDelta {
+            base_se3_gripper: [0.0, 0.0, 0.0, 1.0, 0.08, -0.04, 0.06],
+            mode: HandeyeMode::EyeInHand,
+        },
+        laser_pixel: [702.0, 391.0],
+        w: 1.0,
+        on_cover: true,
+    };
+    let (ir, init) = one_residual_ir(factor, RobustLoss::None);
+    let (rt, _, _) = tiny_solver_backend::linearize_at(&ir, &init);
+    assert!(rt[0].is_finite());
+    let err = factrs_backend::compile_for_test(&ir, &init).unwrap_err();
+    assert!(err.to_string().contains("tiny-solver"), "{err}");
 }
 
 #[test]

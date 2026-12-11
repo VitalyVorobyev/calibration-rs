@@ -5,7 +5,7 @@ use crate::planar_family::validate_planar_views;
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{CameraFix, SensorKind};
 use vision_calibration_core::{
-    CameraParams, Iso3, LaserPlane, Uncertainty, build_feature_histogram,
+    CameraParams, Iso3, LaserPlane, TargetCover, Uncertainty, build_feature_histogram,
     compute_planar_target_residuals_views,
 };
 use vision_calibration_optim::{
@@ -14,13 +14,15 @@ use vision_calibration_optim::{
 };
 
 use crate::common::config::{
-    CameraConfig, CameraInitOptions, IntrinsicsInitConfig, SolverConfig, check_laser_residual,
+    CameraConfig, CameraInitOptions, IntrinsicsInitConfig, SolverConfig, TargetConfig,
+    check_laser_residual,
 };
 use crate::common::{
     ExportDiagnostics, ProblemKind, VersionedExport, one_camera_target_residuals,
     read_schema_version,
 };
 use crate::session::{ProblemState, ProblemType};
+use vision_calibration_dataset::LaserScatter;
 
 use super::state::LaserlineDeviceState;
 
@@ -103,6 +105,16 @@ pub struct LaserlineDeviceConfig {
     /// the linear tilt sweep and a staged multi-start).
     #[serde(default)]
     pub camera: CameraConfig,
+    /// The target beyond its points: a transparent cover over the pattern
+    /// of a stated thickness. The corners are then seen through the cover
+    /// and the laser line, which scatters on the cover's top surface, lies
+    /// on the plane the thickness above the pattern, toward the camera. One
+    /// camera's views do not determine the thickness (each view's pose
+    /// takes up almost all of the refraction), so an estimated thickness is
+    /// an error here; estimate it with a rig. A blur shift is not supported
+    /// in this workflow. Default: none.
+    #[serde(default, skip_serializing_if = "TargetConfig::is_default")]
+    pub target: TargetConfig,
     /// Linear-initialization stage settings (`step_init`). The linear stage
     /// fits only the distortion terms the bundle adjustment estimates
     /// ([`Self::effective_fix`]). A Scheimpflug camera whose tilt is
@@ -248,6 +260,15 @@ pub struct LaserlineDeviceExport {
     pub cam_se3_target: Vec<Iso3>,
     /// The laser plane in the camera frame.
     pub laser_plane: LaserPlane,
+    /// The transparent cover over the target the calibration modelled (its
+    /// stated thickness, held): the laser plane was fitted to the line on
+    /// its top surface. Absent without a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
+    /// Where the laser lines were taken to scatter on the cover
+    /// ([`LaserScatter`]); present with a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_scatter: Option<LaserScatter>,
     /// Laserline statistics payload.
     pub stats: LaserlineStats,
     /// The laser residual the plane was fitted with, which sets the unit of
@@ -323,6 +344,10 @@ impl ProblemType for LaserlineDeviceProblem {
             "optimize.laser_loss",
         )?;
         config.camera.validate_single_camera()?;
+        config.target.validate()?;
+        config.target.require_stated_thickness("laserline device")?;
+        config.target.refuse_blur_shift("laserline device")?;
+        config.target.require_laser_scatter("target")?;
         check_laser_residual(
             config.optimize.laser_residual_type,
             config.camera.model,
@@ -350,7 +375,7 @@ impl ProblemType for LaserlineDeviceProblem {
             &camera,
             &input.views,
             &params.cam_se3_target,
-            None,
+            params.target_cover.as_ref(),
         )?;
         let mut per_feature_residuals = one_camera_target_residuals(target);
 
@@ -369,6 +394,8 @@ impl ProblemType for LaserlineDeviceProblem {
             camera: output.estimate.params.camera.clone(),
             cam_se3_target: output.estimate.params.cam_se3_target.clone(),
             laser_plane: output.estimate.params.laser_plane.clone(),
+            target_cover: output.estimate.params.target_cover,
+            laser_scatter: config.target.laser_scatter(),
             stats: output.stats.clone(),
             laser_residual_type: Some(config.optimize.laser_residual_type),
             mean_reproj_error: output.stats.mean_reproj_error,

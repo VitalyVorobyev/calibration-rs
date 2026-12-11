@@ -1458,6 +1458,7 @@ mod tests {
             mean_reproj_error: 0.5,
             per_cam_reproj_errors: vec![0.5; num_cameras],
             target_cover: None,
+            laser_scatter: None,
             diagnostics: Default::default(),
             uncertainty: Default::default(),
             blur_shifts: None,

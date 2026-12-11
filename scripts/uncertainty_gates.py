@@ -80,6 +80,9 @@ GATES: list[Gate] = [
     # 200 four-camera rig solves with a cover's thickness free; mostly serial.
     ("vision-calibration-optim", "target_cover", (), 1585),
     ("vision-calibration", "rig_extrinsics_scheimpflug", (), 1025),
+    # 300 joint rig laser calibrations under a cover, on every core. Not yet
+    # measured on CI: estimated from 13 s of one core per trial locally.
+    ("vision-calibration-pipeline", "laser_target_cover", ("monte_carlo",), 3290),
     # 36 captures on their own threads.
     (
         "vision-calibration-pipeline",
@@ -119,6 +122,9 @@ GATES: list[Gate] = [
     ("vision-calibration", "triangulation_uncertainty", (), 70),
     ("vision-calibration-pipeline", "lib", ("analysis::cross_validation",), 45),
     ("vision-calibration-pipeline", "residual_map_end_to_end", (), 40),
+    # A laser line on the pattern fitted on the cover's top; not yet measured
+    # on CI (22 s locally, mostly serial).
+    ("vision-calibration-pipeline", "laser_target_cover", ("a_line_on_the_pattern",), 40),
     ("vision-calibration", "custom_residual", (), 35),
     ("vision-calibration-optim", "blur_shift", (), 30),
     ("vision-mvg", "triangulation_cov", (), 25),

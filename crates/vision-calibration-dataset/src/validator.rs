@@ -286,21 +286,24 @@ pub fn validate_robot_pose_source(spec: &DatasetSpec) -> Result<(), ValidationEr
 }
 
 /// A target cover only on the topologies that model it (a stated thickness
-/// only where one camera's views cannot determine it), with valid values.
+/// only where one camera's views cannot determine it), with valid values,
+/// and on a laser topology with the surface its laser line scatters at
+/// (no default). A rig laserline device takes its cover from the upstream
+/// calibration, so its manifest declares none.
 fn validate_target_cover(spec: &DatasetSpec) -> Result<(), ValidationError> {
     let Some(cover) = &spec.target_cover else {
         return Ok(());
     };
     match spec.topology {
-        ProblemKind::RigExtrinsics | ProblemKind::RigHandeye => {}
-        ProblemKind::PlanarIntrinsics => {
+        ProblemKind::RigExtrinsics | ProblemKind::RigHandeye | ProblemKind::RigHandeyeLaserline => {
+        }
+        ProblemKind::PlanarIntrinsics | ProblemKind::LaserlineDevice => {
             if cover.is_estimated() {
-                return Err(ValidationError::BadTarget(
-                    "target_cover.thickness: planar_intrinsics cannot estimate a cover's \
-                     thickness (one camera's views do not determine it); state it \
-                     (`kind: stated`)"
-                        .into(),
-                ));
+                return Err(ValidationError::BadTarget(format!(
+                    "target_cover.thickness: {:?} cannot estimate a cover's thickness (one \
+                     camera's views do not determine it); state it (`kind: stated`)",
+                    spec.topology
+                )));
             }
         }
         topology => {
@@ -309,6 +312,17 @@ fn validate_target_cover(spec: &DatasetSpec) -> Result<(), ValidationError> {
                 field: "target_cover".into(),
             });
         }
+    }
+    if matches!(
+        spec.topology,
+        ProblemKind::LaserlineDevice | ProblemKind::RigHandeyeLaserline
+    ) && cover.laser_scatter.is_none()
+    {
+        return Err(ValidationError::BadTarget(format!(
+            "target_cover.laser_scatter: {:?} needs where the laser line scatters on the \
+             cover (`cover_top`); there is no default",
+            spec.topology
+        )));
     }
     cover
         .check()
@@ -1226,6 +1240,47 @@ mod tests {
         spec.topology = ProblemKind::RigHandeyeLaserline;
         spec.upstream_calibration = None;
         spec
+    }
+
+    /// The laser topologies take a target cover where they model it: a
+    /// laserline device a stated thickness only, the joint rig hand-eye
+    /// laser calibration an estimated one too, both with the surface the
+    /// line scatters at; a rig laserline device takes its cover from the
+    /// upstream calibration and refuses one here.
+    #[test]
+    fn laser_topologies_take_the_cover_they_model() {
+        let top = crate::LaserScatter::CoverTop;
+        let stated = crate::TargetCoverSpec::stated(0.0015).with_laser_scatter(top);
+        let estimated = crate::TargetCoverSpec::estimated(0.0).with_laser_scatter(top);
+
+        let mut spec = laserline_minimal();
+        spec.target_cover = Some(stated);
+        validate(&spec).unwrap();
+        spec.target_cover = Some(estimated);
+        let err = validate(&spec).unwrap_err();
+        assert!(err.to_string().contains("cannot estimate"), "{err}");
+
+        let mut spec = rig_handeye_laserline_minimal();
+        spec.target_cover = Some(estimated);
+        validate(&spec).unwrap();
+        // Where the line scatters has no default.
+        spec.target_cover = Some(crate::TargetCoverSpec::estimated(0.0));
+        let err = validate(&spec).unwrap_err();
+        assert!(err.to_string().contains("laser_scatter"), "{err}");
+        let mut spec = laserline_minimal();
+        spec.target_cover = Some(crate::TargetCoverSpec::stated(0.0015));
+        assert!(validate(&spec).is_err());
+        // A non-laser topology ignores it.
+        let mut spec = planar_chessboard_minimal();
+        spec.target_cover = Some(stated);
+        validate(&spec).unwrap();
+
+        let mut spec = rig_laserline_minimal();
+        spec.target_cover = Some(stated);
+        assert!(matches!(
+            validate(&spec).unwrap_err(),
+            ValidationError::FieldUnusedByTopology { .. }
+        ));
     }
 
     #[test]

@@ -269,20 +269,22 @@ impl Problem {
                 chain: ir_chain,
                 laser_pixel: uv,
                 w,
+                on_cover: false,
             },
             LaserlineResidualType::LineDistNormalized => FactorKind::LaserLineDistance {
                 model: spec,
                 chain: ir_chain,
                 laser_pixel: uv,
                 w,
+                on_cover: false,
             },
         };
         let at_initial = match residual {
             LaserlineResidualType::PointToPlane => {
-                laser_point_to_plane_residual(spec, &ir_chain, &values, uv, w)
+                laser_point_to_plane_residual(spec, &ir_chain, &values, uv, w, false)
             }
             LaserlineResidualType::LineDistNormalized => {
-                laser_line_distance_residual(spec, &ir_chain, &values, uv, w)
+                laser_line_distance_residual(spec, &ir_chain, &values, uv, w, false)
             }
         };
         if !at_initial[0].is_finite() {

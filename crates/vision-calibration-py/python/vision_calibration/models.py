@@ -20,6 +20,7 @@ from ._generated_types import (
     HandeyeMethod,
     HandeyeMode,
     LaserlineResidualType,
+    LaserScatter,
     ProblemKind,
     RobotSigmaParts,
     RobustLoss,
@@ -604,36 +605,60 @@ class TargetCoverSpec:
     one target pose is seen from several directions (two or more cameras in
     a view), and the index (default 1.5) is given, not estimated. The same
     value is a manifest's ``target_cover``.
+
+    ``laser_scatter`` says where a laser line projected on the target
+    scatters (``"cover_top"``: on the cover's top surface). It has no
+    default: the laser workflows require it with a cover, the others ignore
+    it.
     """
 
     thickness: CoverThickness
     refractive_index: float = 1.5
+    laser_scatter: LaserScatter | None = None
 
     @classmethod
-    def stated(cls, thickness_m: float, refractive_index: float = 1.5) -> "TargetCoverSpec":
+    def stated(
+        cls,
+        thickness_m: float,
+        refractive_index: float = 1.5,
+        laser_scatter: LaserScatter | None = None,
+    ) -> "TargetCoverSpec":
         """A cover of known thickness (metres), held fixed."""
-        return cls(StatedCoverThickness(thickness_m), refractive_index)
+        return cls(StatedCoverThickness(thickness_m), refractive_index, laser_scatter)
 
     @classmethod
     def estimated(
-        cls, initial_m: float = 0.0, refractive_index: float = 1.5
+        cls,
+        initial_m: float = 0.0,
+        refractive_index: float = 1.5,
+        laser_scatter: LaserScatter | None = None,
     ) -> "TargetCoverSpec":
         """A cover whose thickness is estimated from ``initial_m`` metres."""
-        return cls(EstimateCoverThickness(initial_m), refractive_index)
+        return cls(EstimateCoverThickness(initial_m), refractive_index, laser_scatter)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "thickness": self.thickness.to_payload(),
             "refractive_index": float(self.refractive_index),
         }
+        if self.laser_scatter is not None:
+            payload["laser_scatter"] = self.laser_scatter
+        return payload
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> "TargetCoverSpec":
+        unknown = set(payload) - {"thickness", "refractive_index", "laser_scatter"}
+        if unknown:
+            raise ValueError(f"unknown TargetCoverSpec fields: {sorted(unknown)}")
+        scatter = payload.get("laser_scatter")
+        if scatter is not None and scatter != "cover_top":
+            raise ValueError(f"unknown laser_scatter: {scatter!r}")
         return cls(
             thickness=_cover_thickness_from_payload(
                 cast(Mapping[str, Any], payload["thickness"])
             ),
             refractive_index=float(payload.get("refractive_index", 1.5)),
+            laser_scatter=cast("LaserScatter | None", scatter),
         )
 
 
@@ -1731,20 +1756,31 @@ class LaserlineDeviceConfig:
     a device's mount tilt is measured separately. An explicit
     ``camera.fix.sensor`` list estimates it instead (an empty list refines
     both angles).
+
+    ``target`` (a :class:`TargetConfig`) declares a transparent cover over
+    the target, with a stated thickness only: the corners are seen through
+    it and the laser line lies on its top surface. One camera's views do not
+    determine the thickness, and a blur shift is not modelled here.
     """
 
     intrinsics_init: IntrinsicsInitConfig = field(default_factory=IntrinsicsInitConfig)
     camera: CameraConfig = field(default_factory=CameraConfig)
     solver: SolverConfig = field(default_factory=SolverConfig)
     optimize: DeviceOptimizeConfig = field(default_factory=DeviceOptimizeConfig)
+    #: A transparent cover over the target, stated thickness only (see
+    #: :class:`TargetConfig`).
+    target: TargetConfig = field(default_factory=TargetConfig)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "intrinsics_init": self.intrinsics_init.to_payload(),
             "camera": self.camera.to_payload(),
             "solver": self.solver.to_payload(),
             "optimize": self.optimize.to_payload(),
         }
+        if self.target.cover is not None or self.target.blur_shift is not None:
+            payload["target"] = self.target.to_payload()
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "LaserlineDeviceConfig":
@@ -1770,6 +1806,8 @@ class LaserlineDeviceConfig:
                     if isinstance(value, DeviceOptimizeConfig)
                     else DeviceOptimizeConfig.from_mapping(cast(Mapping[str, Any], value))
                 )
+            elif key == "target":
+                cfg.target = _target_config_from_value(value)
             else:
                 raise ValueError(f"unknown LaserlineDeviceConfig field: {key}")
         return cfg
@@ -3208,6 +3246,9 @@ class RigHandeyeExport(_ExportResiduals):
     target_cover: TargetCover | None = None
     """The cover over the target the calibration modelled; ``None``
     without one."""
+    laser_scatter: LaserScatter | None = None
+    """Where a laser line on the cover scatters (``"cover_top"``), as the
+    cover declares it; ``None`` when not declared."""
     blur_shifts: list[BlurShift] | None = None
     """Each camera's blur shift when the config modelled one; ``None``
     otherwise."""
@@ -3251,6 +3292,7 @@ class RigHandeyeExport(_ExportResiduals):
                 if self.target_cover is None
                 else {"target_cover": self.target_cover.to_payload()}
             ),
+            **({} if self.laser_scatter is None else {"laser_scatter": self.laser_scatter}),
             **(
                 {}
                 if self.blur_shifts is None
@@ -3285,6 +3327,7 @@ class RigHandeyeExport(_ExportResiduals):
             target_cover=TargetCover.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("target_cover"))
             ),
+            laser_scatter=cast("LaserScatter | None", payload.get("laser_scatter")),
             blur_shifts=_blur_shifts_from_payload(payload.get("blur_shifts")),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
@@ -3310,6 +3353,12 @@ class LaserlineDeviceExport(_ExportResiduals):
     """The laser residual the plane was fitted with, which sets the unit of
     ``stats.mean_laser_error``: metres for ``"point_to_plane"``, pixels for
     ``"line_dist_normalized"``. ``None`` for an export written without it."""
+    target_cover: TargetCover | None = None
+    """The cover over the target the calibration modelled (the corners seen
+    through it, the laser line on its top surface); ``None`` without one."""
+    laser_scatter: LaserScatter | None = None
+    """Where a laser line on the cover scatters (``"cover_top"``), as the
+    cover declares it; ``None`` when not declared."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -3341,6 +3390,10 @@ class LaserlineDeviceExport(_ExportResiduals):
             laser_residual_type=cast(
                 "LaserlineResidualType | None", payload.get("laser_residual_type")
             ),
+            target_cover=TargetCover.from_payload(
+                cast(Mapping[str, Any] | None, payload.get("target_cover"))
+            ),
+            laser_scatter=cast("LaserScatter | None", payload.get("laser_scatter")),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -3365,12 +3418,22 @@ class RigUpstreamCalibration:
     (``view3.rig_se3_target.rx`` … ``tz``). The laser planes' covariance then
     carries it. ``None`` holds the upstream exact, and the planes' covariance
     is conditional on it.
+
+    ``target_cover`` is the cover over the target the upstream calibration
+    modelled, and ``laser_scatter`` where the laser lines scatter on it
+    (required with a cover): on its top surface. An estimated
+    thickness's σ (``target.cover_thickness`` in ``uncertainty``) enters the
+    planes' covariance with the other upstream parameters.
     """
 
     cameras: list[dict[str, Any]]
     cam_se3_rig: list[Pose]
     rig_se3_target: list[Pose]
     uncertainty: dict[str, Any] | None = None
+    target_cover: TargetCover | None = None
+    laser_scatter: LaserScatter | None = None
+    """Where a laser line on the cover scatters (``"cover_top"``), as the
+    cover declares it; ``None`` when not declared."""
 
     def to_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -3380,6 +3443,10 @@ class RigUpstreamCalibration:
         }
         if self.uncertainty is not None:
             payload["uncertainty"] = self.uncertainty
+        if self.target_cover is not None:
+            payload["target_cover"] = self.target_cover.to_payload()
+        if self.laser_scatter is not None:
+            payload["laser_scatter"] = self.laser_scatter
         return payload
 
     @classmethod
@@ -3396,6 +3463,10 @@ class RigUpstreamCalibration:
                 for p in cast(list[Any], payload["rig_se3_target"])
             ],
             uncertainty=None if uncertainty is None else dict(uncertainty),
+            target_cover=TargetCover.from_payload(
+                cast(Mapping[str, Any] | None, payload.get("target_cover"))
+            ),
+            laser_scatter=cast("LaserScatter | None", payload.get("laser_scatter")),
         )
 
 
@@ -3515,6 +3586,12 @@ class RigLaserlineDeviceExport(_ExportResiduals):
     each ``per_cam_stats[i].mean_laser_error``: metres for
     ``"point_to_plane"``, pixels for ``"line_dist_normalized"``. ``None`` for
     an export written without it."""
+    target_cover: TargetCover | None = None
+    """The upstream calibration's cover over the target, on whose top
+    surface the laser lines were fitted; ``None`` without one."""
+    laser_scatter: LaserScatter | None = None
+    """Where a laser line on the cover scatters (``"cover_top"``), as the
+    cover declares it; ``None`` when not declared."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -3545,6 +3622,10 @@ class RigLaserlineDeviceExport(_ExportResiduals):
             laser_residual_type=cast(
                 "LaserlineResidualType | None", payload.get("laser_residual_type")
             ),
+            target_cover=TargetCover.from_payload(
+                cast(Mapping[str, Any] | None, payload.get("target_cover"))
+            ),
+            laser_scatter=cast("LaserScatter | None", payload.get("laser_scatter")),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -3782,6 +3863,13 @@ class RigHandeyeLaserlineExport(_ExportResiduals):
     weighed with; ``None`` without refinement."""
     mean_reproj_error: float
     per_cam_reproj_errors: list[float]
+    target_cover: TargetCover | None = None
+    """The cover over the target the calibration modelled (from
+    ``handeye.target``); an estimated thickness has its σ under
+    ``target.cover_thickness``. ``None`` without one."""
+    laser_scatter: LaserScatter | None = None
+    """Where a laser line on the cover scatters (``"cover_top"``), as the
+    cover declares it; ``None`` when not declared."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -3823,6 +3911,10 @@ class RigHandeyeLaserlineExport(_ExportResiduals):
             per_cam_reproj_errors=[
                 float(v) for v in cast(list[Any], payload["per_cam_reproj_errors"])
             ],
+            target_cover=TargetCover.from_payload(
+                cast(Mapping[str, Any] | None, payload.get("target_cover"))
+            ),
+            laser_scatter=cast("LaserScatter | None", payload.get("laser_scatter")),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),

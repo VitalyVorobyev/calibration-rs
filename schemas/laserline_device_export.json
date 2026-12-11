@@ -665,6 +665,16 @@
       ],
       "type": "object"
     },
+    "LaserScatter": {
+      "description": "Where a laser line projected on a covered target scatters, and so where\nthe laser workflows put its points.",
+      "oneOf": [
+        {
+          "const": "cover_top",
+          "description": "On the cover's top surface (a matte or anti-glare top): the line's\npoints lie on the plane the cover's thickness above the pattern, on\nthe camera's side, and the cameras see them directly, without\nrefraction.",
+          "type": "string"
+        }
+      ]
+    },
     "LaserlineResidualType": {
       "description": "Type of laser plane residual to use.",
       "oneOf": [
@@ -1153,6 +1163,26 @@
         }
       ]
     },
+    "TargetCover": {
+      "description": "A transparent plane-parallel cover over a planar target: a layer of\nthickness `thickness_m` and refractive index `refractive_index` lying on\nthe pattern, on the side the cameras see it from, such as the front\nglass of a display a pattern is shown on.\n\nA cover is valid by construction: both values are finite and the index\nis at least 1. The thickness may be negative only as an estimate (the\nanalytic continuation of the refraction through zero); a declared\nthickness is not.",
+      "properties": {
+        "refractive_index": {
+          "description": "Refractive index of the layer (1 is air).",
+          "format": "double",
+          "type": "number"
+        },
+        "thickness_m": {
+          "description": "Thickness of the layer in metres.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "thickness_m",
+        "refractive_index"
+      ],
+      "type": "object"
+    },
     "TargetFeatureResidual": {
       "description": "Reprojection record for a single target feature in a single view.",
       "properties": {
@@ -1447,6 +1477,17 @@
       ],
       "description": "The laser residual the plane was fitted with, which sets the unit of\n`stats.mean_laser_error` and `stats.per_view_laser_errors`: metres for\n`point_to_plane`, pixels for `line_dist_normalized`. Absent in exports\nwritten before this field existed."
     },
+    "laser_scatter": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LaserScatter"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Where the laser lines were taken to scatter on the cover\n([`LaserScatter`]); present with a cover."
+    },
     "mean_reproj_error": {
       "description": "Mean reprojection error (pixels).",
       "format": "double",
@@ -1469,6 +1510,17 @@
     "stats": {
       "$ref": "#/$defs/LaserlineStats",
       "description": "Laserline statistics payload."
+    },
+    "target_cover": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TargetCover"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The transparent cover over the target the calibration modelled (its\nstated thickness, held): the laser plane was fitted to the line on\nits top surface. Absent without a cover."
     },
     "uncertainty": {
       "$ref": "#/$defs/Uncertainty",

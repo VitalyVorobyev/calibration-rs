@@ -441,6 +441,16 @@
       ],
       "type": "object"
     },
+    "LaserScatter": {
+      "description": "Where a laser line projected on a covered target scatters, and so where\nthe laser workflows put its points.",
+      "oneOf": [
+        {
+          "const": "cover_top",
+          "description": "On the cover's top surface (a matte or anti-glare top): the line's\npoints lie on the plane the cover's thickness above the pattern, on\nthe camera's side, and the cameras see them directly, without\nrefraction.",
+          "type": "string"
+        }
+      ]
+    },
     "LaserlineMeta": {
       "description": "Metadata for a laserline view (laser pixels + optional weights).",
       "properties": {
@@ -978,12 +988,34 @@
           },
           "type": "array"
         },
+        "laser_scatter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LaserScatter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the laser lines scatter on `target_cover`, required with a\ncover (there is no default) and refused without one.\n[`RigHandeyeExport::to_upstream_calibration`] fills it from the\nhand-eye calibration's declaration."
+        },
         "rig_se3_target": {
           "description": "Per-view rig poses `rig_se3_target` (T_R_T).",
           "items": {
             "$ref": "#/$defs/Iso3Schema"
           },
           "type": "array"
+        },
+        "target_cover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TargetCover"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The transparent cover over the target the calibration modelled, if\nany: its target poses are the pattern's under the cover, and the\nlaser lines, which scatter on the cover's top surface, lie on the\nplane its thickness above the pattern.\n[`RigHandeyeExport::to_upstream_calibration`] fills it from the\nhand-eye calibration's. Absent for an uncovered target."
         },
         "uncertainty": {
           "$ref": "#/$defs/Uncertainty",
@@ -993,7 +1025,7 @@
             },
             "status": "unavailable"
           },
-          "description": "The covariance of the parameters above, which the laser planes'\ncovariance then carries: the cameras' parameters (`cam1.fx`, no\nprefix for a one-camera rig), their extrinsics\n(`cam1.cam_se3_rig.rx … tz`, a right perturbation of `cam_se3_rig`)\nand the views' target poses (`view3.rig_se3_target.rx … tz` among\nthe shared parameters, correlated with the rest, or\n`rig_se3_target.rx … tz` in view 3's own block). Parameters it does\nnot list count as exact. Unavailable, the default, holds all of them\nexact: the planes' covariance is then conditional on this\ncalibration. [`RigHandeyeExport::to_upstream_calibration`] fills it\nfrom the hand-eye calibration's."
+          "description": "The covariance of the parameters above, which the laser planes'\ncovariance then carries: the cameras' parameters (`cam1.fx`, no\nprefix for a one-camera rig), their extrinsics\n(`cam1.cam_se3_rig.rx … tz`, a right perturbation of `cam_se3_rig`)\nand the views' target poses (`view3.rig_se3_target.rx … tz` among\nthe shared parameters, correlated with the rest, or\n`rig_se3_target.rx … tz` in view 3's own block). Parameters it does\nnot list count as exact. Unavailable, the default, holds all of them\nexact: the planes' covariance is then conditional on this\ncalibration. [`RigHandeyeExport::to_upstream_calibration`] fills it\nfrom the hand-eye calibration's. With a cover it may list the\nthickness, `target.cover_thickness`."
         }
       },
       "required": [
@@ -1188,6 +1220,26 @@
       },
       "required": [
         "views"
+      ],
+      "type": "object"
+    },
+    "TargetCover": {
+      "description": "A transparent plane-parallel cover over a planar target: a layer of\nthickness `thickness_m` and refractive index `refractive_index` lying on\nthe pattern, on the side the cameras see it from, such as the front\nglass of a display a pattern is shown on.\n\nA cover is valid by construction: both values are finite and the index\nis at least 1. The thickness may be negative only as an estimate (the\nanalytic continuation of the refraction through zero); a declared\nthickness is not.",
+      "properties": {
+        "refractive_index": {
+          "description": "Refractive index of the layer (1 is air).",
+          "format": "double",
+          "type": "number"
+        },
+        "thickness_m": {
+          "description": "Thickness of the layer in metres.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "thickness_m",
+        "refractive_index"
       ],
       "type": "object"
     },

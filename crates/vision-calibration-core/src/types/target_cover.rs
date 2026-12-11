@@ -148,6 +148,34 @@ impl TargetCover {
         let centre = cam_se3_target.inverse_transform_point(&Pt3::origin());
         self.exit_point(&centre, point)
     }
+
+    /// The cover's top surface as a target pose for the camera at
+    /// `cam_se3_target` (target frame to camera frame): the target frame
+    /// moved by the thickness along its normal toward the camera, so the
+    /// surface is its `z = 0` plane. Light scattered on the surface, such
+    /// as a laser line, lies there and is seen directly, without
+    /// refraction. A camera in the pattern's plane has no side: the pose
+    /// comes back unchanged.
+    pub fn top_surface_in_view(&self, cam_se3_target: &Iso3) -> Iso3 {
+        let centre = cam_se3_target.inverse_transform_point(&Pt3::origin());
+        let z = cover_top_surface_z(&centre.coords, self.thickness_m);
+        cam_se3_target * nalgebra::Translation3::new(0.0, 0.0, z)
+    }
+}
+
+/// The height of a cover's top surface in the target frame for a camera
+/// centred at `camera_centre` (target frame): `±thickness` on the camera's
+/// side of the pattern (`z = 0`), zero for a camera in the pattern's plane;
+/// generic over the scalar for automatic differentiation.
+pub fn cover_top_surface_z<T: RealField>(camera_centre: &Vector3<T>, thickness: T) -> T {
+    let zero = T::zero();
+    if camera_centre.z > zero {
+        thickness
+    } else if camera_centre.z < zero {
+        -thickness
+    } else {
+        zero
+    }
 }
 
 /// The exit point `Q` of the ray from the pattern point `point` to the
@@ -376,6 +404,35 @@ mod tests {
             cover.exit_point_in_view(&cam_se3_target, &p),
             cover.exit_point(&centre, &p)
         );
+    }
+
+    #[test]
+    fn the_top_surface_is_the_thickness_toward_the_camera() {
+        let cover = TargetCover::new(0.0015, 1.5).unwrap();
+        // The camera above the pattern (+z) and below it (-z): the surface
+        // is on the camera's side either way.
+        for flip in [false, true] {
+            let rotation = if flip {
+                UnitQuaternion::from_euler_angles(std::f64::consts::PI, 0.1, 0.0)
+            } else {
+                UnitQuaternion::from_euler_angles(0.2, -0.1, 0.3)
+            };
+            let cam_se3_target = Iso3::from_parts(Translation3::new(0.01, -0.02, 0.3), rotation);
+            let surface = cover.top_surface_in_view(&cam_se3_target);
+            let centre = cam_se3_target.inverse() * Pt3::origin();
+            // The surface frame's origin is the pattern origin moved by t
+            // along the target normal, toward the centre.
+            let origin_t = cam_se3_target.inverse() * (surface * Pt3::origin());
+            assert!((origin_t.x).abs() < 1e-15 && (origin_t.y).abs() < 1e-15);
+            assert!((origin_t.z.abs() - 0.0015).abs() < 1e-15);
+            assert_eq!(origin_t.z.signum(), centre.z.signum());
+            assert_eq!(surface.rotation, cam_se3_target.rotation);
+            // A pattern point's exit point lies on the surface.
+            let p = Pt3::new(0.02, 0.01, 0.0);
+            let q = cover.exit_point_in_view(&cam_se3_target, &p);
+            let q_surface = surface.inverse() * (cam_se3_target * q);
+            assert!(q_surface.z.abs() < 1e-15, "{}", q_surface.z);
+        }
     }
 
     #[test]

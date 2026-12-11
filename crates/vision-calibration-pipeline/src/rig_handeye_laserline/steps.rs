@@ -142,7 +142,11 @@ pub(crate) fn run_seeded(
 
     session.begin_step("laser_planes")?;
     let laserline_dataset = input.laserline_dataset()?;
-    let upstream = rig_export.to_upstream_calibration(rig_export.rig_se3_target.clone())?;
+    let target_cover = joint_cover(&config, &rig_export);
+    let upstream = rig_export
+        .to_upstream_calibration(rig_export.rig_se3_target.clone())?
+        .with_target_cover(target_cover)
+        .with_laser_scatter(target_cover.and(config.handeye.target.laser_scatter()));
     let mut laser_session =
         CalibrationSession::<RigLaserlineDeviceProblem>::with_description("joint_warmstart_laser");
     laser_session.set_input(RigLaserlineDeviceInput {
@@ -162,7 +166,8 @@ pub(crate) fn run_seeded(
 
     session.begin_step("joint_optimize")?;
     let joint_dataset = input.joint_dataset(mode)?;
-    let joint_initial = joint_initial_from_exports(&rig_export, &laser_export)?;
+    let joint_initial =
+        joint_initial_from_exports(&rig_export, &laser_export)?.with_target_cover(target_cover);
     let initial_robot_deltas = rig_export
         .robot_refinement
         .as_ref()
@@ -193,6 +198,7 @@ pub(crate) fn run_seeded(
         estimate_robot_sigma,
         discount_view_scatter,
         initial_robot_deltas,
+        estimate_cover_thickness: config.handeye.target.estimates_cover_thickness(),
     };
     let backend_opts = config.solver.backend_options(session.control());
 
@@ -277,6 +283,27 @@ fn check_manual_init(
         )));
     }
     Ok(())
+}
+
+/// The cover the laser stages start from: none without one in the config, a
+/// stated one as stated, an estimated one at the hand-eye stage's estimate
+/// (at its initial value when the warm start has none). The config decides,
+/// so a seeded warm start with another cover does not.
+fn joint_cover(
+    config: &RigHandeyeLaserlineConfig,
+    rig_export: &RigHandeyeExport,
+) -> Option<vision_calibration_core::TargetCover> {
+    let initial = config.handeye.target.initial_cover()?;
+    if !config.handeye.target.estimates_cover_thickness() {
+        return Some(initial);
+    }
+    rig_export
+        .target_cover
+        .and_then(|c| {
+            vision_calibration_core::TargetCover::new(c.thickness_m(), initial.refractive_index())
+                .ok()
+        })
+        .or(Some(initial))
 }
 
 /// The models of the warm-started cameras.

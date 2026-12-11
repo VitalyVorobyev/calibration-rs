@@ -150,6 +150,7 @@ fn stereo_rig_laserline_recovers_planes() {
         rig_se3_cam: rig_se3_cam.to_vec(),
         rig_se3_target,
         uncertainty: Default::default(),
+        target_cover: None,
     };
 
     // Initial planes: slightly perturbed from GT (in camera frame).

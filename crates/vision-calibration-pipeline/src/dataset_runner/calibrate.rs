@@ -133,8 +133,10 @@ impl CalibrationConfig {
         };
         let target = match &mut self {
             Self::PlanarIntrinsics(c) => &mut c.target,
+            Self::LaserlineDevice(c) => &mut c.target,
             Self::RigExtrinsics(c) => &mut c.target,
             Self::RigHandeye(c) => &mut c.target,
+            Self::RigHandeyeLaserline(c) => &mut c.handeye.target,
             _ => return Ok(self),
         };
         match target.cover {
@@ -1016,6 +1018,27 @@ mod tests {
             unreachable!()
         };
         assert_eq!(c.target.cover, Some(TargetCoverSpec::estimated(0.0)));
+        // The laser topologies: a laserline device's `target`, the joint
+        // laser calibration's hand-eye stage's.
+        let config = CalibrationConfig::default_for(ProblemKind::RigHandeyeLaserline)
+            .with_manifest_cover(&spec)
+            .unwrap();
+        let CalibrationConfig::RigHandeyeLaserline(c) = &config else {
+            unreachable!()
+        };
+        assert_eq!(
+            c.handeye.target.cover,
+            Some(TargetCoverSpec::estimated(0.0))
+        );
+        let mut stated = spec.clone();
+        stated.target_cover = Some(TargetCoverSpec::stated(0.0015));
+        let config = CalibrationConfig::default_for(ProblemKind::LaserlineDevice)
+            .with_manifest_cover(&stated)
+            .unwrap();
+        let CalibrationConfig::LaserlineDevice(c) = &config else {
+            unreachable!()
+        };
+        assert_eq!(c.target.cover, Some(TargetCoverSpec::stated(0.0015)));
 
         let mut own = crate::rig_extrinsics::RigExtrinsicsConfig::default();
         own.target.cover = Some(TargetCoverSpec::stated(0.0015));

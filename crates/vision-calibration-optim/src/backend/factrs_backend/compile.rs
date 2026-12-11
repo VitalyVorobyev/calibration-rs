@@ -28,7 +28,7 @@ use super::residuals::build_factor;
 use super::variables::{PlaneVar, VECTOR_DIMS, se3_from_ir, se3_to_ir, with_vector_dim};
 use crate::Error;
 use crate::backend::kernels::Kernel;
-use crate::ir::{CameraSpecLayout, FactorKind, ManifoldKind, ParamBlock, ProblemIR};
+use crate::ir::{CameraSpecLayout, FactorKind, LaserChain, ManifoldKind, ParamBlock, ProblemIR};
 
 /// A factrs variable and the IR blocks fused into it.
 #[derive(Debug, Clone)]
@@ -207,6 +207,26 @@ pub(super) fn compile(
         return Err(Error::invalid_input(
             "a residual defined outside the library runs on the tiny-solver backend only: \
              factrs fixes each variable's size at compile time",
+        ));
+    }
+    if ir.residuals.iter().any(|r| {
+        matches!(
+            r.factor,
+            FactorKind::LaserPointToPlane {
+                chain: LaserChain::RigHandeyeRobotDelta { .. },
+                on_cover: true,
+                ..
+            } | FactorKind::LaserLineDistance {
+                chain: LaserChain::RigHandeyeRobotDelta { .. },
+                on_cover: true,
+                ..
+            }
+        )
+    }) {
+        return Err(Error::invalid_input(
+            "factrs backend: a laser line on a target cover with robot-pose corrections needs \
+             seven variables (camera, extrinsics, hand-eye, target, plane, correction, cover), \
+             one more than factrs takes; use the tiny-solver backend",
         ));
     }
     ir.check_initial(initial)?;

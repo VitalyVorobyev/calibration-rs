@@ -24,6 +24,7 @@ use crate::ir::{
     RobustLoss,
 };
 use crate::params::camera::camera_block_values;
+use crate::params::cover::{add_cover_block, solved_cover};
 use crate::params::laser_plane::{distance_to_dvec, normal_to_dvec, plane_from_split_dvec};
 use crate::params::pose_se3::iso3_to_se3_dvec;
 use crate::problems::handeye::{HandeyeSolution, RobotPoseMeta, apply_robot_delta};
@@ -32,7 +33,9 @@ use crate::problems::handeye_chain::{
 };
 use crate::problems::laserline_bundle::LaserlineResidualType;
 use crate::problems::laserline_rig_bundle::{RigLaserlineDataset, RigLaserlineView};
-use crate::problems::rig_extrinsics::{camera_models, resolve_camera_fix, solved_pose};
+use crate::problems::rig_extrinsics::{
+    camera_models, check_cover_estimable, resolve_camera_fix, solved_pose,
+};
 use crate::problems::robot_poses::{RobotPoseSigma, RobotRefinement, Weighting};
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
@@ -41,7 +44,7 @@ use vision_calibration_core::LaserPlane;
 #[cfg(test)]
 use vision_calibration_core::UncertaintyUnavailable;
 use vision_calibration_core::{
-    CameraFix, CameraModelSpec, CameraParams, FixedParams, Iso3, Real, Uncertainty,
+    CameraFix, CameraModelSpec, CameraParams, FixedParams, Iso3, Real, TargetCover, Uncertainty,
 };
 
 /// Combined rig + hand-eye + laser dataset.
@@ -166,6 +169,11 @@ pub struct RigHandeyeLaserlineParams {
     pub handeye: HandeyeSolution,
     /// Per-camera laser plane expressed in camera frame.
     pub laser_planes_cam: Vec<LaserPlane>,
+    /// The transparent cover over the target, if any: the corners are seen
+    /// through it and the laser lines lie on its top surface. Absent for an
+    /// uncovered target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 }
 impl RigHandeyeLaserlineParams {
     /// A [`RigHandeyeLaserlineParams`] with the given fields.
@@ -180,7 +188,15 @@ impl RigHandeyeLaserlineParams {
             cam_se3_rig,
             handeye,
             laser_planes_cam,
+            target_cover: None,
         }
+    }
+
+    /// These parameters with the target seen through `cover` (`None`: an
+    /// uncovered target).
+    pub fn with_target_cover(mut self, cover: Option<TargetCover>) -> Self {
+        self.target_cover = cover;
+        self
     }
 }
 
@@ -236,6 +252,10 @@ pub struct RigHandeyeLaserlineSolveOptions {
     /// `[rx, ry, rz, tx, ty, tz]`. Used only when
     /// [`Self::refine_robot_poses`] is enabled.
     pub initial_robot_deltas: Option<Vec<[f64; 6]>>,
+    /// Estimate the thickness of the initial parameters' target cover
+    /// (otherwise it is held): the reprojections and the laser lines both
+    /// inform it. Requires a cover and a view that two cameras see.
+    pub estimate_cover_thickness: bool,
 }
 
 impl Default for RigHandeyeLaserlineSolveOptions {
@@ -257,6 +277,7 @@ impl Default for RigHandeyeLaserlineSolveOptions {
             estimate_robot_sigma: false,
             discount_view_scatter: false,
             initial_robot_deltas: None,
+            estimate_cover_thickness: false,
         }
     }
 }
@@ -352,7 +373,12 @@ pub fn optimize_rig_handeye_laserline(
         dataset.num_views(),
         &backend_opts,
     )?;
-    let (params, rig_se3_cam) = unpack_params(&solution.params, &specs, dataset.mode)?;
+    let (params, rig_se3_cam) = unpack_params(
+        &solution.params,
+        &specs,
+        dataset.mode,
+        initial.target_cover.as_ref(),
+    )?;
     let robot_refinement = solution.robot_refinement(dataset.num_views())?;
 
     let laser_planes_rig: Vec<LaserPlane> = params
@@ -387,6 +413,7 @@ fn unpack_params(
     solution: &HashMap<String, DVector<f64>>,
     specs: &[CameraModelSpec],
     mode: HandeyeMode,
+    initial_cover: Option<&TargetCover>,
 ) -> Result<(RigHandeyeLaserlineParams, Vec<Iso3>), Error> {
     let SolvedChain {
         cameras,
@@ -411,6 +438,9 @@ fn unpack_params(
         cam_se3_rig: inverse_poses(&rig_se3_cam),
         handeye: HandeyeSolution::new(mode, handeye, target_ref),
         laser_planes_cam,
+        target_cover: initial_cover
+            .map(|cover| solved_cover(solution, cover))
+            .transpose()?,
     };
     Ok((params, rig_se3_cam))
 }
@@ -500,6 +530,13 @@ fn compute_stats(
 
     let handeye_fwd = *handeye;
     let handeye_inv = handeye.inverse();
+    let target_pose = *target_pose;
+    // The laser lines lie on the cover's top surface; its thickness is the
+    // laser residuals' last block.
+    let cover_dv = params
+        .target_cover
+        .map(|cover| DVector::from_element(1, cover.thickness_m()));
+    let on_cover = cover_dv.is_some();
 
     for (view_idx, view) in dataset.views.iter().enumerate() {
         let robot_pose = if let Some(deltas) = robot_deltas {
@@ -516,6 +553,25 @@ fn compute_stats(
             let Some(obs) = cam_obs else { continue };
             let camera = &cam_models[cam_idx];
             for (pt3, pt2) in obs.points_3d.iter().zip(obs.points_2d.iter()) {
+                // A covered point is seen where its ray leaves the cover.
+                let seen = match &params.target_cover {
+                    None => *pt3,
+                    Some(cover) => {
+                        let cam_se3_target = match dataset.mode {
+                            HandeyeMode::EyeInHand => {
+                                cam_se3_rig[cam_idx]
+                                    * handeye_inv
+                                    * robot_pose.inverse()
+                                    * target_pose
+                            }
+                            HandeyeMode::EyeToHand => {
+                                cam_se3_rig[cam_idx] * handeye_fwd * robot_pose * target_pose
+                            }
+                        };
+                        cover.exit_point_in_view(&cam_se3_target, pt3)
+                    }
+                };
+                let pt3 = &seen;
                 let p_camera = match dataset.mode {
                     HandeyeMode::EyeInHand => {
                         let p_base = target_pose.transform_point(pt3);
@@ -559,6 +615,7 @@ fn compute_stats(
                 plane_n_dvecs[cam_idx].clone(),
                 plane_d_dvecs[cam_idx].clone(),
             ]);
+            chain_params.extend(cover_dv.clone());
             let preserves_lines = specs[cam_idx].projection.preserves_lines();
             for px in pixels {
                 let laser_px = [px.x, px.y];
@@ -568,6 +625,7 @@ fn compute_stats(
                     &chain_params,
                     laser_px,
                     1.0,
+                    on_cover,
                 );
                 let m = r_m[0];
                 if m.is_finite() && m.abs() < 1e5 {
@@ -584,6 +642,7 @@ fn compute_stats(
                         &chain_params,
                         laser_px,
                         1.0,
+                        on_cover,
                     );
                     let p = r_px[0];
                     if p.is_finite() && p.abs() < 1e5 {
@@ -713,6 +772,15 @@ fn build_ir(
             dataset.num_views()
         )));
     }
+    if opts.estimate_cover_thickness {
+        check_cover_estimable(
+            initial.target_cover.as_ref(),
+            dataset
+                .views
+                .iter()
+                .map(|v| v.obs.cameras.iter().flatten().count()),
+        )?;
+    }
 
     let mut ir = ProblemIR::new();
     let mut initial_map: HashMap<String, DVector<f64>> = HashMap::new();
@@ -766,7 +834,18 @@ fn build_ir(
         initial_map.insert(key_d, distance_to_dvec(plane));
     }
 
-    // 4. Residuals per view.
+    // 4. The target cover's thickness, shared by the reprojections (seen
+    // through the cover) and the laser residuals (lines on its top surface).
+    let cover = initial.target_cover.as_ref().map(|cover| {
+        add_cover_block(
+            &mut ir,
+            &mut initial_map,
+            cover,
+            opts.estimate_cover_thickness,
+        )
+    });
+
+    // 5. Residuals per view.
     for (view_idx, view) in dataset.views.iter().enumerate() {
         let robot_arr = se3_array(&view.meta.base_se3_gripper);
         let robot_delta_id = opts.refine_robot_poses.then(|| {
@@ -791,7 +870,7 @@ fn build_ir(
             specs,
             opts.reprojection_loss,
             opts.reprojection_weight,
-            None,
+            cover,
         );
         let chain = if robot_delta_id.is_some() {
             LaserChain::RigHandeyeRobotDelta {
@@ -806,11 +885,12 @@ fn build_ir(
         };
         for (cam_idx, pixels_slot) in view.obs.laser_pixels.iter().enumerate() {
             let Some(pixels) = pixels_slot else { continue };
-            let params = view_chain.params(
+            let mut params = view_chain.params(
                 &blocks,
                 cam_idx,
                 &[plane_n_ids[cam_idx], plane_d_ids[cam_idx]],
             );
+            params.extend(cover.map(|(id, _)| id));
             for px in pixels {
                 let laser_px = [px.x, px.y];
                 let factor = match opts.laser_residual_type {
@@ -819,12 +899,14 @@ fn build_ir(
                         chain,
                         laser_pixel: laser_px,
                         w: opts.laser_weight,
+                        on_cover: cover.is_some(),
                     },
                     LaserlineResidualType::LineDistNormalized => FactorKind::LaserLineDistance {
                         model: specs[cam_idx],
                         chain,
                         laser_pixel: laser_px,
                         w: opts.laser_weight,
+                        on_cover: cover.is_some(),
                     },
                 };
                 ir.add_residual_block(ResidualBlock {
@@ -1072,7 +1154,7 @@ mod tests {
         )
         .unwrap();
 
-        let (unpacked, _) = unpack_params(&blocks, &specs, dataset.mode).unwrap();
+        let (unpacked, _) = unpack_params(&blocks, &specs, dataset.mode, None).unwrap();
         assert_eq!(unpacked.handeye.mode(), params.handeye.mode());
         assert!(
             (unpacked.handeye.handeye().pose().inverse() * params.handeye.handeye().pose())
@@ -1091,7 +1173,7 @@ mod tests {
         for name in ["handeye", "target_ref", "extr/1", "plane_n/0", "plane_d/1"] {
             let mut partial = blocks.clone();
             partial.remove(name);
-            let err = unpack_params(&partial, &specs, dataset.mode).expect_err(name);
+            let err = unpack_params(&partial, &specs, dataset.mode, None).expect_err(name);
             assert!(err.to_string().contains(name), "{name}: {err}");
         }
     }

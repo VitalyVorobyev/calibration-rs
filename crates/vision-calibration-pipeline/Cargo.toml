@@ -57,3 +57,5 @@ tempfile = { workspace = true }
 calib-targets = { workspace = true }
 # Renders the synthetic ring-grid images of the ring-covariance end-to-end test.
 ringgrid = { workspace = true }
+# One-thread pools for the parallel trials of the Monte-Carlo gates.
+rayon = { workspace = true }

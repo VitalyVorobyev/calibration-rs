@@ -147,6 +147,11 @@ export type RobustLoss =
  */
 export type SolverBackend = "tiny_solver" | "factrs";
 /**
+ * Where a laser line projected on a covered target scatters, and so where
+ * the laser workflows put its points.
+ */
+export type LaserScatter = "cover_top";
+/**
  * How a cover's thickness enters the calibration:
  * `{"kind": "stated", "thickness_m": …}` or
  * `{"kind": "estimate", "initial_m": …}`.
@@ -1908,6 +1913,7 @@ export interface StudioApiTypes {
   LaserLineTrace?: LaserLineTrace;
   LaserPlane?: LaserPlane;
   LaserScanAxis?: LaserScanAxis;
+  LaserScatter?: LaserScatter;
   LaserlineDeviceConfig?: LaserlineDeviceConfig;
   LaserlineDeviceExport?: LaserlineDeviceExport;
   LaserlineResidualType?: LaserlineResidualType;
@@ -2676,6 +2682,12 @@ export interface TargetConfig {
  */
 export interface TargetCoverSpec {
   /**
+   * Where a laser line projected on the target scatters: a property of
+   * the cover's surface, with no default. The laser workflows require it
+   * with a cover and refuse to guess; the other workflows ignore it.
+   */
+  laser_scatter?: LaserScatter | null;
+  /**
    * Refractive index of the cover (≥ 1). Default 1.5, a typical glass or
    * acrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ
    * by under 0.001 px, so a datasheet value serves; a wrong index changes
@@ -2832,6 +2844,17 @@ export interface LaserlineDeviceConfig {
    * Solver engine settings.
    */
   solver: SolverConfig;
+  /**
+   * The target beyond its points: a transparent cover over the pattern
+   * of a stated thickness. The corners are then seen through the cover
+   * and the laser line, which scatters on the cover's top surface, lies
+   * on the plane the thickness above the pattern, toward the camera. One
+   * camera's views do not determine the thickness (each view's pose
+   * takes up almost all of the refraction), so an estimated thickness is
+   * an error here; estimate it with a rig. A blur shift is not supported
+   * in this workflow. Default: none.
+   */
+  target?: TargetConfig;
 }
 /**
  * Bundle-adjustment options for laserline device calibration.
@@ -3322,9 +3345,12 @@ export interface DatasetSpec {
   /**
    * A transparent plane-parallel cover over the target's pattern (the
    * front glass of a display showing it, a protective plate), which
-   * refracts every camera's view of the pattern. Accepted by the
-   * `rig_extrinsics` and `rig_handeye` topologies, and by
-   * `planar_intrinsics` with a stated thickness; rejected elsewhere.
+   * refracts every camera's view of the pattern; a laser line lies on its
+   * top surface. Accepted by the `rig_extrinsics`, `rig_handeye` and
+   * `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
+   * `laserline_device` with a stated thickness; rejected elsewhere (a
+   * `rig_laserline_device` takes the cover from its upstream
+   * calibration). The laser topologies also need its `laser_scatter`.
    */
   target_cover?: TargetCoverSpec | null;
   /**
@@ -6844,6 +6870,11 @@ export interface LaserlineDeviceExport {
    */
   laser_residual_type?: LaserlineResidualType | null;
   /**
+   * Where the laser lines were taken to scatter on the cover
+   * ([`LaserScatter`]); present with a cover.
+   */
+  laser_scatter?: LaserScatter | null;
+  /**
    * Mean reprojection error (pixels).
    */
   mean_reproj_error: number;
@@ -6860,6 +6891,12 @@ export interface LaserlineDeviceExport {
    * Laserline statistics payload.
    */
   stats: LaserlineStats;
+  /**
+   * The transparent cover over the target the calibration modelled (its
+   * stated thickness, held): the laser plane was fitted to the line on
+   * its top surface. Absent without a cover.
+   */
+  target_cover?: TargetCover | null;
   /**
    * Covariance of the calibrated parameters (camera and laser plane), with
    * the noise level the residuals imply.
@@ -6886,6 +6923,27 @@ export interface LaserlineStats {
    * Per-view mean reprojection error (pixels).
    */
   per_view_reproj_errors: number[];
+}
+/**
+ * A transparent plane-parallel cover over a planar target: a layer of
+ * thickness `thickness_m` and refractive index `refractive_index` lying on
+ * the pattern, on the side the cameras see it from, such as the front
+ * glass of a display a pattern is shown on.
+ *
+ * A cover is valid by construction: both values are finite and the index
+ * is at least 1. The thickness may be negative only as an estimate (the
+ * analytic continuation of the refraction through zero); a declared
+ * thickness is not.
+ */
+export interface TargetCover {
+  /**
+   * Refractive index of the layer (1 is air).
+   */
+  refractive_index: number;
+  /**
+   * Thickness of the layer in metres.
+   */
+  thickness_m: number;
 }
 /**
  * The library scan, and for each project that has one a preview image.
@@ -7046,27 +7104,6 @@ export interface PlanarIntrinsicsExport {
    * imply.
    */
   uncertainty?: Uncertainty;
-}
-/**
- * A transparent plane-parallel cover over a planar target: a layer of
- * thickness `thickness_m` and refractive index `refractive_index` lying on
- * the pattern, on the side the cameras see it from, such as the front
- * glass of a display a pattern is shown on.
- *
- * A cover is valid by construction: both values are finite and the index
- * is at least 1. The thickness may be negative only as an estimate (the
- * analytic continuation of the refraction through zero); a declared
- * thickness is not.
- */
-export interface TargetCover {
-  /**
-   * Refractive index of the layer (1 is air).
-   */
-  refractive_index: number;
-  /**
-   * Thickness of the layer in metres.
-   */
-  thickness_m: number;
 }
 /**
  * A camera's laser plane in two runs, in the camera's frame.
@@ -7820,6 +7857,14 @@ export interface RigHandeyeExport {
    */
   kind: ProblemKind;
   /**
+   * Where a laser line on the cover scatters, as the config's cover
+   * declares it (`target.cover.laser_scatter`). This calibration does not
+   * use it; a laser fit against it as an upstream does
+   * ([`to_upstream_calibration`](Self::to_upstream_calibration)). Absent
+   * when not declared.
+   */
+  laser_scatter?: LaserScatter | null;
+  /**
    * Mean reprojection error (pixels).
    */
   mean_reproj_error: number;
@@ -7937,6 +7982,11 @@ export interface RigHandeyeLaserlineExport {
    */
   laser_planes_rig: LaserPlane[];
   /**
+   * Where the laser lines were taken to scatter on the cover
+   * ([`LaserScatter`]); present with a cover.
+   */
+  laser_scatter?: LaserScatter | null;
+  /**
    * Mean target reprojection error (pixels).
    */
   mean_reproj_error: number;
@@ -7963,6 +8013,14 @@ export interface RigHandeyeLaserlineExport {
    * Reading an export of another version is an error.
    */
   schema_version: number;
+  /**
+   * The transparent cover over the target the calibration modelled, its
+   * thickness as the joint stage left it (estimated when the config says
+   * so; its standard deviation is `target.cover_thickness` in
+   * `uncertainty`): the corners are seen through it and the laser planes
+   * were fitted to the lines on its top surface. Absent without a cover.
+   */
+  target_cover?: TargetCover | null;
   /**
    * Covariance of the jointly refined parameters, labelled as the export
    * fields (`cam1.fx`, `cam1.cam_se3_rig.tx`, `gripper_se3_rig.rz`), with
@@ -8061,6 +8119,11 @@ export interface RigLaserlineDeviceExport {
    */
   laser_residual_type?: LaserlineResidualType | null;
   /**
+   * Where the laser lines were taken to scatter on the cover
+   * ([`LaserScatter`]); present with a cover.
+   */
+  laser_scatter?: LaserScatter | null;
+  /**
    * Mean target reprojection error (pixels) against the frozen
    * upstream. Diagnostic echo — this problem type does not optimize
    * reprojection.
@@ -8087,6 +8150,11 @@ export interface RigLaserlineDeviceExport {
    * Reading an export of another version is an error.
    */
   schema_version: number;
+  /**
+   * The upstream calibration's cover over the target: the planes were
+   * fitted to the lines on its top surface. Absent without a cover.
+   */
+  target_cover?: TargetCover | null;
   /**
    * Covariance of the laser planes in their camera frames
    * (`cam1.plane.nx … cam1.plane.d`). When the upstream calibration

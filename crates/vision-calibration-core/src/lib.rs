@@ -146,7 +146,7 @@ pub use types::{
 // Workspace-internal: the refraction through a target cover, generic over the
 // scalar for the optimizer's residuals. Outside the semver promise.
 #[doc(hidden)]
-pub use types::cover_exit_point;
+pub use types::{cover_exit_point, cover_top_surface_z};
 // Workspace-internal: the blur shift's spread check and the residual helpers
 // the optimizer and the workflows share. Outside the semver promise.
 #[doc(hidden)]

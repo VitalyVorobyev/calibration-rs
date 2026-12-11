@@ -240,6 +240,16 @@
       ],
       "type": "object"
     },
+    "LaserScatter": {
+      "description": "Where a laser line projected on a covered target scatters, and so where\nthe laser workflows put its points.",
+      "oneOf": [
+        {
+          "const": "cover_top",
+          "description": "On the cover's top surface (a matte or anti-glare top): the line's\npoints lie on the plane the cover's thickness above the pattern, on\nthe camera's side, and the cameras see them directly, without\nrefraction.",
+          "type": "string"
+        }
+      ]
+    },
     "PoseAveraging": {
       "description": "How the linear rig fit averages a set of pose samples: each camera link\nover the views two cameras share, and each view's rig-from-target pose\nover the cameras that see it (see [`RigConfig::pose_averaging`]).\n\nIn JSON, tagged by `kind`: `{\"kind\": \"mean\"}`, or `{\"kind\": \"robust\",\n\"rotation_scale\": …, \"translation_scale\": …}` with the remaining\n[`RobustMeanOptions`] fields optional.",
       "oneOf": [
@@ -531,6 +541,17 @@
       "additionalProperties": false,
       "description": "A transparent plane-parallel cover over a planar target: its thickness,\nstated or estimated, and its refractive index.\n\nA camera sees each feature through the cover, displaced by refraction\ntoward its own foot point on the target. Only the part of the\ndisplacement that changes with the viewing angle is observable: its\nconstant part, the apparent rise `t·(1 − 1/n)` at normal incidence, is\nthe same as moving the target along its normal, which the target pose\ntakes up. So the thickness is estimable only where one target pose is\nseen from several directions (two or more cameras in one view), and the\nindex is given, not estimated.",
       "properties": {
+        "laser_scatter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LaserScatter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where a laser line projected on the target scatters: a property of\nthe cover's surface, with no default. The laser workflows require it\nwith a cover and refuse to guess; the other workflows ignore it."
+        },
         "refractive_index": {
           "default": 1.5,
           "description": "Refractive index of the cover (≥ 1). Default 1.5, a typical glass or\nacrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ\nby under 0.001 px, so a datasheet value serves; a wrong index changes\nthe fitted thickness (by up to about 16 % over that range), not the\ncalibration.",

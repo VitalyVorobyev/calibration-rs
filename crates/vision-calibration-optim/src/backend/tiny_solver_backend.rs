@@ -894,12 +894,14 @@ mod tests {
             chain,
             laser_pixel,
             w,
+            on_cover: false,
         };
         let line = |chain| FactorKind::LaserLineDistance {
             model: d5s2,
             chain,
             laser_pixel,
             w,
+            on_cover: false,
         };
 
         let cases: Vec<(FactorKind, Vec<f64>)> = vec![
