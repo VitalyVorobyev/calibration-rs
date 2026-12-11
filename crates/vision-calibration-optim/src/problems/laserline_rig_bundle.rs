@@ -33,13 +33,15 @@ use crate::params::camera::camera_spec;
 use crate::problems::laserline_bundle::{
     HeldParameter, LaserCameraModel, LaserResidualRecords, LaserlineDataset, LaserlineMeta,
     LaserlineParams, LaserlineResidualType, LaserlineSolveOptions, LaserlineStats, LaserlineView,
-    PlaneSensitivity, compute_laserline_stats, optimize_laserline, plane_sensitivity,
+    PlaneSensitivity, compute_laserline_stats, laser_surface, optimize_laserline,
+    plane_sensitivity,
 };
-use crate::uncertainty::{self, handeye_pose_names, pose_labels};
+use crate::uncertainty::{self, COVER_THICKNESS, handeye_pose_names, pose_labels};
 use nalgebra::DMatrix;
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraFix, CameraParams, CorrespondenceView, Iso3, ParameterCovariance, Pt2, Uncertainty, View,
+    CameraFix, CameraParams, CorrespondenceView, Iso3, ParameterCovariance, Pt2, TargetCover,
+    Uncertainty, View,
 };
 use vision_calibration_core::{LaserPlane, se3_adjoint};
 
@@ -180,9 +182,14 @@ pub struct RigLaserlineUpstream {
     /// `cam<i>.cam_se3_rig.rx … tz` (a right perturbation of `cam_se3_rig`)
     /// and each view's target pose `view<v>.rig_se3_target.rx … tz` among
     /// the shared parameters, or `rig_se3_target.rx … tz` in view `v`'s
-    /// block (uncorrelated with the rest). Parameters it does not list
-    /// count as exact.
+    /// block (uncorrelated with the rest), and the cover's thickness
+    /// `target.cover_thickness`. Parameters it does not list count as
+    /// exact.
     pub uncertainty: Uncertainty,
+    /// The transparent cover over the target the upstream calibration
+    /// modelled, if any: its target poses are the pattern's under it, and
+    /// the laser lines lie on its top surface.
+    pub target_cover: Option<TargetCover>,
 }
 
 /// Solve options for rig laserline calibration.
@@ -208,7 +215,8 @@ pub struct RigLaserlineSolveOptions {
 ///
 /// `cam_se3_target_per_view_cam[v][c]` is the camera-frame target pose for
 /// view `v`, camera `c`, derived by composing `cam_se3_rig[c] *
-/// rig_se3_target[v]`.
+/// rig_se3_target[v]`. With a `target_cover` the lines lie on its top
+/// surface.
 ///
 /// # Errors
 ///
@@ -221,6 +229,7 @@ pub fn compute_rig_laserline_feature_residuals(
     cam_se3_rig: &[Iso3],
     rig_se3_target: &[Iso3],
     laser_planes_cam: &[LaserPlane],
+    target_cover: Option<&TargetCover>,
 ) -> Result<LaserResidualRecords, Error> {
     let n = dataset.num_cameras;
     if cameras.len() != n || cam_se3_rig.len() != n || laser_planes_cam.len() != n {
@@ -252,7 +261,10 @@ pub fn compute_rig_laserline_feature_residuals(
                 continue;
             };
             camera.view_residuals(
-                &(cam_se3_rig[cam_idx] * rig_se3_target[view_idx]),
+                &laser_surface(
+                    &(cam_se3_rig[cam_idx] * rig_se3_target[view_idx]),
+                    target_cover,
+                ),
                 &laser_planes_cam[cam_idx],
                 pixels,
                 (view_idx, cam_idx),
@@ -414,7 +426,8 @@ pub fn optimize_rig_laserline(
             upstream.cameras[cam_idx].clone(),
             poses_cam,
             initial_plane_cam.clone(),
-        )?;
+        )?
+        .with_target_cover(upstream.target_cover);
 
         // A struct literal, not `LaserlineDataset::new`: the rig's per-camera
         // views keep the rig problem's own rules.
@@ -430,6 +443,7 @@ pub fn optimize_rig_laserline(
                 &per_cam_opts,
                 |label| share.lists_camera(cam_idx, label),
                 |k| share.lists_pose(cam_idx, view_of[k]),
+                upstream.target_cover.is_some() && share.lists_cover(),
             )?;
             planes_of.push(share.plane_columns(
                 cam_idx,
@@ -603,6 +617,11 @@ impl<'a> UpstreamShare<'a> {
             || listed(Self::target_name(view))
     }
 
+    /// Whether the covariance lists the cover's thickness.
+    fn lists_cover(&self) -> bool {
+        self.find(COVER_THICKNESS).is_some()
+    }
+
     /// `A = ∂plane/∂u` of camera `camera`'s plane, 4 × the columns of `u`
     /// so far, from its sensitivity to what its solve held (`view_of[k]` is
     /// the rig view of the solve's view `k`).
@@ -639,6 +658,12 @@ impl<'a> UpstreamShare<'a> {
                     if let Some(target) = self.pose_columns(&Self::target_name(view), false)? {
                         term.push((target[*index], 1.0));
                     }
+                }
+                HeldParameter::CoverThickness => {
+                    let column = self.column(COVER_THICKNESS, true).ok_or_else(|| {
+                        Error::numerical("the cover's thickness is not in the upstream covariance")
+                    })?;
+                    term.push((column, 1.0));
                 }
             }
             terms.push(term);
@@ -1082,6 +1107,7 @@ mod tests {
             rig_se3_cam: rig_se3_cam.to_vec(),
             rig_se3_target,
             uncertainty: Uncertainty::default(),
+            target_cover: None,
         };
 
         // Start planes slightly perturbed (in camera frame) from GT.
@@ -1212,6 +1238,7 @@ mod tests {
             rig_se3_cam: vec![Iso3::identity()],
             rig_se3_target: board_poses,
             uncertainty: Uncertainty::default(),
+            target_cover: None,
         };
         (RigLaserlineDataset::new(views, 1).unwrap(), upstream, truth)
     }

@@ -223,9 +223,21 @@ class TargetCoverSchemaTest(unittest.TestCase):
         )
         self.assertEqual(stated, vc.TargetCoverSpec.stated(0.0011))
         self.assertIsInstance(stated.thickness, vc.StatedCoverThickness)
-        for cls in (vc.PlanarIntrinsicsConfig, vc.RigHandeyeConfig):
+        for cls in (vc.PlanarIntrinsicsConfig, vc.RigHandeyeConfig, vc.LaserlineDeviceConfig):
             cfg = cls.from_mapping({"target": {"cover": stated.to_payload()}})
             self.assertEqual(cfg.to_payload()["target"]["cover"], stated.to_payload())
+        self.assertNotIn("target", vc.LaserlineDeviceConfig().to_payload())
+
+    def test_the_laser_workflows_carry_the_cover(self) -> None:
+        cover = {"thickness_m": 0.0015, "refractive_index": 1.5}
+        upstream = vc.RigUpstreamCalibration.from_payload(
+            {"cameras": [], "cam_se3_rig": [], "rig_se3_target": [], "target_cover": cover}
+        )
+        assert upstream.target_cover is not None
+        self.assertEqual(upstream.target_cover.thickness_m, 0.0015)
+        self.assertEqual(upstream.to_payload()["target_cover"], cover)
+        upstream.target_cover = None
+        self.assertNotIn("target_cover", upstream.to_payload())
 
     def test_unknown_cover_fields_are_rejected(self) -> None:
         with self.assertRaises(ValueError):

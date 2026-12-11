@@ -19,6 +19,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   initializer with the coefficients it does not fit held at given values
   (`k3`, `k4` always, `k1`, `k2` where the options do not fit them); a
   non-finite value is refused with an invalid-input error.
+- The target cover reaches the laser workflows. The laser line scatters on
+  the cover's top surface and is seen directly, so both laser residuals
+  intersect each laser pixel's ray with the plane the cover's thickness
+  above the pattern, on the camera's side; the corners are still seen
+  through the cover. The joint rig hand-eye laser calibration takes the
+  cover from `handeye.target` (an estimated thickness is refined in the
+  joint stage, where the laser lines inform it too);
+  `LaserlineDeviceConfig` gains a `target` group taking a stated thickness;
+  a rig laserline device takes the cover of its upstream calibration,
+  `RigUpstreamCalibration::target_cover` (filled from a rig hand-eye
+  export, its thickness σ entering the planes' covariance). The laser
+  exports carry `target_cover`. The manifest accepts `target_cover` on the
+  `laserline_device` (stated) and `rig_handeye_laserline` topologies. On
+  the factrs solver, a cover together with refined robot poses in the joint
+  laser calibration is refused when the config is set; the default solver
+  runs it. Without a cover every result is unchanged.
 
 ### Fixed
 

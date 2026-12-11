@@ -1,0 +1,758 @@
+//! A transparent cover over the target in the laser workflows. The corners
+//! are seen through the cover; the laser line scatters on its top surface,
+//! the thickness above the pattern toward the cameras, and is seen
+//! directly. The joint rig hand-eye laser calibration estimates the
+//! thickness from scratch and recovers the planes and cameras on both
+//! backends; without the cover term the planes are biased; on plain data
+//! the term invents no cover; a laserline device applies a stated cover; a
+//! rig laserline device takes the upstream calibration's.
+
+use nalgebra::{Rotation3, Translation3, UnitQuaternion, Vector3};
+use vision_calibration_core::{
+    BrownConrady5, Camera, CorrespondenceView, FxFyCxCy, Iso3, LaserPlane, Pt2, Pt3, TargetCover,
+    View, make_pinhole_camera, pinhole_camera_params,
+};
+use vision_calibration_dataset::TargetCoverSpec;
+use vision_calibration_optim::{
+    HandeyeMode, RigLaserlineDataset, RigLaserlineView, RobotPoseMeta, SolverBackend,
+};
+use vision_calibration_pipeline::common::config::{BlurShiftConfig, RobotPoseConfig};
+use vision_calibration_pipeline::laserline_device::{
+    LaserlineDataset, LaserlineDeviceConfig, LaserlineDeviceProblem, LaserlineMeta,
+};
+use vision_calibration_pipeline::rig_handeye_laserline::{
+    RigHandeyeLaserlineConfig, RigHandeyeLaserlineExport, RigHandeyeLaserlineInput,
+    RigHandeyeLaserlineProblem, RigHandeyeLaserlineView,
+};
+use vision_calibration_pipeline::rig_laserline_device::{
+    RigLaserlineDeviceInput, RigLaserlineDeviceProblem, RigUpstreamCalibration,
+};
+use vision_calibration_pipeline::session::CalibrationSession;
+
+const TRUTH_M: f64 = 0.0015;
+const INDEX: f64 = 1.5;
+const LABEL: &str = "target.cover_thickness";
+const CAMERAS: usize = 3;
+const VIEWS: usize = 12;
+const WIDTH: f64 = 720.0;
+const HEIGHT: f64 = 540.0;
+
+/// SplitMix64 with Box-Muller, for seeded noise without a dependency.
+struct Rng(u64);
+
+impl Rng {
+    fn uniform(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn gauss(&mut self) -> f64 {
+        let u = self.uniform().max(1e-300);
+        (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * self.uniform()).cos()
+    }
+
+    fn range(&mut self, half: f64) -> f64 {
+        (2.0 * self.uniform() - 1.0) * half
+    }
+}
+
+type PinholeCamera = Camera<
+    f64,
+    vision_calibration_core::Pinhole,
+    BrownConrady5<f64>,
+    vision_calibration_core::IdentitySensor,
+    FxFyCxCy<f64>,
+>;
+
+fn camera() -> PinholeCamera {
+    make_pinhole_camera(
+        FxFyCxCy {
+            fx: 1150.0,
+            fy: 1148.0,
+            cx: 362.0,
+            cy: 268.0,
+        },
+        BrownConrady5 {
+            k1: -0.12,
+            k2: 0.05,
+            k3: 0.0,
+            p1: 0.0,
+            p2: 0.0,
+            iters: 8,
+        },
+    )
+}
+
+/// The azimuth of camera `c` around the board normal.
+fn azimuth(c: usize) -> f64 {
+    2.0 * std::f64::consts::PI * c as f64 / CAMERAS as f64 + 0.3
+}
+
+/// `cam_se3_nominal` of a camera 0.2 m from the nominal board origin, 35°
+/// off its normal at `azimuth`, looking at the origin.
+fn look_at(azimuth: f64) -> Iso3 {
+    let polar = 35f64.to_radians();
+    let centre = Vector3::new(
+        polar.sin() * azimuth.cos(),
+        polar.sin() * azimuth.sin(),
+        -polar.cos(),
+    ) * 0.2;
+    let z = (-centre).normalize();
+    let x = Vector3::y().cross(&z).normalize();
+    let y = z.cross(&x);
+    let rotation = Rotation3::from_basis_unchecked(&[x, y, z]);
+    Iso3::from_parts(
+        Translation3::from(centre),
+        UnitQuaternion::from_rotation_matrix(&rotation),
+    )
+    .inverse()
+}
+
+/// The board, 120 × 90 mm around its origin, at a pitch of `6 · stride`
+/// mm.
+fn board(stride: usize) -> Vec<Pt3> {
+    (0..16)
+        .step_by(stride)
+        .flat_map(|j| {
+            (0..21)
+                .step_by(stride)
+                .map(move |i| Pt3::new(-0.06 + 0.006 * i as f64, -0.045 + 0.006 * j as f64, 0.0))
+        })
+        .collect()
+}
+
+fn in_image(uv: &Pt2) -> bool {
+    (10.0..WIDTH - 10.0).contains(&uv.x) && (10.0..HEIGHT - 10.0).contains(&uv.y)
+}
+
+/// The laser plane of camera `c` in the nominal board frame: a sheet
+/// through the board's centre line, tilted toward the camera.
+fn plane_nominal(c: usize) -> LaserPlane {
+    let a = azimuth(c) + 0.5;
+    let n = Vector3::new(a.cos(), a.sin(), 0.35).normalize();
+    LaserPlane::new(n, 0.0).unwrap()
+}
+
+/// The synthetic truth of a rig of three cameras with a laser each, on a
+/// robot over a static board under a cover.
+struct Scene {
+    input: RigHandeyeLaserlineInput,
+    /// Each camera's laser plane in its frame.
+    planes_cam: Vec<LaserPlane>,
+    cam_se3_rig: Vec<Iso3>,
+    rig_se3_target: Vec<Iso3>,
+    /// Per camera, the true laser points (camera frame) of every view.
+    laser_points: Vec<Vec<Pt3>>,
+}
+
+/// `VIEWS` views of the board under a cover of `thickness` (none at zero),
+/// 0.1 px of noise on the corners and on the laser pixels; every other row
+/// and column of the board (11 × 8 corners at 12 mm) keeps the debug-build
+/// test fast.
+fn scene(thickness: f64) -> Scene {
+    scene_with_noise(thickness, 17, 2, 0.1)
+}
+
+/// [`scene`] with `noise_px` of pixel noise drawn from `seed` and every
+/// `stride`-th row and column of the board; the geometry is the same for
+/// every seed.
+fn scene_with_noise(thickness: f64, seed: u64, stride: usize, noise_px: f64) -> Scene {
+    let camera = camera();
+    let cover = (thickness != 0.0).then(|| TargetCover::new(thickness, INDEX).unwrap());
+    let board = board(stride);
+    let cam_se3_nominal: Vec<Iso3> = (0..CAMERAS).map(|c| look_at(azimuth(c))).collect();
+    let cam_se3_rig: Vec<Iso3> = cam_se3_nominal
+        .iter()
+        .map(|c| c * cam_se3_nominal[0].inverse())
+        .collect();
+    let planes_cam: Vec<LaserPlane> = (0..CAMERAS)
+        .map(|c| plane_nominal(c).transform_by(&cam_se3_nominal[c]))
+        .collect();
+    let gripper_se3_rig = Iso3::from_parts(
+        Translation3::new(0.02, -0.01, 0.15),
+        UnitQuaternion::from_euler_angles(0.1, -0.2, 0.3),
+    );
+    let base_se3_target = Iso3::from_parts(
+        Translation3::new(0.5, 0.1, 0.02),
+        UnitQuaternion::from_euler_angles(3.1, 0.05, -0.4),
+    );
+    let mut poses = Rng(0xC0FFEE);
+    let mut noise = Rng(seed);
+    let mut views = Vec::new();
+    let mut rig_se3_target = Vec::new();
+    let mut laser_points = vec![Vec::new(); CAMERAS];
+    for _ in 0..VIEWS {
+        let nominal_se3_target = Iso3::from_parts(
+            Translation3::new(poses.range(0.012), poses.range(0.010), poses.range(0.02)),
+            UnitQuaternion::from_euler_angles(
+                poses.range(15f64.to_radians()),
+                poses.range(15f64.to_radians()),
+                poses.range(25f64.to_radians()),
+            ),
+        );
+        let rig_target = cam_se3_nominal[0] * nominal_se3_target;
+        rig_se3_target.push(rig_target);
+        let mut cameras = Vec::new();
+        let mut lasers = Vec::new();
+        for c in 0..CAMERAS {
+            let cam_se3_target = cam_se3_rig[c] * rig_target;
+            let (mut p3, mut p2) = (Vec::new(), Vec::new());
+            for p in &board {
+                let seen = cover.map_or(*p, |cover| cover.exit_point_in_view(&cam_se3_target, p));
+                let Some(uv) = camera.project_point(&(cam_se3_target * seen)) else {
+                    continue;
+                };
+                if !in_image(&uv) {
+                    continue;
+                }
+                p3.push(*p);
+                p2.push(Pt2::new(
+                    uv.x + noise_px * noise.gauss(),
+                    uv.y + noise_px * noise.gauss(),
+                ));
+            }
+            cameras.push(
+                (p3.len() >= 40 / (stride * stride))
+                    .then(|| CorrespondenceView::new(p3, p2).unwrap()),
+            );
+            // The line on the surface it scatters on, seen directly.
+            let surface = cover.map_or(cam_se3_target, |cover| {
+                cover.top_surface_in_view(&cam_se3_target)
+            });
+            let n = surface.rotation.inverse() * planes_cam[c].normal().into_inner();
+            let d =
+                planes_cam[c].normal().dot(&surface.translation.vector) + planes_cam[c].distance();
+            let mut pixels = Vec::new();
+            for k in 0..41 {
+                // Along x when the line crosses the board's width, else y.
+                let s = -1.0 + 2.0 * k as f64 / 40.0;
+                let local = if n.y.abs() > n.x.abs() {
+                    let x = 0.055 * s;
+                    Pt3::new(x, -(n.x * x + d) / n.y, 0.0)
+                } else {
+                    let y = 0.042 * s;
+                    Pt3::new(-(n.y * y + d) / n.x, y, 0.0)
+                };
+                if local.x.abs() > 0.06 || local.y.abs() > 0.045 {
+                    continue;
+                }
+                let point = surface * local;
+                let Some(uv) = camera.project_point(&point) else {
+                    continue;
+                };
+                if !in_image(&uv) {
+                    continue;
+                }
+                laser_points[c].push(point);
+                pixels.push(Pt2::new(
+                    uv.x + noise_px * noise.gauss(),
+                    uv.y + noise_px * noise.gauss(),
+                ));
+            }
+            lasers.push((pixels.len() >= 10).then_some(pixels));
+        }
+        let base_se3_gripper = base_se3_target * rig_target.inverse() * gripper_se3_rig.inverse();
+        views.push(RigHandeyeLaserlineView::new(
+            RigLaserlineView::new(cameras, lasers),
+            RobotPoseMeta::new(base_se3_gripper),
+        ));
+    }
+    Scene {
+        input: RigHandeyeLaserlineInput::new(views, CAMERAS),
+        planes_cam,
+        cam_se3_rig,
+        rig_se3_target,
+        laser_points,
+    }
+}
+
+/// The RMS and mean signed distance (µm) of camera `c`'s true laser points
+/// from `plane`: how far the fitted plane is from the light where it was
+/// measured.
+fn plane_error_um(scene: &Scene, c: usize, plane: &LaserPlane) -> (f64, f64) {
+    let points = &scene.laser_points[c];
+    let s = plane.normal().dot(&scene.planes_cam[c].normal()).signum();
+    let d: Vec<f64> = points.iter().map(|p| s * plane.point_distance(p)).collect();
+    let n = d.len() as f64;
+    (
+        (d.iter().map(|v| v * v).sum::<f64>() / n).sqrt() * 1e6,
+        d.iter().sum::<f64>() / n * 1e6,
+    )
+}
+
+fn joint_config(
+    cover: Option<TargetCoverSpec>,
+    backend: SolverBackend,
+) -> RigHandeyeLaserlineConfig {
+    let mut config = RigHandeyeLaserlineConfig::default();
+    config.handeye.target.cover = cover;
+    config.handeye.handeye_init.handeye_mode = HandeyeMode::EyeInHand;
+    config.handeye.solver.backend = backend;
+    config.laserline.solver.backend = backend;
+    config.solver.backend = backend;
+    // The robot poses are exact here; refining them with a cover takes the
+    // tiny-solver backend (seven variables per covered laser residual).
+    config.joint_optimize.robot_poses = RobotPoseConfig::Exact;
+    config
+}
+
+fn run_joint(scene: &Scene, config: RigHandeyeLaserlineConfig) -> RigHandeyeLaserlineExport {
+    let mut session = CalibrationSession::<RigHandeyeLaserlineProblem>::new();
+    session.set_config(config).unwrap();
+    session.set_input(scene.input.clone()).unwrap();
+    vision_calibration_pipeline::rig_handeye_laserline::run_calibration(&mut session).unwrap();
+    session.export().unwrap()
+}
+
+/// The stated σ (µm) of camera `c`'s plane offset at the centroid of its
+/// true laser points: `[p; 1]ᵀ Σ [p; 1]` over the plane's `nx, ny, nz, d`.
+fn centroid_sigma_um(scene: &Scene, c: usize, export: &RigHandeyeLaserlineExport) -> f64 {
+    let cov = export.uncertainty.covariance().unwrap();
+    let points = &scene.laser_points[c];
+    let centroid = points.iter().map(|p| p.coords).sum::<Vector3<f64>>() / points.len() as f64;
+    let at: Vec<usize> = ["nx", "ny", "nz", "d"]
+        .iter()
+        .map(|a| cov.index(&format!("cam{c}.plane.{a}")).unwrap())
+        .collect();
+    let g = [centroid.x, centroid.y, centroid.z, 1.0];
+    let mut var = 0.0;
+    for i in 0..4 {
+        for j in 0..4 {
+            var += g[i] * g[j] * cov.covariance[at[i]][at[j]];
+        }
+    }
+    var.sqrt() * 1e6
+}
+
+/// Per camera `(RMS, mean)` plane error in µm.
+fn plane_errors(scene: &Scene, planes: &[LaserPlane]) -> Vec<(f64, f64)> {
+    planes
+        .iter()
+        .enumerate()
+        .map(|(c, p)| plane_error_um(scene, c, p))
+        .collect()
+}
+
+/// The largest error over the cameras' `fx` and their extrinsic rotations
+/// (camera 0 is the rig frame), each in units of its stated σ.
+fn camera_z(scene: &Scene, export: &RigHandeyeLaserlineExport) -> f64 {
+    let cov = export.uncertainty.covariance().unwrap();
+    let mut worst: f64 = 0.0;
+    for (c, camera) in export.cameras.iter().enumerate() {
+        let sd = cov.std_dev(&format!("cam{c}.fx")).unwrap();
+        worst = worst.max((camera.intrinsics.fx - 1150.0).abs() / sd);
+        if c == 0 {
+            continue;
+        }
+        let truth = scene.cam_se3_rig[c] * scene.cam_se3_rig[0].inverse();
+        let estimate = export.cam_se3_rig[c] * export.cam_se3_rig[0].inverse();
+        let w = (truth.rotation.inverse() * estimate.rotation).scaled_axis();
+        for (k, axis) in ["rx", "ry", "rz"].iter().enumerate() {
+            let sd = cov.std_dev(&format!("cam{c}.cam_se3_rig.{axis}")).unwrap();
+            worst = worst.max(w[k].abs() / sd);
+        }
+    }
+    worst
+}
+
+/// The joint calibration estimates a 1.5 mm cover from scratch within its
+/// stated σ, recovers the planes and cameras on both backends (which
+/// agree), and lists the thickness in the covariance; the same data solved
+/// without the cover term leave the planes biased.
+#[test]
+fn joint_laser_calibration_estimates_the_cover() {
+    let scene = scene(TRUTH_M);
+    let mut tiny: Option<RigHandeyeLaserlineExport> = None;
+    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
+        let export = run_joint(
+            &scene,
+            joint_config(Some(TargetCoverSpec::estimated(0.0)), backend),
+        );
+        let t = export.target_cover.unwrap().thickness_m();
+        let cov = export.uncertainty.covariance().unwrap();
+        let s = cov.std_dev(LABEL).unwrap();
+        let errors = plane_errors(&scene, &export.laser_planes_cam);
+        let sd: Vec<f64> = (0..CAMERAS)
+            .map(|c| centroid_sigma_um(&scene, c, &export))
+            .collect();
+        let cameras = camera_z(&scene, &export);
+        eprintln!(
+            "{backend:?}: t = {:.4} ± {:.4} mm; plane error RMS/mean µm {errors:.1?} \
+             (σ at the stripe {sd:.1?} µm); fx and extrinsic rotations within {cameras:.2} σ",
+            t * 1e3,
+            s * 1e3
+        );
+        assert!((t - TRUTH_M).abs() < 3.0 * s && s < 0.05e-3, "{t} ± {s}");
+        for (c, (_, mean)) in errors.iter().enumerate() {
+            assert!(
+                mean.abs() < 3.0 * sd[c],
+                "camera {c}: {mean} µm, σ_d {} µm",
+                sd[c]
+            );
+        }
+        assert!(cameras < 4.0, "the cameras are {cameras} σ off");
+        match &tiny {
+            None => tiny = Some(export),
+            Some(tiny) => {
+                let t0 = tiny.target_cover.unwrap().thickness_m();
+                assert!((t - t0).abs() < 1e-3 * s, "{t} vs {t0}");
+            }
+        }
+    }
+
+    // The bias, from noise-free data: with the term the planes are exact,
+    // without it they are off by the part of the cover the poses do not
+    // absorb, which depends on the plane's tilt against the board. Scored
+    // against the σ the noisy scene states at each stripe.
+    let covered = tiny.unwrap();
+    let exact = scene_with_noise(TRUTH_M, 17, 2, 0.0);
+    let with = run_joint(
+        &exact,
+        joint_config(
+            Some(TargetCoverSpec::estimated(0.0)),
+            SolverBackend::TinySolver,
+        ),
+    );
+    let without = run_joint(&exact, joint_config(None, SolverBackend::TinySolver));
+    assert!(without.target_cover.is_none());
+    let (with, without) = (
+        plane_errors(&exact, &with.laser_planes_cam),
+        plane_errors(&exact, &without.laser_planes_cam),
+    );
+    let z: Vec<f64> = (0..CAMERAS)
+        .map(|c| without[c].1 / centroid_sigma_um(&scene, c, &covered))
+        .collect();
+    eprintln!(
+        "noise-free: plane error RMS/mean µm {with:.2?} with the term, {without:.1?} without \
+         (bias / σ {z:.2?})"
+    );
+    for (c, (rms, _)) in with.iter().enumerate() {
+        assert!(*rms < 1.0, "camera {c}: {rms} µm");
+    }
+    assert!(
+        z.iter().fold(0.0, |m: f64, v| m.max(v.abs())) > 3.0,
+        "the bias is {z:?} σ"
+    );
+}
+
+/// On data without a cover, estimating one invents none: the thickness is
+/// zero within its σ, the planes stay where the plain fit puts them, and
+/// the residuals do not fall below the plain fit's.
+#[test]
+fn the_cover_term_has_no_gain_on_plain_data() {
+    let scene = scene(0.0);
+    let plain = run_joint(&scene, joint_config(None, SolverBackend::TinySolver));
+    eprintln!(
+        "plain data, plain fit: plane error RMS/mean µm {:.1?}, σ at the stripe {:.1?} µm",
+        plane_errors(&scene, &plain.laser_planes_cam),
+        (0..CAMERAS)
+            .map(|c| centroid_sigma_um(&scene, c, &plain))
+            .collect::<Vec<_>>()
+    );
+    let with = run_joint(
+        &scene,
+        joint_config(
+            Some(TargetCoverSpec::estimated(0.0)),
+            SolverBackend::TinySolver,
+        ),
+    );
+    let t = with.target_cover.unwrap().thickness_m();
+    let cov = with.uncertainty.covariance().unwrap();
+    let s = cov.std_dev(LABEL).unwrap();
+    let mut worst: f64 = 0.0;
+    for c in 0..CAMERAS {
+        let a = &plain.laser_planes_cam[c];
+        let b = &with.laser_planes_cam[c];
+        let sign = a.normal().dot(&b.normal()).signum();
+        let sd = cov.std_dev(&format!("cam{c}.plane.d")).unwrap();
+        worst = worst.max((a.distance() - sign * b.distance()).abs() / sd);
+    }
+    let laser = |e: &RigHandeyeLaserlineExport| {
+        e.per_cam_stats
+            .iter()
+            .map(|s| s.mean_laser_error_m)
+            .sum::<f64>()
+    };
+    eprintln!(
+        "plain data: t = {:.4} ± {:.4} mm; plane d moved {worst:.2} σ; reprojection {:.5} vs \
+         {:.5} px; laser {:.3e} vs {:.3e} m",
+        t * 1e3,
+        s * 1e3,
+        with.mean_reproj_error,
+        plain.mean_reproj_error,
+        laser(&with),
+        laser(&plain)
+    );
+    assert!(t.abs() < 3.0 * s, "{t} ± {s}");
+    assert!(worst < 1.0, "the planes moved {worst} σ");
+    assert!(with.mean_reproj_error > 0.99 * plain.mean_reproj_error);
+    assert!(laser(&with) > 0.99 * laser(&plain));
+}
+
+/// Camera 0 of the scene as a laserline device.
+fn device_input(scene: &Scene) -> LaserlineDataset {
+    let views = scene
+        .input
+        .views
+        .iter()
+        .filter_map(|v| {
+            let obs = v.obs.cameras[0].clone()?;
+            let pixels = v.obs.laser_pixels[0].clone()?;
+            Some(View::new(obs, LaserlineMeta::new(pixels)))
+        })
+        .collect();
+    LaserlineDataset::new(views).unwrap()
+}
+
+/// A laserline device applies a stated cover and fits its plane to the line
+/// on the cover; without it the plane is biased. It refuses to estimate the
+/// thickness and a blur shift, at `set_config`, and its config round-trips
+/// with the cover.
+#[test]
+fn laserline_device_applies_a_stated_cover() {
+    // One camera: the full board, so the camera is as well determined as
+    // in the joint solve.
+    let scene = scene_with_noise(TRUTH_M, 17, 1, 0.1);
+    let run = |cover: Option<TargetCoverSpec>| {
+        let mut config = LaserlineDeviceConfig::default();
+        config.target.cover = cover;
+        let mut session = CalibrationSession::<LaserlineDeviceProblem>::new();
+        session.set_config(config).unwrap();
+        session.set_input(device_input(&scene)).unwrap();
+        vision_calibration_pipeline::laserline_device::run_calibration(&mut session).unwrap();
+        session.export().unwrap()
+    };
+    let covered = run(Some(TargetCoverSpec::stated(TRUTH_M)));
+    let plain = run(None);
+    let (with, _) = plane_error_um(&scene, 0, &covered.laser_plane);
+    let (without, mean) = plane_error_um(&scene, 0, &plain.laser_plane);
+    eprintln!(
+        "laserline device: plane error RMS {with:.1} µm with the cover, {without:.1} µm \
+         (mean {mean:.1}) without; reprojection {:.4} vs {:.4} px",
+        covered.mean_reproj_error, plain.mean_reproj_error
+    );
+    assert_eq!(
+        covered.target_cover,
+        Some(TargetCover::new(TRUTH_M, INDEX).unwrap())
+    );
+    assert!(plain.target_cover.is_none());
+    assert!(
+        without > 3.0 * with && without > 20.0,
+        "{without} vs {with}"
+    );
+    let cov = covered.uncertainty.covariance().unwrap();
+    assert!(cov.fixed.iter().any(|l| l == LABEL), "{:?}", cov.fixed);
+
+    let mut config = LaserlineDeviceConfig::default();
+    config.target.cover = Some(TargetCoverSpec::estimated(0.0));
+    let mut session = CalibrationSession::<LaserlineDeviceProblem>::new();
+    let err = session.set_config(config.clone()).unwrap_err();
+    assert!(err.to_string().contains("cannot estimate"), "{err}");
+    config.target.cover = Some(TargetCoverSpec::stated(TRUTH_M));
+    config.target.blur_shift = Some(BlurShiftConfig::new());
+    let err = session.set_config(config.clone()).unwrap_err();
+    assert!(err.to_string().contains("blur shift"), "{err}");
+
+    config.target.blur_shift = None;
+    let json = serde_json::to_value(&config).unwrap();
+    assert_eq!(
+        json["target"],
+        serde_json::json!({ "cover": {
+            "thickness": { "kind": "stated", "thickness_m": TRUTH_M },
+            "refractive_index": 1.5,
+        }})
+    );
+    let back: LaserlineDeviceConfig = serde_json::from_value(json).unwrap();
+    assert_eq!(back.target, config.target);
+    let default = serde_json::to_value(LaserlineDeviceConfig::default()).unwrap();
+    assert!(default.get("target").is_none());
+}
+
+/// A rig laserline device fits the planes to the lines on the upstream
+/// calibration's cover; without it they are biased. The upstream's cover
+/// round-trips through JSON and is absent without one.
+#[test]
+fn rig_laserline_device_takes_the_cover_from_the_upstream() {
+    let scene = scene(TRUTH_M);
+    let cameras = vec![pinhole_camera_params(&camera()); CAMERAS];
+    let dataset = RigLaserlineDataset::new(
+        scene.input.views.iter().map(|v| v.obs.clone()).collect(),
+        CAMERAS,
+    )
+    .unwrap();
+    let run = |cover: Option<TargetCover>| {
+        let upstream = RigUpstreamCalibration::new(
+            cameras.clone(),
+            scene.cam_se3_rig.clone(),
+            scene.rig_se3_target.clone(),
+        )
+        .with_target_cover(cover);
+        let mut session = CalibrationSession::<RigLaserlineDeviceProblem>::new();
+        session
+            .set_input(RigLaserlineDeviceInput::new(dataset.clone(), upstream))
+            .unwrap();
+        vision_calibration_pipeline::rig_laserline_device::run_calibration(&mut session).unwrap();
+        session.export().unwrap()
+    };
+    let cover = TargetCover::new(TRUTH_M, INDEX).unwrap();
+    let covered = run(Some(cover));
+    let plain = run(None);
+    let with = plane_errors(&scene, &covered.laser_planes_cam);
+    let without = plane_errors(&scene, &plain.laser_planes_cam);
+    eprintln!(
+        "rig laserline device: plane error RMS/mean µm {with:.1?} with, {without:.1?} without"
+    );
+    assert_eq!(covered.target_cover, Some(cover));
+    for c in 0..CAMERAS {
+        assert!(with[c].0 < 10.0, "camera {c}: {} µm", with[c].0);
+        assert!(without[c].0 > 100.0, "camera {c}: {} µm", without[c].0);
+    }
+
+    let upstream =
+        RigUpstreamCalibration::new(cameras, Vec::new(), Vec::new()).with_target_cover(Some(cover));
+    let json = serde_json::to_value(&upstream).unwrap();
+    assert_eq!(json["target_cover"]["thickness_m"], TRUTH_M);
+    let back: RigUpstreamCalibration = serde_json::from_value(json).unwrap();
+    assert_eq!(back.target_cover, Some(cover));
+    let plain = serde_json::to_value(upstream.with_target_cover(None)).unwrap();
+    assert!(plain.get("target_cover").is_none());
+}
+
+/// The joint calibration refuses, at `set_config`, a cover with refined
+/// robot poses on the factrs backend (a covered laser residual with a
+/// robot-pose correction has seven variables); tiny-solver takes it.
+#[test]
+fn factrs_refuses_a_cover_with_refined_robot_poses() {
+    let mut config = joint_config(
+        Some(TargetCoverSpec::stated(TRUTH_M)),
+        SolverBackend::Factrs,
+    );
+    config.joint_optimize.robot_poses = RobotPoseConfig::default();
+    let mut session = CalibrationSession::<RigHandeyeLaserlineProblem>::new();
+    let err = session.set_config(config.clone()).unwrap_err();
+    assert!(err.to_string().contains("tiny-solver"), "{err}");
+    config.solver.backend = SolverBackend::TinySolver;
+    session.set_config(config).unwrap();
+}
+
+/// Noise redraws of the Monte-Carlo gate. A single label's RMS z from `n`
+/// trials has a relative error of `1/sqrt(2n)`: 300 trials resolve the
+/// thickness to 4.1 %, so the ±0.15 band is 3.7 of them; the plane groups
+/// pool three cameras.
+const TRIALS: u64 = 300;
+/// Allowed departure of a group's RMS z from 1.
+const TOLERANCE: f64 = 0.15;
+
+/// The scored errors of one trial: `(group, error / stated σ)`.
+fn trial_z(seed: u64) -> Vec<(&'static str, f64)> {
+    let scene = scene_with_noise(TRUTH_M, seed, 2, 0.1);
+    let export = run_joint(
+        &scene,
+        joint_config(
+            Some(TargetCoverSpec::estimated(0.0)),
+            SolverBackend::TinySolver,
+        ),
+    );
+    let cov = export.uncertainty.covariance().unwrap();
+    let mut out = vec![(
+        "cover thickness",
+        (export.target_cover.unwrap().thickness_m() - TRUTH_M) / cov.std_dev(LABEL).unwrap(),
+    )];
+    for c in 0..CAMERAS {
+        let truth = &scene.planes_cam[c];
+        let estimate = &export.laser_planes_cam[c];
+        let s = truth.normal().dot(&estimate.normal()).signum();
+        let dn = s * estimate.normal().into_inner() - truth.normal().into_inner();
+        let at: Vec<usize> = ["nx", "ny", "nz"]
+            .iter()
+            .map(|a| cov.index(&format!("cam{c}.plane.{a}")).unwrap())
+            .collect();
+        // The normal's two degrees of freedom, along two directions
+        // orthogonal to the true normal.
+        let n = truth.normal().into_inner();
+        let u1 = n
+            .cross(&Vector3::x())
+            .try_normalize(1e-6)
+            .unwrap_or_else(|| n.cross(&Vector3::y()).normalize());
+        let u2 = n.cross(&u1);
+        for u in [u1, u2] {
+            let mut var = 0.0;
+            for i in 0..3 {
+                for j in 0..3 {
+                    var += u[i] * u[j] * cov.covariance[at[i]][at[j]];
+                }
+            }
+            out.push(("plane normal", u.dot(&dn) / var.sqrt()));
+        }
+        let sd = cov.std_dev(&format!("cam{c}.plane.d")).unwrap();
+        out.push(("plane d", (s * estimate.distance() - truth.distance()) / sd));
+        out.push(("plane at the stripe", {
+            let (_, mean) = plane_error_um(&scene, c, estimate);
+            mean / centroid_sigma_um(&scene, c, &export)
+        }));
+    }
+    out
+}
+
+/// The joint calibration's stated σ of the cover thickness and of the
+/// planes matches the Monte-Carlo scatter of noise redraws of the covered
+/// scene: per group, the RMS of error / σ about the truth is about 1.
+/// `LASER_COVER_TRIALS` overrides the count for a quick local look.
+#[test]
+#[ignore = "Monte-Carlo gate; run in release with --ignored"]
+fn cover_and_plane_sigma_match_monte_carlo() {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let trials = std::env::var("LASER_COVER_TRIALS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(TRIALS);
+    let next = AtomicU64::new(0);
+    let results = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                // The trials keep every core busy: each solves on a
+                // one-thread pool, whose result is the same as on any pool.
+                let pool = rayon::ThreadPoolBuilder::new()
+                    .num_threads(1)
+                    .build()
+                    .expect("a one-thread pool");
+                loop {
+                    let trial = next.fetch_add(1, Ordering::Relaxed);
+                    if trial >= trials {
+                        break;
+                    }
+                    let z = pool.install(|| trial_z(1000 + trial));
+                    results.lock().unwrap().push((trial, z));
+                }
+            });
+        }
+    });
+    let mut results = results.into_inner().unwrap();
+    results.sort_by_key(|(t, _)| *t);
+    let mut groups: Vec<(&str, f64, f64)> = Vec::new();
+    for (_, z) in &results {
+        for (group, value) in z {
+            match groups.iter_mut().find(|(g, _, _)| g == group) {
+                Some(entry) => {
+                    entry.1 += value * value;
+                    entry.2 += 1.0;
+                }
+                None => groups.push((group, value * value, 1.0)),
+            }
+        }
+    }
+    eprintln!("{trials} trials, RMS z about the truth");
+    for (group, sum, count) in &groups {
+        eprintln!("  {group:<20} {:.3}", (sum / count).sqrt());
+    }
+    for (group, sum, count) in &groups {
+        let rms = (sum / count).sqrt();
+        assert!((rms - 1.0).abs() < TOLERANCE, "{group}: RMS z {rms:.3}");
+    }
+}

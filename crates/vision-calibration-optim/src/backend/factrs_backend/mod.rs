@@ -91,6 +91,15 @@ fn raw_from_engine(
     })
 }
 
+/// Compile `ir` at `initial`, for a test of what this backend refuses.
+#[cfg(test)]
+pub(super) fn compile_for_test(
+    ir: &ProblemIR,
+    initial: &HashMap<String, DVector<f64>>,
+) -> Result<(), Error> {
+    compile::compile(ir, initial).map(|_| ())
+}
+
 /// Residual, dense Jacobian and robust cost `Σρ` of `ir` at `initial`, as
 /// the shared LM sees them.
 #[cfg(test)]

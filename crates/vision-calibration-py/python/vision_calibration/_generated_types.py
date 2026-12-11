@@ -1060,9 +1060,12 @@ class DatasetSpec(_DatasetSpecRequired, total=False):
     target_cover: TargetCoverSpec | None
     """A transparent plane-parallel cover over the target's pattern (the
     front glass of a display showing it, a protective plate), which
-    refracts every camera's view of the pattern. Accepted by the
-    `rig_extrinsics` and `rig_handeye` topologies, and by
-    `planar_intrinsics` with a stated thickness; rejected elsewhere.
+    refracts every camera's view of the pattern; a laser line lies on its
+    top surface. Accepted by the `rig_extrinsics`, `rig_handeye` and
+    `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
+    `laserline_device` with a stated thickness; rejected elsewhere (a
+    `rig_laserline_device` takes the cover from its upstream
+    calibration).
     """
 
     upstream_calibration: str | None
@@ -3247,6 +3250,17 @@ class LaserlineDeviceConfig(_LaserlineDeviceConfigRequired, total=False):
     the linear tilt sweep and a staged multi-start).
     """
 
+    target: TargetConfig
+    """The target beyond its points: a transparent cover over the pattern
+    of a stated thickness. The corners are then seen through the cover
+    and the laser line, which scatters on the cover's top surface, lies
+    on the plane the thickness above the pattern, toward the camera. One
+    camera's views do not determine the thickness (each view's pose
+    takes up almost all of the refraction), so an estimated thickness is
+    an error here; estimate it with a rig. A blur shift is not supported
+    in this workflow. Default: none.
+    """
+
 
 class _LaserlineDeviceExportRequired(TypedDict):
     """The keys of `LaserlineDeviceExport` that every payload has."""
@@ -3296,6 +3310,12 @@ class LaserlineDeviceExport(_LaserlineDeviceExportRequired, total=False):
     `stats.mean_laser_error` and `stats.per_view_laser_errors`: metres for
     `point_to_plane`, pixels for `line_dist_normalized`. Absent in exports
     written before this field existed.
+    """
+
+    target_cover: TargetCover | None
+    """The transparent cover over the target the calibration modelled (its
+    stated thickness, held): the laser plane was fitted to the line on
+    its top surface. Absent without a cover.
     """
 
 
@@ -5506,8 +5526,8 @@ class RigHandeyeLaserlineConfig(TypedDict):
     """
 
 
-class RigHandeyeLaserlineExport(TypedDict):
-    """Export format for joint rig hand-eye laserline calibration."""
+class _RigHandeyeLaserlineExportRequired(TypedDict):
+    """The keys of `RigHandeyeLaserlineExport` that every payload has."""
 
     cam_se3_rig: list[Iso3]
     """Per-camera extrinsics `cam_se3_rig` (T_C_R)."""
@@ -5559,6 +5579,18 @@ class RigHandeyeLaserlineExport(TypedDict):
     """Covariance of the jointly refined parameters, labelled as the export
     fields (`cam1.fx`, `cam1.cam_se3_rig.tx`, `gripper_se3_rig.rz`), with
     each camera's laser plane in its camera frame (`cam1.plane.nx`).
+    """
+
+
+class RigHandeyeLaserlineExport(_RigHandeyeLaserlineExportRequired, total=False):
+    """Export format for joint rig hand-eye laserline calibration."""
+
+    target_cover: TargetCover | None
+    """The transparent cover over the target the calibration modelled, its
+    thickness as the joint stage left it (estimated when the config says
+    so; its standard deviation is `target.cover_thickness` in
+    `uncertainty`): the corners are seen through it and the laser planes
+    were fitted to the lines on its top surface. Absent without a cover.
     """
 
 
@@ -5772,6 +5804,11 @@ class RigLaserlineDeviceExport(_RigLaserlineDeviceExportRequired, total=False):
     written before this field existed.
     """
 
+    target_cover: TargetCover | None
+    """The upstream calibration's cover over the target: the planes were
+    fitted to the lines on its top surface. Absent without a cover.
+    """
+
 
 class RigLaserlineDeviceInput(TypedDict):
     """Input for rig laserline calibration: dataset + frozen upstream calibration."""
@@ -5832,6 +5869,15 @@ class RigUpstreamCalibration(_RigUpstreamCalibrationRequired, total=False):
     `uncertainty` decides whether the planes' covariance carries theirs.
     """
 
+    target_cover: TargetCover | None
+    """The transparent cover over the target the calibration modelled, if
+    any: its target poses are the pattern's under the cover, and the
+    laser lines, which scatter on the cover's top surface, lie on the
+    plane its thickness above the pattern.
+    `RigHandeyeExport::to_upstream_calibration` fills it from the
+    hand-eye calibration's. Absent for an uncovered target.
+    """
+
     uncertainty: Uncertainty
     """The covariance of the parameters above, which the laser planes'
     covariance then carries: the cameras' parameters (`cam1.fx`, no
@@ -5843,7 +5889,8 @@ class RigUpstreamCalibration(_RigUpstreamCalibrationRequired, total=False):
     not list count as exact. Unavailable, the default, holds all of them
     exact: the planes' covariance is then conditional on this
     calibration. `RigHandeyeExport::to_upstream_calibration` fills it
-    from the hand-eye calibration's.
+    from the hand-eye calibration's. With a cover it may list the
+    thickness, `target.cover_thickness`.
     """
 
 

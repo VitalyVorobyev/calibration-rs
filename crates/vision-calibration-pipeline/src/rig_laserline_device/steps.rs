@@ -220,10 +220,14 @@ fn linear_plane_init(
         else {
             continue;
         };
-        let rig_se3_target = input.upstream.rig_se3_target[view_idx];
+        let cam_se3_target = rig_to_cam * input.upstream.rig_se3_target[view_idx];
+        // The lines lie on the cover's top surface when there is one.
         views.push(PlaneFitView {
             laser_pixels,
-            cam_se3_target: rig_to_cam * rig_se3_target,
+            cam_se3_target: input
+                .upstream
+                .target_cover
+                .map_or(cam_se3_target, |c| c.top_surface_in_view(&cam_se3_target)),
         });
     }
     if views.is_empty() {
@@ -268,6 +272,7 @@ pub fn step_optimize(
         rig_se3_cam: inverse_poses(&input.upstream.cam_se3_rig),
         rig_se3_target: input.upstream.rig_se3_target,
         uncertainty: input.upstream.uncertainty,
+        target_cover: input.upstream.target_cover,
     };
 
     let solve_opts = RigLaserlineSolveOptions {

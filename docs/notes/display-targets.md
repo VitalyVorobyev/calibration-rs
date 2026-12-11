@@ -397,11 +397,38 @@ The σ come from the hand-eye export, with the robot poses refined.
   estimate is not a test for whether a cover exists; a cover is declared
   only for a target that has one.
 
-**Laser**: not implemented; the line scatters at the cover's top surface,
-so laser points lie on the plane `t` above the pattern, unrefracted (the
-archived `rig_consistency` harness reported a laser plane-fit RMS of 32 µm
-with that shift against 50 µm without, not re-measured). The laser
-workflows refuse a cover.
+**Laser** (ADR 0036 § Laser stages): the line scatters at the cover's top
+surface, so laser points lie on the plane `z = ±t` of the target frame,
+unrefracted. Code: `TargetCover::top_surface_in_view`,
+`optim::factors::laserline` (`laser_surface_pose`, `on_cover`), the three
+laser problems. Tests: `pipeline/tests/laser_target_cover.rs`, the backend
+parity test over every camera model, `optim/tests/rig_laserline_consider.rs`
+(the upstream thickness's share of the planes' covariance against finite
+differences: error 3.4e-7 of its scale). Synthetic (measured; three cameras
+on a 35° ring at 0.2 m, f = 1150 px, a laser plane per camera, 12 views,
+eye-in-hand with exact robot poses, 0.1 px on corners and laser pixels; the
+joint tests keep every other board row and column, 11 × 8 corners, the
+single-camera test the full 21 × 16):
+
+| test | result |
+|---|---|
+| joint, `t` = 1.5 mm estimated from 0, both backends | 1.4872 ± 0.0125 mm on each; backends agree to < 1e-3 σ; `fx` and extrinsic rotations within 1.74 σ |
+| joint planes, mean offset at the stripe, with the term | 80, −114, −37 µm (σ there 69, 80, 57 µm) |
+| joint, noise-free: plane bias at the stripe without the term | 59, 244, 250 µm (0.85, 3.05, 4.36 σ of the noisy scene); with the term < 0.01 µm |
+| no gain, plain data | `t̂` = −0.0093 ± 0.0127 mm; planes move ≤ 0.22 σ_d; reprojection 0.12498 vs 0.12497 px, laser residual unchanged to 4 digits |
+| laserline device, stated 1.5 mm, full board | plane RMS at the stripe 2.5 µm with, 34.1 µm without (mean −17.9) |
+| rig laserline device, upstream truth and cover | plane RMS 0.9–1.1 µm with, 378–423 µm without |
+| Monte-Carlo, joint, 300 trials | RMS z: thickness 0.968, plane normal 1.016, plane d 1.013, plane at the stripe 1.008 |
+
+How much of the offset the uncovered fit absorbs depends on the plane's
+tilt against the board: one camera's plane moves by 59 µm, the other two by
+about 250 µm. A single camera with its own poses absorbs most of it (34 µm
+RMS against 378–423 µm with the rig's poses held). On the full board (one
+draw, an earlier version of the test) the joint gave 1.4913 ± 0.0065 mm and
+an uncovered bias of 31, 216, 263 µm against σ 35, 42, 30 µm. The archived
+`rig_consistency` figure (32 µm against 50 µm plane-fit RMS on real data)
+was not re-measured. Whether one camera's laser lines over many plane
+orientations determine `t` is open (hypothesis, ADR 0036 open questions).
 
 ## Blur shift
 

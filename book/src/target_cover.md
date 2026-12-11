@@ -94,9 +94,10 @@ config.target.cover = TargetCoverSpec.stated(0.0011, refractive_index=1.52)
 
 A dataset manifest declares it as `target_cover`, with the same fields; a
 dataset run passes it to a config without one, and refuses a config that
-declares a different cover. The `rig_extrinsics` and `rig_handeye`
-topologies accept a cover, `planar_intrinsics` a stated one; the others
-refuse it, before any image is read.
+declares a different cover. The `rig_extrinsics`, `rig_handeye` and
+`rig_handeye_laserline` topologies accept a cover, `planar_intrinsics` and
+`laserline_device` a stated one; the others refuse it, before any image is
+read.
 
 ## What the stages do
 
@@ -129,8 +130,53 @@ that give each camera its own pose per view (the intrinsic floor of a
 reprojection report, next-view planning) leave it out, for the reason
 above.
 
-## Limits
+## Laser lines on a covered target
 
 A laser line on the target scatters at the cover's top surface, not at the
-pattern; the laser workflows do not model a cover yet and refuse one, as
-does the single-camera hand-eye calibration.
+pattern, and the camera sees it there directly, without refraction: the
+laser points lie on the plane $z = \pm t$ of the target frame, on the
+camera's side. The laser workflows intersect each laser pixel's ray with
+that surface; the corners are still seen through the cover. Left out, the
+cover biases the laser planes by the part of the offset the target poses do
+not absorb.
+
+- The **joint rig hand-eye laser calibration** takes the cover from its
+  hand-eye stage, `handeye.target`. An estimated thickness is refined in the
+  joint stage, where the laser residuals inform it too, and the export
+  states it with its standard deviation.
+- A **laserline device** (one camera) takes a stated thickness in its
+  `target` group, as a planar calibration does.
+- A **rig laserline device** takes the cover of its upstream calibration
+  (`target_cover` of the rig hand-eye export it is built from, or
+  `RigUpstreamCalibration::with_target_cover`); its manifest declares none.
+  An estimated upstream thickness's standard deviation enters the planes'
+  covariance with the other upstream parameters.
+
+```rust
+use vision_calibration::dataset::TargetCoverSpec;
+use vision_calibration::laserline_device::LaserlineDeviceConfig;
+use vision_calibration::rig_handeye_laserline::RigHandeyeLaserlineConfig;
+
+let mut device = LaserlineDeviceConfig::default();
+device.target.cover = Some(TargetCoverSpec::stated(0.0015));
+
+let mut joint = RigHandeyeLaserlineConfig::default();
+joint.handeye.target.cover = Some(TargetCoverSpec::estimated(0.0));
+# assert!(!device.target.is_default());
+```
+
+On a synthetic three-camera rig with a laser plane per camera and a 1.5 mm
+cover (0.1 px of noise on the corners and the laser pixels), the joint
+calibration recovers the thickness within its standard deviation on either
+solver, and over 300 noise draws the scatter of the thickness and of the
+planes matches their stated standard deviations to within 4 %. Solved
+without the cover term, the planes are off by 60 to 250 µm where the line
+was measured, depending on how each plane is tilted against the board.
+
+## Limits
+
+The factrs solver cannot take a covered laser line together with per-view
+robot pose corrections (the residual would have seven parameter blocks);
+the joint laser calibration refuses that combination on factrs when the
+config is set, and runs it on the default solver. The single-camera hand-eye
+calibration refuses a cover.

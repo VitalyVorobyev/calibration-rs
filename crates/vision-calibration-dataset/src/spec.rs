@@ -38,9 +38,12 @@ pub struct DatasetSpec {
 
     /// A transparent plane-parallel cover over the target's pattern (the
     /// front glass of a display showing it, a protective plate), which
-    /// refracts every camera's view of the pattern. Accepted by the
-    /// `rig_extrinsics` and `rig_handeye` topologies, and by
-    /// `planar_intrinsics` with a stated thickness; rejected elsewhere.
+    /// refracts every camera's view of the pattern; a laser line lies on its
+    /// top surface. Accepted by the `rig_extrinsics`, `rig_handeye` and
+    /// `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
+    /// `laserline_device` with a stated thickness; rejected elsewhere (a
+    /// `rig_laserline_device` takes the cover from its upstream
+    /// calibration).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCoverSpec>,
 

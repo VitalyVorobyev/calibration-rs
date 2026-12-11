@@ -277,6 +277,38 @@ camera_residual! {
     ]
 }
 
+camera_residual! {
+    /// Laser on a cover's top surface, `[camera, cam_se3_target, plane,
+    /// cover_thickness]`.
+    LaserSinglePoseCovered: Residual4 { residual4, residual4_values, residual4_jacobian },
+    out = 1,
+    chain = [V2 pose: SE3, V3 plane: PlaneVar, V4 cover: VectorVar<1>]
+}
+
+camera_residual! {
+    /// Laser on a cover's top surface, `[camera, cam_se3_rig,
+    /// rig_se3_target, plane, cover_thickness]`.
+    LaserRigCovered: Residual5 { residual5, residual5_values, residual5_jacobian },
+    out = 1,
+    chain = [V2 rig: SE3, V3 pose: SE3, V4 plane: PlaneVar, V5 cover: VectorVar<1>]
+}
+
+camera_residual! {
+    /// Laser on a cover's top surface, `[camera, rig_se3_cam, handeye,
+    /// target_ref, plane, cover_thickness]`. With a robot-pose correction
+    /// it would take seven variables, one more than factrs has; compile
+    /// refuses that factor.
+    LaserRigHandeyeCovered: Residual6 { residual6, residual6_values, residual6_jacobian },
+    out = 1,
+    chain = [
+        V2 rig: SE3,
+        V3 handeye: SE3,
+        V4 target: SE3,
+        V5 plane: PlaneVar,
+        V6 cover: VectorVar<1>
+    ]
+}
+
 /// Zero-mean prior on a 6-D se(3) tangent correction, `[robot_delta]`.
 #[derive(Clone, Debug)]
 struct TangentPrior(Kernel);
@@ -458,6 +490,50 @@ pub(super) fn build_factor(kernel: Kernel, keys: &[Key], loss: RobustLoss) -> Fa
                     )
                     .robust(robust)
                     .build(),
+                },
+                FactorKind::LaserPointToPlane {
+                    chain,
+                    on_cover: true,
+                    ..
+                }
+                | FactorKind::LaserLineDistance {
+                    chain,
+                    on_cover: true,
+                    ..
+                } => match chain {
+                    LaserChain::SinglePose => FactorBuilder::new4_unchecked(
+                        LaserSinglePoseCovered::<N, { N + 10 }>::new(model, kernel),
+                        keys[0],
+                        keys[1],
+                        keys[2],
+                        keys[3],
+                    )
+                    .robust(robust)
+                    .build(),
+                    LaserChain::Rig => FactorBuilder::new5_unchecked(
+                        LaserRigCovered::<N, { N + 16 }>::new(model, kernel),
+                        keys[0],
+                        keys[1],
+                        keys[2],
+                        keys[3],
+                        keys[4],
+                    )
+                    .robust(robust)
+                    .build(),
+                    LaserChain::RigHandeye { .. } => FactorBuilder::new6_unchecked(
+                        LaserRigHandeyeCovered::<N, { N + 22 }>::new(model, kernel),
+                        keys[0],
+                        keys[1],
+                        keys[2],
+                        keys[3],
+                        keys[4],
+                        keys[5],
+                    )
+                    .robust(robust)
+                    .build(),
+                    LaserChain::RigHandeyeRobotDelta { .. } => {
+                        unreachable!("compile rejects a covered laser factor with a robot delta")
+                    }
                 },
                 FactorKind::LaserPointToPlane { chain, .. }
                 | FactorKind::LaserLineDistance { chain, .. } => match chain {

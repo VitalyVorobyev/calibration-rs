@@ -286,21 +286,23 @@ pub fn validate_robot_pose_source(spec: &DatasetSpec) -> Result<(), ValidationEr
 }
 
 /// A target cover only on the topologies that model it (a stated thickness
-/// only where one camera's views cannot determine it), with valid values.
+/// only where one camera's views cannot determine it), with valid values. A
+/// rig laserline device takes its cover from the upstream calibration, so
+/// its manifest declares none.
 fn validate_target_cover(spec: &DatasetSpec) -> Result<(), ValidationError> {
     let Some(cover) = &spec.target_cover else {
         return Ok(());
     };
     match spec.topology {
-        ProblemKind::RigExtrinsics | ProblemKind::RigHandeye => {}
-        ProblemKind::PlanarIntrinsics => {
+        ProblemKind::RigExtrinsics | ProblemKind::RigHandeye | ProblemKind::RigHandeyeLaserline => {
+        }
+        ProblemKind::PlanarIntrinsics | ProblemKind::LaserlineDevice => {
             if cover.is_estimated() {
-                return Err(ValidationError::BadTarget(
-                    "target_cover.thickness: planar_intrinsics cannot estimate a cover's \
-                     thickness (one camera's views do not determine it); state it \
-                     (`kind: stated`)"
-                        .into(),
-                ));
+                return Err(ValidationError::BadTarget(format!(
+                    "target_cover.thickness: {:?} cannot estimate a cover's thickness (one \
+                     camera's views do not determine it); state it (`kind: stated`)",
+                    spec.topology
+                )));
             }
         }
         topology => {
@@ -1226,6 +1228,34 @@ mod tests {
         spec.topology = ProblemKind::RigHandeyeLaserline;
         spec.upstream_calibration = None;
         spec
+    }
+
+    /// The laser topologies take a target cover where they model it: a
+    /// laserline device a stated thickness only, the joint rig hand-eye
+    /// laser calibration an estimated one too; a rig laserline device takes
+    /// its cover from the upstream calibration and refuses one here.
+    #[test]
+    fn laser_topologies_take_the_cover_they_model() {
+        let stated = crate::TargetCoverSpec::stated(0.0015);
+        let estimated = crate::TargetCoverSpec::estimated(0.0);
+
+        let mut spec = laserline_minimal();
+        spec.target_cover = Some(stated);
+        validate(&spec).unwrap();
+        spec.target_cover = Some(estimated);
+        let err = validate(&spec).unwrap_err();
+        assert!(err.to_string().contains("cannot estimate"), "{err}");
+
+        let mut spec = rig_handeye_laserline_minimal();
+        spec.target_cover = Some(estimated);
+        validate(&spec).unwrap();
+
+        let mut spec = rig_laserline_minimal();
+        spec.target_cover = Some(stated);
+        assert!(matches!(
+            validate(&spec).unwrap_err(),
+            ValidationError::FieldUnusedByTopology { .. }
+        ));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use vision_calibration_core::LaserPlane;
 use vision_calibration_core::{
     CameraModel, CameraParams, DistortionParams, FxFyCxCy, Iso3, Real, ScheimpflugParams,
-    SensorKind, SensorParams,
+    SensorKind, SensorParams, TargetCover,
 };
 use vision_calibration_linear::laserline::PlaneFitView;
 use vision_calibration_optim::{
@@ -148,17 +148,20 @@ pub struct DeviceOptimizeResult {
 // Helper Functions
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// The closed-form plane through the laser pixels' points on the target at
+/// `poses`, or on the top surface of `cover` (the line scatters there).
 fn linear_plane_init(
     input: &[vision_calibration_optim::LaserlineView],
     camera: &CameraModel,
     poses: &[Iso3],
+    cover: Option<&TargetCover>,
 ) -> Result<(LaserPlane, f64), Error> {
     let views: Vec<PlaneFitView> = input
         .iter()
         .zip(poses.iter())
         .map(|(view, pose)| PlaneFitView {
             laser_pixels: view.meta.laser_pixels.clone(),
-            cam_se3_target: *pose,
+            cam_se3_target: cover.map_or(*pose, |c| c.top_surface_in_view(pose)),
         })
         .collect();
     fit_laser_plane(camera, &views, "laser plane init failed")
@@ -274,18 +277,20 @@ pub fn step_init_with_seed(
         };
     let poses = manual.cam_se3_target.unwrap_or(bootstrap_poses);
 
+    let cover = session.config.target.initial_cover();
     let (plane, plane_rmse) = match manual.laser_plane {
         Some(p) => (p, None),
         None => {
             let model = camera
                 .build()
                 .map_err(|e| Error::invalid_input(format!("camera model: {e}")))?;
-            let (p, rmse) = linear_plane_init(&input.views, &model, &poses)?;
+            let (p, rmse) = linear_plane_init(&input.views, &model, &poses, cover.as_ref())?;
             (p, Some(rmse))
         }
     };
 
-    let initial_params = LaserlineParams::new(camera.clone(), poses.clone(), plane.clone())?;
+    let initial_params = LaserlineParams::new(camera.clone(), poses.clone(), plane.clone())?
+        .with_target_cover(cover);
 
     session.state.initial_params = Some(initial_params);
     session.state.initial_plane_rmse = plane_rmse;
@@ -340,11 +345,13 @@ pub fn step_optimize(
     session.validate()?;
     let input = session.require_input()?;
 
-    let initial = session
+    let mut initial = session
         .state
         .initial_params
         .clone()
         .ok_or_else(|| Error::not_available("initial params (call step_init first)"))?;
+    // The config decides the cover, so one set after `step_init` applies.
+    initial.target_cover = session.config.target.initial_cover();
     check_camera_model(&initial.camera, session.config.camera.model, "step_init")?;
 
     let opts = opts.unwrap_or_default();

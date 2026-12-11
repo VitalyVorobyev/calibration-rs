@@ -23,6 +23,7 @@ use crate::ir::{
 use crate::params::camera::{
     CameraBlockInput, add_camera_blocks, camera_block_values, camera_spec, unpack_camera,
 };
+use crate::params::cover::{COVER_BLOCK, add_cover_block};
 use crate::params::laser_plane::{distance_to_dvec, normal_to_dvec, plane_from_split_dvec};
 use crate::params::pose_se3::{iso3_to_se3_dvec, se3_dvec_to_iso3};
 use crate::uncertainty;
@@ -31,7 +32,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vision_calibration_core::LaserPlane;
 use vision_calibration_core::{
-    CameraFix, CameraModel, CameraModelSpec, CameraParams, Iso3, Pt2, Uncertainty, View,
+    CameraFix, CameraModel, CameraModelSpec, CameraParams, Iso3, Pt2, TargetCover, Uncertainty,
+    View,
 };
 
 /// Metadata for a laserline view (laser pixels + optional weights).
@@ -184,6 +186,11 @@ pub struct LaserlineParams {
     pub cam_se3_target: Vec<Iso3>,
     /// Laser plane parameters in camera frame.
     pub laser_plane: LaserPlane,
+    /// The transparent cover over the target, if any, held at its value: the
+    /// corners are seen through it and the laser line lies on its top
+    /// surface. Absent for an uncovered target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 }
 
 impl LaserlineParams {
@@ -204,7 +211,30 @@ impl LaserlineParams {
             camera,
             cam_se3_target,
             laser_plane,
+            target_cover: None,
         })
+    }
+
+    /// These parameters with the target seen through `cover` (`None`: an
+    /// uncovered target).
+    pub fn with_target_cover(mut self, cover: Option<TargetCover>) -> Self {
+        self.target_cover = cover;
+        self
+    }
+
+    /// The pose of the surface view `view`'s laser line lies on: the
+    /// target's, or its cover's top surface.
+    fn laser_surface(&self, view: usize) -> Iso3 {
+        laser_surface(&self.cam_se3_target[view], self.target_cover.as_ref())
+    }
+}
+
+/// The pose of the surface a laser line on the target at `cam_se3_target`
+/// lies on: the pattern's, or the top surface of `cover`.
+pub(crate) fn laser_surface(cam_se3_target: &Iso3, cover: Option<&TargetCover>) -> Iso3 {
+    match cover {
+        Some(cover) => cover.top_surface_in_view(cam_se3_target),
+        None => *cam_se3_target,
     }
 }
 
@@ -373,12 +403,16 @@ pub fn compute_laserline_stats(
 
     for (view_idx, view) in dataset.views.iter().enumerate() {
         let pose = &params.cam_se3_target[view_idx];
-        let pose_vec = iso3_to_se3_dvec(pose);
+        let pose_vec = iso3_to_se3_dvec(&params.laser_surface(view_idx));
 
         let mut view_reproj_sum = 0.0;
         let mut view_reproj_count = 0usize;
         for (p3d, p2d) in view.obs.points_3d.iter().zip(view.obs.points_2d.iter()) {
-            let p_cam = pose.transform_point(p3d);
+            let p_cam = crate::problems::rig_extrinsics::seen_in_camera(
+                pose,
+                p3d,
+                params.target_cover.as_ref(),
+            );
             if let Some(projected) = camera.camera.project_point(&p_cam) {
                 let err = (projected - *p2d).norm();
                 view_reproj_sum += err;
@@ -459,7 +493,8 @@ pub struct LaserResidualRecords {
 /// Compute per-pixel laser residual records for every laser observation in the
 /// dataset, indexed view-major, and each view's projected laser line.
 ///
-/// For each `(view, laser_pixel)` in the dataset the record carries:
+/// The laser line lies on the cover's top surface when `params` has a
+/// cover. For each `(view, laser_pixel)` in the dataset the record carries:
 /// - `residual_m`: signed point-to-plane distance in meters between the
 ///   back-projected ray's target-plane point and the laser plane (`None`
 ///   when the ray does not meet the target plane).
@@ -489,7 +524,7 @@ pub fn compute_laserline_feature_residuals(
     let mut out = LaserResidualRecords::default();
     for (view_idx, view) in dataset.views.iter().enumerate() {
         camera.view_residuals(
-            &params.cam_se3_target[view_idx],
+            &params.laser_surface(view_idx),
             &params.laser_plane,
             &view.meta.laser_pixels,
             (view_idx, 0),
@@ -535,7 +570,8 @@ impl LaserCameraModel {
     }
 
     /// Append the records of one view's laser pixels and its projected laser
-    /// line; `slot` is `(view, camera)`.
+    /// line; `slot` is `(view, camera)`. `cam_se3_target` is the pose of the
+    /// surface the line lies on (the target's, or its cover's top surface).
     pub(crate) fn view_residuals(
         &self,
         cam_se3_target: &Iso3,
@@ -685,6 +721,7 @@ fn extract_solution(
     solution: crate::backend::BackendSolution,
     spec: CameraModelSpec,
     num_poses: usize,
+    target_cover: Option<TargetCover>,
 ) -> Result<LaserlineEstimate, Error> {
     let camera = unpack_camera(&solution.params, spec, None)?;
 
@@ -717,7 +754,7 @@ fn extract_solution(
         .map(|block| uncertainty::planar_block_labels(block, spec))
         .collect();
     Ok(LaserlineEstimate {
-        params: LaserlineParams::new(camera, poses, plane)?,
+        params: LaserlineParams::new(camera, poses, plane)?.with_target_cover(target_cover),
         uncertainty: uncertainty::labelled(ir, &solution.uncertainty, &solution.noise, &labels),
         report: solution.solve_report,
     })
@@ -763,7 +800,13 @@ pub fn optimize_laserline(
     let spec = camera_spec(&initial.camera)?;
     let (ir, initial_map) = build_laserline_ir(dataset, initial, opts)?;
     let solution = backend::solve(&ir, &initial_map, backend_opts)?;
-    extract_solution(&ir, solution, spec, dataset.num_views())
+    extract_solution(
+        &ir,
+        solution,
+        spec,
+        dataset.num_views(),
+        initial.target_cover,
+    )
 }
 
 /// A parameter a laser plane was solved with held fixed, as a column of
@@ -775,6 +818,8 @@ pub(crate) enum HeldParameter {
     /// Coordinate `index` (`rx ry rz tx ty tz`) of the right-perturbation
     /// tangent of view `view`'s `cam_se3_target`.
     Pose { view: usize, index: usize },
+    /// The thickness of the target's cover.
+    CoverThickness,
 }
 
 /// How a laser plane solved with its camera and target poses held fixed
@@ -786,8 +831,8 @@ pub(crate) struct PlaneSensitivity {
 
 /// The sensitivity of the plane of a solve at `params` (with `opts`, which
 /// held the camera and every pose fixed) to the camera parameters `camera`
-/// names and the poses of the views `pose` names, as consider parameters
-/// ([`covariance::consider_sensitivity`]).
+/// names, the poses of the views `pose` names and, `cover`, the cover's
+/// thickness, as consider parameters ([`covariance::consider_sensitivity`]).
 ///
 /// [`covariance::consider_sensitivity`]: crate::backend::covariance::consider_sensitivity
 pub(crate) fn plane_sensitivity(
@@ -796,6 +841,7 @@ pub(crate) fn plane_sensitivity(
     opts: &LaserlineSolveOptions,
     camera: impl Fn(&str) -> bool,
     pose: impl Fn(usize) -> bool,
+    cover: bool,
 ) -> Result<PlaneSensitivity, Error> {
     use crate::backend::covariance::{self, Coordinate};
 
@@ -828,6 +874,10 @@ pub(crate) fn plane_sensitivity(
                 consider.push(Coordinate { block, index });
                 columns.push(HeldParameter::Pose { view, index });
             }
+        } else if cover && param.name == COVER_BLOCK {
+            param.fixed = FixedMask::all_free();
+            consider.push(Coordinate { block, index: 0 });
+            columns.push(HeldParameter::CoverThickness);
         }
     }
     let raw = backend::raw_linearization(&ir, &values)?
@@ -937,6 +987,11 @@ fn build_laserline_ir(
         distance_name.to_owned(),
         distance_to_dvec(&initial.laser_plane),
     );
+    // The cover's thickness, held: one camera's views do not determine it.
+    let cover = initial
+        .target_cover
+        .as_ref()
+        .map(|cover| add_cover_block(&mut ir, &mut initial_map, cover, false));
 
     // Add residual blocks
     for (view_idx, view) in dataset.views.iter().enumerate() {
@@ -952,8 +1007,10 @@ fn build_laserline_ir(
         {
             let sqrt_info =
                 ReprojSqrtInfo::for_point(&view.obs, pt_idx).weighted(opts.reprojection_weight);
+            let mut params = camera_blocks.with(&[pose_id]);
+            params.extend(cover.map(|(id, _)| id));
             ir.add_residual_block(ResidualBlock {
-                params: camera_blocks.with(&[pose_id]),
+                params,
                 loss: opts.reprojection_loss,
                 factor: FactorKind::ReprojPoint {
                     model: spec,
@@ -961,7 +1018,7 @@ fn build_laserline_ir(
                     pw: [pt_3d.x, pt_3d.y, pt_3d.z],
                     uv: [pt_2d.x, pt_2d.y],
                     sqrt_info,
-                    cover: None,
+                    cover: cover.map(|(_, refraction)| refraction),
                     blur: None,
                 },
                 residual_dim: 2,
@@ -979,17 +1036,21 @@ fn build_laserline_ir(
                     chain: LaserChain::SinglePose,
                     laser_pixel: [laser_pixel.x, laser_pixel.y],
                     w,
+                    on_cover: cover.is_some(),
                 },
                 LaserlineResidualType::LineDistNormalized => FactorKind::LaserLineDistance {
                     model: spec,
                     chain: LaserChain::SinglePose,
                     laser_pixel: [laser_pixel.x, laser_pixel.y],
                     w,
+                    on_cover: cover.is_some(),
                 },
             };
 
+            let mut params = camera_blocks.with(&[pose_id, normal_id, distance_id]);
+            params.extend(cover.map(|(id, _)| id));
             ir.add_residual_block(ResidualBlock {
-                params: camera_blocks.with(&[pose_id, normal_id, distance_id]),
+                params,
                 loss: opts.laser_loss,
                 factor,
                 residual_dim: 1,

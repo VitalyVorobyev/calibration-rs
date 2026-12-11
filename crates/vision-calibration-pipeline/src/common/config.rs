@@ -1066,6 +1066,17 @@ impl TargetConfig {
             .is_some_and(TargetCoverSpec::is_estimated)
     }
 
+    /// `Err` when the config models a blur shift: `workflow` does not
+    /// support one.
+    pub(crate) fn refuse_blur_shift(&self, workflow: &str) -> Result<(), crate::Error> {
+        if self.blur_shift.is_some() {
+            return Err(crate::Error::invalid_input(format!(
+                "target.blur_shift: {workflow} does not support a blur shift"
+            )));
+        }
+        Ok(())
+    }
+
     /// `Err` when the thickness is to be estimated: a workflow whose views
     /// each come from one camera cannot observe it (each view's pose takes
     /// up almost all of the refraction).

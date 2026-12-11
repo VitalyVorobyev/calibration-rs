@@ -635,7 +635,8 @@ pub(crate) enum FactorKind {
     /// resulting 3D point is constrained to the laser plane.
     ///
     /// Parameters: the camera blocks implied by `model`, then the chain
-    /// blocks implied by `chain` (which include the laser-plane blocks).
+    /// blocks implied by `chain` (which include the laser-plane blocks),
+    /// then, `on_cover`, the cover's thickness.
     ///
     /// Residual: 1D signed distance in meters, scaled by `√w`.
     LaserPointToPlane {
@@ -647,6 +648,12 @@ pub(crate) enum FactorKind {
         laser_pixel: [f64; 2],
         /// Residual weight.
         w: f64,
+        /// The line lies on the top surface of a transparent cover over the
+        /// pattern (where the light scatters), not on the pattern: the ray
+        /// meets the plane `z = ±t` on the camera's side, seen directly. The
+        /// cover's thickness `t` is the factor's last parameter block, the
+        /// 1-D block the covered reprojections share.
+        on_cover: bool,
     },
     /// Line-distance laser residual generic over camera model and chain.
     ///
@@ -666,6 +673,9 @@ pub(crate) enum FactorKind {
         laser_pixel: [f64; 2],
         /// Residual weight.
         w: f64,
+        /// The line lies on a cover's top surface, as
+        /// [`LaserPointToPlane`](Self::LaserPointToPlane)'s `on_cover`.
+        on_cover: bool,
     },
     /// Zero-mean prior on a 6D se(3) tangent vector: the residual
     /// `sqrt_info ⊙ δ`.
@@ -752,10 +762,27 @@ impl FactorKind {
                 });
                 slots
             }
-            FactorKind::LaserPointToPlane { model, chain, .. }
-            | FactorKind::LaserLineDistance { model, chain, .. } => {
+            FactorKind::LaserPointToPlane {
+                model,
+                chain,
+                on_cover,
+                ..
+            }
+            | FactorKind::LaserLineDistance {
+                model,
+                chain,
+                on_cover,
+                ..
+            } => {
                 let mut slots = model.param_slots();
                 slots.extend(chain.param_slots());
+                if *on_cover {
+                    slots.push(ParamSlotSpec {
+                        dim: 1,
+                        manifold: ManifoldKind::Euclidean,
+                        role: "cover_thickness",
+                    });
+                }
                 slots
             }
             FactorKind::Se3TangentPrior { .. } => vec![ParamSlotSpec {
@@ -1287,6 +1314,7 @@ mod tests {
                     chain,
                     laser_pixel: [0.0; 2],
                     w: 1.0,
+                    on_cover: false,
                 };
                 let layout = factor.param_layout();
                 let roles: Vec<_> = layout.iter().map(|s| s.role).collect();
@@ -1336,12 +1364,14 @@ mod tests {
                         chain,
                         laser_pixel: [100.0, 200.0],
                         w: 1.0,
+                        on_cover: false,
                     },
                     FactorKind::LaserLineDistance {
                         model,
                         chain,
                         laser_pixel: [100.0, 200.0],
                         w: 1.0,
+                        on_cover: false,
                     },
                 ] {
                     let mut ir = ProblemIR::new();
@@ -1467,6 +1497,7 @@ mod tests {
             chain: LaserChain::SinglePose,
             laser_pixel: [0.0; 2],
             w: 1.0,
+            on_cover: false,
         };
         let mut ir = ProblemIR::new();
         let layout = factor.param_layout();

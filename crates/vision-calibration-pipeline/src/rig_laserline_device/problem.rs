@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use vision_calibration_core::LaserPlane;
 use vision_calibration_core::stated_covariance;
 use vision_calibration_core::{
-    CameraParams, Iso3, NoMeta, RigDataset, RigView, RigViewObs, Uncertainty,
+    CameraParams, Iso3, NoMeta, RigDataset, RigView, RigViewObs, TargetCover, Uncertainty,
 };
 use vision_calibration_optim::{
     LaserlineResidualType, LaserlineStats, RigLaserlineDataset, RigLaserlineEstimate, RobustLoss,
@@ -57,9 +57,18 @@ pub struct RigUpstreamCalibration {
     /// not list count as exact. Unavailable, the default, holds all of them
     /// exact: the planes' covariance is then conditional on this
     /// calibration. [`RigHandeyeExport::to_upstream_calibration`] fills it
-    /// from the hand-eye calibration's.
+    /// from the hand-eye calibration's. With a cover it may list the
+    /// thickness, `target.cover_thickness`.
     #[serde(default)]
     pub uncertainty: Uncertainty,
+    /// The transparent cover over the target the calibration modelled, if
+    /// any: its target poses are the pattern's under the cover, and the
+    /// laser lines, which scatter on the cover's top surface, lie on the
+    /// plane its thickness above the pattern.
+    /// [`RigHandeyeExport::to_upstream_calibration`] fills it from the
+    /// hand-eye calibration's. Absent for an uncovered target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 }
 
 impl RigUpstreamCalibration {
@@ -76,7 +85,15 @@ impl RigUpstreamCalibration {
             cam_se3_rig,
             rig_se3_target,
             uncertainty: Uncertainty::default(),
+            target_cover: None,
         }
+    }
+
+    /// This calibration with the target seen through `cover` (`None`: an
+    /// uncovered target).
+    pub fn with_target_cover(mut self, cover: Option<TargetCover>) -> Self {
+        self.target_cover = cover;
+        self
     }
 }
 
@@ -91,8 +108,8 @@ impl RigHandeyeExport {
     /// T_G_R⁻¹ · T_B_G⁻¹ · T_B_T`; `EyeToHand`: `T_R_T = T_R_B · T_B_G ·
     /// T_G_T`).
     ///
-    /// The upstream's `uncertainty` is this calibration's, in the
-    /// upstream's terms: the cameras and extrinsics as they are, and the
+    /// The upstream's cover is this calibration's `target_cover`. Its
+    /// `uncertainty` is this calibration's, in the upstream's terms: the cameras and extrinsics as they are, and the
     /// hand-eye and target poses as each view's `rig_se3_target`, correlated
     /// across views and with the cameras. The robot poses, with any per-view
     /// corrections this calibration estimated, count as exact.
@@ -124,6 +141,7 @@ impl RigHandeyeExport {
             cam_se3_rig: self.cam_se3_rig.clone(),
             rig_se3_target,
             uncertainty,
+            target_cover: self.target_cover,
         })
     }
 }
@@ -222,6 +240,10 @@ pub struct RigLaserlineDeviceExport {
     pub laser_planes_rig: Vec<LaserPlane>,
     /// Per-camera laser planes in their own camera frames.
     pub laser_planes_cam: Vec<LaserPlane>,
+    /// The upstream calibration's cover over the target: the planes were
+    /// fitted to the lines on its top surface. Absent without a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
     /// Per-camera stats (reprojection + laser residuals).
     pub per_cam_stats: Vec<LaserlineStats>,
     /// The laser residual the planes were fitted with, which sets the unit
@@ -407,7 +429,7 @@ impl ProblemType for RigLaserlineDeviceProblem {
             &target_dataset,
             &upstream.cam_se3_rig,
             &upstream.rig_se3_target,
-            None,
+            upstream.target_cover.as_ref(),
             None,
         )?;
 
@@ -417,6 +439,7 @@ impl ProblemType for RigLaserlineDeviceProblem {
             &upstream.cam_se3_rig,
             &upstream.rig_se3_target,
             &output.laser_planes_cam,
+            upstream.target_cover.as_ref(),
         )?;
         add_rig_laser_residuals(&mut per_feature_residuals, n, laser);
 
@@ -452,6 +475,7 @@ impl ProblemType for RigLaserlineDeviceProblem {
             schema_version: RigLaserlineDeviceExport::SCHEMA_VERSION,
             laser_planes_rig: output.laser_planes_rig.clone(),
             laser_planes_cam: output.laser_planes_cam.clone(),
+            target_cover: upstream.target_cover,
             per_cam_stats: output.per_cam_stats.clone(),
             laser_residual_type: Some(config.optimize.laser_residual_type),
             cameras: upstream.cameras.clone(),
@@ -481,6 +505,7 @@ mod tests {
             schema_version: RigLaserlineDeviceExport::SCHEMA_VERSION,
             laser_planes_rig: Vec::new(),
             laser_planes_cam: Vec::new(),
+            target_cover: None,
             per_cam_stats: Vec::new(),
             laser_residual_type: None,
             cameras: Vec::new(),

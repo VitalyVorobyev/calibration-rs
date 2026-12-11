@@ -156,12 +156,11 @@ Each model follows AGENTS.md §10 (a camera model).
   dependence on the start. **Done when:** results and solve counts are
   measured on `kuka_1`, `ds8`, `synth_handeye`, both backends. Evidence:
   `notes/lm-stopping.md` § Stopping on the distance to the minimum.
-- [ ] CAL-TARGET-COVER-FOLLOWUPS - The target cover (ADR 0036) in (a) the
-  laser stages (the plane `t` above the pattern, unrefracted); (b) the
+- [ ] CAL-TARGET-COVER-FOLLOWUPS - The target cover (ADR 0036) in (b) the
   single-camera hand-eye, with a no-gain test under robot error; (c) the
   planner and floor reports, if a capture needs it; and (d) explain the
-  nonzero estimate on the uncovered plate. **Done when:** (a), (b), (d) are
-  done and (c) decided. Evidence: `notes/display-targets.md` § Target cover.
+  nonzero estimate on the uncovered plate. **Done when:** (b), (d) are done
+  and (c) decided. Evidence: `notes/display-targets.md` § Target cover.
 - [ ] CAL-BLUR-SHIFT-FOLLOWUPS - The blur shift (ADR 0037): (a) a stated or
   transferred `c` (`BlurShiftConfig` grows a `stated` field), checked for its
   held-out gain on the tilted rigs; (b) the laser workflows and the

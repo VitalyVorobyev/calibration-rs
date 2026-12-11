@@ -18,7 +18,8 @@ use vision_calibration_core::synthetic::poses::{
 };
 use vision_calibration_core::{
     BrownConrady5, CameraParams, CorrespondenceView, FxFyCxCy, Iso3, LaserPlane,
-    ParameterCovariance, Pt2, Uncertainty, make_pinhole_camera, pinhole_camera_params, se3_adjoint,
+    ParameterCovariance, Pt2, TargetCover, Uncertainty, make_pinhole_camera, pinhole_camera_params,
+    se3_adjoint,
 };
 use vision_calibration_optim::{
     BackendSolveOptions, HandeyeMode, RigLaserlineDataset, RigLaserlineEstimate,
@@ -67,6 +68,14 @@ fn board_poses() -> Vec<Iso3> {
 
 /// A noise-free rig laser scene and the upstream it was made with.
 fn scene() -> (RigLaserlineDataset, RigLaserlineUpstream, Vec<LaserPlane>) {
+    covered_scene(None)
+}
+
+/// [`scene`] with the target under `cover`: the corners seen through it and
+/// the stripes on its top surface.
+fn covered_scene(
+    cover: Option<TargetCover>,
+) -> (RigLaserlineDataset, RigLaserlineUpstream, Vec<LaserPlane>) {
     let cameras = vec![camera(); CAMERAS];
     let cam_se3_rig = rig_layout(CAMERAS, 0.10, 0.05);
     let rig_se3_target = board_poses();
@@ -87,7 +96,10 @@ fn scene() -> (RigLaserlineDataset, RigLaserlineUpstream, Vec<LaserPlane>) {
                 let pose = cam_se3_rig[c] * target;
                 let pixels: Vec<Pt2> = board
                     .iter()
-                    .map(|p| model.project_point(&pose.transform_point(p)).unwrap())
+                    .map(|p| {
+                        let seen = cover.map_or(*p, |c| c.exit_point_in_view(&pose, p));
+                        model.project_point(&pose.transform_point(&seen)).unwrap()
+                    })
                     .collect();
                 view.cameras.push(Some(
                     CorrespondenceView::new(board.clone(), pixels).unwrap(),
@@ -102,9 +114,10 @@ fn scene() -> (RigLaserlineDataset, RigLaserlineUpstream, Vec<LaserPlane>) {
                     },
                 );
                 let normal = planes[c].normal().into_inner();
+                let surface = cover.map_or(pose, |c| c.top_surface_in_view(&pose));
                 let stripe = laser_stripe_pixels(
                     &camera,
-                    &pose,
+                    &surface,
                     &normal,
                     planes[c].distance(),
                     &extent,
@@ -125,6 +138,7 @@ fn scene() -> (RigLaserlineDataset, RigLaserlineUpstream, Vec<LaserPlane>) {
         rig_se3_cam: cam_se3_rig.iter().map(|e| e.inverse()).collect(),
         rig_se3_target,
         uncertainty: Uncertainty::default(),
+        target_cover: cover,
     };
     (
         RigLaserlineDataset::new(views, CAMERAS).unwrap(),
@@ -189,6 +203,8 @@ enum Coordinate {
     K1(usize),
     Extrinsic(usize, usize),
     Target(usize, usize),
+    /// The thickness of the target's cover.
+    Cover,
 }
 
 impl Coordinate {
@@ -199,6 +215,7 @@ impl Coordinate {
             Self::K1(c) => (vec![format!("cam{c}.k1")], 0),
             Self::Extrinsic(c, i) => (pose_labels(&format!("cam{c}.cam_se3_rig")), i),
             Self::Target(v, i) => (pose_labels(&format!("view{v}.rig_se3_target")), i),
+            Self::Cover => (vec!["target.cover_thickness".to_string()], 0),
         }
     }
 
@@ -207,6 +224,7 @@ impl Coordinate {
             Self::Fx(_) => 1e-1,
             Self::K1(_) => 1e-3,
             Self::Extrinsic(_, i) | Self::Target(_, i) if i < 3 => 1e-4,
+            Self::Cover => 1e-5,
             _ => 1e-5,
         }
     }
@@ -231,6 +249,12 @@ impl Coordinate {
             Self::Target(v, i) => {
                 delta[i] = h;
                 out.rig_se3_target[v] = perturbed(&out.rig_se3_target[v], &delta);
+            }
+            Self::Cover => {
+                let cover = out.target_cover.expect("a covered scene");
+                out.target_cover = Some(
+                    TargetCover::new(cover.thickness_m() + h, cover.refractive_index()).unwrap(),
+                );
             }
         }
         out
@@ -290,7 +314,39 @@ fn plane_labels() -> Vec<String> {
 /// motion as the coordinate moves and the planes are refitted.
 #[test]
 fn the_upstream_share_is_the_planes_motion() {
-    let (dataset, upstream, truth) = scene();
+    check_upstream_share(
+        scene(),
+        &[
+            Coordinate::Fx(0),
+            Coordinate::K1(1),
+            Coordinate::Extrinsic(1, 1),
+            Coordinate::Extrinsic(1, 5),
+            Coordinate::Target(2, 0),
+            Coordinate::Target(4, 5),
+        ],
+    );
+}
+
+/// Under a cover, the planes move with its thickness too (the lines lie on
+/// its top surface and the corners are seen through it), and an upstream
+/// thickness σ enters their covariance as the other upstream parameters'.
+#[test]
+fn the_upstream_share_includes_the_cover_thickness() {
+    let cover = TargetCover::new(0.0015, 1.5).unwrap();
+    check_upstream_share(
+        covered_scene(Some(cover)),
+        &[
+            Coordinate::Cover,
+            Coordinate::Fx(0),
+            Coordinate::Target(2, 0),
+        ],
+    );
+}
+
+fn check_upstream_share(
+    (dataset, upstream, truth): (RigLaserlineDataset, RigLaserlineUpstream, Vec<LaserPlane>),
+    coordinates: &[Coordinate],
+) {
     let held = solve(&dataset, &upstream, &truth, SolverBackend::TinySolver);
     let held = held
         .uncertainty
@@ -298,14 +354,7 @@ fn the_upstream_share_is_the_planes_motion() {
         .expect("the planes' own")
         .clone();
     let sigma = 0.1;
-    for coordinate in [
-        Coordinate::Fx(0),
-        Coordinate::K1(1),
-        Coordinate::Extrinsic(1, 1),
-        Coordinate::Extrinsic(1, 5),
-        Coordinate::Target(2, 0),
-        Coordinate::Target(4, 5),
-    ] {
+    for &coordinate in coordinates {
         let h = coordinate.step();
         let solve_at = |h: f64| {
             let moved = coordinate.moved(&upstream, h);
