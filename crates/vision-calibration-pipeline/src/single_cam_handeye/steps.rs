@@ -8,10 +8,12 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
+use vision_calibration_core::SensorKind;
 use vision_calibration_optim::PlanarIntrinsicsParams;
 
 use crate::planar_family::{
-    check_camera_model, init_camera_with_seed, optimize_camera, planar_dataset_of,
+    check_camera_model, init_camera_with_seed, optimize_camera, optimize_seeded_tilt,
+    planar_dataset_of,
 };
 use crate::rig_family::{handeye_manual_init, init_handeye, optimize_handeye_stage};
 use crate::session::CalibrationSession;
@@ -98,6 +100,8 @@ pub fn step_intrinsics_init_with_seed(
         .intrinsics_init
         .camera_init_opts(opts.iterations, &config.camera);
     let planar_dataset = planar_dataset_of(&input.views)?;
+    // A seeded tilt is the start of the tilted solve in `step_intrinsics_optimize`.
+    let sensor_manual = model.sensor == SensorKind::Scheimpflug && manual.sensor.is_some();
     let init = match init_camera_with_seed(model, &planar_dataset, manual, init_opts) {
         Ok(init) => init,
         Err(e) => {
@@ -108,6 +112,7 @@ pub fn step_intrinsics_init_with_seed(
 
     session.state.initial_camera = Some(init.camera.clone());
     session.state.initial_cam_se3_target = Some(init.cam_se3_target.clone());
+    session.state.initial_sensor_manual = sensor_manual;
     session.log_success_with_notes("intrinsics_init", init.log_note());
 
     Ok(IntrinsicsInitResult {
@@ -129,6 +134,9 @@ pub fn step_intrinsics_init(
 /// Optimize intrinsics using non-linear least squares.
 ///
 /// This step refines the initial intrinsics estimates by minimizing reprojection error.
+/// A Scheimpflug camera whose tilt was seeded ([`step_intrinsics_init_with_seed`])
+/// starts the tilted solve from that tilt, bounded around it; without a seed, the
+/// staged tilt multi-start finds the tilt.
 ///
 /// Requires [`step_intrinsics_init`] to be run first.
 ///
@@ -179,16 +187,31 @@ pub fn step_intrinsics_optimize(
             .solver
             .step_backend_options(session.control(), opts.max_iters, opts.verbosity);
 
-    // Run optimization: a plain planar solve, or the staged tilt
-    // multi-start for a Scheimpflug sensor.
-    let result = match optimize_camera(
-        0,
-        &planar_dataset,
-        &initial_params,
-        &config.camera,
-        config.intrinsics_optimize.reprojection_loss,
-        backend_opts,
-    ) {
+    // Run optimization: a plain planar solve; for a Scheimpflug sensor, the
+    // bounded solve from a seeded tilt, or the staged tilt multi-start
+    // without a seed.
+    let reprojection_loss = config.intrinsics_optimize.reprojection_loss;
+    let solved = if session.state.initial_sensor_manual
+        && config.camera.model.sensor == SensorKind::Scheimpflug
+    {
+        optimize_seeded_tilt(
+            &planar_dataset,
+            &initial_params,
+            &config.camera,
+            reprojection_loss,
+            backend_opts,
+        )
+    } else {
+        optimize_camera(
+            0,
+            &planar_dataset,
+            &initial_params,
+            &config.camera,
+            reprojection_loss,
+            backend_opts,
+        )
+    };
+    let result = match solved {
         Ok(r) => r,
         Err(e) => {
             session.log_failure("intrinsics_optimize", e.to_string());

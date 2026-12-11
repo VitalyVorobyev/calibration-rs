@@ -241,3 +241,52 @@ fn tilt_seed_follows_the_camera_model() {
         .to_string();
     assert!(err.contains("model changed"), "{err}");
 }
+
+/// A seeded tilt is the start of the tilted solve: a sensor tilted 0.40 rad
+/// (23°), beyond the ±0.30 rad window of the unseeded tilt sweep, is
+/// recovered from a coarse focal and a tilt seed at the mount's value.
+#[test]
+fn seeded_tilt_starts_the_tilted_solve() {
+    let sensor_gt = ScheimpflugParams {
+        tilt_x: 0.40,
+        tilt_y: -0.03,
+    };
+    let camera = truth(
+        brown_conrady(),
+        SensorParams::Scheimpflug { params: sensor_gt },
+    );
+    let mut session = CalibrationSession::<SingleCamHandeyeProblem>::new();
+    session.set_input(input(&camera)).unwrap();
+    session
+        .set_config(config(CameraModelSpec::pinhole(
+            DistortionKind::BrownConrady5,
+            SensorKind::Scheimpflug,
+        )))
+        .unwrap();
+    let mut seed = IntrinsicsManualInit::default();
+    seed.intrinsics = Some(FxFyCxCy {
+        fx: 760.0,
+        fy: 760.0,
+        cx: 640.0,
+        cy: 360.0,
+    });
+    seed.sensor = Some(sensor_gt);
+    step_intrinsics_init_with_seed(&mut session, seed, None).unwrap();
+    let optimized = step_intrinsics_optimize(&mut session, None).unwrap();
+    let SensorParams::Scheimpflug { params } = optimized.camera.sensor else {
+        panic!("tilted camera expected");
+    };
+    assert!(
+        (params.tilt_x - sensor_gt.tilt_x).abs() < 1e-4,
+        "{params:?}"
+    );
+    assert!(
+        (params.tilt_y - sensor_gt.tilt_y).abs() < 1e-4,
+        "{params:?}"
+    );
+    assert!(
+        optimized.mean_reproj_error < 1e-4,
+        "{}",
+        optimized.mean_reproj_error
+    );
+}

@@ -577,8 +577,9 @@ def calibrate_dataset(
     type, or a datasheet's values. The seed is a starting point: the
     calibration still estimates everything. The mounts and the hand-eye are
     re-expressed in the frame of the config's reference camera. A seeded
-    Scheimpflug tilt runs planar intrinsics' refinement bounded around the
-    seed, and a laserline device holds a seeded tilt unless the config's
+    Scheimpflug tilt in planar intrinsics or single-camera hand-eye runs the
+    intrinsics refinement bounded around the seed, and a laserline device
+    holds a seeded tilt unless the config's
     ``camera.fix.sensor`` lists the tilts to estimate.
 
     Parameters

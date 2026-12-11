@@ -282,8 +282,10 @@ identity or Scheimpflug sensor. The intrinsics stage dispatches on it like
 [Planar Intrinsics](planar_intrinsics.md): Zhang's method embedded into the
 model's distortion, and for a tilted sensor the linear tilt sweep followed by
 the staged tilt multi-start. A known tilt goes in the intrinsics manual-init
-`sensor` seed (`step_intrinsics_init_with_seed`); a tilt seed for an untilted
-camera must be zero. `camera.fix` names the parameters both solves hold.
+`sensor` seed (`step_intrinsics_init_with_seed`): it replaces the linear tilt
+sweep, and the intrinsics solve starts from it, within bounds around it (see
+[Manual Initialization](manual_init.md)). A tilt seed for an untilted camera
+must be zero. `camera.fix` names the parameters both solves hold.
 
 ## Practical Considerations
 

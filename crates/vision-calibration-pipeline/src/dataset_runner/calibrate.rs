@@ -568,7 +568,8 @@ impl<'a> DatasetRun<'a> {
     ///
     /// Two seeded values change how the calibration proceeds, as their
     /// seeded steps document: a seeded tilt of a Scheimpflug camera in
-    /// planar intrinsics runs the refinement bounded around the seed, and a
+    /// planar intrinsics or single-camera hand-eye runs the intrinsics
+    /// refinement bounded around the seed, and a
     /// laserline device holds a Scheimpflug camera's tilt at the seed unless
     /// `camera.fix.sensor` lists the tilts to estimate.
     ///

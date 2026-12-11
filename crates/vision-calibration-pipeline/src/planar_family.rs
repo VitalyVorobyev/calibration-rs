@@ -9,10 +9,10 @@
 
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    BrownConrady5, CameraModel, CameraModelSpec, CameraParams, CorrespondenceView, DistortionKind,
-    DistortionParams, FxFyCxCy, Iso3, LaserPlane, Mat3, NoMeta, PinholeCamera, PlanarDataset,
-    ProjectionKind, ProjectionParams, Pt2, Real, ScheimpflugParams, SensorKind, SensorParams, View,
-    make_pinhole_camera, stated_covariance,
+    BrownConrady5, CameraFix, CameraModel, CameraModelSpec, CameraParams, CorrespondenceView,
+    DistortionKind, DistortionParams, FxFyCxCy, Iso3, LaserPlane, Mat3, NoMeta, PinholeCamera,
+    PlanarDataset, ProjectionKind, ProjectionParams, Pt2, Real, ScheimpflugParams, SensorKind,
+    SensorParams, View, make_pinhole_camera, stated_covariance,
 };
 use vision_calibration_linear::laserline::{LaserlinePlaneSolver, PlaneFitView};
 
@@ -29,9 +29,10 @@ use vision_calibration_linear::scheimpflug_init::{
     estimate_scheimpflug_intrinsics_iterative,
 };
 use vision_calibration_optim::{
-    BackendSolveOptions, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
+    BackendSolveOptions, CameraBounds, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
     PlanarIntrinsicsSolveOptions, RobustLoss, ScheimpflugStagedInitOptions, SolveTermination,
-    optimize_planar_intrinsics, optimize_scheimpflug_intrinsics_staged,
+    optimize_planar_intrinsics, optimize_planar_intrinsics_warm_start,
+    optimize_scheimpflug_intrinsics_staged, with_leading_radial,
 };
 
 /// Check the views of a one-camera planar input before any work: one
@@ -815,6 +816,201 @@ pub(crate) fn optimize_camera(
         }),
         other => Err(unsupported_sensor(other)),
     }
+}
+
+/// Refine a tilted (Scheimpflug) camera from a trusted tilt seed: the start
+/// of the solve is the seeded tilt, not the staged tilt multi-start of
+/// [`optimize_camera`].
+///
+/// A sweep of the leading radial coefficient over `{0, -0.20, -0.40}`, each
+/// start first adapting the poses (A0) and then freeing the low-order radial
+/// terms (A1) with intrinsics and tilt held; the best start feeds a joint
+/// solve bounded around the seed (focals `[0.75, 1.5]×`, principal point
+/// `±0.15·f`, tilt `±0.35` rad), every pose free. A parameter `camera.fix`
+/// holds keeps its initial value: a held leading radial coefficient is not
+/// swept, and a held radial term stays out of the A1 pre-fit.
+///
+/// # Errors
+///
+/// - [`Error::InvalidInput`] when `initial.camera` has no Scheimpflug
+///   sensor or `backend_opts.max_iters` is zero, before any work.
+/// - [`Error::Numerical`] when every start of the sweep fails; the solver's
+///   error when the joint solve fails.
+pub(crate) fn optimize_seeded_tilt(
+    dataset: &PlanarDataset,
+    initial: &PlanarIntrinsicsParams,
+    camera: &CameraConfig,
+    reprojection_loss: RobustLoss,
+    backend_opts: BackendSolveOptions,
+) -> Result<PlanarIntrinsicsEstimate, Error> {
+    let SensorParams::Scheimpflug { params: s_seed } = initial.camera.sensor else {
+        return Err(Error::invalid_input(
+            "a tilt-seeded solve needs a Scheimpflug camera",
+        ));
+    };
+    let max_iters = backend_opts.max_iters;
+    if max_iters == 0 {
+        return Err(Error::invalid_input("max_iters must be positive"));
+    }
+    let solve_opts = camera_solve_opts(camera, reprojection_loss);
+
+    // Trusted warm start: k1 multi-start sweep (Phase A) followed by a bounded
+    // joint refine (Phase B).
+    //
+    // Problem: starting from k1=0 (the default when only a mechanical-spec tilt
+    // and nominal focal are provided), the Phase A sub-problem (fixed intrinsics
+    // + fixed tilt, free k1 + poses, L2) can converge to a spurious k1≈0 local
+    // minimum because poses adapt to absorb the radial distortion when k1 is
+    // small. This is a genuine local minimum — more iterations do not escape it.
+    //
+    // Solution: sweep k1 starting points over a coarse negative grid
+    // {0, -0.20, -0.40}. Tilt is held throughout Phase A, so the sweep is not
+    // confounded with it; the Phase A cost (with fixed tilt+intrinsics)
+    // cleanly distinguishes the correct k1 basin (low reproj) from the k1≈0
+    // local minimum (high reproj). The winner feeds Phase B for the final
+    // joint refine.
+    //
+    // A coefficient the config holds keeps its initial value through every
+    // stage: a held leading term is not swept (one start, at its initial
+    // value), and the held terms stay out of A1's free set.
+    let model = camera.model;
+    let distortion_names = model.distortion.param_names();
+    let held: Vec<&str> = camera
+        .fix
+        .resolve(model)?
+        .distortion
+        .iter()
+        .map(|&i| distortion_names[i])
+        .collect();
+    let sweeps_leading = model
+        .distortion
+        .leading_radial()
+        .is_some_and(|name| !held.contains(&name));
+    let k1_seeds: &[Option<f64>] = if sweeps_leading {
+        &[Some(0.0), Some(-0.20), Some(-0.40)]
+    } else {
+        &[None]
+    };
+    // A0: everything but the poses held.
+    let pose_only = PlanarIntrinsicsSolveOptions {
+        robust_loss: RobustLoss::None,
+        fix: CameraFix::all(model),
+        fix_poses: Vec::new(),
+        bounds: None,
+        estimate_blur_shift: false,
+    };
+    // A1: intrinsics and tilt held; the low-order radial terms the config
+    // does not hold free.
+    let mut low_order_radial_free = CameraFix::all(model);
+    low_order_radial_free.distortion = Some(radial_prefit_held(model.distortion, &held));
+    let free_low_order_radial = PlanarIntrinsicsSolveOptions {
+        robust_loss: RobustLoss::None,
+        fix: low_order_radial_free,
+        fix_poses: Vec::new(),
+        bounds: None,
+        estimate_blur_shift: false,
+    };
+    let pre_iters = (max_iters / 2).max(60);
+    // Short pose-only pre-adapt budget: just enough to orient poses to each k1
+    // seed without spending too much on an intermediate sub-problem.
+    let pose_adapt_iters = pre_iters.min(20);
+    let mut best_prefit: Option<PlanarIntrinsicsEstimate> = None;
+    for &k1_seed in k1_seeds {
+        backend_opts.control.check()?;
+        // Sweep the leading barrel coefficient (k1 for BC5/Rational8/ThinPrism9,
+        // lambda for Division1), unless the config holds it.
+        let distortion = match k1_seed {
+            Some(value) => with_leading_radial(&initial.camera.distortion, value),
+            None => initial.camera.distortion.clone(),
+        };
+        let seed_initial = PlanarIntrinsicsParams::new(
+            initial.camera.clone().with_distortion(distortion),
+            initial.cam_se3_target.clone(),
+        )?
+        .with_target_cover(initial.target_cover);
+        // Sub-step A0: adapt poses to the seeded k1, holding k1 and intrinsics
+        // fixed. Without this, the Gauss-Newton gradient in A1 is computed with
+        // poses biased for k1=0, which can push k1 back toward zero even when
+        // the correct basin is at k1≈-0.43.
+        let a0 = match optimize_planar_intrinsics_warm_start(
+            dataset,
+            &seed_initial,
+            pose_only.clone(),
+            BackendSolveOptions {
+                max_iters: pose_adapt_iters,
+                ..backend_opts.clone()
+            },
+        ) {
+            Ok(a0) => a0,
+            Err(vision_calibration_optim::Error::Cancelled) => return Err(Error::Cancelled),
+            Err(_) => continue,
+        };
+        // Sub-step A1: free k1 (and k2) from the pose-adapted starting point.
+        match optimize_planar_intrinsics_warm_start(
+            dataset,
+            &a0.params,
+            free_low_order_radial.clone(),
+            BackendSolveOptions {
+                max_iters: pre_iters,
+                ..backend_opts.clone()
+            },
+        ) {
+            Ok(candidate) if candidate.mean_reproj_error.is_finite() => {
+                let better = best_prefit
+                    .as_ref()
+                    .is_none_or(|b| candidate.mean_reproj_error < b.mean_reproj_error);
+                if better {
+                    best_prefit = Some(candidate);
+                }
+            }
+            Ok(_) => {}
+            Err(vision_calibration_optim::Error::Cancelled) => return Err(Error::Cancelled),
+            Err(_) => {}
+        }
+    }
+    backend_opts.control.check()?;
+    let prefit = best_prefit
+        .ok_or_else(|| Error::numerical("all k1 Phase-A seeds failed to converge".to_string()))?;
+
+    // Phase B: full bounded joint solve from the best Phase A starting point.
+    // The bounds only keep the solve from wandering off on weakly
+    // conditioned data: a mount's nominal tilt can be off by well over 0.10
+    // rad (a spec that says untilted for a sensor tilted 16°), and a solve
+    // that ends on its bound has a wrong tilt and no covariance, so the tilt
+    // may move ±0.35 rad (20°) from the seed.
+    let k_seed = initial.camera.intrinsics;
+    let (pp_x, pp_y) = (0.15 * k_seed.fx, 0.15 * k_seed.fy);
+    let tilt_margin = 0.35_f64;
+    let joint_bounds = CameraBounds {
+        fx: Some((0.75 * k_seed.fx, 1.5 * k_seed.fx)),
+        fy: Some((0.75 * k_seed.fy, 1.5 * k_seed.fy)),
+        cx: Some((k_seed.cx - pp_x, k_seed.cx + pp_x)),
+        cy: Some((k_seed.cy - pp_y, k_seed.cy + pp_y)),
+        tilt_x: Some((s_seed.tilt_x - tilt_margin, s_seed.tilt_x + tilt_margin)),
+        tilt_y: Some((s_seed.tilt_y - tilt_margin, s_seed.tilt_y + tilt_margin)),
+    };
+    let solve_opts_b = PlanarIntrinsicsSolveOptions {
+        bounds: Some(joint_bounds),
+        ..solve_opts
+    };
+    Ok(optimize_planar_intrinsics(
+        dataset,
+        &prefit.params,
+        solve_opts_b,
+        backend_opts,
+    )?)
+}
+
+/// The distortion coefficients the warm start's radial pre-fit (Phase A1)
+/// holds: every term beyond the low-order radial ones (`k1`, `k2`; the
+/// division model's `lambda`), and every term in `held`, the coefficients
+/// the config holds.
+fn radial_prefit_held(kind: DistortionKind, held: &[&str]) -> Vec<String> {
+    kind.param_names()
+        .iter()
+        .filter(|n| held.contains(n) || !matches!(**n, "k1" | "k2" | "lambda"))
+        .map(|n| n.to_string())
+        .collect()
 }
 
 /// Embed Brown-Conrady linear-init coefficients into `kind`, zeroing any
