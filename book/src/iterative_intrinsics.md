@@ -11,7 +11,8 @@ Zhang's method assumes distortion-free observations. When applied to images from
 **Assumptions**:
 - The observations are distorted (raw detector output)
 - Distortion is moderate enough that Zhang's method on distorted pixels gives a usable initial $K$
-- 1-3 iterations of alternating refinement suffice
+- A non-linear refinement follows, so the alternation needs to give only a
+  start, not a converged estimate
 
 ## Why Alternation Works
 
@@ -53,19 +54,23 @@ $$\boxed{\text{Iterative Intrinsics Estimation}}$$
 
 ## Convergence
 
-Typically **1-2 iterations** suffice:
+The alternation is an initializer: its result starts the non-linear
+refinement, which brings the estimate to the optimum. The default is 2
+iterations, enough for that start.
 
-- **Iteration 0** (Zhang on distorted pixels): 10-40% intrinsics error
-- **Iteration 1**: Distortion estimate corrects the dominant radial effect; intrinsics error drops to 5-20%
-- **Iteration 2**: Further refinement; diminishing returns
-
-More iterations are safe but rarely improve the estimate significantly. The default is 2 iterations.
+It is not a fast fixed-point iteration. Each homography is fitted to pixels
+that are only partly undistorted, so it absorbs much of the remaining radial
+error, and a round removes only a small part of it. On a synthetic test
+with one radial coefficient held at its true value and a seed 2 % off in
+focal length and 15 % and 40 % off in `k1` and `k2`, about 400 rounds bring
+the other coefficient to within 1 % of the truth. More iterations are safe, but they are not the route to accuracy;
+the refinement is.
 
 ## Configuration
 
 ```rust,ignore
 pub struct IterativeIntrinsicsOptions {
-    pub iterations: usize,                    // 1-3 typical (default: 2)
+    pub iterations: usize,                    // default: 2
     pub distortion_opts: DistortionFitOptions, // fix_k3, fix_tangential, fixed_k1, fixed_k2, iters
 }
 ```

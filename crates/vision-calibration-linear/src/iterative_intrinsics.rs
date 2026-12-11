@@ -16,8 +16,11 @@
 //! 4. **Intrinsics refinement**: Re-estimate K from undistorted pixels
 //! 5. **Iterate**: Repeat steps 2-4 for k iterations
 //!
-//! Typically converges in 1-3 iterations, providing initial estimates suitable for
-//! non-linear bundle adjustment.
+//! The result is a starting point for the non-linear refinement, which brings
+//! the estimate to the optimum. The alternation itself converges slowly: each
+//! homography, fitted to partly undistorted pixels, absorbs much of the
+//! remaining radial error, so a round removes only a small part of it. More
+//! rounds are safe but are not the route to accuracy.
 //!
 //! # When to Use
 //!
@@ -91,7 +94,11 @@ pub struct IterativeIntrinsicsOptions {
     /// 2. Undistorts pixels using estimated distortion
     /// 3. Re-estimates K from undistorted pixels
     ///
-    /// Typical values: 1-3. Beyond 3 iterations, improvement is marginal.
+    /// The default, 2, gives a start for the non-linear refinement. The
+    /// alternation converges slowly from a start away from the truth (each
+    /// homography absorbs much of the remaining radial error), so more
+    /// iterations improve the linear estimate only gradually; the refinement,
+    /// not this count, gives the final accuracy.
     pub iterations: usize,
 
     /// Options for distortion fitting.
@@ -103,7 +110,7 @@ pub struct IterativeIntrinsicsOptions {
 impl Default for IterativeIntrinsicsOptions {
     fn default() -> Self {
         Self {
-            iterations: 2, // One distortion estimate + one K re-estimate typically sufficient
+            iterations: 2, // a start for the non-linear refinement, not a converged estimate
             distortion_opts: DistortionFitOptions::default(),
         }
     }
