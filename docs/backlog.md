@@ -79,27 +79,50 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   `saddles_land_at_the_rendered_corners` and the private PuzzleBoard
   entries. **Done when:** dropped (a result change) or kept with
   the measured reason in its rustdoc.
+- [ ] DETECT-RING-MAPPED-PHOTOMETRIC - Upstream in `ringgrid`: a
+  photometric centre fit that models the marker in the mapper's working
+  frame (each sample through `working_to_image`), not through one
+  projective local map. Through the true lens at `k1 = −0.38` the mapped
+  photometric centres keep a −0.08 px radial pull against a 0.06 px RMS
+  floor without distortion (ADR 0038). **Done when:** a `ringgrid` release
+  fits photometric centres through the mapper and the synthetic test's
+  mapped radial error is at the floor, or this is parked with the measured
+  reason. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
+- [ ] DETECT-RING-LOCALMAP-DOC - Upstream in `ringgrid`: the rustdoc of
+  `DetectedMarker` and `PixelMapper` says a mapped detection works in the
+  working frame; say that photometric centres are fitted in image pixels
+  through a projective local map. **Done when:** the `ringgrid` docs say
+  it.
+- [ ] DETECT-RING-DISTORTION-REAL - Whether
+  `detector.ringgrid.distortion_aware` improves calibrations from rendered
+  and real images. Against the truth of replayed real cells, on ideal
+  analytic images, it brings every calibrated quantity closer on a
+  three-camera rig (two ring sizes) and a six-camera tilted rig. That is
+  real poses and lenses with synthetic pixels, measured before the stricter
+  merge preconditions. On real captures an earlier revision moved features
+  by 0.02–0.07 px radially, with the common-feature RMS changing by −9 % to
+  +3 %. **Done when:** the replay's Blender renders (with noise), on the
+  current revision, give the same verdict, and a real capture with a truth
+  (a measured rig) shows it or not; the book says which. Evidence:
+  `notes/ringgrid-bias.md` § Strong lens distortion, § Ground-truth
+  validation.
+- [ ] DETECT-RING-PROBE-CACHE - The distortion-aware pass's probe (the
+  plain adaptive detection that measures the markers before the mapped
+  detections) detects again an image whose plain detection the first pass
+  cached, and a camera that falls back is detected twice in a run without
+  a cache. **Done when:** the probe reads the first pass's cached (or
+  in-memory) plain detection, and a fallback camera's images are detected
+  once per run. Evidence: ADR 0038 § Consequences.
+- [ ] DETECT-RING-DISTORTION-BINDING-TESTS - Python tests of
+  `detection_detail(lens=…)` / `cached_detection(lens=…)` and studio-core
+  tests of `run_lenses` (a fallback camera, a failed second pass, a run of
+  another dataset). **Done when:** both test suites cover them.
 - [ ] UQ-RINGGRID-WEIGHT-DEFAULT - Decide whether
   `detector.ringgrid.covariance` becomes the default; not while the stated
   centre σ is short on sharp markers. **Done when:** a covariance honest per
   blur bin, or a second tilted capture family (a printed target), decides
   it; a default change waits for a major after 1.0.0. Evidence:
   `notes/display-targets.md` § Tilted captures.
-- [ ] DETECT-RING-DISTORTION - On a strongly distorting lens (`k1 ≈ −0.36`)
-  the photometric ring centre, fitted without a camera model (a board
-  homography and a per-marker affine cannot bend with the distortion), is
-  pulled towards the principal point: 0.088 px RMS at ~40 px outer radius
-  in the image, ~0.024 px at ~18 px, 0.004 px without distortion (ideal
-  analytic images). The calibration absorbs it at a tight reprojection RMS
-  while the hand-eye translation and focal length move; more views do not
-  remove it. Record it as target-design guidance: prefer ring features of
-  ≲ 18–20 px outer radius in the image on such lenses. A distortion-aware
-  second pass (ringgrid's `detect_with_mapper` with the first calibration's
-  distortion) is the alternative, not planned. ringgrid's `local_map`
-  rustdoc ("exact" without a mapper) holds only without distortion: a
-  cross-repo doc fix. **Done when:** the book's "Choosing a Target" and the
-  capture guide state the size limit, and the ringgrid comment is corrected
-  upstream. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
 
 ## Bindings and internals (alongside)
 
@@ -424,6 +447,12 @@ developer guide: `apps/studio/DEVELOPING.md`.
 - [ ] INTAKE-DATA-STATE - A project whose images are absent shown as such in
   the Library (`ProjectEntry.data`), and a `[device]` on the sample
   projects. **Done when:** both ship.
+- [ ] APP-RUN-LENS-STALE - The app's detections of a distortion-aware ring
+  grid go through the lenses of the latest calibrated run even after the
+  manifest or the detector settings changed since that run: compare the
+  run's recorded dataset digest with the current one and fall back to the
+  plain detections (and say so) when they differ. **Done when:** a changed
+  manifest shows plain detections until the next run.
 - [ ] APP-CAMERA-ID - The detection, map, residual, `undistorted_image` and
   viewer commands accept a camera id (an untagged number or string), as the
   comparison commands do. **Done when:** the front end uses ids.

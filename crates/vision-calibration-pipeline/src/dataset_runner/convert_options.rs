@@ -8,10 +8,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use vision_calibration_core::lexical_absolute;
 use vision_calibration_detect::Feature;
+
+use super::lens::CameraLens;
 
 /// Largest distance, per coordinate, at which a feature's target point is
 /// the point an exclusion names, metres. Target pitches are at least a
@@ -34,18 +36,24 @@ pub(crate) struct ConvertOptions {
     /// Which masked points matched a feature, per slot whose detection the
     /// masks were applied to.
     matched: MatchLog,
+    /// Each camera's lens model, by camera index, for the distortion-aware
+    /// detection pass; empty for a plain detection.
+    lens: Vec<Option<CameraLens>>,
 }
 
 /// Per slot whose detection a conversion masked, whether each of the
 /// slot's masked points (in the order of [`ConvertOptions`]'s masks)
 /// matched a feature. A record of the run rather than an option: two logs
-/// always compare equal.
+/// always compare equal. A clone is a copy.
 #[derive(Debug, Default)]
-struct MatchLog(Mutex<BTreeMap<(usize, PathBuf), Vec<bool>>>);
+struct MatchLog(Arc<Mutex<Matches>>);
+
+/// Per slot, whether each masked point matched.
+type Matches = BTreeMap<(usize, PathBuf), Vec<bool>>;
 
 impl Clone for MatchLog {
     fn clone(&self) -> Self {
-        Self(Mutex::new(self.entries()))
+        Self(Arc::new(Mutex::new(self.entries())))
     }
 }
 
@@ -56,7 +64,15 @@ impl PartialEq for MatchLog {
 }
 
 impl MatchLog {
-    fn entries(&self) -> BTreeMap<(usize, PathBuf), Vec<bool>> {
+    /// Replace every entry with `entries`.
+    fn replace(&self, entries: Matches) {
+        match self.0.lock() {
+            Ok(mut guard) => *guard = entries,
+            Err(poisoned) => *poisoned.into_inner() = entries,
+        }
+    }
+
+    fn entries(&self) -> Matches {
         // A panic elsewhere while the log was held leaves the entries it had.
         match self.0.lock() {
             Ok(guard) => guard.clone(),
@@ -79,6 +95,31 @@ impl MatchLog {
 }
 
 impl ConvertOptions {
+    /// These options, detecting each camera's images through its lens model
+    /// (`lens[camera]`; a camera without one is detected plainly), with a
+    /// match log of their own, empty: what their masks record stays theirs
+    /// until [`Self::adopt_matches`].
+    pub(crate) fn through(&self, lens: Vec<Option<CameraLens>>) -> Self {
+        Self {
+            excluded: self.excluded.clone(),
+            masks: self.masks.clone(),
+            matched: MatchLog::default(),
+            lens,
+        }
+    }
+
+    /// Take `other`'s record of which masked points matched in place of
+    /// these options' own: the detection `other` made is the one whose
+    /// matches [`Self::point_matched`] then reads.
+    pub(crate) fn adopt_matches(&self, other: &Self) {
+        self.matched.replace(other.matched.entries());
+    }
+
+    /// Camera `camera`'s lens model, when its detection goes through one.
+    pub(crate) fn lens(&self, camera: usize) -> Option<&CameraLens> {
+        self.lens.get(camera).and_then(Option::as_ref)
+    }
+
     /// Leave camera `camera`'s image `path` out unread.
     pub(crate) fn exclude_slot(&mut self, camera: usize, path: &Path) {
         self.excluded.insert((camera, lexical_absolute(path)));
@@ -211,5 +252,30 @@ mod tests {
         );
         // Another camera's detection of the same image is untouched.
         assert!(options.kept_features(1, path, &features).is_none());
+    }
+
+    /// The second pass's options record their own matches; the first
+    /// detection's stay until they are adopted.
+    #[test]
+    fn options_through_a_lens_record_apart_until_adopted() {
+        let mut options = ConvertOptions::default();
+        let path = Path::new("a.png");
+        options.mask_points(0, path, &[[0.03, 0.0, 0.0]]);
+        options.kept_features(0, path, &[feature(0.03)]);
+        assert_eq!(
+            options.point_matched(0, path, &[0.03, 0.0, 0.0]),
+            Some(true)
+        );
+        let through = options.through(vec![None]);
+        through.kept_features(0, path, &[feature(0.06)]);
+        assert_eq!(
+            options.point_matched(0, path, &[0.03, 0.0, 0.0]),
+            Some(true)
+        );
+        options.adopt_matches(&through);
+        assert_eq!(
+            options.point_matched(0, path, &[0.03, 0.0, 0.0]),
+            Some(false)
+        );
     }
 }

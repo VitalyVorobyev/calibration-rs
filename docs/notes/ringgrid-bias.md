@@ -13,8 +13,9 @@ detector; the pipeline applies no correction. The blur-gradient bias of
 photometric centres is nearly a gauge of the calibration. The ring-grid
 floor on the studied tilted rig was per-detection localization scatter under
 defocus blur. Weighting by the detector's centre covariance ships opt-in.
-On strongly distorting lenses, photometric centres found without a camera
-model are pulled towards the principal point, more so for larger rings.
+On strongly distorting lenses, ring centres found without a camera model
+are pulled towards the principal point, more so for larger rings; the
+opt-in second pass through the calibrated lens removes most of the pull.
 
 The first three sections were measured on `scheimpflug_rig_ringgrid_cam0..5`,
 a superseded capture (its target was not pixel-aligned and its metric scale
@@ -324,11 +325,11 @@ covariance fail before detection, and a heteroscedastic Monte-Carlo
 uniform one on every parameter (at 2000 runs: σ ratios 1.00–1.02, σ̂₀
 0.993, weighted/uniform RMSE 0.56–0.83).
 
-## Strong lens distortion: photometric centres without a camera model
+## Strong lens distortion: ring centres without a camera model
 
-The library calls ringgrid without a pixel mapper (`detect_adaptive`), so
-the photometric fit models a marker through the board homography and a
-per-marker affine correction. Neither can bend: under strong distortion the
+By default the library calls ringgrid without a pixel mapper
+(`detect_adaptive`), so the fit models a marker through the board
+homography and a per-marker affine correction. Neither can bend: under strong distortion the
 ring's edges are curved across the marker, and the fitted centre is pulled
 towards the principal point. (ringgrid's `local_map` rustdoc calls the map
 "exact" without a mapper; that holds only without lens distortion. The
@@ -357,9 +358,188 @@ by a harness in this repository:
   with the first calibration's distortion) brings the error to 0.021–0.027
   px when the mapper is the true camera.
 
-**Recommendation.** On strongly distorting lenses, prefer smaller ring
-features, ≲ 18–20 px outer radius in the image. The distortion-aware second
-pass is the alternative; it is not planned (DETECT-RING-DISTORTION).
+**Current state.** Two answers ship: target-design guidance (rings of at
+most 18–20 px outer radius in the image on such lenses; book, "Choosing a
+Target" and the capture guide) and the opt-in run-level second pass
+`detector.ringgrid.distortion_aware` (ADR 0038): calibrate, re-detect each
+camera's images through its calibrated lens, calibrate again.
+
+*Measured* in this repository (pinned by
+`crates/vision-calibration-pipeline/tests/dataset_ringgrid_distortion.rs`):
+views rendered from ringgrid's own target image through Brown–Conrady
+`k1 = −0.38, k2 = 0.10` (`fx = 900`, 1280×960), Gaussian blur 1.5 px,
+outer radius about 30–45 px in the image, photometric centres:
+
+| detection | markers (one view) | centre error RMS px | radial mean px |
+|---|---:|---:|---:|
+| without a mapper | 59 | 0.31 | −0.29 |
+| through the true lens | 61 | 0.10 | −0.08 |
+| without a mapper, `k1 = k2 = 0` | 60 | 0.06 | +0.005 |
+
+Ellipse centres behave alike (0.30–0.38 px → 0.07–0.24 px over six poses,
+the radial part from about −0.25 to −0.03 px). Through the run on six such
+views, the second pass moves `fx` from 1.75 px to 0.58 px off the truth and
+`k1` from 1.8e-3 to 0.7e-3 off (`fx` 901.754 → 900.582, `k1` −0.38184 →
+−0.38073 against 900 and −0.38). On a three-camera rig whose third camera
+sees the board only in a corner of its image, that camera fails the
+coverage check and keeps its plain detections, while the other two move
+`fx` from 1.56 to 0.48 px and from 0.64 to 0.17 px off their truths.
+
+Why the photometric centres keep a −0.08 px pull through the true lens
+(read from ringgrid 0.19.3, `detector/photometric_refine.rs`): with a
+mapper, ellipse fitting runs in the working frame, but the photometric fit
+still runs in image pixels. Its `local_map` becomes a DLT homography fitted
+to a 5 × 5 grid of board points at 0.65 of the outer radius, each sent
+through `working_to_image`: the best projective map of the marker's
+neighbourhood, which follows the distortion better than the board
+homography with an affine correction but cannot bend with it. A
+mapper-aware photometric model (each model sample through the mapper) is a
+`ringgrid` change (backlog DETECT-RING-MAPPED-PHOTOMETRIC).
+
+ringgrid's mapped detection runs at one marker-scale prior, seeded by a
+single-scale pass. On one view the adaptive detection found 40 markers,
+the single-scale pass at a prior spanning the measured diameters 19, and the
+mapped detection seeded by it 22. The wrapper therefore runs the mapped
+detection at the measured range and at ringgrid's two-tier bracket around
+the median diameter and merges by board position: 41 (ellipse) and 44
+(photometric) markers on that view.
+
+One prior serves two frames: the seeding pass detects in image pixels, the
+fits run in the working frame, where undoing `k1 = −0.38` enlarges a marker
+about 1.5× mid-field and 2.4× at a corner. Priors measured in the working
+frame alone (each ellipse's axis end points through the mapper) seeded
+fewer markers on the six synthetic views than image priors (per view
+63/28/24/29/30/23 against 65/55/45/47/47/22), so the wrapper runs both,
+plus the two-tier bracket, and merges. A merged marker must name a new
+board position, lie more than half the base's median marker spacing from
+every base marker in the image, and lie within 3 px of the base
+homography's prediction in the working frame: a run anchored one lattice
+step off, or a misdecoded marker, is dropped.
+
+*Measured* on the three-camera eye-to-hand captures (`rtv3s_rg_small`,
+`rtv3s_rg_large` and their `_ell` ellipse-centre twins; Brown–Conrady
+`k1` −0.34 to −0.37 on all three cameras; registry configs, one pass
+against two; measured with the image-frame priors only and before the
+merge checks and the first-pass quality gate were added, not re-run
+since):
+
+| entry | centres | features 1 → 2 | radial shift of common centres px | common-feature RMS px | max \|Δfx\| px | Δt `rig_se3_base` mm |
+|---|---|---:|---:|---:|---:|---:|
+| `rtv3s_rg_small` | photometric | 2945 → 3150 | +0.021 to +0.025 | 0.087–0.124 → 0.089–0.125 | 1.7 | 0.14 |
+| `rtv3s_rg_large` | photometric | 1241 → 1274 | +0.046 to +0.054 | 0.084–0.118 → 0.085–0.115 | 1.1 | 0.12 |
+| `rtv3s_rg_small_ell` | ellipse | 2901 → 3039 | +0.039 to +0.041 | 0.099–0.143 → 0.098–0.138 | 1.0 | 0.07 |
+| `rtv3s_rg_large_ell` | ellipse | 1234 → 1247 | +0.067 to +0.073 | 0.093–0.128 → 0.092–0.127 | 0.8 | 0.16 |
+
+- The second pass moves every camera's centres outward (the per-camera
+  mean of the shift's component away from the principal point), twice as
+  much on the larger rings: the sign and size of the predicted pull.
+- It finds 1–7 % more markers.
+- On the features both passes keep, the reprojection RMS changes by
+  −9 % to +3 %: no ground truth separates "less biased" from "fits
+  worse" on these captures. The focal lengths move by up to 1.7 px and the
+  camera-to-base translation by 0.07–0.16 mm.
+- On a lens without strong distortion (`ipgs_cam1`, planar, 28 views) the
+  pass is neutral: centres move 0.001 px, the common-feature RMS 0.0496 →
+  0.0498 px, 5197 → 5178 features; the run takes 2.1× as long.
+- Hence opt-in: the evidence shows the bias removed as predicted, not a
+  calibration that is better by a measure the captures can check.
+
+*Measured* cost of the current revision (four mapped detections, the
+merge checks and the quality gate) on the six synthetic views above (one
+camera, 1280×960, photometric centres, release build, no detection cache,
+on a machine busy with other builds): the plain run took 13.6–16.8 s of
+CPU time and 12–56 s of wall time, the distortion-aware run 50.1–56.0 s
+of CPU time and 53–133 s of wall time: 3.3–3.7× the CPU time and
+2.4–5.0× the wall time of the plain run measured beside it, "about 4×" in
+the book and the manifest reference. With the plain detections cached by a plain run before, the
+distortion-aware run took 2.5–3.1× the plain run's wall time: the
+marker-measuring probe detects each image again (backlog
+DETECT-RING-PROBE-CACHE). The 2.1× of `ipgs_cam1` above is the earlier
+revision's.
+
+### Ground-truth validation
+
+Backlog DETECT-RING-DISTORTION-REAL. *Measured* with etendue's replay of
+real calibration cells, truth known: the real cells' poses and lenses, with
+synthetic pixels.
+
+**Limits.**
+
+- The Blender renders of the replay were no longer available. The images are
+  **ideal analytic images** of the replay scenes: exact supersampled ring
+  coverage through the true camera model, Gaussian blur σ 0.6 px, no
+  noise.
+- This proxy was shown earlier to match the Blender render's detector bias
+  on the large rings (0.0877 against 0.0864 px RMS, radial −0.073 against
+  −0.071 px).
+- Measured on the branch head before the stricter merge preconditions
+  (base homography, four placed markers, mapped centre), the merge order
+  and the fold scan; not re-measured since.
+- This is not a real-capture result. The gate verdict on rendered images
+  is still open.
+
+Three arms:
+
+- (a) the released 1.1.0;
+- (b) this branch with the key off;
+- (c) the key on.
+
+(a) and (b) agree to within 2 features, so the detector-stack update
+contributes nothing; the gain is the option's. Each table is (b) → (c),
+errors against the truth:
+
+**Three-camera rig** (eye-to-hand, 8 views × 3 cameras, coded hex ring
+grid, Brown–Conrady); no camera fell back on either target.
+
+| quantity | large rings (outer radius ≈ 20 px) | small rings (≈ 13 px) |
+|---|---|---|
+| features (of 1462 / 3360) | 1220 → 1289 | 3003 → 3151 |
+| detections vs truth, RMS px | 0.084–0.090 → 0.021–0.023 | 0.038–0.041 → 0.0097–0.0105 |
+| radial mean px | −0.068…−0.077 → −0.018…−0.020 | −0.032…−0.035 → −0.008…−0.009 |
+| tangential RMS px | 0.023–0.030 → 0.0023–0.0024 | — |
+| reprojection RMS px | 0.0112 → 0.0033 | 0.0058 → 0.0034 |
+| fx/fy, worst px | 0.896 → 0.172 | 0.367 → 0.078 |
+| cx/cy, worst px | 0.266 → 0.040 | 0.119 → 0.024 |
+| k1/k2, worst | 2.49e-3 → 5.3e-4 | 9.3e-4 → 2.9e-4 |
+| camera in rig | 0.023°, 0.077 mm → 0.004°, 0.020 mm | 0.009°, 0.043 mm → 0.002°, 0.012 mm |
+| hand-eye | 0.270 mm, 0.0106° → 0.064 mm, 0.0012° | 0.122 mm, 0.0031° → 0.035 mm, 0.0009° |
+| target pose | 0.0016°, 0.015 mm → 0.0002°, 0.002 mm | — |
+
+**Six-camera tilted rig**: eye-in-hand, 20 views × 6 cameras, coded ring
+grid, Scheimpflug sensors.
+
+- This is the first exercise of the tilted-sensor lens map beyond its unit
+  tests. All six cameras were re-detected and none fell back.
+- Both arms run without `target.blur_shift`, which the library rightly
+  refuses on images whose blur does not vary.
+
+| quantity | off → on |
+|---|---|
+| features (of 25217) | 21345 → 23043 |
+| detections vs truth, RMS px | 0.057–0.060 → 0.012–0.013 |
+| radial mean px | −0.046…−0.048 → ≈ −0.010 |
+| reprojection RMS px | 0.0071 → 0.0036 |
+| fx/fy, worst px | 0.436 → 0.061 |
+| cx/cy, worst px | 0.150 → 0.042 |
+| tilt, worst | 0.0039° → 0.0020° |
+| hand-eye | 0.075 mm, 0.0069° → 0.016 mm, 0.0017° |
+
+- **Every calibrated quantity moves towards the truth** on all three cases.
+- **What remains** is a radial pull of about −0.019 px at ≈ 20 px rings
+  and −0.009 px at ≈ 13 px, against −0.08 px on the synthetic 30–45 px
+  rings above. That is consistent with a pull growing roughly as the
+  square of the ring radius, and with ringgrid's photometric local map as
+  its source (DETECT-RING-MAPPED-PHOTOMETRIC); it is not shown to be that.
+- **Cost seen there.** This is indicative only: the machine was heavily
+  loaded by other builds.
+  - The three-camera runs took 5–6× the wall time of the plain run.
+  - The six-camera run's mapped pass took 2204 s for 120 images, at about
+    one core.
+  - Both passes detect a run's images one after another (the dataset
+    runner's converters loop over the images, and `ringgrid` has no
+    internal parallelism). The second pass is not less parallel than the
+    first; it makes five detections per image (the plain probe and four
+    through the lens) where the first makes one.
 
 ## Open questions
 
@@ -378,5 +558,9 @@ pass is the alternative; it is not planned (DETECT-RING-DISTORTION).
   tilted camera decides it.
 - Whether the stated centre σ can be made honest per blur bin (it is 3×
   short on sharp markers, [display-targets.md](display-targets.md)).
-- Whether a distortion-aware second pass is worth building, or smaller
-  rings suffice (§ Strong lens distortion, DETECT-RING-DISTORTION).
+- ringgrid's `local_map` rustdoc calls the map "exact" without a mapper;
+  that holds only without lens distortion, and its `DetectedMarker` /
+  `PixelMapper` docs imply photometric centres are fitted in the working
+  frame (doc fixes in the external crate; backlog DETECT-RING-LOCALMAP-DOC).
+- A multi-scale mapped detection in ringgrid would replace the wrapper's
+  priors and merge (§ Strong lens distortion).

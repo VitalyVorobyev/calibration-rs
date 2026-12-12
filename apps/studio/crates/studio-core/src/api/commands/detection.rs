@@ -21,8 +21,8 @@ use vision_calibration::project::Project;
 
 use crate::api::{Ctx, JobCx, StudioError};
 use crate::detections::{
-    DetectionOverview, ImageDetectionState, Images, cache_states, for_each_parallel, left_out,
-    state_of,
+    DetectionOverview, ImageDetectionState, Images, cache_states, for_each_parallel, image_detail,
+    left_out, run_lenses, state_of,
 };
 use crate::runs::open_project;
 use crate::scope::UserPath;
@@ -64,7 +64,8 @@ pub fn detection_overview(
     let project = checked_project(ctx, &args.dir)?;
     let images = Images::of(&project)?;
     let cache = FsDetectionCache::new(project.detection_cache_dir());
-    let states = cache_states(&images, &cache);
+    let lenses = run_lenses(&project, &images.dataset, args.run.as_deref())?;
+    let states = cache_states(&images, &cache, &lenses);
     Ok(images.overview(states, left_out(&project, args.run.as_deref())?))
 }
 
@@ -74,9 +75,11 @@ pub fn detection_overview(
 /// detail aligned with them, the candidates the detector left out and the
 /// image's outcome. Read from the project's detection cache, or detected
 /// and stored there (features and detail) when it holds none: the
-/// detection a calibration of the project uses. A feature is excluded by
-/// its `world_xyz`. `invalid` for an image that is not one of the
-/// camera's.
+/// detection a calibration of the project uses. For a distortion-aware ring
+/// grid, the detection run `run` (else the latest calibrated run) used: its
+/// second pass's, through the camera's first calibration, unless the run
+/// kept the camera's plain detections. A feature is excluded by its
+/// `world_xyz`. `invalid` for an image that is not one of the camera's.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DetectionDetailArgs {
@@ -84,6 +87,8 @@ pub struct DetectionDetailArgs {
     pub dir: UserPath,
     pub camera: usize,
     pub image: String,
+    #[serde(default)]
+    pub run: Option<String>,
 }
 
 pub fn detection_detail(
@@ -95,13 +100,15 @@ pub fn detection_detail(
     let data_root = project.data_root()?;
     let path = image_path(ctx, &data_root, &args.image)?;
     let cache = FsDetectionCache::new(project.detection_cache_dir());
-    Ok(library_detail(
+    let lenses = run_lenses(&project, &dataset, args.run.as_deref())?;
+    image_detail(
         &dataset,
         &data_root,
         args.camera,
         &path,
         Detection::Cached(&cache),
-    )?)
+        &lenses,
+    )
 }
 
 /// `detection_detail` of one image with `detector` in place of the
@@ -174,6 +181,7 @@ pub fn detect_all(
     let project = checked_project(ctx, &args.dir)?;
     let images = Images::of(&project)?;
     let cache = FsDetectionCache::new(project.detection_cache_dir());
+    let lenses = run_lenses(&project, &images.dataset, None)?;
     let cells = images.cells();
     let total = cells.len();
     let token = job.token();
@@ -190,15 +198,16 @@ pub fn detect_all(
         } else {
             Detection::Cached(&cache)
         };
-        let state = match library_detail(
+        let state = match image_detail(
             &images.dataset,
             &images.data_root,
             cell.camera,
             &cell.path,
             detection,
+            &lenses,
         ) {
             Ok(detail) => state_of(&detail),
-            Err(e) => ImageDetectionState::Failed { error: e.into() },
+            Err(error) => ImageDetectionState::Failed { error },
         };
         let n = done.fetch_add(1, Ordering::SeqCst) + 1;
         let now = Instant::now();

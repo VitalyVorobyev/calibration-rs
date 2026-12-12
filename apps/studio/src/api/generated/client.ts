@@ -504,9 +504,11 @@ export function createClient(t: Transport, hub: JobHub) {
      * detail aligned with them, the candidates the detector left out and the
      * image's outcome. Read from the project's detection cache, or detected
      * and stored there (features and detail) when it holds none: the
-     * detection a calibration of the project uses. A feature is excluded by
-     * its `world_xyz`. `invalid` for an image that is not one of the
-     * camera's.
+     * detection a calibration of the project uses. For a distortion-aware ring
+     * grid, the detection run `run` (else the latest calibrated run) used: its
+     * second pass's, through the camera's first calibration, unless the run
+     * kept the camera's plain detections. A feature is excluded by its
+     * `world_xyz`. `invalid` for an image that is not one of the camera's.
      */
     detectionDetail: (args: T.DetectionDetailArgs): Promise<T.DetectionDetail> =>
       t.invoke("detection_detail", args) as Promise<T.DetectionDetail>,

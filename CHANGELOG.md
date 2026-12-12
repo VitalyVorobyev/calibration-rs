@@ -9,6 +9,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Distortion-aware ring-grid detection, opt-in:
+  `detector.ringgrid.distortion_aware = {}` in a manifest makes a run
+  calibrate once, detect every camera's rings again through its calibrated
+  lens, and calibrate again; the second calibration is the result. Without
+  a lens model a ring's centre is pulled towards the principal point on a
+  strongly distorting lens, more for larger rings. On synthetic views with
+  `k1 = −0.38`, photometric centres detected through the true lens went
+  from 0.31 px to 0.10 px RMS (part of the pull remains: the photometric fit still
+  works in the image), and the run's focal length from 1.75 px to 0.58 px off the
+  truth. Against the truth of replayed real three- and six-camera rigs
+  (real poses and lenses, ideal synthetic images, no noise), every
+  calibrated quantity moved closer: the worst focal-length error, for
+  example, from 0.90 to 0.17 px, 0.37 to 0.08 px and 0.44 to 0.06 px. On
+  real captures the gain is not yet shown. A run takes about four
+  times as long (six synthetic views of one camera, no detection cache).
+  `DatasetRun`, `vcal calibrate`, project runs and Python's
+  `calibrate_dataset` honour it; the result and a project run's record keep
+  the first pass (`FirstPass`). A camera whose first calibration fails the
+  run's quality checks, or whose lens cannot map its image one to one (a
+  pixel it cannot map back, or a fold inside the image), keeps its plain
+  detections (`LensFallback`); a second calibration that fails leaves the
+  first as the result, with `FirstPass::second_pass_error` saying why.
+  `vcal calibrate` prints each camera's first pass and writes it to
+  `first_pass.json`. The input builders and `detect_target` refuse the key
+  (`RunError::DistortionAware`). `detection_detail_through` and
+  `cached_detection_through` (and a `lens` argument in Python) return the
+  detection the second pass made through a lens, and
+  `FirstPass::detection_lens` names the lens the result's detections of a
+  camera went through; the app shows the latest run's. The dataset crate
+  gains `RinggridDistortionAwareSpec`. The book states the ring-size limit
+  for such lenses (at most 18–20 px outer radius in the image).
+  Compatibility: a manifest that sets the key does not load in 1.1.x
+  (`RinggridDetectorSpec` refuses unknown fields), and neither does the
+  project run record of such a run, which carries its manifest (1.1.x lists
+  the run as unreadable); the record's `first_pass` key itself is one that
+  1.1.x readers ignore.
+
 - `intrinsics_init.hold_fixed_k1_k2` now covers fisheye cameras: a
   Kannala-Brandt `k1`, `k2` the camera holds is held at the distortion
   seed's value in the bearing-based initializer, instead of at zero, so the

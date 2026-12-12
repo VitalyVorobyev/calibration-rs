@@ -240,6 +240,7 @@ fn the_detections_digest_covers_every_image_read() {
         &RunControl::default(),
         &prepared.options,
         None,
+        &prepared.quality,
     )
     .unwrap();
     assert_eq!(recording.keys().len(), 8);
@@ -260,6 +261,7 @@ fn the_detections_digest_covers_every_image_read() {
         &RunControl::default(),
         &prepared.options,
         None,
+        &prepared.quality,
     )
     .unwrap();
     assert_eq!(recording.keys().len(), 7);
@@ -640,3 +642,59 @@ fn a_project_run_is_the_dataset_runner_s_run() {
 }
 
 mod seeded;
+
+/// A run record carrying a distortion-aware run's first pass reads back
+/// with it: each camera's lens and fallback, and the second pass's error.
+#[test]
+fn a_run_record_keeps_its_first_pass() {
+    use crate::analysis::CheckKind;
+    use crate::dataset_runner::{FirstPass, FirstPassCamera, LensFallback};
+    let tmp = tempfile::tempdir().unwrap();
+    let project = planar_project(tmp.path());
+    let info = calibrate(&project);
+    let mut record = record(&info).clone();
+    let export =
+        crate::common::calibrated_cameras(&std::fs::read_to_string(info.export_path()).unwrap())
+            .unwrap();
+    let lens = export.camera_params().remove(0);
+    let first_pass = FirstPass {
+        cameras: vec![
+            FirstPassCamera {
+                features: 336,
+                rms_px: Some(0.12),
+                lens: lens.clone(),
+                fallback: None,
+            },
+            FirstPassCamera {
+                features: 12,
+                rms_px: None,
+                lens,
+                fallback: Some(LensFallback::QualityFailed {
+                    checks: vec![CheckKind::FeatureCoverage],
+                }),
+            },
+        ],
+        second_pass_error: Some("camera \"cam0\": only 2/8 views had enough features".into()),
+    };
+    let RunSource::Calibrated(run) = &mut record.source else {
+        panic!("a calibrated run");
+    };
+    run.first_pass = Some(first_pass.clone());
+    std::fs::write(
+        info.dir.join(RUN_RECORD_FILE),
+        serde_json::to_vec_pretty(&record).unwrap(),
+    )
+    .unwrap();
+    let back = project.run(&info.id).unwrap();
+    let read = calibrated(&back)
+        .first_pass
+        .as_ref()
+        .expect("the first pass");
+    assert_eq!(
+        serde_json::to_value(read).unwrap(),
+        serde_json::to_value(&first_pass).unwrap()
+    );
+    assert_eq!(read.cameras[1].fallback, first_pass.cameras[1].fallback);
+    // The failed second pass: the result's detections went through no lens.
+    assert!(read.detection_lens(0).is_none());
+}

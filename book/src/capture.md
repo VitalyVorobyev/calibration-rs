@@ -262,6 +262,12 @@ On blurred or low-contrast images of a ring grid, ask for the
 [photometric centre method](detection.md); edge-based ring centres carry a
 blur-dependent bias there.
 
+On a strongly distorting lens, keep the ring markers small in the image,
+at most 18 to 20 px outer radius: a larger ring's centre is pulled towards
+the principal point. A capture already made with larger rings can be
+detected again through the calibrated lens
+([distortion-aware detection](detection.md#distortion-aware-detection)).
+
 ### A target shown on a display
 
 A display is a convenient target, but its pixels are part of the pattern:

@@ -13,6 +13,7 @@ use vision_calibration_dataset::{DatasetSpec, ManifestError, ProblemKind};
 use vision_calibration_detect::{DetectionCache, FsDetectionCache};
 
 use super::convert_options::ConvertOptions;
+use super::distortion_aware::{FirstPass, after_first_pass, distortion_aware};
 use super::handeye::build_single_cam_handeye_input_with;
 use super::laser::{
     build_laserline_device_input_with, build_rig_handeye_laserline_input_with,
@@ -27,6 +28,7 @@ use super::{
     camera_image_sizes, require_pose_pairing,
 };
 use crate::Error;
+use crate::analysis::QualityThresholds;
 use crate::common::{CalibratedCameras, ExportDiagnostics};
 use crate::device_seed::{DeviceSeed, DeviceSeedError};
 use crate::laserline_device::{
@@ -283,6 +285,13 @@ pub struct DatasetCalibration {
     pub total_views: usize,
     /// Detections left out, each with its camera, image and reason.
     pub rejected: Vec<RejectedDetection>,
+    /// The first calibration of a distortion-aware run
+    /// (`detector.ringgrid.distortion_aware`) and which cameras the second
+    /// pass re-detected through it; `None` for any other run. When no
+    /// camera was re-detected, or the second calibration failed
+    /// ([`FirstPass::second_pass_error`]), the export is the first
+    /// calibration's.
+    pub first_pass: Option<FirstPass>,
 }
 
 /// Why a [`DatasetRun`] failed.
@@ -607,7 +616,10 @@ impl<'a> DatasetRun<'a> {
     /// read ([`Progress::Detection`], [`Progress::LaserExtraction`]), each
     /// calibration step ([`Progress::Step`]) and each solver iteration
     /// ([`Progress::Iteration`]), and is polled at each of them. Without
-    /// one, the run reports nothing and never stops early.
+    /// one, the run reports nothing and never stops early. A
+    /// distortion-aware run (`detector.ringgrid.distortion_aware`) reports
+    /// the step `distortion_aware_second_pass` before its second detection,
+    /// whose image count starts again from 1.
     ///
     /// [`Progress::Detection`]: vision_calibration_core::Progress::Detection
     /// [`Progress::LaserExtraction`]: vision_calibration_core::Progress::LaserExtraction
@@ -668,13 +680,16 @@ impl<'a> DatasetRun<'a> {
             control.unwrap_or(&no_control),
             &ConvertOptions::default(),
             seed,
+            &QualityThresholds::default(),
         )
     }
 }
 
 /// [`DatasetRun::calibrate`], leaving out of the input what `options`
 /// names (a project's exclusions); with no exclusions it is exactly the
-/// builder's run.
+/// builder's run. `quality` holds the checks a distortion-aware run's
+/// first calibration must pass for a camera to be re-detected through it
+/// (the builder's run uses the defaults).
 #[allow(clippy::too_many_arguments)] // The builder's settings and the crate-internal exclusions.
 pub(crate) fn calibrate_dataset_with(
     spec: &DatasetSpec,
@@ -685,6 +700,7 @@ pub(crate) fn calibrate_dataset_with(
     control: &RunControl,
     options: &ConvertOptions,
     seed: Option<&DeviceSeed>,
+    quality: &QualityThresholds,
 ) -> Result<DatasetCalibration, CalibrateDatasetError> {
     let topology = spec.topology;
     let config = match config {
@@ -720,21 +736,70 @@ pub(crate) fn calibrate_dataset_with(
     // image is read.
     let seed = seed.map(|seed| OrderedSeed::new(seed, spec)).transpose()?;
 
+    // With `detector.ringgrid.distortion_aware`, the run calibrates once,
+    // re-detects each camera's images through its calibrated lens and
+    // calibrates again; the second calibration is the result. A camera
+    // whose first calibration is not trusted keeps its plain detections,
+    // a failed second calibration leaves the first as the result, and the
+    // record says so (`after_first_pass`).
+    let first = calibrate_once(
+        spec,
+        base_dir,
+        config.clone(),
+        detection,
+        laser_extractor,
+        control,
+        options,
+        &seed,
+    )?;
+    if !distortion_aware(spec) {
+        return Ok(first);
+    }
+    after_first_pass(first, quality, options, control, |through| {
+        calibrate_once(
+            spec,
+            base_dir,
+            config,
+            detection,
+            laser_extractor,
+            control,
+            through,
+            &seed,
+        )
+    })
+}
+
+/// One detection and calibration of [`calibrate_dataset_with`], its
+/// detections through the lens models `options` carries, if any.
+#[allow(clippy::too_many_arguments)] // The run's settings, resolved once by the caller.
+fn calibrate_once(
+    spec: &DatasetSpec,
+    base_dir: &Path,
+    config: CalibrationConfig,
+    detection: Detection<'_>,
+    laser_extractor: Option<&dyn LaserPixelExtractor>,
+    control: &RunControl,
+    options: &ConvertOptions,
+    seed: &Option<OrderedSeed<'_>>,
+) -> Result<DatasetCalibration, CalibrateDatasetError> {
+    let topology = spec.topology;
+    let laser =
+        || laser_extractor.ok_or(CalibrateDatasetError::LaserExtractorRequired { topology });
     // Each arm resolves the seed for its problem (a seed that does not fit
     // the config fails before any image is read), reads the image sizes,
     // builds its problem's input from the manifest, runs every step and
-    // wraps the export. `config.topology() == topology` was checked above,
-    // so each arm sees the config variant of its own topology.
+    // wraps the export. The caller checked `config.topology()` against the
+    // manifest's, so each arm sees the config variant of its own topology.
     macro_rules! calibrate {
         ($config:ident, $variant:ident, $resolve:expr, $run:expr, $build:expr) => {{
-            let resolved = match &seed {
+            let resolved = match seed {
                 Some(seed) => Some($resolve(seed, &$config)?),
                 None => None,
             };
             // A camera whose images differ in size, or whose seed is for
             // images of another size, fails here, before any detection.
             let image_sizes = camera_image_sizes(spec, base_dir)?;
-            if let Some(seed) = &seed {
+            if let Some(seed) = seed {
                 seed.check_image_sizes(&image_sizes)?;
             }
             let run = $build?;
@@ -752,6 +817,7 @@ pub(crate) fn calibrate_dataset_with(
                 usable_views: run.usable_views,
                 total_views: run.total_views,
                 rejected: run.rejected,
+                first_pass: None,
             })
         }};
     }
@@ -1299,6 +1365,7 @@ mod tests {
                 &RunControl::default(),
                 &options,
                 None,
+                &QualityThresholds::default(),
             )
             .unwrap()
         };
@@ -1356,6 +1423,7 @@ mod tests {
             &RunControl::default(),
             &ConvertOptions::default(),
             None,
+            &QualityThresholds::default(),
         )
         .unwrap();
         let json = |run: &DatasetCalibration| serde_json::to_string(&run.export).unwrap();

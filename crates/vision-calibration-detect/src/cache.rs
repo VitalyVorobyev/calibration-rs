@@ -28,6 +28,12 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+#[cfg(feature = "ringgrid")]
+use crate::ringgrid::MAPPED_REVISION;
+/// Without ring grids no detection goes through a lens model.
+#[cfg(not(feature = "ringgrid"))]
+const MAPPED_REVISION: u32 = 0;
+
 use crate::{DetectionDetail, DetectorConfig, Feature};
 
 /// Errors raised by [`DetectionCache`] implementations.
@@ -84,6 +90,39 @@ impl CacheKey {
         config: &DetectorConfig,
         roi: Option<[u32; 4]>,
     ) -> Self {
+        Self::keyed(image_bytes, config, roi, None)
+    }
+
+    /// The key of a detection through a lens model
+    /// ([`DetectorConfig::detect_with_mapper`]): [`Self::for_detection`]'s
+    /// key, with `mapper` (the lens model's parameters as JSON, e.g. the
+    /// calibrated camera's) and the revision of the mapped detection's
+    /// algorithm folded in, so a detection through another lens model, or
+    /// by an earlier revision of the algorithm, is keyed apart and one
+    /// without a model keeps its key.
+    ///
+    /// A workspace internal of the distortion-aware dataset run, outside
+    /// the semver promise.
+    #[doc(hidden)]
+    pub fn for_mapped_detection(
+        image_bytes: &[u8],
+        config: &DetectorConfig,
+        roi: Option<[u32; 4]>,
+        mapper: &Value,
+    ) -> Self {
+        let identity = serde_json::json!({
+            "mapped_revision": MAPPED_REVISION,
+            "lens": mapper,
+        });
+        Self::keyed(image_bytes, config, roi, Some(identity))
+    }
+
+    fn keyed(
+        image_bytes: &[u8],
+        config: &DetectorConfig,
+        roi: Option<[u32; 4]>,
+        mapper: Option<Value>,
+    ) -> Self {
         #[derive(Serialize)]
         struct Keyed<'a> {
             config: &'a DetectorConfig,
@@ -94,6 +133,9 @@ impl CacheKey {
             /// The crop; features are in its pixel frame.
             #[serde(skip_serializing_if = "Option::is_none")]
             roi: Option<[u32; 4]>,
+            /// The lens model a mapped detection works through.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            mapper: Option<Value>,
         }
         let keyed = Keyed {
             config,
@@ -101,6 +143,7 @@ impl CacheKey {
             backend: config.backend(),
             revision: config.output_revision(),
             roi,
+            mapper,
         };
         Self::from_inputs(image_bytes, config.name(), &keyed)
     }
@@ -371,6 +414,30 @@ mod tests {
         assert_ne!(
             CacheKey::for_detection(b"img", &puzzle, None),
             CacheKey::for_detection(b"img", &puzzle, Some([1, 2, 3, 4])),
+        );
+    }
+
+    /// A detection through a lens model is keyed apart from the plain one
+    /// and from one through another model.
+    #[test]
+    #[cfg(feature = "ringgrid")]
+    fn a_lens_model_changes_the_key() {
+        let rings =
+            DetectorConfig::Ringgrid(crate::RinggridConfig::new(0.02, 5, 5, 0.006, 0.003, 0.001));
+        let plain = CacheKey::for_detection(b"img", &rings, None);
+        let a = CacheKey::for_mapped_detection(b"img", &rings, None, &json!({ "k1": -0.4 }));
+        let b = CacheKey::for_mapped_detection(b"img", &rings, None, &json!({ "k1": -0.3 }));
+        assert_ne!(plain, a);
+        assert_ne!(a, b);
+        // A cache filled before the algorithm had a revision (the lens
+        // alone as its identity) is not served.
+        assert_ne!(
+            a,
+            CacheKey::keyed(b"img", &rings, None, Some(json!({ "k1": -0.4 })))
+        );
+        assert_eq!(
+            a,
+            CacheKey::for_mapped_detection(b"img", &rings, None, &json!({ "k1": -0.4 }))
         );
     }
 

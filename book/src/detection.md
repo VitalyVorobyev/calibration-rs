@@ -93,7 +93,7 @@ let json = serde_json::to_string(&target).unwrap();
 assert!(json.contains(r#""coding":{"plain":{"origin_dots":true}}"#));
 ```
 
-Three detector settings, in the manifest's `[detector.ringgrid]` table (`RinggridDetectorSpec`), choose how the markers are detected and what each carries. A ring-grid setting that changes anything is rejected for another target.
+Four detector settings, in the manifest's `[detector.ringgrid]` table (`RinggridDetectorSpec`), choose how the markers are detected and what each carries. A ring-grid setting that changes anything is rejected for another target.
 
 The optional `center_method` picks how each marker's centre is estimated. The default, `"ellipse"`, takes the projective centre of the fitted inner and outer ellipses: fast, and accurate on sharp images. On a blurred or low-contrast image the edge points of a ring carry a blur- and code-dependent bias; `"photometric"` instead fits the marker's pixels with the printed ring (and code) pattern, blurred by a fitted Gaussian, and removes that bias. It works on coded and plain markers alike. It costs roughly 2.5 times the detection time, and it returns only the markers the fit refined, so a marker that could not be fitted is dropped rather than mixed in at lower accuracy. So is a marker blurred beyond a quarter of its outer radius, where the ring's features blur together: the fit declines it, and its edge-based centre is biased by up to a pixel. Each returned marker carries the blur the fit measured ([below](#measured-blur)). It stays opt-in until its benefit on real calibration data is established.
 
@@ -138,6 +138,39 @@ Every observation then carries its centre's covariance in `cov_px` (px², `[xx, 
 - **Every workflow.** The covariance travels with the observations into planar intrinsics, rig extrinsics, hand-eye and laser-rig calibrations alike. The setting is part of the detection-cache key.
 
 In Rust the detector's option is `RinggridConfig::covariance` (`Some(RinggridCovariance::new())`), the manifest's `RinggridDetectorSpec::covariance`.
+
+#### Distortion-aware detection
+
+Without a lens model the detector describes each marker through the board's homography and a small affine correction per marker. Neither can follow a strong lens distortion, which bends the ring's edges across the marker: the centre is pulled towards the principal point, the more the larger the ring is in the image. The calibration absorbs the pull with a small reprojection error, while the focal length, the distortion and a hand-eye translation move. Measured on synthetic views through a lens with `k1 = −0.38`, with rings of 30 to 45 px outer radius in the image, the centres were off by 0.31 px RMS, almost all of it towards the principal point; without distortion the same views gave 0.06 px.
+
+A run can detect the rings a second time through the lens it calibrated:
+
+```toml
+[detector.ringgrid]
+center_method = "photometric"
+distortion_aware = {}
+```
+
+The run then calibrates once, builds each camera's lens from that calibration, detects every image of the camera again through it, and calibrates again with the same configuration and seed. The second calibration is the result. How the second detection uses the lens depends on the centre method:
+
+- **Ellipse centres** are fitted in the lens's undistorted frame, where a ring's edges are ellipses again, and reported in image pixels.
+- **Photometric centres** are still fitted in the image, through the best projective map of the marker's undistorted neighbourhood. That follows the distortion across the marker better than the homography does, but cannot bend with it, so part of the pull remains.
+
+On the synthetic views above, detected through the true lens, the photometric centres came to 0.10 px RMS (0.08 px of it towards the principal point, against the 0.06 px floor without distortion); through the run, which detects through its own first calibration, the focal length went from 1.75 px to 0.58 px off the truth. **This gain is shown on synthetic images only.** The same holds on ideal synthetic images of real calibration cells replayed with their true poses and lenses (no noise), with rings of about 13 and 20 px outer radius:
+
+- On a three-camera rig, the centres' error against the truth fell about fourfold. The worst focal-length error went from 0.90 to 0.17 px with the larger rings and from 0.37 to 0.08 px with the smaller, and the hand-eye translation error from 0.27 to 0.06 mm.
+- On a six-camera rig with tilted (Scheimpflug) sensors, the worst focal-length error went from 0.44 to 0.06 px, with no camera falling back.
+
+On real captures through lenses of this kind, an earlier version of the pass (without the checks below, and with fewer detections through the lens) moved the centres outwards by 0.02 to 0.07 px, while the reprojection error of the features both passes kept changed by −9 % to +3 %; whether the pass brings a real calibration closer to the truth is not yet shown.
+
+- **Opt-in.** Without the setting nothing changes. With it, each image is detected again: one plain detection to measure the markers and four detections through the lens, each with the detector's own internal passes, then a second calibration. On six synthetic 1280 × 960 views of one camera, without a detection cache, a run took about four times as long as a single pass (3.3 to 3.7 times the processor time); the more of a run is detection rather than solving, the closer to that it gets. A repeated run with the same first calibration reads both detections from the cache.
+- **The first pass is recorded.** The result (`DatasetCalibration::first_pass`, and a project run's record) holds each camera's first calibration: its features, RMS error and lens. A camera whose first calibration fails the run's quality checks (the project's thresholds, or the defaults), or whose lens cannot map its whole image one to one (a point it cannot map back, or a fold where an overfit coefficient turns the distortion back), keeps its plain detections, and the record says why (`LensFallback`). When no camera is detected through its lens, the first calibration is the result.
+- **A failed second pass keeps the first result.** If the second calibration fails (too few usable views, a solve that fails), the result is the first calibration and `first_pass.second_pass_error` says why; only cancelling stops the run. `vcal calibrate` prints a line per camera (its features and RMS error, and whether it was detected through its lens or why not) and what the result is, and writes the record to `first_pass.json` beside `calibration.json`.
+- **Runs only.** `DatasetRun`, `vcal calibrate`, a project run and Python's `calibrate_dataset` honour it. The input builders (`build_planar_input` and the others) and `detect_target` have no calibration to detect through, and refuse it with `RunError::DistortionAware`.
+- **The cache and overlays.** The second detection is cached under a key that includes the lens, so a repeated run reads both detections from the cache. `detection_detail` returns the first (plain) detection; `detection_detail_through` with `FirstPass::detection_lens(camera)`, the lens the result's detections of the camera went through, returns the second, the one the result used. The ring overlays of the second detection carry no ellipses: they are fitted in the undistorted frame. The app shows the detections of the latest calibrated run.
+- **Camera models.** Tested end to end on a Brown–Conrady camera, alone and in a three-camera rig with different lenses, one camera of which falls back to its plain detections; the lens maps are tested for a tilted (Scheimpflug) sensor and a fisheye (Kannala–Brandt) camera.
+
+Smaller rings are the other answer, for a target not yet made: the pull grows with the ring's size in the image, and rings of at most 18 to 20 px outer radius keep it to a few hundredths of a pixel on such a lens ([Choosing a Target](#choosing-a-target)).
 
 ### Measured blur
 
@@ -342,5 +375,7 @@ The detectors differ in what a *partial* view gives you:
 - A **chessboard** is labelled from its own top-left corner in each image, so only complete views of the board are safe in a rig or hand-eye run (see above).
 - **ChArUco**, **PuzzleBoard** and **coded ring-grid** targets identify every corner or marker, so any visible part of the board is usable and the target frame is the same in every view. This matters when a robot occludes the board or the board is larger than the field of view of some cameras.
 - A **plain ring grid** with origin dots is labelled in the board frame too, but only in views that show its origin dots (see above).
+
+On a strongly distorting lens, mind the size of the ring markers in the image: a ring's centre is pulled towards the principal point by a few hundredths of a pixel at 18 px outer radius and by up to a tenth of a pixel at 40 px. Prefer rings of at most 18 to 20 px outer radius in the image on such a lens, or detect through the calibrated lens ([above](#distortion-aware-detection)).
 
 Whatever the target, the accuracy of the calibration is bounded by the accuracy of the detected points. The reprojection floor on real data is usually set by the detector and the print quality, not by the solver. The [per-feature residuals](per_feature_residuals.md) show whether the error is spread evenly or concentrated on a few views or corners.

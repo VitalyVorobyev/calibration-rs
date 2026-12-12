@@ -23,12 +23,18 @@ use super::{
 /// `control` is checked before each image and told each one done
 /// ([`Progress::Detection`](vision_calibration_core::Progress)); once its
 /// token is cancelled the conversion stops with [`RunError::Cancelled`].
+///
+/// A manifest that sets `detector.ringgrid.distortion_aware` is refused
+/// ([`RunError::DistortionAware`]) before any image is read: that pass
+/// needs a calibrated lens, which only a dataset run
+/// ([`DatasetRun`](super::DatasetRun)) has.
 pub fn build_planar_input(
     spec: &DatasetSpec,
     base_dir: &Path,
     detection: Detection<'_>,
     control: &RunControl,
 ) -> Result<PlanarRunResult, RunError> {
+    super::refuse_distortion_aware(spec.detector.as_ref(), "build_planar_input")?;
     build_planar_input_with(
         spec,
         base_dir,
@@ -96,8 +102,15 @@ pub(crate) fn build_planar_input_with(
             });
             continue;
         }
-        let (mut features, _cache_hit) =
-            progress.read(|| detect_features(&detector_config, roi, image_path, detection))?;
+        let (mut features, _cache_hit) = progress.read(|| {
+            detect_features(
+                &detector_config,
+                roi,
+                image_path,
+                detection,
+                options.lens(0),
+            )
+        })?;
 
         let mut screened = filter.check(&features);
         if screened.is_ok()

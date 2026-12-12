@@ -185,6 +185,7 @@ impl Project {
             control,
             &prepared.options,
             prepared.seed.as_ref().map(|(_, seed)| seed),
+            &prepared.quality,
         )?;
         // Cancelled after the last check: still stop before writing.
         if control.is_cancelled() {
@@ -259,6 +260,7 @@ impl Project {
                 left_out,
                 unmatched_exclusions,
                 images,
+                first_pass: run.first_pass.take(),
                 redetected: options.redetect,
                 duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             })),

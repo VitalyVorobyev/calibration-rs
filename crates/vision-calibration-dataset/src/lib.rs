@@ -57,8 +57,8 @@ pub use spec::{
     DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern,
     LaserExtractionSpec, LaserScanAxis, PoseColumnMap, PoseConvention, PosePairing, ProblemKind,
     RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec, RinggridDetectorSpec,
-    RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
-    TransformConvention, TranslationUnits,
+    RinggridDistortionAwareSpec, RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource,
+    RotationFormat, TargetSpec, TransformConvention, TranslationUnits,
 };
 pub use spec::{CoverThickness, LaserScatter, TargetCoverSpec};
 #[doc(hidden)]
