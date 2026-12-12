@@ -2018,6 +2018,7 @@ export interface StudioApiTypes {
   RinggridDefaults?: RinggridDefaults;
   RinggridDetail?: RinggridDetail;
   RinggridDetectorSpec?: RinggridDetectorSpec;
+  RinggridDistortionAwareSpec?: RinggridDistortionAwareSpec;
   RinggridLatticeSpec?: RinggridLatticeSpec;
   RobotPoseConfig?: RobotPoseConfig;
   RobotPoseFormat?: RobotPoseFormat;
@@ -3566,6 +3567,31 @@ export interface RinggridDetectorSpec {
    */
   covariance?: RinggridCovarianceSpec | null;
   /**
+   * Detect the rings a second time through the lens model of a first
+   * calibration. Absent (the default) = off: one detection, without a
+   * lens model.
+   *
+   * Without a lens model the detector models each marker through the
+   * board homography and a per-marker affine map, which cannot bend with
+   * a strong lens distortion across the marker: on a lens with `k1`
+   * about −0.4, a centre is pulled towards the principal point by a few
+   * hundredths of a pixel at 18 px outer radius in the image and by up
+   * to a tenth at 40 px. A calibration absorbs that pull at a small
+   * reprojection error while its focal length, distortion and poses
+   * move.
+   *
+   * When present, a run calibrates once, re-detects every camera's
+   * images in the undistorted frame of its calibrated camera (each centre
+   * is still reported in image pixels), and calibrates again from those
+   * detections, with the same configuration and seed; the result is the
+   * second calibration's. It costs a second detection (about four
+   * detector passes per image) and a second calibration. Either centre
+   * method gains from it. The step belongs to the run (`DatasetRun`,
+   * `vcal`, the Python dataset runner, a project run); the input
+   * converters (`build_*_input`) detect once, without it.
+   */
+  distortion_aware?: RinggridDistortionAwareSpec | null;
+  /**
    * Floor on the detector's per-marker confidence, dimensionless in
    * `[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only
    * markers too weak to fit. The confidence is a product of factors in
@@ -3586,6 +3612,13 @@ export interface RinggridDetectorSpec {
  * In JSON / TOML: `{}`. It has no options yet.
  */
 export interface RinggridCovarianceSpec {}
+/**
+ * The second, distortion-aware detection pass; see
+ * [`RinggridDetectorSpec::distortion_aware`].
+ *
+ * In JSON / TOML: `{}`. It has no options yet.
+ */
+export interface RinggridDistortionAwareSpec {}
 /**
  * Laser-line extraction parameters. Consumed by the
  * runner's injected `LaserPixelExtractor`; hashed (canonical JSON)

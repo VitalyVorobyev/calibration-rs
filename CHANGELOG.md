@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Distortion-aware ring-grid detection, opt-in:
+  `detector.ringgrid.distortion_aware = {}` in a manifest makes a run
+  calibrate once, detect every camera's rings again in the undistorted frame
+  of its calibrated lens, and calibrate again; the second calibration is the
+  result. Without a lens model a ring's centre is pulled towards the
+  principal point on a strongly distorting lens, more for larger rings
+  (measured on synthetic views with `k1 = −0.38`: 0.31 px RMS, through the
+  lens 0.10 px; the calibrated focal length moves from 1.75 px to 0.6 px off).
+  `DatasetRun`, `vcal calibrate`, project runs and Python's
+  `calibrate_dataset` honour it; the input builders detect once. The
+  detect crate gains `PixelMapper` and `DetectorConfig::detect_with_mapper`
+  (ring grid only) and `CacheKey::for_mapped_detection`; the dataset crate
+  `RinggridDistortionAwareSpec`. The book states the ring-size limit for
+  such lenses (at most 18–20 px outer radius in the image).
+
 - `intrinsics_init.hold_fixed_k1_k2` now covers fisheye cameras: a
   Kannala-Brandt `k1`, `k2` the camera holds is held at the distortion
   seed's value in the bearing-based initializer, instead of at zero, so the

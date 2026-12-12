@@ -227,6 +227,7 @@ pub(super) fn build_rig_core(
                     spec.cameras[cam_idx].roi_xywh,
                     path,
                     detection,
+                    options.lens(cam_idx),
                 )
             })?;
             match filter.check(&features) {

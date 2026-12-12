@@ -569,7 +569,10 @@ def calibrate_dataset(
     The manifest's ``topology`` selects the problem: its images are detected
     into the problem's input (the ``build_*_input`` of the topology), which is
     calibrated with ``config`` (the problem's config dataclass or payload;
-    ``None`` for the defaults) and exported.
+    ``None`` for the defaults) and exported. A ring-grid manifest with
+    ``detector.ringgrid.distortion_aware = {}`` calibrates once, detects the
+    rings again through each camera's calibrated lens and calibrates again;
+    the second calibration is the result.
 
     With a ``seed``, every initialization of the workflow starts from it: the
     lenses (intrinsics, distortion and tilt), the mounts, the hand-eye and the
@@ -774,6 +777,9 @@ def detect_target(
     (``blur_psf_px``, ``blur_cov``), and a ring grid with
     ``{"ringgrid": {"center_method": "photometric"}}`` each marker's; adding
     ``"covariance": {}`` there reports each centre's covariance (``cov_px``).
+    ``"distortion_aware": {}`` there is a setting of a calibration run
+    (``calibrate_dataset``); a single detection has no calibrated lens to
+    detect through and detects once.
 
     Raises
     ------

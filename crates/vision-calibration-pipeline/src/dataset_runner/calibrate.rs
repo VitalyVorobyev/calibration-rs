@@ -9,7 +9,7 @@ use vision_calibration_core::{
     CameraParams, FrameKind, FrameRef, ImageManifest, Iso3, LaserPlane, PixelRect, RunControl,
     Uncertainty, data_relative_path,
 };
-use vision_calibration_dataset::{DatasetSpec, ManifestError, ProblemKind};
+use vision_calibration_dataset::{DatasetSpec, ManifestError, ProblemKind, TargetSpec};
 use vision_calibration_detect::{DetectionCache, FsDetectionCache};
 
 use super::convert_options::ConvertOptions;
@@ -18,6 +18,7 @@ use super::laser::{
     build_laserline_device_input_with, build_rig_handeye_laserline_input_with,
     build_rig_laserline_device_input_with,
 };
+use super::lens::CameraLens;
 use super::planar::build_planar_input_with;
 use super::rig::{build_rig_extrinsics_input_with, build_rig_handeye_input_with};
 use super::seed::OrderedSeed;
@@ -720,21 +721,84 @@ pub(crate) fn calibrate_dataset_with(
     // image is read.
     let seed = seed.map(|seed| OrderedSeed::new(seed, spec)).transpose()?;
 
+    // With `detector.ringgrid.distortion_aware`, the run calibrates once,
+    // re-detects each camera's images through its calibrated lens and
+    // calibrates again; the second calibration is the result.
+    let first = calibrate_once(
+        spec,
+        base_dir,
+        config.clone(),
+        detection,
+        laser_extractor,
+        control,
+        options,
+        &seed,
+    )?;
+    if !distortion_aware(spec) {
+        return Ok(first);
+    }
+    let lens = first
+        .export
+        .cameras()
+        .camera_params()
+        .iter()
+        .map(|params| CameraLens::new(params).map(Some))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Error::from)?;
+    let options = options.clone().with_lens(lens);
+    calibrate_once(
+        spec,
+        base_dir,
+        config,
+        detection,
+        laser_extractor,
+        control,
+        &options,
+        &seed,
+    )
+}
+
+/// Whether the manifest asks for the distortion-aware ring-grid pass.
+fn distortion_aware(spec: &DatasetSpec) -> bool {
+    matches!(spec.target, TargetSpec::Ringgrid { .. })
+        && spec
+            .detector
+            .as_ref()
+            .and_then(|d| d.ringgrid.as_ref())
+            .is_some_and(|r| r.distortion_aware.is_some())
+}
+
+/// One detection and calibration of [`calibrate_dataset_with`], its
+/// detections through the lens models `options` carries, if any.
+#[allow(clippy::too_many_arguments)] // The run's settings, resolved once by the caller.
+fn calibrate_once(
+    spec: &DatasetSpec,
+    base_dir: &Path,
+    config: CalibrationConfig,
+    detection: Detection<'_>,
+    laser_extractor: Option<&dyn LaserPixelExtractor>,
+    control: &RunControl,
+    options: &ConvertOptions,
+    seed: &Option<OrderedSeed<'_>>,
+) -> Result<DatasetCalibration, CalibrateDatasetError> {
+    let topology = spec.topology;
+    let laser =
+        || laser_extractor.ok_or(CalibrateDatasetError::LaserExtractorRequired { topology });
     // Each arm resolves the seed for its problem (a seed that does not fit
     // the config fails before any image is read), reads the image sizes,
     // builds its problem's input from the manifest, runs every step and
-    // wraps the export. `config.topology() == topology` was checked above,
-    // so each arm sees the config variant of its own topology.
+    // wraps the export. The caller checked `config.topology()` against the
+    // manifest's, so each arm sees the config variant of its own topology.
     macro_rules! calibrate {
         ($config:ident, $variant:ident, $resolve:expr, $run:expr, $build:expr) => {{
-            let resolved = match &seed {
+            let resolved = match seed {
                 Some(seed) => Some($resolve(seed, &$config)?),
                 None => None,
             };
             // A camera whose images differ in size, or whose seed is for
             // images of another size, fails here, before any detection.
             let image_sizes = camera_image_sizes(spec, base_dir)?;
-            if let Some(seed) = &seed {
+            if let Some(seed) = seed {
                 seed.check_image_sizes(&image_sizes)?;
             }
             let run = $build?;

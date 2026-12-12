@@ -233,8 +233,9 @@ pub(crate) fn build_laserline_device_input_with(
             targets.skip();
             (Vec::new(), Err(RejectReason::Excluded))
         } else {
-            let (mut features, _cache_hit) =
-                targets.read(|| detect_features(&detector_config, roi, path, detection))?;
+            let (mut features, _cache_hit) = targets.read(|| {
+                detect_features(&detector_config, roi, path, detection, options.lens(0))
+            })?;
             let mut screened = filter.check(&features);
             if screened.is_ok()
                 && let Some(keep) = options.kept_features(0, path, &features)

@@ -96,8 +96,15 @@ pub(crate) fn build_planar_input_with(
             });
             continue;
         }
-        let (mut features, _cache_hit) =
-            progress.read(|| detect_features(&detector_config, roi, image_path, detection))?;
+        let (mut features, _cache_hit) = progress.read(|| {
+            detect_features(
+                &detector_config,
+                roi,
+                image_path,
+                detection,
+                options.lens(0),
+            )
+        })?;
 
         let mut screened = filter.check(&features);
         if screened.is_ok()

@@ -13,6 +13,8 @@ use std::sync::Mutex;
 use vision_calibration_core::lexical_absolute;
 use vision_calibration_detect::Feature;
 
+use super::lens::CameraLens;
+
 /// Largest distance, per coordinate, at which a feature's target point is
 /// the point an exclusion names, metres. Target pitches are at least a
 /// millimetre, so this tells neighbours apart with room to spare while it
@@ -34,6 +36,9 @@ pub(crate) struct ConvertOptions {
     /// Which masked points matched a feature, per slot whose detection the
     /// masks were applied to.
     matched: MatchLog,
+    /// Each camera's lens model, by camera index, for the distortion-aware
+    /// detection pass; empty for a plain detection.
+    lens: Vec<Option<CameraLens>>,
 }
 
 /// Per slot whose detection a conversion masked, whether each of the
@@ -79,6 +84,18 @@ impl MatchLog {
 }
 
 impl ConvertOptions {
+    /// These options, detecting each camera's images through its lens model
+    /// (`lens[camera]`; a camera without one is detected plainly).
+    pub(crate) fn with_lens(mut self, lens: Vec<Option<CameraLens>>) -> Self {
+        self.lens = lens;
+        self
+    }
+
+    /// Camera `camera`'s lens model, when its detection goes through one.
+    pub(crate) fn lens(&self, camera: usize) -> Option<&CameraLens> {
+        self.lens.get(camera).and_then(Option::as_ref)
+    }
+
     /// Leave camera `camera`'s image `path` out unread.
     pub(crate) fn exclude_slot(&mut self, camera: usize, path: &Path) {
         self.excluded.insert((camera, lexical_absolute(path)));

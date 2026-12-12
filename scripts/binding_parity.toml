@@ -214,6 +214,7 @@
 "dataset::RinggridCodingSpec" = "types.RinggridCodingSpec"
 "dataset::RinggridCovarianceSpec" = "types.RinggridCovarianceSpec"
 "dataset::RinggridDetectorSpec" = "types.RinggridDetectorSpec"
+"dataset::RinggridDistortionAwareSpec" = "types.RinggridDistortionAwareSpec"
 "dataset::RinggridLatticeSpec" = "types.RinggridLatticeSpec"
 "dataset::RobotPoseFormat" = "types.RobotPoseFormat"
 "dataset::RobotPoseSource" = "types.RobotPoseSource"

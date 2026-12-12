@@ -569,10 +569,11 @@ pub mod dataset {
         CoverThickness, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec,
         ImagePattern, LaserExtractionSpec, LaserScanAxis, LaserScatter, ManifestError,
         PoseColumnMap, PoseConvention, PosePairing, ProblemKind, RinggridCenterSpec,
-        RinggridCodingSpec, RinggridCovarianceSpec, RinggridDetectorSpec, RinggridLatticeSpec,
-        RobotPoseFormat, RobotPoseSource, RotationFormat, SniffAlternative, SniffError,
-        SniffReport, TargetCoverSpec, TargetSpec, TransformConvention, TranslationUnits,
-        ValidationError, sniff_folder, sniff_folder_report, validate,
+        RinggridCodingSpec, RinggridCovarianceSpec, RinggridDetectorSpec,
+        RinggridDistortionAwareSpec, RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource,
+        RotationFormat, SniffAlternative, SniffError, SniffReport, TargetCoverSpec, TargetSpec,
+        TransformConvention, TranslationUnits, ValidationError, sniff_folder, sniff_folder_report,
+        validate,
     };
 
     /// Sample datasets: real calibration images with a ready manifest.

@@ -134,8 +134,8 @@ pub(crate) fn build_single_cam_handeye_input_with(
             });
             continue;
         }
-        let (mut features, _cache_hit) =
-            progress.read(|| detect_features(&detector_config, roi, path, detection))?;
+        let (mut features, _cache_hit) = progress
+            .read(|| detect_features(&detector_config, roi, path, detection, options.lens(0)))?;
         let mut screened = filter.check(&features);
         if screened.is_ok()
             && let Some(keep) = options.kept_features(0, path, &features)

@@ -85,21 +85,6 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   blur bin, or a second tilted capture family (a printed target), decides
   it; a default change waits for a major after 1.0.0. Evidence:
   `notes/display-targets.md` § Tilted captures.
-- [ ] DETECT-RING-DISTORTION - On a strongly distorting lens (`k1 ≈ −0.36`)
-  the photometric ring centre, fitted without a camera model (a board
-  homography and a per-marker affine cannot bend with the distortion), is
-  pulled towards the principal point: 0.088 px RMS at ~40 px outer radius
-  in the image, ~0.024 px at ~18 px, 0.004 px without distortion (ideal
-  analytic images). The calibration absorbs it at a tight reprojection RMS
-  while the hand-eye translation and focal length move; more views do not
-  remove it. Record it as target-design guidance: prefer ring features of
-  ≲ 18–20 px outer radius in the image on such lenses. A distortion-aware
-  second pass (ringgrid's `detect_with_mapper` with the first calibration's
-  distortion) is the alternative, not planned. ringgrid's `local_map`
-  rustdoc ("exact" without a mapper) holds only without distortion: a
-  cross-repo doc fix. **Done when:** the book's "Choosing a Target" and the
-  capture guide state the size limit, and the ringgrid comment is corrected
-  upstream. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
 
 ## Bindings and internals (alongside)
 

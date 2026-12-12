@@ -16,7 +16,7 @@
 
 use ringgrid::{
     BlurEstimate, BoardFrame, CenterSource, CircleRefinementMethod, DetectedMarker,
-    Detector as RinggridDetectorImpl, Ellipse, OriginDots, TargetLayout,
+    Detector as RinggridDetectorImpl, Ellipse, MarkerScalePrior, OriginDots, TargetLayout,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +27,7 @@ use crate::detail::{
     DetectionDetail, EllipseDetail, PointRejection, RejectedPoint, RingCenter, RingDetail,
     RinggridDetail, TargetDetail,
 };
-use crate::{DetectError, Feature, FeatureBlur};
+use crate::{DetectError, Feature, FeatureBlur, PixelMapper};
 
 /// How a ring marker's centre is estimated; see [`RinggridConfig::center_method`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,33 +353,193 @@ pub(crate) fn detect_detailed(
     cfg: &RinggridConfig,
     luma: &image::GrayImage,
 ) -> Result<DetectionDetail, DetectError> {
-    let board = cfg.board_layout()?;
-    let floor = cfg.confidence_floor()?;
-    let wants_covariance = cfg.wants_covariance()?;
-    // Where the board prints its origin dots (none on a coded board), for
-    // the overlay.
-    let dots_mm: Vec<[f32; 2]> = board.fiducial_dots_mm().to_vec();
-    let mut detector = RinggridDetectorImpl::new(board);
-    if cfg.center_method == RinggridCenterMethod::Photometric {
-        detector.config_mut().circle_refinement = CircleRefinementMethod::Photometric;
+    let (detector, dots_mm, wants_covariance) = configured_detector(cfg, None)?;
+    let result = detector.detect_adaptive(luma).map_err(backend_error)?;
+    Ok(collect(cfg, &result, &dots_mm, wants_covariance, None))
+}
+
+/// [`detect_detailed`] through `mapper`'s lens model.
+///
+/// `ringgrid`'s distortion-aware detection runs at one marker-scale prior:
+/// a first, plain adaptive detection (ellipse centres, no lens model)
+/// measures the markers' outer diameters in the image, and the mapped
+/// detection searches that range widened by a quarter each way (the
+/// undistorted markers are larger than the distorted ones towards the
+/// image edge under barrel distortion, smaller under pincushion). An image
+/// without a marker in the first detection has none.
+pub(crate) fn detect_detailed_with_mapper(
+    cfg: &RinggridConfig,
+    luma: &image::GrayImage,
+    mapper: &dyn PixelMapper,
+) -> Result<DetectionDetail, DetectError> {
+    // Validate the config before any detection.
+    let (_, dots_mm, wants_covariance) = configured_detector(cfg, None)?;
+    let probe = RinggridDetectorImpl::new(cfg.board_layout()?)
+        .detect_adaptive(luma)
+        .map_err(backend_error)?;
+    let priors = mapped_scale_priors(&probe, luma, cfg)?;
+    if priors.is_empty() {
+        // No marker to measure the scale from: nothing a lens model adds.
+        return detect_detailed(cfg, luma);
     }
-    if let Some(floor) = floor {
-        detector.config_mut().min_confidence = floor;
+    let mut results = Vec::with_capacity(priors.len());
+    for prior in priors {
+        let (detector, _, _) = configured_detector(cfg, Some(prior))?;
+        results.push(
+            detector
+                .detect_with_mapper(luma, &Mapped(mapper))
+                .map_err(backend_error)?,
+        );
+    }
+    Ok(collect(
+        cfg,
+        &merged(results),
+        &dots_mm,
+        wants_covariance,
+        Some(mapper),
+    ))
+}
+
+/// How much wider than the first detection's range of outer diameters the
+/// mapped detection searches, each way.
+const SCALE_MARGIN: f32 = 1.25;
+
+/// The marker-scale priors the mapped detection runs at.
+///
+/// `ringgrid` runs a mapped detection at one scale prior: its seeding pass
+/// is a single-scale pass, which on a board seen at a wide range of marker
+/// sizes finds fewer markers than the adaptive (multi-scale) detection.
+/// The mapped detection therefore runs at the outer diameters the first
+/// (adaptive) detection measured, widened by [`SCALE_MARGIN`], and at
+/// `ringgrid`'s two-tier bracket around their median; [`merged`] joins
+/// them. Empty without a measured marker.
+fn mapped_scale_priors(
+    probe: &ringgrid::DetectionResult,
+    luma: &image::GrayImage,
+    cfg: &RinggridConfig,
+) -> Result<Vec<MarkerScalePrior>, DetectError> {
+    let mut diameters: Vec<f32> = probe
+        .detected_markers
+        .iter()
+        .filter_map(|m| m.ellipse_outer.as_ref())
+        .flat_map(|e| [2.0 * e.a, 2.0 * e.b])
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .map(|d| d as f32)
+        .collect();
+    if diameters.is_empty() {
+        return Ok(Vec::new());
+    }
+    diameters.sort_by(f32::total_cmp);
+    let (lo, hi) = (diameters[0], diameters[diameters.len() - 1]);
+    let median = diameters[diameters.len() / 2];
+    let mut priors = vec![MarkerScalePrior::new(lo / SCALE_MARGIN, hi * SCALE_MARGIN)];
+    priors.extend(
+        RinggridDetectorImpl::new(cfg.board_layout()?)
+            .adaptive_tiers(luma, Some(median))
+            .tiers()
+            .iter()
+            .map(|tier| tier.prior),
+    );
+    Ok(priors)
+}
+
+/// One result of the mapped detections at several scale priors: the one
+/// that placed the most markers on the board, with the board-placed
+/// markers only the others found (matched by board position) added.
+fn merged(results: Vec<ringgrid::DetectionResult>) -> ringgrid::DetectionResult {
+    let placed = |r: &ringgrid::DetectionResult| {
+        r.detected_markers
+            .iter()
+            .filter(|m| m.board_xy_mm.is_some())
+            .count()
+    };
+    let mut results = results;
+    // The first of the most-placed results: the order is the priors'.
+    let best = (0..results.len())
+        .rev()
+        .max_by_key(|&i| placed(&results[i]))
+        .expect("at least one prior");
+    let mut base = results.swap_remove(best);
+    let mut seen: Vec<[f64; 2]> = base
+        .detected_markers
+        .iter()
+        .filter_map(|m| m.board_xy_mm)
+        .collect();
+    for other in results {
+        for marker in other.detected_markers {
+            if let Some(xy) = marker.board_xy_mm
+                && !seen.contains(&xy)
+            {
+                seen.push(xy);
+                base.detected_markers.push(marker);
+            }
+        }
+    }
+    base
+}
+
+/// `ringgrid`'s view of a [`PixelMapper`].
+struct Mapped<'a>(&'a dyn PixelMapper);
+
+impl ringgrid::PixelMapper for Mapped<'_> {
+    fn image_to_working_pixel(&self, image_xy: [f64; 2]) -> Option<[f64; 2]> {
+        self.0.image_to_working(image_xy)
     }
 
+    fn working_to_image_pixel(&self, working_xy: [f64; 2]) -> Option<[f64; 2]> {
+        self.0.working_to_image(working_xy)
+    }
+}
+
+fn backend_error(e: ringgrid::DetectError) -> DetectError {
     // No `ringgrid::DetectError` means "no board in this frame" — an empty
     // frame yields `Ok` with zero markers. `IncompleteBoard` can only fire
     // under `require_complete_board`, which this wrapper never sets. An
     // error is a real failure and must not be flattened into an empty
     // feature list, which would surface much later as an unexplained
     // initialisation failure.
-    let result = detector
-        .detect_adaptive(luma)
-        .map_err(|e| DetectError::Backend {
-            detector: "ringgrid",
-            message: e.to_string(),
-        })?;
+    DetectError::Backend {
+        detector: "ringgrid",
+        message: e.to_string(),
+    }
+}
 
+/// The `ringgrid` detector `cfg` describes, at the marker-scale `prior`
+/// when given (else the detector's default), with where the board prints
+/// its origin dots (none on a coded board; for the overlay) and whether
+/// the config asks for the centres' covariance. The config is checked
+/// before any detection.
+fn configured_detector(
+    cfg: &RinggridConfig,
+    prior: Option<MarkerScalePrior>,
+) -> Result<(RinggridDetectorImpl, Vec<[f32; 2]>, bool), DetectError> {
+    let board = cfg.board_layout()?;
+    let floor = cfg.confidence_floor()?;
+    let wants_covariance = cfg.wants_covariance()?;
+    let dots_mm: Vec<[f32; 2]> = board.fiducial_dots_mm().to_vec();
+    let mut detector = match prior {
+        Some(prior) => RinggridDetectorImpl::with_marker_scale(board, prior),
+        None => RinggridDetectorImpl::new(board),
+    };
+    if cfg.center_method == RinggridCenterMethod::Photometric {
+        detector.config_mut().circle_refinement = CircleRefinementMethod::Photometric;
+    }
+    if let Some(floor) = floor {
+        detector.config_mut().min_confidence = floor;
+    }
+    Ok((detector, dots_mm, wants_covariance))
+}
+
+/// The features and detail of a `ringgrid` result. With a `mapper`, the
+/// result's homography and ellipses are in its working frame: the origin
+/// dots are mapped back to the image, and the ellipses are left out.
+fn collect(
+    cfg: &RinggridConfig,
+    result: &ringgrid::DetectionResult,
+    dots_mm: &[[f32; 2]],
+    wants_covariance: bool,
+    mapper: Option<&dyn PixelMapper>,
+) -> DetectionDetail {
     // A marker contributes a correspondence only when it maps to a known
     // board position (`board_xy_mm`), which `ringgrid` sets only for a view
     // whose board placement is corroborated: a coded view through its
@@ -418,7 +578,11 @@ pub(crate) fn detect_detailed(
                     .with_blur(marker.blur.as_ref().and_then(feature_blur))
                     .with_cov_px(cov_px.filter(|_| wants_covariance));
                 features.push(feature);
-                rings.push(ring_detail(marker));
+                let mut ring = ring_detail(marker);
+                if mapper.is_some() {
+                    (ring.outer, ring.inner) = (None, None);
+                }
+                rings.push(ring);
             }
             (reason, _) => rejected.push(RejectedPoint {
                 image_xy: marker.center,
@@ -434,6 +598,10 @@ pub(crate) fn detect_detailed(
         (true, Some(h)) => dots_mm
             .iter()
             .filter_map(|&[x, y]| apply_homography(&h, [f64::from(x), f64::from(y)]))
+            .filter_map(|p| match mapper {
+                Some(mapper) => mapper.working_to_image(p),
+                None => Some(p),
+            })
             .collect(),
         _ => Vec::new(),
     };
@@ -442,20 +610,14 @@ pub(crate) fn detect_detailed(
         .detected_markers
         .is_empty()
         .then(|| "no ring marker was detected in the image".to_string());
-    Ok(DetectionDetail::finish(
-        features,
-        rings,
-        rejected,
-        not_found,
-        |rings| {
-            TargetDetail::Ringgrid(RinggridDetail {
-                rings,
-                origin_dots_px,
-                anchored,
-                board_complete,
-            })
-        },
-    ))
+    DetectionDetail::finish(features, rings, rejected, not_found, |rings| {
+        TargetDetail::Ringgrid(RinggridDetail {
+            rings,
+            origin_dots_px,
+            anchored,
+            board_complete,
+        })
+    })
 }
 
 /// A marker's measured blur as a [`FeatureBlur`]: the PSF covariance

@@ -13,8 +13,9 @@ detector; the pipeline applies no correction. The blur-gradient bias of
 photometric centres is nearly a gauge of the calibration. The ring-grid
 floor on the studied tilted rig was per-detection localization scatter under
 defocus blur. Weighting by the detector's centre covariance ships opt-in.
-On strongly distorting lenses, photometric centres found without a camera
-model are pulled towards the principal point, more so for larger rings.
+On strongly distorting lenses, ring centres found without a camera model
+are pulled towards the principal point, more so for larger rings; the
+opt-in second pass through the calibrated lens removes most of the pull.
 
 The first three sections were measured on `scheimpflug_rig_ringgrid_cam0..5`,
 a superseded capture (its target was not pixel-aligned and its metric scale
@@ -324,11 +325,11 @@ covariance fail before detection, and a heteroscedastic Monte-Carlo
 uniform one on every parameter (at 2000 runs: σ ratios 1.00–1.02, σ̂₀
 0.993, weighted/uniform RMSE 0.56–0.83).
 
-## Strong lens distortion: photometric centres without a camera model
+## Strong lens distortion: ring centres without a camera model
 
-The library calls ringgrid without a pixel mapper (`detect_adaptive`), so
-the photometric fit models a marker through the board homography and a
-per-marker affine correction. Neither can bend: under strong distortion the
+By default the library calls ringgrid without a pixel mapper
+(`detect_adaptive`), so the fit models a marker through the board
+homography and a per-marker affine correction. Neither can bend: under strong distortion the
 ring's edges are curved across the marker, and the fitted centre is pulled
 towards the principal point. (ringgrid's `local_map` rustdoc calls the map
 "exact" without a mapper; that holds only without lens distortion. The
@@ -357,9 +358,59 @@ by a harness in this repository:
   with the first calibration's distortion) brings the error to 0.021–0.027
   px when the mapper is the true camera.
 
-**Recommendation.** On strongly distorting lenses, prefer smaller ring
-features, ≲ 18–20 px outer radius in the image. The distortion-aware second
-pass is the alternative; it is not planned (DETECT-RING-DISTORTION).
+**Current state.** Two answers ship: target-design guidance (rings of at
+most 18–20 px outer radius in the image on such lenses; book, "Choosing a
+Target" and the capture guide) and the opt-in run-level second pass
+`detector.ringgrid.distortion_aware` (ADR 0038): calibrate, re-detect each
+camera's images through its calibrated lens, calibrate again.
+
+*Measured* in this repository (pinned by
+`crates/vision-calibration-pipeline/tests/dataset_ringgrid_distortion.rs`):
+views rendered from ringgrid's own target image through Brown–Conrady
+`k1 = −0.38, k2 = 0.10` (`fx = 900`, 1280×960), Gaussian blur 1.5 px,
+outer radius about 30–45 px in the image, photometric centres:
+
+| detection | markers (one view) | centre error RMS px | radial mean px |
+|---|---:|---:|---:|
+| without a mapper | 59 | 0.31 | −0.29 |
+| through the true lens | 58 | 0.10 | −0.08 |
+| without a mapper, `k1 = k2 = 0` | 60 | 0.06 | +0.005 |
+
+Ellipse centres behave alike (0.30–0.38 px → 0.07–0.24 px over six poses,
+the radial part from about −0.25 to −0.03 px). Through the run on six such
+views, the second pass moves `fx` from 1.75 px to 0.59 px off the truth and
+`k1` from 1.8e-3 to 0.8e-3 off.
+
+ringgrid's mapped detection runs at one marker-scale prior, seeded by a
+single-scale pass. On one view the adaptive detection found 40 markers,
+the single-scale pass at a prior spanning the measured diameters 19, and the
+mapped detection seeded by it 22. The wrapper therefore runs the mapped
+detection at the measured range and at ringgrid's two-tier bracket around
+the median diameter and merges by board position: 41 (ellipse) and 44
+(photometric) markers on that view.
+
+*Measured* on the three-camera eye-to-hand captures (`rtv3s_rg_small`,
+`rtv3s_rg_large` and their `_ell` ellipse-centre twins; Brown–Conrady
+`k1` −0.34 to −0.37 on all three cameras; registry configs, one pass
+against two):
+
+| entry | centres | features 1 → 2 | radial shift of common centres px | common-feature RMS px | max \|Δfx\| px | Δt `rig_se3_base` mm |
+|---|---|---:|---:|---:|---:|---:|
+| `rtv3s_rg_small` | photometric | 2945 → 3150 | +0.021 to +0.025 | 0.087–0.124 → 0.089–0.125 | 1.7 | 0.14 |
+| `rtv3s_rg_large` | photometric | 1241 → 1274 | +0.046 to +0.054 | 0.084–0.118 → 0.085–0.115 | 1.1 | 0.12 |
+| `rtv3s_rg_small_ell` | ellipse | 2901 → 3039 | +0.039 to +0.041 | 0.099–0.143 → 0.098–0.138 | 1.0 | 0.07 |
+| `rtv3s_rg_large_ell` | ellipse | 1234 → 1247 | +0.067 to +0.073 | 0.093–0.128 → 0.092–0.127 | 0.8 | 0.16 |
+
+- The second pass moves every camera's centres outward (the per-camera
+  mean of the shift's component away from the principal point), twice as
+  much on the larger rings: the sign and size of the predicted pull.
+- It finds 1–7 % more markers.
+- On the features both passes keep, the reprojection RMS changes by
+  −9 % to +3 %: no ground truth separates "less biased" from "fits
+  worse" on these captures. The focal lengths move by up to 1.7 px and the
+  camera-to-base translation by 0.07–0.16 mm.
+- Hence opt-in: the evidence shows the bias removed as predicted, not a
+  calibration that is better by a measure the captures can check.
 
 ## Open questions
 
@@ -378,5 +429,7 @@ pass is the alternative; it is not planned (DETECT-RING-DISTORTION).
   tilted camera decides it.
 - Whether the stated centre σ can be made honest per blur bin (it is 3×
   short on sharp markers, [display-targets.md](display-targets.md)).
-- Whether a distortion-aware second pass is worth building, or smaller
-  rings suffice (§ Strong lens distortion, DETECT-RING-DISTORTION).
+- ringgrid's `local_map` rustdoc calls the map "exact" without a mapper;
+  that holds only without lens distortion (a doc fix in the external crate).
+- A multi-scale mapped detection in ringgrid would replace the wrapper's
+  priors and merge (§ Strong lens distortion).

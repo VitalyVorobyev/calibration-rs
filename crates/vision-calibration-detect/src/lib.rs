@@ -41,6 +41,7 @@ mod cache;
 mod detail;
 mod error;
 mod feature;
+mod pixel_mapper;
 
 #[cfg(feature = "charuco")]
 mod charuco;
@@ -64,6 +65,7 @@ pub use detail::{
 };
 pub use error::DetectError;
 pub use feature::{Feature, FeatureBlur, reject_ambiguous_detection};
+pub use pixel_mapper::PixelMapper;
 
 #[cfg(feature = "charuco")]
 pub use charuco::{CharucoConfig, validate_charuco_layout, validate_dictionary};
@@ -176,6 +178,56 @@ impl DetectorConfig {
             Self::Puzzleboard(cfg) => puzzleboard::detect_detailed(cfg, &luma),
             #[cfg(feature = "ringgrid")]
             Self::Ringgrid(cfg) => ringgrid::detect_detailed(cfg, &luma),
+        }
+    }
+
+    /// [`detect`](Self::detect) through a lens model: the detector works in
+    /// `mapper`'s undistorted frame and reports each feature in image
+    /// pixels. Only the ring-grid detector takes a mapper; on a strongly
+    /// distorting lens it keeps a marker's fitted centre from being pulled
+    /// towards the principal point.
+    ///
+    /// # Errors
+    ///
+    /// As [`detect`](Self::detect), and [`DetectError::InvalidConfig`] for a
+    /// detector that takes no mapper.
+    pub fn detect_with_mapper(
+        &self,
+        image: GrayImageView<'_>,
+        mapper: &dyn PixelMapper,
+    ) -> Result<Vec<Feature>, DetectError> {
+        self.detect_detailed_with_mapper(image, mapper)
+            .map(|detail| detail.features)
+    }
+
+    /// [`detect_with_mapper`](Self::detect_with_mapper), with the detail of
+    /// [`detect_detailed`](Self::detect_detailed). A ring's fitted ellipses
+    /// are in the mapper's frame, not the image's, so the detail leaves them
+    /// out; its centre, covariance and the origin dots are in image pixels.
+    ///
+    /// # Errors
+    ///
+    /// As [`detect_with_mapper`](Self::detect_with_mapper).
+    pub fn detect_detailed_with_mapper(
+        &self,
+        image: GrayImageView<'_>,
+        mapper: &dyn PixelMapper,
+    ) -> Result<DetectionDetail, DetectError> {
+        match self {
+            #[cfg(feature = "ringgrid")]
+            Self::Ringgrid(cfg) => {
+                ringgrid::detect_detailed_with_mapper(cfg, &image.to_gray_image(), mapper)
+            }
+            // The calib-targets detectors; unreachable when only the ring
+            // grid is enabled.
+            #[allow(unreachable_patterns)]
+            _ => {
+                let _ = (image, mapper);
+                Err(DetectError::InvalidConfig(format!(
+                    "the {} detector takes no lens mapper; only the ring grid does",
+                    self.name()
+                )))
+            }
         }
     }
 

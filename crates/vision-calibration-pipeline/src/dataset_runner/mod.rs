@@ -72,6 +72,7 @@ use vision_calibration_dataset::{
 };
 // One natural order for listing a glob's images, shared with the folder
 // sniffer, which checks a `by_index` pairing in it.
+use lens::CameraLens;
 use vision_calibration_dataset::natural_cmp;
 use vision_calibration_detect::{
     CacheError, CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig,
@@ -86,6 +87,7 @@ mod config_patch;
 mod convert_options;
 mod handeye;
 mod laser;
+mod lens;
 mod pairing;
 mod planar;
 mod poses;
@@ -1279,8 +1281,9 @@ fn detect_features(
     roi: Option<[u32; 4]>,
     image_path: &Path,
     detection: Detection<'_>,
+    lens: Option<&CameraLens>,
 ) -> Result<(Vec<Feature>, bool), RunError> {
-    let (features, cache_hit) = cached_or_detected(config, roi, image_path, detection)?;
+    let (features, cache_hit) = cached_or_detected(config, roi, image_path, detection, lens)?;
     if config.requests_covariance() {
         check_corner_covariances(&features, config.name(), image_path)?;
     }
@@ -1414,13 +1417,23 @@ impl std::fmt::Debug for Detection<'_> {
     }
 }
 
+/// The features of one image: cached, or detected (through `lens`, the
+/// camera's lens model, on the distortion-aware pass) and stored.
 fn cached_or_detected(
     config: &DetectorConfig,
     roi: Option<[u32; 4]>,
     image_path: &Path,
     detection: Detection<'_>,
+    lens: Option<&CameraLens>,
 ) -> Result<(Vec<Feature>, bool), RunError> {
-    let (bytes, key) = keyed_image(config, roi, image_path)?;
+    let (bytes, key) = match lens {
+        None => keyed_image(config, roi, image_path)?,
+        Some(lens) => {
+            let bytes = std::fs::read(image_path)?;
+            let key = CacheKey::for_mapped_detection(&bytes, config, roi, lens.cache_identity());
+            (bytes, key)
+        }
+    };
     detection.note_image(image_path, &key);
 
     let cached: Option<CachedFeatures> = detection.lookup(&key)?;
@@ -1434,13 +1447,15 @@ fn cached_or_detected(
     // The detailed detection's features are `detect`'s bit for bit; its
     // outcome is kept for an image the detector found nothing in, so the
     // cache says why without detecting again ([`cached_detection`]).
-    let detail = config
-        .detect_detailed(view)
-        .map_err(|e| RunError::Detection {
-            detector: config.name().to_string(),
-            path: image_path.to_path_buf(),
-            source: e,
-        })?;
+    let detail = match lens {
+        None => config.detect_detailed(view),
+        Some(lens) => config.detect_detailed_with_mapper(view, lens),
+    }
+    .map_err(|e| RunError::Detection {
+        detector: config.name().to_string(),
+        path: image_path.to_path_buf(),
+        source: e,
+    })?;
     detection.store(&key, &CachedFeatures::new(detail.features.clone()))?;
     if detail.features.is_empty() {
         detection.store_detail(&key, &detail)?;
@@ -2260,9 +2275,16 @@ mod tests {
                 "square_size_m",
             ])
         );
+        // `distortion_aware` is not lowered to the detector config: the run
+        // reads it (`calibrate_dataset_with`), as its second pass.
         assert_eq!(
             schema_fields::<RinggridDetectorSpec>(),
-            set(&["center_method", "covariance", "min_confidence"])
+            set(&[
+                "center_method",
+                "covariance",
+                "distortion_aware",
+                "min_confidence"
+            ])
         );
         assert_eq!(
             schema_fields::<DetectorSpec>(),
@@ -2270,6 +2292,7 @@ mod tests {
                 "center_method",
                 "chess_corners",
                 "covariance",
+                "distortion_aware",
                 "image_noise",
                 "measure_blur",
                 "min_confidence",

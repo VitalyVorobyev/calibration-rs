@@ -826,6 +826,48 @@ pub struct RinggridDetectorSpec {
     /// biased under blur, is left out with or without it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covariance: Option<RinggridCovarianceSpec>,
+
+    /// Detect the rings a second time through the lens model of a first
+    /// calibration. Absent (the default) = off: one detection, without a
+    /// lens model.
+    ///
+    /// Without a lens model the detector models each marker through the
+    /// board homography and a per-marker affine map, which cannot bend with
+    /// a strong lens distortion across the marker: on a lens with `k1`
+    /// about −0.4, a centre is pulled towards the principal point by a few
+    /// hundredths of a pixel at 18 px outer radius in the image and by up
+    /// to a tenth at 40 px. A calibration absorbs that pull at a small
+    /// reprojection error while its focal length, distortion and poses
+    /// move.
+    ///
+    /// When present, a run calibrates once, re-detects every camera's
+    /// images in the undistorted frame of its calibrated camera (each centre
+    /// is still reported in image pixels), and calibrates again from those
+    /// detections, with the same configuration and seed; the result is the
+    /// second calibration's. It costs a second detection (about four
+    /// detector passes per image) and a second calibration. Either centre
+    /// method gains from it. The step belongs to the run (`DatasetRun`,
+    /// `vcal`, the Python dataset runner, a project run); the input
+    /// converters (`build_*_input`) detect once, without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distortion_aware: Option<RinggridDistortionAwareSpec>,
+}
+
+/// The second, distortion-aware detection pass; see
+/// [`RinggridDetectorSpec::distortion_aware`].
+///
+/// In JSON / TOML: `{}`. It has no options yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct RinggridDistortionAwareSpec {}
+
+impl RinggridDistortionAwareSpec {
+    /// Re-detect the rings through the first calibration's lens model.
+    pub fn new() -> Self {
+        Self {}
+    }
 }
 
 /// Per-marker covariance options; see [`RinggridDetectorSpec::covariance`].
@@ -1315,6 +1357,31 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&RinggridDetectorSpec::new()).unwrap(),
             "{}"
+        );
+    }
+
+    /// `detector.ringgrid.distortion_aware`: absent is `None` and not
+    /// written; `{}` (or an empty TOML table) turns it on; an unknown option
+    /// is refused.
+    #[test]
+    fn ringgrid_distortion_aware_is_an_optional_empty_group() {
+        let off: RinggridDetectorSpec = serde_json::from_str("{}").unwrap();
+        assert_eq!(off.distortion_aware, None);
+        assert_eq!(serde_json::to_string(&off).unwrap(), "{}");
+        let on: RinggridDetectorSpec = serde_json::from_str(r#"{"distortion_aware":{}}"#).unwrap();
+        assert_eq!(
+            on.distortion_aware,
+            Some(RinggridDistortionAwareSpec::new())
+        );
+        assert_eq!(
+            serde_json::to_string(&on).unwrap(),
+            r#"{"distortion_aware":{}}"#
+        );
+        let toml_on: RinggridDetectorSpec = toml::from_str("[distortion_aware]\n").unwrap();
+        assert_eq!(toml_on, on);
+        assert!(
+            serde_json::from_str::<RinggridDetectorSpec>(r#"{"distortion_aware":{"passes":2}}"#)
+                .is_err()
         );
     }
 
