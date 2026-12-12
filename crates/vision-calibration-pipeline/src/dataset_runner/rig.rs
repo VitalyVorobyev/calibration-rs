@@ -50,12 +50,18 @@ pub struct RigRunResult<Meta> {
 /// [`RigDataset<NoMeta>`] for `RigExtrinsics`.
 ///
 /// `control` as for [`build_planar_input`](super::build_planar_input).
+///
+/// A manifest that sets `detector.ringgrid.distortion_aware` is refused
+/// ([`RunError::DistortionAware`]) before any image is read: that pass
+/// needs a calibrated lens, which only a dataset run
+/// ([`DatasetRun`](super::DatasetRun)) has.
 pub fn build_rig_extrinsics_input(
     spec: &DatasetSpec,
     base_dir: &Path,
     detection: Detection<'_>,
     control: &RunControl,
 ) -> Result<RigRunResult<NoMeta>, RunError> {
+    super::refuse_distortion_aware(spec.detector.as_ref(), "build_rig_extrinsics_input")?;
     build_rig_extrinsics_input_with(
         spec,
         base_dir,
@@ -97,12 +103,18 @@ pub(crate) fn build_rig_extrinsics_input_with(
 /// [`RigDataset<RobotPoseMeta>`] for `RigHandeye`.
 ///
 /// `control` as for [`build_planar_input`](super::build_planar_input).
+///
+/// A manifest that sets `detector.ringgrid.distortion_aware` is refused
+/// ([`RunError::DistortionAware`]) before any image is read: that pass
+/// needs a calibrated lens, which only a dataset run
+/// ([`DatasetRun`](super::DatasetRun)) has.
 pub fn build_rig_handeye_input(
     spec: &DatasetSpec,
     base_dir: &Path,
     detection: Detection<'_>,
     control: &RunControl,
 ) -> Result<RigRunResult<RobotPoseMeta>, RunError> {
+    super::refuse_distortion_aware(spec.detector.as_ref(), "build_rig_handeye_input")?;
     build_rig_handeye_input_with(
         spec,
         base_dir,
@@ -227,6 +239,7 @@ pub(super) fn build_rig_core(
                     spec.cameras[cam_idx].roi_xywh,
                     path,
                     detection,
+                    options.lens(cam_idx),
                 )
             })?;
             match filter.check(&features) {

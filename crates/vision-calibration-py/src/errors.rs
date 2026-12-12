@@ -147,6 +147,7 @@ pub(crate) fn run_error_kind(err: &RustRunError) -> &'static str {
         RustRunError::Detection { .. } => "detection",
         RustRunError::CornerCovariance { .. } => "corner_covariance",
         RustRunError::CovarianceUnsupported { .. } => "covariance_unsupported",
+        RustRunError::DistortionAware { .. } => "distortion_aware",
         RustRunError::Cache(_) => "cache",
         RustRunError::AskUser { .. } => "ask_user",
         RustRunError::InsufficientUsableViews { .. } => "insufficient_usable_views",

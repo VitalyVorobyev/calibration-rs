@@ -72,6 +72,7 @@ use vision_calibration_dataset::{
 };
 // One natural order for listing a glob's images, shared with the folder
 // sniffer, which checks a `by_index` pairing in it.
+use lens::CameraLens;
 use vision_calibration_dataset::natural_cmp;
 use vision_calibration_detect::{
     CacheError, CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig,
@@ -84,8 +85,10 @@ mod board_turn;
 mod calibrate;
 mod config_patch;
 mod convert_options;
+mod distortion_aware;
 mod handeye;
 mod laser;
+mod lens;
 mod pairing;
 mod planar;
 mod poses;
@@ -101,6 +104,10 @@ pub use calibrate::{
 };
 pub use config_patch::ConfigPatch;
 pub(crate) use convert_options::ConvertOptions;
+use distortion_aware::refuse_distortion_aware;
+pub use distortion_aware::{
+    FirstPass, FirstPassCamera, LensFallback, cached_detection_through, detection_detail_through,
+};
 pub use handeye::{HandeyeRunResult, build_single_cam_handeye_input};
 pub use laser::{
     LaserPixelExtractor, LaserlineRunResult, RigHandeyeLaserlineRunResult, RigLaserlineRunResult,
@@ -309,6 +316,17 @@ pub enum RunError {
         target: &'static str,
     },
 
+    /// `detector.ringgrid.distortion_aware` where it cannot apply: given to
+    /// a function that detects without a calibration (a converter, a
+    /// single-image detection), which would otherwise detect plainly; or a
+    /// detection through a lens asked of a manifest without the key, or
+    /// through a lens the detector cannot work with.
+    #[error("detector.ringgrid.distortion_aware: {message}")]
+    DistortionAware {
+        /// What was asked, and why it cannot be done.
+        message: String,
+    },
+
     /// Cache backend reported an error.
     #[error("cache error: {0}")]
     Cache(#[from] vision_calibration_detect::CacheError),
@@ -501,6 +519,7 @@ impl RunError {
             Self::BadPairingRegex { .. } => Some("pose_pairing.regex".into()),
             Self::PairingTokenMismatch { .. } => Some("pose_pairing".into()),
             Self::CovarianceUnsupported { .. } => Some("detector.chess_corners.covariance".into()),
+            Self::DistortionAware { .. } => Some("detector.ringgrid.distortion_aware".into()),
             Self::AskUser { field, .. } => Some(field.clone()),
             Self::UpstreamCalibration { .. } => Some("upstream_calibration".into()),
             Self::ViewCountMismatch { .. }
@@ -672,12 +691,15 @@ fn target_to_detector_config(spec: &DatasetSpec) -> Result<DetectorConfig, RunEr
 ///
 /// [`RunError::InvalidTargetConfig`] for an impossible target (an unknown
 /// ChArUco dictionary, a malformed PuzzleBoard layout), checked before
-/// detection; [`RunError::Detection`] when the detector fails.
+/// detection; [`RunError::DistortionAware`] for a detector override that
+/// sets `ringgrid.distortion_aware`, which needs a calibrated lens (a
+/// dataset run); [`RunError::Detection`] when the detector fails.
 pub fn detect_target(
     image: GrayImageView<'_>,
     target: &TargetSpec,
     detector: Option<&DetectorSpec>,
 ) -> Result<Vec<Feature>, RunError> {
+    refuse_distortion_aware(detector, "detect_target")?;
     let config = detector_config(target, detector)?;
     config.detect(image).map_err(|source| RunError::Detection {
         detector: config.name().to_string(),
@@ -699,6 +721,7 @@ pub fn detect_target_detail(
     target: &TargetSpec,
     detector: Option<&DetectorSpec>,
 ) -> Result<DetectionDetail, RunError> {
+    refuse_distortion_aware(detector, "detect_target_detail")?;
     let config = detector_config(target, detector)?;
     config
         .detect_detailed(image)
@@ -742,7 +765,7 @@ pub fn detection_detail(
     detection: Detection<'_>,
 ) -> Result<DetectionDetail, RunError> {
     let (config, roi, path) = dataset_image(spec, base_dir, camera, image)?;
-    cached_or_detected_detail(&config, roi, &path, detection)
+    cached_or_detected_detail(&config, roi, &path, detection, None)
 }
 
 /// What a detection cache holds for one image of a manifest: see
@@ -790,7 +813,19 @@ pub fn cached_detection(
     cache: &dyn DetectionCache,
 ) -> Result<Option<CachedDetection>, RunError> {
     let (config, roi, path) = dataset_image(spec, base_dir, camera, image)?;
-    let (_, key) = keyed_image(&config, roi, &path)?;
+    cached_entry(&config, roi, &path, cache, None)
+}
+
+/// [`cached_detection`] of the image at `path`, through `lens` on the
+/// distortion-aware pass.
+fn cached_entry(
+    config: &DetectorConfig,
+    roi: Option<[u32; 4]>,
+    path: &Path,
+    cache: &dyn DetectionCache,
+    lens: Option<&CameraLens>,
+) -> Result<Option<CachedDetection>, RunError> {
+    let (_, key) = keyed_image(config, roi, path, lens)?;
     let Some(entry) = cache.get(&key)? else {
         return Ok(None);
     };
@@ -805,16 +840,21 @@ pub fn cached_detection(
 }
 
 /// The bytes of the image file `image_path` and the cache key of its
-/// detection with `config` in the region `roi`: the one place a run, a
-/// detail and a cache query key an image. The key's `image_hash` is the
+/// detection with `config` in the region `roi`, through `lens` on the
+/// distortion-aware pass: the one place a run, a detail and a cache query
+/// key an image. The key's `image_hash` is the
 /// content a project's run records for the image.
 fn keyed_image(
     config: &DetectorConfig,
     roi: Option<[u32; 4]>,
     image_path: &Path,
+    lens: Option<&CameraLens>,
 ) -> Result<(Vec<u8>, CacheKey), RunError> {
     let bytes = std::fs::read(image_path)?;
-    let key = CacheKey::for_detection(&bytes, config, roi);
+    let key = match lens {
+        None => CacheKey::for_detection(&bytes, config, roi),
+        Some(lens) => CacheKey::for_mapped_detection(&bytes, config, roi, lens.cache_identity()),
+    };
     Ok((bytes, key))
 }
 
@@ -850,8 +890,9 @@ fn cached_or_detected_detail(
     roi: Option<[u32; 4]>,
     image_path: &Path,
     detection: Detection<'_>,
+    lens: Option<&CameraLens>,
 ) -> Result<DetectionDetail, RunError> {
-    let (bytes, key) = keyed_image(config, roi, image_path)?;
+    let (bytes, key) = keyed_image(config, roi, image_path, lens)?;
     let cached = detection.lookup(&key)?;
     if let Some(entry) = &cached
         && let Some(detail) = detection.lookup_detail(&key)?
@@ -863,13 +904,15 @@ fn cached_or_detected_detail(
     let gray = decode_gray(&bytes, image_path, roi)?;
     let view = GrayImageView::new(gray.width(), gray.height(), gray.as_raw())
         .expect("an image buffer holds width × height bytes");
-    let detail = config
-        .detect_detailed(view)
-        .map_err(|source| RunError::Detection {
-            detector: config.name().to_string(),
-            path: image_path.to_path_buf(),
-            source,
-        })?;
+    let detail = match lens {
+        None => config.detect_detailed(view),
+        Some(lens) => config.detect_detailed_with_mapper(view, lens),
+    }
+    .map_err(|source| RunError::Detection {
+        detector: config.name().to_string(),
+        path: image_path.to_path_buf(),
+        source,
+    })?;
     match cached {
         Some(entry) if entry.features != detail.features => {
             return Err(RunError::DetailMismatch {
@@ -1279,8 +1322,9 @@ fn detect_features(
     roi: Option<[u32; 4]>,
     image_path: &Path,
     detection: Detection<'_>,
+    lens: Option<&CameraLens>,
 ) -> Result<(Vec<Feature>, bool), RunError> {
-    let (features, cache_hit) = cached_or_detected(config, roi, image_path, detection)?;
+    let (features, cache_hit) = cached_or_detected(config, roi, image_path, detection, lens)?;
     if config.requests_covariance() {
         check_corner_covariances(&features, config.name(), image_path)?;
     }
@@ -1414,13 +1458,16 @@ impl std::fmt::Debug for Detection<'_> {
     }
 }
 
+/// The features of one image: cached, or detected (through `lens`, the
+/// camera's lens model, on the distortion-aware pass) and stored.
 fn cached_or_detected(
     config: &DetectorConfig,
     roi: Option<[u32; 4]>,
     image_path: &Path,
     detection: Detection<'_>,
+    lens: Option<&CameraLens>,
 ) -> Result<(Vec<Feature>, bool), RunError> {
-    let (bytes, key) = keyed_image(config, roi, image_path)?;
+    let (bytes, key) = keyed_image(config, roi, image_path, lens)?;
     detection.note_image(image_path, &key);
 
     let cached: Option<CachedFeatures> = detection.lookup(&key)?;
@@ -1434,13 +1481,15 @@ fn cached_or_detected(
     // The detailed detection's features are `detect`'s bit for bit; its
     // outcome is kept for an image the detector found nothing in, so the
     // cache says why without detecting again ([`cached_detection`]).
-    let detail = config
-        .detect_detailed(view)
-        .map_err(|e| RunError::Detection {
-            detector: config.name().to_string(),
-            path: image_path.to_path_buf(),
-            source: e,
-        })?;
+    let detail = match lens {
+        None => config.detect_detailed(view),
+        Some(lens) => config.detect_detailed_with_mapper(view, lens),
+    }
+    .map_err(|e| RunError::Detection {
+        detector: config.name().to_string(),
+        path: image_path.to_path_buf(),
+        source: e,
+    })?;
     detection.store(&key, &CachedFeatures::new(detail.features.clone()))?;
     if detail.features.is_empty() {
         detection.store_detail(&key, &detail)?;
@@ -2260,9 +2309,16 @@ mod tests {
                 "square_size_m",
             ])
         );
+        // `distortion_aware` is not lowered to the detector config: the run
+        // reads it (`calibrate_dataset_with`), as its second pass.
         assert_eq!(
             schema_fields::<RinggridDetectorSpec>(),
-            set(&["center_method", "covariance", "min_confidence"])
+            set(&[
+                "center_method",
+                "covariance",
+                "distortion_aware",
+                "min_confidence"
+            ])
         );
         assert_eq!(
             schema_fields::<DetectorSpec>(),
@@ -2270,6 +2326,7 @@ mod tests {
                 "center_method",
                 "chess_corners",
                 "covariance",
+                "distortion_aware",
                 "image_noise",
                 "measure_blur",
                 "min_confidence",

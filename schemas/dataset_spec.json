@@ -556,6 +556,17 @@
           ],
           "description": "Weight each marker by its centre's error covariance. Absent (the\ndefault) = off: every marker counts alike.\n\nWhen present, each marker carries the photometric fit's total centre\nerror covariance (px²): the fit's statistical covariance, with a\nfloor for sharp markers, plus the systematic displacement a blur\ngradient across the marker predicts. A calibration whitens each\nresidual by it, so blurred markers count less, and its report gives\nthe unit-weight scale factor σ̂₀ instead of an RMS in pixels; a\nrobust loss's scale is then in units of each marker's own σ.\n\nRequires `center_method = \"photometric\"` (ellipse centres carry no\ncovariance); a manifest that sets it with ellipse centres is an\nerror. It changes neither the markers nor their positions: only\nmarkers the photometric fit refined are features, and each has a\ncovariance (a marker the fit declined, whose edge-based centre is\nbiased under blur, is left out with or without it)."
         },
+        "distortion_aware": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RinggridDistortionAwareSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Detect the rings a second time through the lens model of a first\ncalibration. Absent (the default) = off: one detection, without a\nlens model.\n\nWithout a lens model the detector models each marker through the\nboard homography and a per-marker affine map, which cannot bend with\na strong lens distortion across the marker: on a lens with `k1`\nabout −0.4, a centre is pulled towards the principal point by a few\nhundredths of a pixel at 18 px outer radius in the image and by up\nto a tenth at 40 px. A calibration absorbs that pull at a small\nreprojection error while its focal length, distortion and poses\nmove.\n\nWhen present, a run calibrates once, re-detects every camera's\nimages through its calibrated camera, and calibrates again from those\ndetections, with the same configuration and seed; the result is the\nsecond calibration's, and the result records the first. Ellipse\ncentres are then fitted in the camera's undistorted frame;\nphotometric centres are still fitted in the image, through the best\nprojective map of the marker's undistorted neighbourhood, which\nremoves most of the pull but not all. The gain is shown on synthetic\nviews only; on real captures it is not yet shown. A camera whose\nfirst calibration fails the run's quality checks, or whose lens\ncannot map its whole image, keeps its plain detections. It costs a\nsecond detection (one plain and four through the lens per image) and\na second calibration: about twice the run time. The step belongs to\nthe run (`DatasetRun`, `vcal`, the Python dataset runner, a project\nrun); the input converters (`build_*_input`) and `detect_target`\nrefuse it."
+        },
         "min_confidence": {
           "description": "Floor on the detector's per-marker confidence, dimensionless in\n`[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only\nmarkers too weak to fit. The confidence is a product of factors in\n`[0, 1]`. With ellipse centres one of them is the edge sharpness\n`1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose outer\nedge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px); with\nphotometric centres it is the centre's precision `1 / (1 + σ /\n0.03 px)`, `σ` its predicted error, so the floor keeps markers with\n`σ` at most `0.03 · (1/c − 1)` px (0.17: 0.15 px).",
           "format": "double",
@@ -565,6 +576,11 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "RinggridDistortionAwareSpec": {
+      "additionalProperties": false,
+      "description": "The second, distortion-aware detection pass; see\n[`RinggridDetectorSpec::distortion_aware`].\n\nIn JSON / TOML: `{}`. It has no options yet.",
       "type": "object"
     },
     "RinggridLatticeSpec": {

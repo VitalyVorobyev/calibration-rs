@@ -49,6 +49,233 @@ export type BandwidthSelection =
       kind: "few_views";
     };
 /**
+ * Why a camera of a distortion-aware run kept its plain detections.
+ */
+export type LensFallback =
+  | {
+      /**
+       * The checks that failed.
+       */
+      checks: CheckKind[];
+      reason: "quality_failed";
+    }
+  | {
+      /**
+       * The first image pixel found unmappable, `[x, y]`.
+       *
+       * @minItems 2
+       * @maxItems 2
+       */
+      pixel: [number, number];
+      reason: "outside_domain";
+    }
+  | {
+      /**
+       * Why.
+       */
+      message: string;
+      reason: "invalid";
+    };
+/**
+ * What a check examines; [`assess`] describes each check.
+ */
+export type CheckKind =
+  | "observability"
+  | "convergence"
+  | "variance_factor"
+  | "projection_sigma"
+  | "feature_coverage"
+  | "view_outliers"
+  | "parameter_correlation"
+  | "covariance_linearity"
+  | "parameter_conditioning";
+/**
+ * Serializable distortion model parameters.
+ */
+export type DistortionParams =
+  | {
+      type: "none";
+    }
+  | {
+      /**
+       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
+       */
+      iters: number;
+      /**
+       * Radial coefficient k1.
+       */
+      k1: number;
+      /**
+       * Radial coefficient k2.
+       */
+      k2: number;
+      /**
+       * Radial coefficient k3.
+       */
+      k3: number;
+      /**
+       * Tangential coefficient p1.
+       */
+      p1: number;
+      /**
+       * Tangential coefficient p2.
+       */
+      p2: number;
+      type: "brown_conrady5";
+    }
+  | {
+      /**
+       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
+       */
+      iters: number;
+      /**
+       * Numerator radial coefficient k1.
+       */
+      k1: number;
+      /**
+       * Numerator radial coefficient k2.
+       */
+      k2: number;
+      /**
+       * Numerator radial coefficient k3.
+       */
+      k3: number;
+      /**
+       * Denominator radial coefficient k4.
+       */
+      k4: number;
+      /**
+       * Denominator radial coefficient k5.
+       */
+      k5: number;
+      /**
+       * Denominator radial coefficient k6.
+       */
+      k6: number;
+      /**
+       * Tangential coefficient p1.
+       */
+      p1: number;
+      /**
+       * Tangential coefficient p2.
+       */
+      p2: number;
+      type: "rational";
+    }
+  | {
+      /**
+       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
+       */
+      iters: number;
+      /**
+       * Radial coefficient k1.
+       */
+      k1: number;
+      /**
+       * Radial coefficient k2.
+       */
+      k2: number;
+      /**
+       * Radial coefficient k3.
+       */
+      k3: number;
+      /**
+       * Tangential coefficient p1.
+       */
+      p1: number;
+      /**
+       * Tangential coefficient p2.
+       */
+      p2: number;
+      /**
+       * Thin-prism coefficient s1 (x correction, r²).
+       */
+      s1: number;
+      /**
+       * Thin-prism coefficient s2 (x correction, r⁴).
+       */
+      s2: number;
+      /**
+       * Thin-prism coefficient s3 (y correction, r²).
+       */
+      s3: number;
+      /**
+       * Thin-prism coefficient s4 (y correction, r⁴).
+       */
+      s4: number;
+      type: "thin_prism";
+    }
+  | {
+      /**
+       * Division distortion coefficient.
+       */
+      lambda: number;
+      type: "division";
+    }
+  | {
+      /**
+       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
+       */
+      iters: number;
+      /**
+       * Coefficient of `r²`.
+       */
+      k1: number;
+      /**
+       * Coefficient of `r⁴`.
+       */
+      k2: number;
+      /**
+       * Coefficient of `r⁶`.
+       */
+      k3: number;
+      /**
+       * Coefficient of `r⁸`.
+       */
+      k4: number;
+      type: "kannala_brandt4";
+    };
+/**
+ * Serializable projection model parameters.
+ */
+export type ProjectionParams =
+  | {
+      type: "pinhole";
+    }
+  | {
+      type: "equidistant";
+    };
+/**
+ * Serializable sensor model parameters.
+ */
+export type SensorParams =
+  | {
+      type: "identity";
+    }
+  | {
+      /**
+       * Row-major homography matrix mapping normalized to sensor coordinates.
+       *
+       * @minItems 3
+       * @maxItems 3
+       */
+      h: [[number, number, number], [number, number, number], [number, number, number]];
+      type: "homography";
+    }
+  | {
+      /**
+       * Tilt around X axis in radians. OpenCV's spelling of the tilt
+       * parameters, `tau_x`, is accepted on input.
+       */
+      tilt_x: number;
+      /**
+       * Tilt around Y axis in radians. OpenCV's spelling of the tilt
+       * parameters, `tau_y`, is accepted on input.
+       */
+      tilt_y: number;
+      type: "scheimpflug";
+    };
+/**
  * The configuration of one calibration, tagged by the manifest topology it
  * applies to.
  *
@@ -628,192 +855,6 @@ export type SeedLens =
       sensor: ScheimpflugParams;
     };
 /**
- * Serializable distortion model parameters.
- */
-export type DistortionParams =
-  | {
-      type: "none";
-    }
-  | {
-      /**
-       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
-       */
-      iters: number;
-      /**
-       * Radial coefficient k1.
-       */
-      k1: number;
-      /**
-       * Radial coefficient k2.
-       */
-      k2: number;
-      /**
-       * Radial coefficient k3.
-       */
-      k3: number;
-      /**
-       * Tangential coefficient p1.
-       */
-      p1: number;
-      /**
-       * Tangential coefficient p2.
-       */
-      p2: number;
-      type: "brown_conrady5";
-    }
-  | {
-      /**
-       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
-       */
-      iters: number;
-      /**
-       * Numerator radial coefficient k1.
-       */
-      k1: number;
-      /**
-       * Numerator radial coefficient k2.
-       */
-      k2: number;
-      /**
-       * Numerator radial coefficient k3.
-       */
-      k3: number;
-      /**
-       * Denominator radial coefficient k4.
-       */
-      k4: number;
-      /**
-       * Denominator radial coefficient k5.
-       */
-      k5: number;
-      /**
-       * Denominator radial coefficient k6.
-       */
-      k6: number;
-      /**
-       * Tangential coefficient p1.
-       */
-      p1: number;
-      /**
-       * Tangential coefficient p2.
-       */
-      p2: number;
-      type: "rational";
-    }
-  | {
-      /**
-       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
-       */
-      iters: number;
-      /**
-       * Radial coefficient k1.
-       */
-      k1: number;
-      /**
-       * Radial coefficient k2.
-       */
-      k2: number;
-      /**
-       * Radial coefficient k3.
-       */
-      k3: number;
-      /**
-       * Tangential coefficient p1.
-       */
-      p1: number;
-      /**
-       * Tangential coefficient p2.
-       */
-      p2: number;
-      /**
-       * Thin-prism coefficient s1 (x correction, r²).
-       */
-      s1: number;
-      /**
-       * Thin-prism coefficient s2 (x correction, r⁴).
-       */
-      s2: number;
-      /**
-       * Thin-prism coefficient s3 (y correction, r²).
-       */
-      s3: number;
-      /**
-       * Thin-prism coefficient s4 (y correction, r⁴).
-       */
-      s4: number;
-      type: "thin_prism";
-    }
-  | {
-      /**
-       * Division distortion coefficient.
-       */
-      lambda: number;
-      type: "division";
-    }
-  | {
-      /**
-       * Maximum Newton iterations of [`DistortionModel::undistort`] (0 → 20).
-       */
-      iters: number;
-      /**
-       * Coefficient of `r²`.
-       */
-      k1: number;
-      /**
-       * Coefficient of `r⁴`.
-       */
-      k2: number;
-      /**
-       * Coefficient of `r⁶`.
-       */
-      k3: number;
-      /**
-       * Coefficient of `r⁸`.
-       */
-      k4: number;
-      type: "kannala_brandt4";
-    };
-/**
- * Serializable projection model parameters.
- */
-export type ProjectionParams =
-  | {
-      type: "pinhole";
-    }
-  | {
-      type: "equidistant";
-    };
-/**
- * Serializable sensor model parameters.
- */
-export type SensorParams =
-  | {
-      type: "identity";
-    }
-  | {
-      /**
-       * Row-major homography matrix mapping normalized to sensor coordinates.
-       *
-       * @minItems 3
-       * @maxItems 3
-       */
-      h: [[number, number, number], [number, number, number], [number, number, number]];
-      type: "homography";
-    }
-  | {
-      /**
-       * Tilt around X axis in radians. OpenCV's spelling of the tilt
-       * parameters, `tau_x`, is accepted on input.
-       */
-      tilt_x: number;
-      /**
-       * Tilt around Y axis in radians. OpenCV's spelling of the tilt
-       * parameters, `tau_y`, is accepted on input.
-       */
-      tilt_y: number;
-      type: "scheimpflug";
-    };
-/**
  * Where a seed's rig sits on the robot, in the seed's rig frame.
  */
 export type SeedHandeye =
@@ -1090,19 +1131,6 @@ export type UncertaintyUnavailable =
   | {
       kind: "calibration_without_covariance";
     };
-/**
- * What a check examines; [`assess`] describes each check.
- */
-export type CheckKind =
-  | "observability"
-  | "convergence"
-  | "variance_factor"
-  | "projection_sigma"
-  | "feature_coverage"
-  | "view_outliers"
-  | "parameter_correlation"
-  | "covariance_linearity"
-  | "parameter_conditioning";
 /**
  * The outcome of one check.
  */
@@ -1878,6 +1906,8 @@ export interface StudioApiTypes {
   FeatureResidualHistogram?: FeatureResidualHistogram;
   FetchSampleArgs?: FetchSampleArgs;
   FetchSampleEvent?: FetchSampleEvent;
+  FirstPass?: FirstPass;
+  FirstPassCamera?: FirstPassCamera;
   ForgetRecentArgs?: ForgetRecentArgs;
   ForgetRecentReply?: ForgetRecentReply;
   FormSchema?: FormSchema;
@@ -1920,6 +1950,7 @@ export interface StudioApiTypes {
   LaserlineStats?: LaserlineStats;
   LeftOutImage?: LeftOutImage;
   LeftOutRun?: LeftOutRun;
+  LensFallback?: LensFallback;
   LibraryListing?: LibraryListing;
   ListDirArgs?: ListDirArgs;
   ListJobsArgs?: ListJobsArgs;
@@ -2018,6 +2049,7 @@ export interface StudioApiTypes {
   RinggridDefaults?: RinggridDefaults;
   RinggridDetail?: RinggridDetail;
   RinggridDetectorSpec?: RinggridDetectorSpec;
+  RinggridDistortionAwareSpec?: RinggridDistortionAwareSpec;
   RinggridLatticeSpec?: RinggridLatticeSpec;
   RobotPoseConfig?: RobotPoseConfig;
   RobotPoseFormat?: RobotPoseFormat;
@@ -2267,6 +2299,13 @@ export interface CalibratedRun {
    */
   duration_ms: number;
   /**
+   * The first calibration of a distortion-aware run
+   * (`detector.ringgrid.distortion_aware`): each camera's lens and
+   * whether the second pass re-detected its images through it. Absent
+   * for any other run.
+   */
+  first_pass?: FirstPass | null;
+  /**
    * Each image the calibration used, one per frame of the export's image
    * manifest and in its order, with the hash of its content: what tells
    * whether two runs share observations. Empty in a run written before
@@ -2346,6 +2385,85 @@ export interface InputDigest {
    * one; where they were read from is not part of it.
    */
   seed?: string | null;
+}
+/**
+ * The first calibration of a distortion-aware run
+ * (`detector.ringgrid.distortion_aware`): each camera's calibration, and
+ * whether the second pass re-detected its images through it.
+ */
+export interface FirstPass {
+  /**
+   * Each camera, in camera order.
+   */
+  cameras: FirstPassCamera[];
+}
+/**
+ * One camera of a [`FirstPass`].
+ */
+export interface FirstPassCamera {
+  /**
+   * Why its images were not re-detected through `lens`, so the second
+   * calibration used its plain detections; `None` when they were.
+   */
+  fallback?: LensFallback | null;
+  /**
+   * Its features in the first calibration.
+   */
+  features: number;
+  /**
+   * The camera the first calibration gave: the lens its images are
+   * re-detected through.
+   */
+  lens: CameraParams;
+  /**
+   * The root-mean-square reprojection error of those features, pixels;
+   * `None` without residuals.
+   */
+  rms_px?: number | null;
+}
+/**
+ * Serializable camera parameters for building a runtime model.
+ */
+export interface CameraParams {
+  /**
+   * Distortion model parameters.
+   */
+  distortion: DistortionParams;
+  /**
+   * Pinhole intrinsics (`fx, fy, cx, cy` in pixels).
+   */
+  intrinsics: FxFyCxCy;
+  /**
+   * Projection model parameters.
+   */
+  projection: ProjectionParams;
+  /**
+   * Sensor model parameters.
+   */
+  sensor: SensorParams;
+}
+/**
+ * Standard pinhole intrinsics: focal lengths and principal point in pixels.
+ *
+ * The pixel grid is assumed orthogonal, so `K` carries no skew term.
+ */
+export interface FxFyCxCy {
+  /**
+   * Principal point X coordinate in pixels.
+   */
+  cx: number;
+  /**
+   * Principal point Y coordinate in pixels.
+   */
+  cy: number;
+  /**
+   * Focal length in pixels along X.
+   */
+  fx: number;
+  /**
+   * Focal length in pixels along Y.
+   */
+  fy: number;
 }
 /**
  * An image a calibrated run used.
@@ -3566,6 +3684,38 @@ export interface RinggridDetectorSpec {
    */
   covariance?: RinggridCovarianceSpec | null;
   /**
+   * Detect the rings a second time through the lens model of a first
+   * calibration. Absent (the default) = off: one detection, without a
+   * lens model.
+   *
+   * Without a lens model the detector models each marker through the
+   * board homography and a per-marker affine map, which cannot bend with
+   * a strong lens distortion across the marker: on a lens with `k1`
+   * about −0.4, a centre is pulled towards the principal point by a few
+   * hundredths of a pixel at 18 px outer radius in the image and by up
+   * to a tenth at 40 px. A calibration absorbs that pull at a small
+   * reprojection error while its focal length, distortion and poses
+   * move.
+   *
+   * When present, a run calibrates once, re-detects every camera's
+   * images through its calibrated camera, and calibrates again from those
+   * detections, with the same configuration and seed; the result is the
+   * second calibration's, and the result records the first. Ellipse
+   * centres are then fitted in the camera's undistorted frame;
+   * photometric centres are still fitted in the image, through the best
+   * projective map of the marker's undistorted neighbourhood, which
+   * removes most of the pull but not all. The gain is shown on synthetic
+   * views only; on real captures it is not yet shown. A camera whose
+   * first calibration fails the run's quality checks, or whose lens
+   * cannot map its whole image, keeps its plain detections. It costs a
+   * second detection (one plain and four through the lens per image) and
+   * a second calibration: about twice the run time. The step belongs to
+   * the run (`DatasetRun`, `vcal`, the Python dataset runner, a project
+   * run); the input converters (`build_*_input`) and `detect_target`
+   * refuse it.
+   */
+  distortion_aware?: RinggridDistortionAwareSpec | null;
+  /**
    * Floor on the detector's per-marker confidence, dimensionless in
    * `[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only
    * markers too weak to fit. The confidence is a product of factors in
@@ -3586,6 +3736,13 @@ export interface RinggridDetectorSpec {
  * In JSON / TOML: `{}`. It has no options yet.
  */
 export interface RinggridCovarianceSpec {}
+/**
+ * The second, distortion-aware detection pass; see
+ * [`RinggridDetectorSpec::distortion_aware`].
+ *
+ * In JSON / TOML: `{}`. It has no options yet.
+ */
+export interface RinggridDistortionAwareSpec {}
 /**
  * Laser-line extraction parameters. Consumed by the
  * runner's injected `LaserPixelExtractor`; hashed (canonical JSON)
@@ -4035,50 +4192,6 @@ export interface LaserPlane {
    * @maxItems 3
    */
   normal: [number, number, number];
-}
-/**
- * Serializable camera parameters for building a runtime model.
- */
-export interface CameraParams {
-  /**
-   * Distortion model parameters.
-   */
-  distortion: DistortionParams;
-  /**
-   * Pinhole intrinsics (`fx, fy, cx, cy` in pixels).
-   */
-  intrinsics: FxFyCxCy;
-  /**
-   * Projection model parameters.
-   */
-  projection: ProjectionParams;
-  /**
-   * Sensor model parameters.
-   */
-  sensor: SensorParams;
-}
-/**
- * Standard pinhole intrinsics: focal lengths and principal point in pixels.
- *
- * The pixel grid is assumed orthogonal, so `K` carries no skew term.
- */
-export interface FxFyCxCy {
-  /**
-   * Principal point X coordinate in pixels.
-   */
-  cx: number;
-  /**
-   * Principal point Y coordinate in pixels.
-   */
-  cy: number;
-  /**
-   * Focal length in pixels along X.
-   */
-  fx: number;
-  /**
-   * Focal length in pixels along Y.
-   */
-  fy: number;
 }
 /**
  * Scheimpflug tilt parameters (OpenCV-compatible).
@@ -5533,9 +5646,11 @@ export interface EllipseDetail {
  * detail aligned with them, the candidates the detector left out and the
  * image's outcome. Read from the project's detection cache, or detected
  * and stored there (features and detail) when it holds none: the
- * detection a calibration of the project uses. A feature is excluded by
- * its `world_xyz`. `invalid` for an image that is not one of the
- * camera's.
+ * detection a calibration of the project uses. For a distortion-aware ring
+ * grid, the detection run `run` (else the latest calibrated run) used: its
+ * second pass's, through the camera's first calibration, unless the run
+ * kept the camera's plain detections. A feature is excluded by its
+ * `world_xyz`. `invalid` for an image that is not one of the camera's.
  */
 export interface DetectionDetailArgs {
   camera: number;
@@ -5544,6 +5659,7 @@ export interface DetectionDetailArgs {
    */
   dir: UserPath;
   image: string;
+  run?: string | null;
 }
 /**
  * The project's images as its detection cache knows them.

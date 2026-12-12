@@ -79,27 +79,33 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   `saddles_land_at_the_rendered_corners` and the private PuzzleBoard
   entries. **Done when:** dropped (a result change) or kept with
   the measured reason in its rustdoc.
+- [ ] DETECT-RING-MAPPED-PHOTOMETRIC - Upstream in `ringgrid`: a
+  photometric centre fit that models the marker in the mapper's working
+  frame (each sample through `working_to_image`), not through one
+  projective local map. Through the true lens at `k1 = −0.38` the mapped
+  photometric centres keep a −0.08 px radial pull against a 0.06 px RMS
+  floor without distortion (ADR 0038). **Done when:** a `ringgrid` release
+  fits photometric centres through the mapper and the synthetic test's
+  mapped radial error is at the floor, or this is parked with the measured
+  reason. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
+- [ ] DETECT-RING-LOCALMAP-DOC - Upstream in `ringgrid`: the rustdoc of
+  `DetectedMarker` and `PixelMapper` says a mapped detection works in the
+  working frame; say that photometric centres are fitted in image pixels
+  through a projective local map. **Done when:** the `ringgrid` docs say
+  it.
+- [ ] DETECT-RING-DISTORTION-REAL - Whether
+  `detector.ringgrid.distortion_aware` improves real calibrations: so far
+  shown on synthetic views only; on real captures it moves features by
+  0.02–0.07 px radially at unchanged residuals. **Done when:** a capture
+  with ground truth (a replayed synthetic twin or a measured rig) shows the
+  pass brings the camera closer to the truth, or not, and the book says
+  which. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
 - [ ] UQ-RINGGRID-WEIGHT-DEFAULT - Decide whether
   `detector.ringgrid.covariance` becomes the default; not while the stated
   centre σ is short on sharp markers. **Done when:** a covariance honest per
   blur bin, or a second tilted capture family (a printed target), decides
   it; a default change waits for a major after 1.0.0. Evidence:
   `notes/display-targets.md` § Tilted captures.
-- [ ] DETECT-RING-DISTORTION - On a strongly distorting lens (`k1 ≈ −0.36`)
-  the photometric ring centre, fitted without a camera model (a board
-  homography and a per-marker affine cannot bend with the distortion), is
-  pulled towards the principal point: 0.088 px RMS at ~40 px outer radius
-  in the image, ~0.024 px at ~18 px, 0.004 px without distortion (ideal
-  analytic images). The calibration absorbs it at a tight reprojection RMS
-  while the hand-eye translation and focal length move; more views do not
-  remove it. Record it as target-design guidance: prefer ring features of
-  ≲ 18–20 px outer radius in the image on such lenses. A distortion-aware
-  second pass (ringgrid's `detect_with_mapper` with the first calibration's
-  distortion) is the alternative, not planned. ringgrid's `local_map`
-  rustdoc ("exact" without a mapper) holds only without distortion: a
-  cross-repo doc fix. **Done when:** the book's "Choosing a Target" and the
-  capture guide state the size limit, and the ringgrid comment is corrected
-  upstream. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
 
 ## Bindings and internals (alongside)
 

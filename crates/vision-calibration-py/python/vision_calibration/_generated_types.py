@@ -86,6 +86,13 @@ class CalibratedRun(_CalibratedRunRequired, total=False):
     detection kept.
     """
 
+    first_pass: FirstPass | None
+    """The first calibration of a distortion-aware run
+    (`detector.ringgrid.distortion_aware`): each camera's lens and
+    whether the second pass re-detected its images through it. Absent
+    for any other run.
+    """
+
     images: list[UsedImage]
     """Each image the calibration used, one per frame of the export's image
     manifest and in its order, with the hash of its content: what tells
@@ -1857,6 +1864,42 @@ class FeatureResidualHistogram(TypedDict):
     """Mean error (pixels). `0.0` when `count == 0`."""
 
 
+class FirstPass(TypedDict):
+    """The first calibration of a distortion-aware run
+    (`detector.ringgrid.distortion_aware`): each camera's calibration, and
+    whether the second pass re-detected its images through it.
+    """
+
+    cameras: list[FirstPassCamera]
+    """Each camera, in camera order."""
+
+
+class _FirstPassCameraRequired(TypedDict):
+    """The keys of `FirstPassCamera` that every payload has."""
+
+    features: int
+    """Its features in the first calibration."""
+
+    lens: CameraParams
+    """The camera the first calibration gave: the lens its images are
+    re-detected through.
+    """
+
+
+class FirstPassCamera(_FirstPassCameraRequired, total=False):
+    """One camera of a `FirstPass`."""
+
+    fallback: LensFallback | None
+    """Why its images were not re-detected through `lens`, so the second
+    calibration used its plain detections; `None` when they were.
+    """
+
+    rms_px: float | None
+    """The root-mean-square reprojection error of those features, pixels;
+    `None` without residuals.
+    """
+
+
 class _FocusDiagnostic_FittedRequired(TypedDict):
     """The keys of `FocusDiagnostic_Fitted` that every payload has."""
 
@@ -3415,6 +3458,46 @@ class LeftOutImage(TypedDict):
 
     reason: RejectReason
     """Why it was left out."""
+
+
+class LensFallback_Invalid(TypedDict):
+    """No lens model can be built from the camera."""
+
+    message: str
+    """Why."""
+
+    reason: Literal["invalid"]
+
+
+class LensFallback_OutsideDomain(TypedDict):
+    """The lens model cannot map the whole image: at `pixel` its inverse
+    does not return to the pixel (outside the model's valid domain).
+    """
+
+    pixel: tuple[float, float] | list[float]
+    """The first image pixel found unmappable, `[x, y]`."""
+
+    reason: Literal["outside_domain"]
+
+
+class LensFallback_QualityFailed(TypedDict):
+    """The first calibration failed the run's quality checks
+    (`assess`) for this camera, or as a
+    whole: its lens is not trusted.
+    """
+
+    checks: list[CheckKind]
+    """The checks that failed."""
+
+    reason: Literal["quality_failed"]
+
+
+LensFallback: TypeAlias = (
+    LensFallback_QualityFailed
+    | LensFallback_OutsideDomain
+    | LensFallback_Invalid
+)
+"""Why a camera of a distortion-aware run kept its plain detections."""
 
 
 class _LibraryScanRequired(TypedDict):
@@ -6100,6 +6183,38 @@ class RinggridDetectorSpec(TypedDict, total=False):
     biased under blur, is left out with or without it).
     """
 
+    distortion_aware: RinggridDistortionAwareSpec | None
+    """Detect the rings a second time through the lens model of a first
+    calibration. Absent (the default) = off: one detection, without a
+    lens model.
+
+    Without a lens model the detector models each marker through the
+    board homography and a per-marker affine map, which cannot bend with
+    a strong lens distortion across the marker: on a lens with `k1`
+    about −0.4, a centre is pulled towards the principal point by a few
+    hundredths of a pixel at 18 px outer radius in the image and by up
+    to a tenth at 40 px. A calibration absorbs that pull at a small
+    reprojection error while its focal length, distortion and poses
+    move.
+
+    When present, a run calibrates once, re-detects every camera's
+    images through its calibrated camera, and calibrates again from those
+    detections, with the same configuration and seed; the result is the
+    second calibration's, and the result records the first. Ellipse
+    centres are then fitted in the camera's undistorted frame;
+    photometric centres are still fitted in the image, through the best
+    projective map of the marker's undistorted neighbourhood, which
+    removes most of the pull but not all. The gain is shown on synthetic
+    views only; on real captures it is not yet shown. A camera whose
+    first calibration fails the run's quality checks, or whose lens
+    cannot map its whole image, keeps its plain detections. It costs a
+    second detection (one plain and four through the lens per image) and
+    a second calibration: about twice the run time. The step belongs to
+    the run (`DatasetRun`, `vcal`, the Python dataset runner, a project
+    run); the input converters (`build_*_input`) and `detect_target`
+    refuse it.
+    """
+
     min_confidence: float | None
     """Floor on the detector's per-marker confidence, dimensionless in
     `[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only
@@ -6111,6 +6226,14 @@ class RinggridDetectorSpec(TypedDict, total=False):
     0.03 px)`, `σ` its predicted error, so the floor keeps markers with
     `σ` at most `0.03 · (1/c − 1)` px (0.17: 0.15 px).
     """
+
+
+RinggridDistortionAwareSpec: TypeAlias = dict[str, Any]
+"""The second, distortion-aware detection pass; see
+`RinggridDetectorSpec::distortion_aware`.
+
+In JSON / TOML: `{}`. It has no options yet.
+"""
 
 
 RinggridLatticeSpec: TypeAlias = Literal["hex", "rect"]
@@ -6656,6 +6779,13 @@ class _RunSource_CalibratedRequired(TypedDict):
 
 class RunSource_Calibrated(_RunSource_CalibratedRequired, total=False):
     """The project calibrated it."""
+
+    first_pass: FirstPass | None
+    """The first calibration of a distortion-aware run
+    (`detector.ringgrid.distortion_aware`): each camera's lens and
+    whether the second pass re-detected its images through it. Absent
+    for any other run.
+    """
 
     images: list[UsedImage]
     """Each image the calibration used, one per frame of the export's image
@@ -8129,6 +8259,8 @@ __all__ = [
     "FeatureBlur",
     "FeatureExclusion",
     "FeatureResidualHistogram",
+    "FirstPass",
+    "FirstPassCamera",
     "FocusDiagnostic",
     "FocusDiagnostic_Fitted",
     "FocusDiagnostic_NoBlur",
@@ -8191,6 +8323,10 @@ __all__ = [
     "LaserlineStats",
     "LaserlineView",
     "LeftOutImage",
+    "LensFallback",
+    "LensFallback_Invalid",
+    "LensFallback_OutsideDomain",
+    "LensFallback_QualityFailed",
     "LibraryScan",
     "MarkerDetail",
     "Measurement",
@@ -8297,6 +8433,7 @@ __all__ = [
     "RinggridCovarianceSpec",
     "RinggridDetail",
     "RinggridDetectorSpec",
+    "RinggridDistortionAwareSpec",
     "RinggridLatticeSpec",
     "RobotPoseConfig",
     "RobotPoseConfig_Exact",

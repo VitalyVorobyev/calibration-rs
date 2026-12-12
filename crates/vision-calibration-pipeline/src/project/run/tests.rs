@@ -240,6 +240,7 @@ fn the_detections_digest_covers_every_image_read() {
         &RunControl::default(),
         &prepared.options,
         None,
+        &prepared.quality,
     )
     .unwrap();
     assert_eq!(recording.keys().len(), 8);
@@ -260,6 +261,7 @@ fn the_detections_digest_covers_every_image_read() {
         &RunControl::default(),
         &prepared.options,
         None,
+        &prepared.quality,
     )
     .unwrap();
     assert_eq!(recording.keys().len(), 7);

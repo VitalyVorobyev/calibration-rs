@@ -8,6 +8,7 @@ use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray2};
 use pyo3::exceptions::PyKeyboardInterrupt;
 use pyo3::prelude::*;
 use serde::Serialize;
+use vision_calibration::core::CameraParams;
 use vision_calibration::dataset::{
     DatasetSpec, LaserExtractionSpec, samples, sniff_folder as rust_sniff,
     sniff_folder_report as rust_sniff_report,
@@ -384,6 +385,7 @@ struct DatasetOutput<'a> {
     usable_views: usize,
     total_views: usize,
     rejected: Vec<RejectedOutput<'a>>,
+    first_pass: Option<&'a runner::FirstPass>,
 }
 
 /// Map a `CalibrateDatasetError`: a runner error as `RunError`, a config
@@ -479,6 +481,7 @@ pub(crate) fn calibrate_dataset(
             usable_views: run.usable_views,
             total_views: run.total_views,
             rejected: rejected_output(&run.rejected),
+            first_pass: run.first_pass.as_ref(),
         },
     )
 }
@@ -505,9 +508,11 @@ pub(crate) fn patched_config(
 }
 
 /// `dataset_runner::detection_detail`: the detail of a run's detection of
-/// camera `camera`'s image `image`, through the run's cache.
+/// camera `camera`'s image `image`, through the run's cache; with a `lens`
+/// (a `CameraParams` payload), `detection_detail_through`.
 #[pyfunction]
-#[pyo3(signature = (manifest, camera, image, base_dir=None, cache=None, force_redetect=false))]
+#[pyo3(signature = (manifest, camera, image, base_dir=None, cache=None, force_redetect=false, lens=None))]
+#[allow(clippy::too_many_arguments)] // The Python keyword arguments.
 pub(crate) fn detection_detail<'py>(
     py: Python<'py>,
     manifest: &Bound<'py, PyAny>,
@@ -516,14 +521,21 @@ pub(crate) fn detection_detail<'py>(
     base_dir: Option<PathBuf>,
     cache: Option<PyRef<'py, PyFsDetectionCache>>,
     force_redetect: bool,
+    lens: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<DetailParts<'py>> {
     let (spec, base) = resolve_manifest(manifest, base_dir)?;
+    let lens: Option<CameraParams> = lens.map(|l| parse_payload(l, "lens")).transpose()?;
     let detail = convert(
         py,
         cache,
         force_redetect,
         None,
-        |detection, _| runner::detection_detail(&spec, &base, camera, &image, detection),
+        |detection, _| match &lens {
+            None => runner::detection_detail(&spec, &base, camera, &image, detection),
+            Some(lens) => {
+                runner::detection_detail_through(&spec, &base, camera, &image, detection, lens)
+            }
+        },
         |err| run_err(py, err),
     )?;
     detail_parts(py, &detail)
@@ -531,9 +543,10 @@ pub(crate) fn detection_detail<'py>(
 
 /// `dataset_runner::cached_detection`: what `cache` holds for camera
 /// `camera`'s image `image`, `{"feature_count", "detail_outcome"}`, or
-/// `None` when a run would detect it.
+/// `None` when a run would detect it; with a `lens`,
+/// `cached_detection_through`.
 #[pyfunction]
-#[pyo3(signature = (manifest, camera, image, cache, base_dir=None))]
+#[pyo3(signature = (manifest, camera, image, cache, base_dir=None, lens=None))]
 pub(crate) fn cached_detection(
     py: Python<'_>,
     manifest: &Bound<'_, PyAny>,
@@ -541,6 +554,7 @@ pub(crate) fn cached_detection(
     image: PathBuf,
     cache: PyRef<'_, PyFsDetectionCache>,
     base_dir: Option<PathBuf>,
+    lens: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     #[derive(serde::Serialize)]
     struct Cached {
@@ -549,8 +563,14 @@ pub(crate) fn cached_detection(
     }
     let (spec, base) = resolve_manifest(manifest, base_dir)?;
     let store = cache.inner().clone();
+    let lens: Option<CameraParams> = lens.map(|l| parse_payload(l, "lens")).transpose()?;
     let cached = py
-        .detach(|| runner::cached_detection(&spec, &base, camera, &image, &store))
+        .detach(|| match &lens {
+            None => runner::cached_detection(&spec, &base, camera, &image, &store),
+            Some(lens) => {
+                runner::cached_detection_through(&spec, &base, camera, &image, &store, lens)
+            }
+        })
         .map_err(|err| run_err(py, err))?;
     to_py(
         py,

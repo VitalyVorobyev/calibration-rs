@@ -16,7 +16,7 @@
 
 use ringgrid::{
     BlurEstimate, BoardFrame, CenterSource, CircleRefinementMethod, DetectedMarker,
-    Detector as RinggridDetectorImpl, Ellipse, OriginDots, TargetLayout,
+    Detector as RinggridDetectorImpl, Ellipse, MarkerScalePrior, OriginDots, TargetLayout,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +27,10 @@ use crate::detail::{
     DetectionDetail, EllipseDetail, PointRejection, RejectedPoint, RingCenter, RingDetail,
     RinggridDetail, TargetDetail,
 };
-use crate::{DetectError, Feature, FeatureBlur};
+use crate::{DetectError, Feature, FeatureBlur, PixelMapper};
+
+mod mapped;
+pub(crate) use mapped::detect_detailed_with_mapper;
 
 /// How a ring marker's centre is estimated; see [`RinggridConfig::center_method`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,33 +356,60 @@ pub(crate) fn detect_detailed(
     cfg: &RinggridConfig,
     luma: &image::GrayImage,
 ) -> Result<DetectionDetail, DetectError> {
-    let board = cfg.board_layout()?;
-    let floor = cfg.confidence_floor()?;
-    let wants_covariance = cfg.wants_covariance()?;
-    // Where the board prints its origin dots (none on a coded board), for
-    // the overlay.
-    let dots_mm: Vec<[f32; 2]> = board.fiducial_dots_mm().to_vec();
-    let mut detector = RinggridDetectorImpl::new(board);
-    if cfg.center_method == RinggridCenterMethod::Photometric {
-        detector.config_mut().circle_refinement = CircleRefinementMethod::Photometric;
-    }
-    if let Some(floor) = floor {
-        detector.config_mut().min_confidence = floor;
-    }
+    let (detector, dots_mm, wants_covariance) = configured_detector(cfg, None)?;
+    let result = detector.detect_adaptive(luma).map_err(backend_error)?;
+    Ok(collect(cfg, &result, &dots_mm, wants_covariance, None))
+}
 
+fn backend_error(e: ringgrid::DetectError) -> DetectError {
     // No `ringgrid::DetectError` means "no board in this frame" — an empty
     // frame yields `Ok` with zero markers. `IncompleteBoard` can only fire
     // under `require_complete_board`, which this wrapper never sets. An
     // error is a real failure and must not be flattened into an empty
     // feature list, which would surface much later as an unexplained
     // initialisation failure.
-    let result = detector
-        .detect_adaptive(luma)
-        .map_err(|e| DetectError::Backend {
-            detector: "ringgrid",
-            message: e.to_string(),
-        })?;
+    DetectError::Backend {
+        detector: "ringgrid",
+        message: e.to_string(),
+    }
+}
 
+/// The `ringgrid` detector `cfg` describes, at the marker-scale `prior`
+/// when given (else the detector's default), with where the board prints
+/// its origin dots (none on a coded board; for the overlay) and whether
+/// the config asks for the centres' covariance. The config is checked
+/// before any detection.
+fn configured_detector(
+    cfg: &RinggridConfig,
+    prior: Option<MarkerScalePrior>,
+) -> Result<(RinggridDetectorImpl, Vec<[f32; 2]>, bool), DetectError> {
+    let board = cfg.board_layout()?;
+    let floor = cfg.confidence_floor()?;
+    let wants_covariance = cfg.wants_covariance()?;
+    let dots_mm: Vec<[f32; 2]> = board.fiducial_dots_mm().to_vec();
+    let mut detector = match prior {
+        Some(prior) => RinggridDetectorImpl::with_marker_scale(board, prior),
+        None => RinggridDetectorImpl::new(board),
+    };
+    if cfg.center_method == RinggridCenterMethod::Photometric {
+        detector.config_mut().circle_refinement = CircleRefinementMethod::Photometric;
+    }
+    if let Some(floor) = floor {
+        detector.config_mut().min_confidence = floor;
+    }
+    Ok((detector, dots_mm, wants_covariance))
+}
+
+/// The features and detail of a `ringgrid` result. With a `mapper`, the
+/// result's homography and ellipses are in its working frame: the origin
+/// dots are mapped back to the image, and the ellipses are left out.
+fn collect(
+    cfg: &RinggridConfig,
+    result: &ringgrid::DetectionResult,
+    dots_mm: &[[f32; 2]],
+    wants_covariance: bool,
+    mapper: Option<&dyn PixelMapper>,
+) -> DetectionDetail {
     // A marker contributes a correspondence only when it maps to a known
     // board position (`board_xy_mm`), which `ringgrid` sets only for a view
     // whose board placement is corroborated: a coded view through its
@@ -418,7 +448,11 @@ pub(crate) fn detect_detailed(
                     .with_blur(marker.blur.as_ref().and_then(feature_blur))
                     .with_cov_px(cov_px.filter(|_| wants_covariance));
                 features.push(feature);
-                rings.push(ring_detail(marker));
+                let mut ring = ring_detail(marker);
+                if mapper.is_some() {
+                    (ring.outer, ring.inner) = (None, None);
+                }
+                rings.push(ring);
             }
             (reason, _) => rejected.push(RejectedPoint {
                 image_xy: marker.center,
@@ -434,6 +468,10 @@ pub(crate) fn detect_detailed(
         (true, Some(h)) => dots_mm
             .iter()
             .filter_map(|&[x, y]| apply_homography(&h, [f64::from(x), f64::from(y)]))
+            .filter_map(|p| match mapper {
+                Some(mapper) => mapper.working_to_image(p),
+                None => Some(p),
+            })
             .collect(),
         _ => Vec::new(),
     };
@@ -442,20 +480,14 @@ pub(crate) fn detect_detailed(
         .detected_markers
         .is_empty()
         .then(|| "no ring marker was detected in the image".to_string());
-    Ok(DetectionDetail::finish(
-        features,
-        rings,
-        rejected,
-        not_found,
-        |rings| {
-            TargetDetail::Ringgrid(RinggridDetail {
-                rings,
-                origin_dots_px,
-                anchored,
-                board_complete,
-            })
-        },
-    ))
+    DetectionDetail::finish(features, rings, rejected, not_found, |rings| {
+        TargetDetail::Ringgrid(RinggridDetail {
+            rings,
+            origin_dots_px,
+            anchored,
+            board_complete,
+        })
+    })
 }
 
 /// A marker's measured blur as a [`FeatureBlur`]: the PSF covariance
