@@ -85,6 +85,21 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   blur bin, or a second tilted capture family (a printed target), decides
   it; a default change waits for a major after 1.0.0. Evidence:
   `notes/display-targets.md` § Tilted captures.
+- [ ] DETECT-RING-DISTORTION - On a strongly distorting lens (`k1 ≈ −0.36`)
+  the photometric ring centre, fitted without a camera model (a board
+  homography and a per-marker affine cannot bend with the distortion), is
+  pulled towards the principal point: 0.088 px RMS at ~40 px outer radius
+  in the image, ~0.024 px at ~18 px, 0.004 px without distortion (ideal
+  analytic images). The calibration absorbs it at a tight reprojection RMS
+  while the hand-eye translation and focal length move; more views do not
+  remove it. Record it as target-design guidance: prefer ring features of
+  ≲ 18–20 px outer radius in the image on such lenses. A distortion-aware
+  second pass (ringgrid's `detect_with_mapper` with the first calibration's
+  distortion) is the alternative, not planned. ringgrid's `local_map`
+  rustdoc ("exact" without a mapper) holds only without distortion: a
+  cross-repo doc fix. **Done when:** the book's "Choosing a Target" and the
+  capture guide state the size limit, and the ringgrid comment is corrected
+  upstream. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
 
 ## Bindings and internals (alongside)
 
@@ -247,17 +262,23 @@ Each model follows AGENTS.md §10 (a camera model).
   Needs: CAL-INIT-ALTERNATION-RATE. **Done when:** the same seed-error sweep
   shows a wider basin or faster convergence than the 1.0 seeded path.
 - [ ] CAL-TILTED-HANDEYE-CLOSE - The six-camera tilted captures'
-  hand-eye stage does not close without robot-pose refinement:
-  `tilted_*_he_eih_rigid` ends at 14–17 px fitted (17–19 px predicted from
-  the robot), `tilted_*_he_eth` diverges (1e21 px), and
-  `tilted_*_he_eth_rigid` fails with a singular matrix or a non-finite
-  Jacobian in 7–10 of 15 fold fits. Their accept gate passes only because
-  the refined robot poses absorb the chain. Decide whether the cause is the
-  robot data (poses, convention, mode) or the solver. A divergence or a
-  non-finite Jacobian is a typed failure, never a result. **Done when:** the
-  cause is pinned, and the rigid fits either close or are refused with a
-  typed reason. Evidence: `notes/display-targets.md` § Target cover, Through
-  the library route.
+  hand-eye stage does not close without robot-pose refinement. The
+  captures are eye-in-hand (the rig rides on the robot, the display is
+  static): the removed `tilted_*_he_eth` entries, which diverged (1e21 px)
+  or failed with a singular matrix or a non-finite Jacobian in 7–10 of 15
+  fold fits (`_rigid`), were that data in the wrong mode. What remains:
+  (a) a hand-eye mode the data contradict ends in a 1e21 px result instead
+  of a typed failure, and a divergence or a non-finite Jacobian is a typed
+  failure, never a result; (b) in eye-in-hand, `tilted_*_he_eih_rigid` ends
+  at 14–17 px fitted (17–19 px predicted from the robot) because the
+  recorded robot poses and the images disagree systematically by about
+  0.3° and 2 mm. The `tilted_*_he_eih` accept gate passes only because the
+  refined robot poses absorb it. Decide whether (b) is the robot data's or
+  the solver's.
+  **Done when:** (a) is refused with a typed reason, and (b)'s cause is
+  pinned and the rigid fits either close or are refused with a typed
+  reason. Evidence: `notes/display-targets.md` § Target cover, Through the
+  library route.
 - [ ] CAL-RIG-SEEDED-TILT - The rig workflows' per-camera intrinsics stage
   runs the staged tilt sweep (bounded ±0.30 rad around 0) for a camera
   whose tilt `per_cam_sensors` seeded (`rig_family/stages.rs`, the
