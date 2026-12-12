@@ -182,7 +182,7 @@ pub(crate) fn detect_detailed(
     // The corners are in `luma`'s pixels, and the blur is measured there
     // (resampling would blur it).
     let mut blurs = if cfg.measure_blur {
-        feature_blurs(puzzleboard_blur(luma, &detection))
+        feature_blurs(puzzleboard_blur(&detect::gray_view(luma), &detection))
     } else {
         Vec::new()
     };

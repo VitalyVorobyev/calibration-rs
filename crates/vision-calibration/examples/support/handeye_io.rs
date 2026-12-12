@@ -58,8 +58,11 @@ where
             .with_context(|| format!("failed to decode {}", img_path.display()))?
             .to_luma8();
 
-        let detection = match detect::detect_chessboard(&img, &default_chess_config(), board_params)
-        {
+        let detection = match detect::detect_chessboard(
+            &detect::gray_view(&img),
+            &default_chess_config(),
+            board_params,
+        ) {
             Ok(result) => result,
             Err(err) => {
                 eprintln!("Skipping view {image_index:02}: {err}");

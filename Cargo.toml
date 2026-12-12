@@ -107,12 +107,12 @@ criterion = "0.8"
 # `detect` helpers. The detector crates may use a newer nalgebra than the
 # solver stack: `vision-calibration-detect` converts to plain arrays at its
 # boundary.
-calib-targets = { version = "0.17.0", default-features = false, features = ["image"] }
+calib-targets = { version = "0.18.0", default-features = false, features = ["image"] }
 # The ChESS corner detector under `calib-targets`, named for its tuning types
 # (`calib-targets` re-exports only its `DetectorConfig`). Keep it at the
 # version `calib-targets` resolves, or the two configs are different types.
-chess-corners = { version = "2.1.0", default-features = false }
-ringgrid = "0.19.1"
+chess-corners = { version = "2.1.1", default-features = false }
+ringgrid = "0.19.3"
 
 [workspace.lints.rust]
 missing_docs = "warn"

@@ -30,9 +30,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25" }
 nalgebra = { version = "0.34", features = ["serde-serialize"] }
-calib-targets = "0.17.0"
+calib-targets = "0.18.0"
 # For `UpscaleConfig`; keep at the version calib-targets resolves.
-chess-corners = { version = "2.1.0", default-features = false }
+chess-corners = { version = "2.1.1", default-features = false }
 # Pinned: the laser glue uses `vm_primitives::core` and
 # `LaserExtractor::new(sigma)`, which vision-metrology removed in its v0.2.0
 # API cleanup; this is the last commit before it. A sibling-checkout path dep
