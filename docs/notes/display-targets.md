@@ -377,6 +377,27 @@ The σ come from the hand-eye export, with the robot poses refined.
   robot poses, with or without a cover (CAL-TILTED-HANDEYE-CLOSE), so the
   cover's effect on that hand-eye is not measured.
 
+**The tilted captures are eye-in-hand.** The rig rides on the robot and the
+display is static; the capture's own acquisition record says so
+(`eye_in_hand_static_target`). The registry also carried the same captures
+as eye-to-hand (`tilted_*_he_eth`, `_rigid`); those entries were the wrong
+mode and are removed. Measured in a downstream study on the same captures
+(reported here, not re-run in this repository):
+- A linear hand-eye on the rig-stage target poses leaves 61–64 mm of
+  translation residual as eye-to-hand, about 2.6 mm as eye-in-hand.
+- The eye-to-hand run of `tilted_plain` reached its reprojection only
+  through robot-pose corrections of 16° / 43 mm RMS; `tilted_coded`
+  diverged (about 1e21 px).
+- Even as eye-in-hand, the recorded robot poses and the images disagree
+  systematically by about 0.3° and 2 mm: commanded 20° tilts are observed
+  as 19.3–19.6°, and pure lifts rotate the target by 0.14–0.23°. That is
+  why the rigid fits do not close (CAL-TILTED-HANDEYE-CLOSE).
+- The bench agrees (measured 2026-12-12, `calib-bench run`): with refined
+  robot poses, `tilted_coded_he_eih` and `tilted_plain_he_eih` correct
+  each view by a mean 0.27° / 1.94 mm and 0.32° / 1.87 mm (the worst view
+  at 3.0–3.3× the robot prior), and `tilted_plain_he_eih_rigid` ends at
+  14.8 px hand-eye RMS.
+
 **Negative control: the machined plate, no cover** (measured):
 
 | capture | cover | fitted RMS px | held-out RMS px | `t` mm |
