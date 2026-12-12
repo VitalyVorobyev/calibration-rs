@@ -13,6 +13,8 @@ detector; the pipeline applies no correction. The blur-gradient bias of
 photometric centres is nearly a gauge of the calibration. The ring-grid
 floor on the studied tilted rig was per-detection localization scatter under
 defocus blur. Weighting by the detector's centre covariance ships opt-in.
+On strongly distorting lenses, photometric centres found without a camera
+model are pulled towards the principal point, more so for larger rings.
 
 The first three sections were measured on `scheimpflug_rig_ringgrid_cam0..5`,
 a superseded capture (its target was not pixel-aligned and its metric scale
@@ -33,7 +35,8 @@ affine `H` and grows roughly as `(marker radius in px)² × |bottom row of H|`.
 Lens distortion moves the inner and outer edges and the model's
 reprojection of the centre alike to first order, so it cancels from the
 residual; the remainder is second order in the distortion gradient across
-the marker.
+the marker. That remainder is not negligible for a photometric centre on a
+strongly distorting lens (§ Strong lens distortion).
 
 ## Closed-form magnitude (measured, `ringgrid` 0.7)
 
@@ -321,6 +324,43 @@ covariance fail before detection, and a heteroscedastic Monte-Carlo
 uniform one on every parameter (at 2000 runs: σ ratios 1.00–1.02, σ̂₀
 0.993, weighted/uniform RMSE 0.56–0.83).
 
+## Strong lens distortion: photometric centres without a camera model
+
+The library calls ringgrid without a pixel mapper (`detect_adaptive`), so
+the photometric fit models a marker through the board homography and a
+per-marker affine correction. Neither can bend: under strong distortion the
+ring's edges are curved across the marker, and the fitted centre is pulled
+towards the principal point. (ringgrid's `local_map` rustdoc calls the map
+"exact" without a mapper; that holds only without lens distortion. The
+comment is in the external `ringgrid` crate, not here.)
+
+*Measured* in a downstream simulation study on ideal analytic images (no
+rendering artefacts), Brown–Conrady `k1 ≈ −0.36`; reported here, not re-run
+by a harness in this repository:
+
+| ring outer radius in the image | centre error RMS px |
+|---|---|
+| ~40 px | 0.088 |
+| ~26 px | 0.040 |
+| ~18 px | ~0.024 |
+| ~40 px, distortion set to zero | 0.004 |
+
+- The error is image-radial, towards the principal point: mean −0.07 px,
+  from −0.02 px near the principal point to −0.12 px at the image edge, and
+  it grows with the ring's size.
+- In an 8-view, three-camera eye-to-hand calibration it becomes ~0.25–0.33
+  mm of hand-eye translation error and +0.4–0.8 px of focal length, while
+  the reprojection RMS stays at 0.018 px: the fit absorbs it. More views or
+  a second sphere radius for the views reduce the noise-driven error,
+  not this bias.
+- A second detection pass through ringgrid's `detect_with_mapper` (in use,
+  with the first calibration's distortion) brings the error to 0.021–0.027
+  px when the mapper is the true camera.
+
+**Recommendation.** On strongly distorting lenses, prefer smaller ring
+features, ≲ 18–20 px outer radius in the image. The distortion-aware second
+pass is the alternative; it is not planned (DETECT-RING-DISTORTION).
+
 ## Open questions
 
 - The study's pooled raw residual (mean 0.109, RMS 0.129 px) is not the
@@ -338,3 +378,5 @@ uniform one on every parameter (at 2000 runs: σ ratios 1.00–1.02, σ̂₀
   tilted camera decides it.
 - Whether the stated centre σ can be made honest per blur bin (it is 3×
   short on sharp markers, [display-targets.md](display-targets.md)).
+- Whether a distortion-aware second pass is worth building, or smaller
+  rings suffice (§ Strong lens distortion, DETECT-RING-DISTORTION).
