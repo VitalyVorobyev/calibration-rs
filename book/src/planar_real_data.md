@@ -26,7 +26,7 @@ const SQUARE_SIZE_M: f64 = 0.02; // 20 mm squares
 let board_params = ChessboardParams::default();
 
 let img = image::ImageReader::open(path)?.decode()?.to_luma8();
-let Ok(detection) = detect::detect_chessboard(&img, &default_chess_config(), &board_params)
+let Ok(detection) = detect::detect_chessboard(&detect::gray_view(&img), &default_chess_config(), &board_params)
 else {
     return Ok(None); // no board found in this image
 };

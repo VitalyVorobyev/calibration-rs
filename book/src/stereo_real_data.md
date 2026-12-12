@@ -181,7 +181,7 @@ let board = CharucoBoardSpec::new(
 .with_marker_layout(MarkerLayout::OpenCvCharuco);
 let charuco_params = CharucoParams::for_board(board);
 
-let detection = detect::detect_charuco(&img, &charuco_params)?;
+let detection = detect::detect_charuco(&detect::gray_view(&img), &charuco_params)?;
 for corner in detection.corners {
     let target = corner.target_position; // board-frame position, metres
     points_3d.push(Pt3::new(target.x as f64, target.y as f64, 0.0));
