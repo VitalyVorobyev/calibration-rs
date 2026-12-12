@@ -409,6 +409,9 @@ against two):
   −9 % to +3 %: no ground truth separates "less biased" from "fits
   worse" on these captures. The focal lengths move by up to 1.7 px and the
   camera-to-base translation by 0.07–0.16 mm.
+- On a lens without strong distortion (`ipgs_cam1`, planar, 28 views) the
+  pass is neutral: centres move 0.001 px, the common-feature RMS 0.0496 →
+  0.0498 px, 5197 → 5178 features; the run takes 2.1× as long.
 - Hence opt-in: the evidence shows the bias removed as predicted, not a
   calibration that is better by a measure the captures can check.
 
