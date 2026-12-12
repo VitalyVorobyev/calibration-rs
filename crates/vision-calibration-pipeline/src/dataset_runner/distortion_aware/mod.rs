@@ -7,22 +7,32 @@
 //! already places each lens to within a fraction of a pixel, and a lens
 //! error of that size moves a mapped marker centre by about a thousandth of
 //! a pixel; what remains is the mapped detector's own floor.
+//!
+//! The second pass never costs the run its first result: when it fails
+//! (too few usable views, a calibration that does not converge), the run's
+//! result is the first calibration and [`FirstPass::second_pass_error`]
+//! says why.
+
+mod domain;
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use vision_calibration_core::CameraParams;
+use vision_calibration_core::{CameraParams, Progress, RunControl};
 use vision_calibration_dataset::{DatasetSpec, DetectorSpec, TargetSpec};
-use vision_calibration_detect::{DetectionCache, DetectionDetail, PixelMapper};
+use vision_calibration_detect::{DetectionCache, DetectionDetail};
 
+use super::convert_options::ConvertOptions;
 use super::lens::CameraLens;
 use super::{
-    CachedDetection, Detection, RunError, cached_entry, cached_or_detected_detail, dataset_image,
+    CachedDetection, CalibrateDatasetError, DatasetCalibration, Detection, RunError, cached_entry,
+    cached_or_detected_detail, dataset_image,
 };
 use crate::Error;
 use crate::analysis::{CheckKind, CheckStatus, QualityThresholds, assess};
 use crate::common::CalibratedCameras;
+use domain::{folded_pixel, unmapped_pixel};
 
 /// The first calibration of a distortion-aware run
 /// (`detector.ringgrid.distortion_aware`): each camera's calibration, and
@@ -33,6 +43,32 @@ use crate::common::CalibratedCameras;
 pub struct FirstPass {
     /// Each camera, in camera order.
     pub cameras: Vec<FirstPassCamera>,
+    /// Why the second calibration failed, when it did. The run's result is
+    /// then this first calibration, from every camera's plain detections:
+    /// a failed second pass never loses a run that succeeded. `None` when
+    /// the second calibration is the result, or was not run (every camera
+    /// fell back).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_pass_error: Option<String>,
+}
+
+impl FirstPass {
+    /// The lens camera `camera`'s detections in the run's result went
+    /// through: its first-pass [`lens`](FirstPassCamera::lens) when the
+    /// second calibration is the result and re-detected the camera through
+    /// it; `None` when the result used its plain detections (a
+    /// [`fallback`](FirstPassCamera::fallback), a failed second pass, or no
+    /// such camera). The lens to pass to
+    /// [`detection_detail_through`] for the detection the result used.
+    pub fn detection_lens(&self, camera: usize) -> Option<&CameraParams> {
+        if self.second_pass_error.is_some() {
+            return None;
+        }
+        self.cameras
+            .get(camera)
+            .filter(|c| c.fallback.is_none())
+            .map(|c| &c.lens)
+    }
 }
 
 /// One camera of a [`FirstPass`].
@@ -49,13 +85,15 @@ pub struct FirstPassCamera {
     /// re-detected through.
     pub lens: CameraParams,
     /// Why its images were not re-detected through `lens`, so the second
-    /// calibration used its plain detections; `None` when they were.
+    /// calibration used its plain detections; `None` when they were (and
+    /// then the result used them unless the second pass failed:
+    /// [`FirstPass::detection_lens`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<LensFallback>,
 }
 
 /// Why a camera of a distortion-aware run kept its plain detections.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(tag = "reason", rename_all = "snake_case")]
 #[non_exhaustive]
@@ -71,6 +109,15 @@ pub enum LensFallback {
     /// does not return to the pixel (outside the model's valid domain).
     OutsideDomain {
         /// The first image pixel found unmappable, `[x, y]`.
+        pixel: [f64; 2],
+    },
+    /// The lens model folds inside the image: near `pixel` its map stops
+    /// being one-to-one (for a radial distortion, the distorted radius
+    /// stops growing with the radius), as an overfit higher-order
+    /// coefficient can make it. Two image points there share an undistorted
+    /// point, so no detection through it is trusted.
+    Folds {
+        /// The image pixel nearest the first fold found, `[x, y]`.
         pixel: [f64; 2],
     },
     /// No lens model can be built from the camera.
@@ -110,8 +157,8 @@ pub(super) fn refuse_distortion_aware(
 /// The lens each camera's images are re-detected through after the first
 /// calibration `export`, and the record of it. A camera whose first
 /// calibration failed the run's quality checks (`thresholds`), or whose
-/// lens cannot map its whole image (`image_sizes`), keeps its plain
-/// detections, and the record says why.
+/// lens cannot map its whole image (`image_sizes`) one-to-one, keeps its
+/// plain detections, and the record says why.
 ///
 /// # Errors
 ///
@@ -134,10 +181,16 @@ pub(super) fn second_pass_lenses(
             .collect();
         let (lens, fallback) = if failed.is_empty() {
             match CameraLens::new(&params) {
-                Ok(lens) => match unmapped_pixel(&lens, image_sizes.get(camera)) {
-                    None => (Some(lens), None),
-                    Some(pixel) => (None, Some(LensFallback::OutsideDomain { pixel })),
-                },
+                Ok(lens) => {
+                    let size = image_sizes.get(camera);
+                    if let Some(pixel) = unmapped_pixel(&lens, size) {
+                        (None, Some(LensFallback::OutsideDomain { pixel }))
+                    } else if let Some(pixel) = folded_pixel(&lens, size) {
+                        (None, Some(LensFallback::Folds { pixel }))
+                    } else {
+                        (Some(lens), None)
+                    }
+                }
                 Err(e) => (
                     None,
                     Some(LensFallback::Invalid {
@@ -164,31 +217,81 @@ pub(super) fn second_pass_lenses(
             fallback,
         });
     }
-    Ok((lenses, FirstPass { cameras }))
+    Ok((
+        lenses,
+        FirstPass {
+            cameras,
+            second_pass_error: None,
+        },
+    ))
 }
 
-/// The first of an image's corners and edge midpoints `lens` cannot map
-/// there and back (`size` is `[width, height]`); `None` when it maps them
-/// all, or without a size.
-fn unmapped_pixel(lens: &CameraLens, size: Option<&[u32; 2]>) -> Option<[f64; 2]> {
-    let [w, h] = size.map(|s| [f64::from(s[0]), f64::from(s[1])])?;
-    let (xs, ys) = ([0.0, 0.5 * w, w - 1.0], [0.0, 0.5 * h, h - 1.0]);
-    ys.iter()
-        .flat_map(|&y| xs.iter().map(move |&x| [x, y]))
-        .find(|&pixel| {
-            lens.image_to_working(pixel)
-                .and_then(|w| lens.working_to_image(w))
-                .is_none_or(|back| (back[0] - pixel[0]).hypot(back[1] - pixel[1]) > 1e-3)
-        })
+/// The [`Progress::Step`] a distortion-aware run reports before its second
+/// detection and calibration.
+pub(super) const SECOND_PASS_STEP: &str = "distortion_aware_second_pass";
+
+/// The result of a distortion-aware run whose first calibration is
+/// `first`: `second` detects and calibrates again with the options it is
+/// given, which carry each camera's lens ([`second_pass_lenses`]).
+///
+/// - Every camera falls back: `second` is not called, and the result is
+///   `first`.
+/// - `second` succeeds: its calibration is the result, and its masks'
+///   matches replace `options`' (a project's unmatched exclusions are the
+///   result's detection's).
+/// - `second` fails: the result is `first`, with `options`' matches left as
+///   the first detection made them, and the record names the error.
+///   Cancellation is not a failure of the pass: it ends the run.
+///
+/// # Errors
+///
+/// [`second_pass_lenses`]' (invalid thresholds), and
+/// [`CalibrateDatasetError::Cancelled`].
+pub(super) fn after_first_pass(
+    first: DatasetCalibration,
+    thresholds: &QualityThresholds,
+    options: &ConvertOptions,
+    control: &RunControl,
+    second: impl FnOnce(&ConvertOptions) -> Result<DatasetCalibration, CalibrateDatasetError>,
+) -> Result<DatasetCalibration, CalibrateDatasetError> {
+    let (lens, mut record) = second_pass_lenses(&first.export, &first.image_sizes, thresholds)?;
+    if lens.iter().all(Option::is_none) {
+        // Nothing to re-detect: the second calibration would be the first.
+        return Ok(DatasetCalibration {
+            first_pass: Some(record),
+            ..first
+        });
+    }
+    // The second pass's detection and steps report from the start again;
+    // this step names it.
+    control.report(Progress::step(SECOND_PASS_STEP));
+    let through = options.through(lens);
+    match second(&through) {
+        Ok(second) => {
+            options.adopt_matches(&through);
+            Ok(DatasetCalibration {
+                first_pass: Some(record),
+                ..second
+            })
+        }
+        Err(CalibrateDatasetError::Cancelled) => Err(CalibrateDatasetError::Cancelled),
+        Err(e) => {
+            record.second_pass_error = Some(e.to_string());
+            Ok(DatasetCalibration {
+                first_pass: Some(record),
+                ..first
+            })
+        }
+    }
 }
 
 /// [`detection_detail`](super::detection_detail) of the detection a
 /// distortion-aware run's second pass makes: camera `camera`'s image
 /// `image` detected through `lens`, the camera its first calibration gave
-/// ([`FirstPassCamera::lens`]). Its features are the ones that run's result
-/// used for a camera without a [`fallback`](FirstPassCamera::fallback);
-/// [`detection_detail`](super::detection_detail) serves the first pass's
-/// (plain) detection.
+/// ([`FirstPassCamera::lens`]). Its features are the ones the run's result
+/// used for a camera whose [`FirstPass::detection_lens`] is `lens`;
+/// [`detection_detail`](super::detection_detail) serves the plain
+/// detection, which the result used for every other camera.
 ///
 /// # Errors
 ///
@@ -243,158 +346,4 @@ fn lens_of(spec: &DatasetSpec, params: &CameraParams) -> Result<CameraLens, RunE
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use vision_calibration_core::{
-        BrownConrady5, DistortionParams, FxFyCxCy, ProjectionParams, SensorParams,
-    };
-
-    fn camera(k1: f64) -> CameraParams {
-        CameraParams::new(
-            ProjectionParams::Pinhole,
-            DistortionParams::BrownConrady5 {
-                params: BrownConrady5 {
-                    k1,
-                    k2: 0.0,
-                    k3: 0.0,
-                    p1: 0.0,
-                    p2: 0.0,
-                    iters: 8,
-                },
-            },
-            SensorParams::Identity,
-            FxFyCxCy {
-                fx: 500.0,
-                fy: 500.0,
-                cx: 320.0,
-                cy: 240.0,
-            },
-        )
-    }
-
-    /// A lens that maps its image is accepted; one whose fold (k1 = −0.38,
-    /// r ≈ 0.94) lies inside the image is not, and the corner is named.
-    #[test]
-    fn a_lens_must_map_the_whole_image() {
-        let size = [640, 480];
-        assert_eq!(
-            unmapped_pixel(&CameraLens::new(&camera(-0.1)).unwrap(), Some(&size)),
-            None
-        );
-        // At fx 300 the corner is at r ≈ 1.33 normalized, past the fold.
-        let mut wide = camera(-0.38);
-        wide.intrinsics.fx = 300.0;
-        wide.intrinsics.fy = 300.0;
-        let pixel = unmapped_pixel(&CameraLens::new(&wide).unwrap(), Some(&size));
-        assert_eq!(pixel, Some([0.0, 0.0]));
-    }
-
-    /// A synthetic planar calibration of a 9 × 7 board at the image
-    /// positions `at` (1280 × 960, depth `z`), corners with 0.1 px noise.
-    fn planar(at: &[[f64; 2]], z: f64) -> super::super::CalibrationExport {
-        use crate::planar_intrinsics::{PlanarIntrinsicsProblem, run_calibration};
-        use crate::session::CalibrationSession;
-        use nalgebra::{Rotation3, Translation3, Vector3};
-        use vision_calibration_core::{
-            Iso3, PlanarDataset, View, make_pinhole_camera, synthetic::planar,
-        };
-        let camera = make_pinhole_camera(
-            FxFyCxCy {
-                fx: 1000.0,
-                fy: 1000.0,
-                cx: 640.0,
-                cy: 480.0,
-            },
-            BrownConrady5 {
-                k1: -0.1,
-                k2: 0.02,
-                k3: 0.0,
-                p1: 0.0,
-                p2: 0.0,
-                iters: 8,
-            },
-        );
-        let poses: Vec<Iso3> = at
-            .iter()
-            .enumerate()
-            .map(|(i, [u, v])| {
-                let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
-                let r = Rotation3::from_euler_angles(0.35 * sign, 0.3 * sign, 0.0);
-                let ray = Vector3::new((u - 640.0) / 1000.0, (v - 480.0) / 1000.0, 1.0);
-                let centre = Vector3::new(0.12, 0.09, 0.0);
-                Iso3::from_parts(Translation3::from(ray * z - r * centre), r.into())
-            })
-            .collect();
-        let board = planar::grid_points(9, 7, 0.03);
-        let mut k = 0u32;
-        let views = planar::project_views_all(&camera, &board, &poses)
-            .expect("every corner projects")
-            .into_iter()
-            .map(|mut view| {
-                for p in &mut view.points_2d {
-                    k = k.wrapping_add(1);
-                    // A deterministic ±0.1 px pattern.
-                    p.x += 0.1 * f64::from(k % 7) / 3.0 - 0.1;
-                    p.y += 0.1 * f64::from(k % 5) / 2.0 - 0.1;
-                }
-                View::without_meta(view)
-            })
-            .collect();
-        let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
-        session
-            .set_input(PlanarDataset::new(views).expect("views"))
-            .expect("input");
-        run_calibration(&mut session).expect("calibration");
-        super::super::CalibrationExport::PlanarIntrinsics(session.export().expect("export"))
-    }
-
-    /// Views over the whole image give a trusted lens; views bunched in one
-    /// corner fail the coverage check, and the camera keeps its plain
-    /// detections with the failed checks recorded.
-    #[test]
-    fn a_first_calibration_failing_its_checks_is_not_detected_through() {
-        let size = [[1280, 960]];
-        let thresholds = QualityThresholds::default();
-        let mut spread = Vec::new();
-        for v in [200.0, 380.0, 580.0, 760.0] {
-            for u in [260.0, 450.0, 640.0, 830.0, 1020.0] {
-                spread.push([u, v]);
-            }
-        }
-        let export = planar(&spread, 0.5);
-        let (lenses, record) = second_pass_lenses(&export, &size, &thresholds).unwrap();
-        assert!(lenses[0].is_some(), "{:?}", record.cameras[0].fallback);
-        assert_eq!(record.cameras[0].features, 20 * 63);
-        assert!(record.cameras[0].rms_px.is_some_and(|r| r > 0.0 && r < 0.2));
-
-        let bunched: Vec<[f64; 2]> = spread
-            .iter()
-            .map(|[u, v]| [190.0 + 0.2 * (u - 260.0), 190.0 + 0.2 * (v - 200.0)])
-            .collect();
-        let export = planar(&bunched, 1.1);
-        let (lenses, record) = second_pass_lenses(&export, &size, &thresholds).unwrap();
-        assert!(lenses[0].is_none());
-        match &record.cameras[0].fallback {
-            Some(LensFallback::QualityFailed { checks }) => {
-                assert!(checks.contains(&CheckKind::FeatureCoverage), "{checks:?}");
-            }
-            other => panic!("expected a quality fallback, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn the_refusal_names_the_entry_and_the_field() {
-        let detector: DetectorSpec = serde_json::from_value(serde_json::json!({
-            "ringgrid": { "distortion_aware": {} }
-        }))
-        .unwrap();
-        let err = refuse_distortion_aware(Some(&detector), "detect_target").unwrap_err();
-        assert!(err.to_string().contains("detect_target"), "{err}");
-        assert_eq!(
-            err.field().as_deref(),
-            Some("detector.ringgrid.distortion_aware")
-        );
-        assert!(refuse_distortion_aware(Some(&DetectorSpec::default()), "x").is_ok());
-        assert!(refuse_distortion_aware(None, "x").is_ok());
-    }
-}
+mod tests;

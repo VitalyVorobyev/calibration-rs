@@ -556,8 +556,9 @@ class DatasetCalibration:
     """The first calibration of a distortion-aware run
     (``detector.ringgrid.distortion_aware``): per camera its features, RMS
     error, the calibrated camera (``lens``) and, for a camera whose images
-    were not re-detected through it, the ``fallback`` reason; ``None`` for
-    any other run."""
+    were not re-detected through it, the ``fallback`` reason; and
+    ``second_pass_error`` when the second calibration failed, in which case
+    the result is this first calibration. ``None`` for any other run."""
 
 
 def calibrate_dataset(
@@ -582,7 +583,9 @@ def calibrate_dataset(
     the second calibration is the result, and ``first_pass`` records the
     first. A camera whose first calibration fails the default quality checks
     (:func:`~vision_calibration.assess`), or whose lens cannot map its whole
-    image, keeps its plain detections, and ``first_pass`` says why.
+    image one to one, keeps its plain detections, and ``first_pass`` says
+    why. When the second calibration fails, the first is the result and
+    ``first_pass["second_pass_error"]`` says why.
 
     With a ``seed``, every initialization of the workflow starts from it: the
     lenses (intrinsics, distortion and tilt), the mounts, the hand-eye and the
@@ -865,10 +868,11 @@ def detection_detail(
     calibration never reads the detail.
 
     For a distortion-aware ring grid (``detector.ringgrid.distortion_aware``)
-    this is the first pass's (plain) detection. Pass the camera's ``lens``
-    from the run's ``first_pass`` (``first_pass["cameras"][camera]["lens"]``)
-    for the detection its second pass made through it: the one the result
-    used, unless that camera has a ``fallback``.
+    this is the plain detection. Pass the camera's ``lens`` from the run's
+    ``first_pass`` (``first_pass["cameras"][camera]["lens"]``) for the
+    detection its second pass made through it: the one the result used,
+    unless that camera has a ``fallback`` or the record has a
+    ``second_pass_error`` (the result then used the plain detection).
 
     Raises
     ------

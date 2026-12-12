@@ -353,8 +353,9 @@ pub fn run_lenses(
             RunSource::Calibrated(run) => run
                 .first_pass
                 .iter()
-                .flat_map(|first| &first.cameras)
-                .map(|c| c.fallback.is_none().then(|| c.lens.clone()))
+                .flat_map(|first| {
+                    (0..first.cameras.len()).map(|i| first.detection_lens(i).cloned())
+                })
                 .collect(),
             _ => Vec::new(),
         },

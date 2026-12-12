@@ -14,8 +14,9 @@
 //! - **Through the runner.** With the manifest key the run calibrates,
 //!   re-detects through the calibrated lens, and calibrates again: its
 //!   camera is closer to the truth than the single pass's, and the result
-//!   records the first pass. On a two-camera rig with different lenses
-//!   each camera is re-detected through its own.
+//!   records the first pass. On a rig with different lenses each camera is
+//!   re-detected through its own, and a camera whose first calibration
+//!   fails its checks keeps its plain detections.
 
 #![allow(missing_docs)]
 
@@ -29,10 +30,14 @@ use vision_calibration_core::{
 };
 use vision_calibration_dataset::DatasetSpec;
 use vision_calibration_detect::{
-    DetectorConfig, Feature, GrayImageView, PixelMapper, RinggridCenterMethod, RinggridConfig,
+    DetectorConfig, Feature, FsDetectionCache, GrayImageView, PixelMapper, RinggridCenterMethod,
+    RinggridConfig,
 };
+use vision_calibration_pipeline::analysis::CheckKind;
 use vision_calibration_pipeline::common::CalibratedCameras;
-use vision_calibration_pipeline::dataset_runner::{CalibrationExport, DatasetRun};
+use vision_calibration_pipeline::dataset_runner::{
+    CalibrationExport, DatasetRun, LensFallback, cached_detection, cached_detection_through,
+};
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 960;
@@ -366,52 +371,70 @@ fn fx_k1(params: &CameraParams) -> [f64; 2] {
     [params.intrinsics.fx, d.k1]
 }
 
-/// A two-camera rig whose lenses differ: the first pass records each
-/// camera's own lens, and each camera re-detected through it ends closer
-/// to its truth (through the other camera's lens it would not).
+/// A three-camera rig. The first two cameras' lenses differ: the first pass
+/// records each camera's own lens, and each camera re-detected through it
+/// ends closer to its truth (through the other camera's lens it would not).
+/// The third camera sees the board only in its image's bottom-right
+/// corner: its first calibration fails the coverage check, so it keeps
+/// its plain detections, and the result's detections of its images are the
+/// plain ones (in the cache under the plain key, none through its lens),
+/// while the others' went through their lenses.
 #[test]
 fn a_rig_redetects_each_camera_through_its_own_lens() {
     let lenses = [
         camera(),
         brown_conrady(-0.12, 0.02, [1000.0, 1000.0, 650.0, 470.0]),
+        brown_conrady(-0.20, 0.04, [950.0, 950.0, 640.0, 480.0]),
     ];
     let models: Vec<CameraModel> = lenses.iter().map(|p| p.build().unwrap()).collect();
     // The second camera 3 cm to the first's right, turned slightly towards
-    // the board.
+    // the board; the third 8 cm further back, the board's centre just past
+    // its image's bottom-right corner.
     let cam1_se3_cam0 = Iso3::from_parts(
         Translation3::new(-0.03, 0.0, 0.0),
         UnitQuaternion::from_euler_angles(0.0, -0.08, 0.0),
+    );
+    let cam2_se3_cam0 = Iso3::from_parts(
+        Translation3::new(0.2274, 0.1768, 0.08),
+        UnitQuaternion::identity(),
     );
     let dir = tempfile::tempdir().unwrap();
     let files = [
         write_views_from(dir.path(), &models[0], &Iso3::identity(), "a"),
         write_views_from(dir.path(), &models[1], &cam1_se3_cam0, "b"),
+        write_views_from(dir.path(), &models[2], &cam2_se3_cam0, "c"),
     ];
-    let spec = |ringgrid: serde_json::Value| -> DatasetSpec {
-        let mut spec = spec(&files[0], ringgrid);
-        let mut value = serde_json::to_value(&spec).unwrap();
+    let spec = {
+        let mut value = serde_json::to_value(spec(
+            &files[0],
+            json!({ "center_method": "photometric", "distortion_aware": {} }),
+        ))
+        .unwrap();
         value["topology"] = json!("rig_extrinsics");
         value["cameras"] = json!([
             { "id": "cam0", "images": { "kind": "list", "paths": files[0] } },
             { "id": "cam1", "images": { "kind": "list", "paths": files[1] } },
+            { "id": "cam2", "images": { "kind": "list", "paths": files[2] } },
         ]);
         value["pose_pairing"] = json!({ "kind": "by_index" });
-        spec = serde_json::from_value(value).unwrap();
-        spec
+        serde_json::from_value::<DatasetSpec>(value).unwrap()
     };
-    let run = DatasetRun::new(
-        spec(json!({ "center_method": "photometric", "distortion_aware": {} })),
-        dir.path(),
-    )
-    .cache_dir("cache")
-    .calibrate()
-    .unwrap();
+    let run = DatasetRun::new(spec.clone(), dir.path())
+        .cache_dir("cache")
+        .calibrate()
+        .unwrap();
     let first = run.first_pass.as_ref().expect("a first pass");
-    assert_eq!(first.cameras.len(), 2);
+    assert_eq!(first.cameras.len(), 3);
+    assert!(
+        first.second_pass_error.is_none(),
+        "{:?}",
+        first.second_pass_error
+    );
     let result = run.export.camera_params();
-    for (i, truth) in lenses.iter().enumerate() {
+    for (i, truth) in lenses.iter().enumerate().take(2) {
         let cam = &first.cameras[i];
         assert!(cam.fallback.is_none(), "camera {i}: {:?}", cam.fallback);
+        assert!(first.detection_lens(i).is_some());
         let (t, a, b) = (fx_k1(truth), fx_k1(&cam.lens), fx_k1(&result[i]));
         eprintln!("camera {i}: truth {t:?}, first pass {a:?}, result {b:?}");
         // The record holds this camera's lens, not the other's.
@@ -431,4 +454,23 @@ fn a_rig_redetects_each_camera_through_its_own_lens() {
             t[0]
         );
     }
+    // The corner camera fell back on its coverage.
+    let corner = &first.cameras[2];
+    match &corner.fallback {
+        Some(LensFallback::QualityFailed { checks }) => {
+            assert!(checks.contains(&CheckKind::FeatureCoverage), "{checks:?}");
+        }
+        other => panic!("camera 2: expected a coverage fallback, got {other:?}"),
+    }
+    assert!(first.detection_lens(2).is_none());
+    // Its images were read plainly; the others' through their lenses.
+    let cache = FsDetectionCache::new(dir.path().join("cache"));
+    let image = |camera: usize| Path::new(&files[camera][0]).to_path_buf();
+    let plain = |camera| cached_detection(&spec, dir.path(), camera, &image(camera), &cache);
+    let through = |camera, lens: &CameraParams| {
+        cached_detection_through(&spec, dir.path(), camera, &image(camera), &cache, lens)
+    };
+    assert!(plain(2).unwrap().is_some());
+    assert!(through(2, &corner.lens).unwrap().is_none());
+    assert!(through(0, &first.cameras[0].lens).unwrap().is_some());
 }

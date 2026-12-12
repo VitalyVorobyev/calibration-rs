@@ -30,7 +30,7 @@ use crate::detail::{
 use crate::{DetectError, Feature, FeatureBlur, PixelMapper};
 
 mod mapped;
-pub(crate) use mapped::detect_detailed_with_mapper;
+pub(crate) use mapped::{MAPPED_REVISION, detect_detailed_with_mapper};
 
 /// How a ring marker's centre is estimated; see [`RinggridConfig::center_method`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

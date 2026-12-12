@@ -131,15 +131,35 @@ fn mapped_scale_priors(
 /// the base result's homography puts its board position.
 const MERGE_MODEL_TOL_PX: f64 = 3.0;
 
-/// One result of the mapped detections at several scale priors: the one
-/// that placed the most markers on the board, with the board-placed
-/// markers only the others found added. A marker is added only where it
-/// agrees with the base: its board position is new, its image centre is
-/// more than half the base's marker spacing from every base marker (a run
-/// anchored a lattice step off, or a misdecoded marker, names a new board
-/// position at a marker the base already has), and its centre is within
-/// [`MERGE_MODEL_TOL_PX`] of the base homography's prediction, in the
-/// homography's frame, when the base has one.
+/// The fewest board-placed markers a base result must have for [`merged`]
+/// to add to it: below this its homography and its marker spacing do not
+/// check a candidate.
+const MERGE_MIN_BASE_MARKERS: usize = 4;
+
+/// The revision of the mapped detection's algorithm, folded into the
+/// cache key of every detection through a lens
+/// ([`CacheKey::for_mapped_detection`](crate::CacheKey::for_mapped_detection)),
+/// so a cache filled by an earlier revision is not served. Bump it with
+/// any change to what a mapped detection returns for the same image and
+/// lens: the scale priors ([`mapped_scale_priors`], [`SCALE_MARGIN`]), the
+/// merge rules ([`merged`], [`MERGE_MODEL_TOL_PX`],
+/// [`MERGE_MIN_BASE_MARKERS`]), or the order the priors run in.
+pub(crate) const MAPPED_REVISION: u32 = 1;
+
+/// One result of the mapped detections at several scale priors, given in
+/// the priors' order: the first of those that placed the most markers on
+/// the board, with board-placed markers only the others found added, first
+/// come first served per board position, in the priors' order.
+///
+/// A marker is added only where the base can check it: the base has a
+/// homography in the working frame and at least
+/// [`MERGE_MIN_BASE_MARKERS`] placed markers, and the marker has its
+/// working-frame centre; otherwise the base is returned unchanged. It is
+/// added when its board position is new, its image centre is more than
+/// half the base's marker spacing from every base marker (a run anchored a
+/// lattice step off, or a misdecoded marker, names a new board position at
+/// a marker the base already has), and its working centre is within
+/// [`MERGE_MODEL_TOL_PX`] of the base homography's prediction.
 fn merged(results: Vec<ringgrid::DetectionResult>) -> ringgrid::DetectionResult {
     let placed = |r: &ringgrid::DetectionResult| {
         r.detected_markers
@@ -153,33 +173,33 @@ fn merged(results: Vec<ringgrid::DetectionResult>) -> ringgrid::DetectionResult 
         .rev()
         .max_by_key(|&i| placed(&results[i]))
         .expect("at least one prior");
-    let mut base = results.swap_remove(best);
-    let (homography, frame) = (base.homography, base.homography_frame);
+    // `remove` keeps the others in the priors' order.
+    let mut base = results.remove(best);
+    let homography = match (base.homography, base.homography_frame) {
+        (Some(h), ringgrid::DetectionFrame::Working) => h,
+        _ => return base,
+    };
     let mut placed_markers: Vec<([f64; 2], [f64; 2])> = base
         .detected_markers
         .iter()
         .filter_map(|m| m.board_xy_mm.map(|xy| (xy, m.center)))
         .collect();
+    if placed_markers.len() < MERGE_MIN_BASE_MARKERS {
+        return base;
+    }
     let half_spacing = 0.5 * marker_spacing(&placed_markers);
     for other in results {
         for marker in other.detected_markers {
-            let Some(xy) = marker.board_xy_mm else {
+            let (Some(xy), Some(working)) = (marker.board_xy_mm, marker.center_mapped) else {
                 continue;
             };
             let new_position = placed_markers.iter().all(|(b, _)| *b != xy);
             let clear = placed_markers.iter().all(|(_, c)| {
                 (c[0] - marker.center[0]).hypot(c[1] - marker.center[1]) > half_spacing
             });
-            // The marker's centre in the homography's frame.
-            let centre = match frame {
-                ringgrid::DetectionFrame::Working => marker.center_mapped,
-                _ => Some(marker.center),
-            };
-            let on_model = match (homography, centre) {
-                (Some(h), Some(w)) => project(&h, xy)
-                    .is_some_and(|p| (p[0] - w[0]).hypot(p[1] - w[1]) <= MERGE_MODEL_TOL_PX),
-                _ => true,
-            };
+            let on_model = project(&homography, xy).is_some_and(|p| {
+                (p[0] - working[0]).hypot(p[1] - working[1]) <= MERGE_MODEL_TOL_PX
+            });
             if new_position && clear && on_model {
                 placed_markers.push((xy, marker.center));
                 base.detected_markers.push(marker);
@@ -190,7 +210,8 @@ fn merged(results: Vec<ringgrid::DetectionResult>) -> ringgrid::DetectionResult 
 }
 
 /// The median distance, image px, from each of `markers`' centres to its
-/// nearest neighbour; 0 with fewer than two.
+/// nearest neighbour; 0 with fewer than two ([`merged`] asks for
+/// [`MERGE_MIN_BASE_MARKERS`]).
 fn marker_spacing(markers: &[([f64; 2], [f64; 2])]) -> f64 {
     let mut nearest: Vec<f64> = markers
         .iter()
@@ -280,7 +301,8 @@ mod tests {
     }
 
     /// A run anchored one lattice step off names a new board position at a
-    /// marker the base already has: dropped by the spacing check.
+    /// marker the base already has: dropped by the spacing check alone (its
+    /// working centre is where the base homography puts that position).
     #[test]
     fn merge_drops_a_marker_on_top_of_a_base_marker() {
         let base = grid(&[(0, 0), (1, 0), (2, 0), (0, 1), (1, 1)]);
@@ -288,9 +310,79 @@ mod tests {
         // Board (3, 0) claimed at the image position of base's (2, 0).
         other
             .detected_markers
-            .push(marker([60.0, 0.0], [180.0, 50.0], None));
+            .push(marker([60.0, 0.0], [180.0, 50.0], Some([220.0, 50.0])));
         let out = merged(vec![base, other]);
         assert_eq!(out.detected_markers.len(), 5);
+        // At its own image position it is added.
+        let base = grid(&[(0, 0), (1, 0), (2, 0), (0, 1), (1, 1)]);
+        let mut other = DetectionResult::default();
+        other
+            .detected_markers
+            .push(marker([60.0, 0.0], [220.0, 50.0], Some([220.0, 50.0])));
+        assert_eq!(merged(vec![base, other]).detected_markers.len(), 6);
+    }
+
+    /// Without a homography the base cannot check a candidate: nothing is
+    /// merged.
+    #[test]
+    fn merge_without_a_base_homography_adds_nothing() {
+        let mut base = grid(&[(0, 0), (1, 0), (2, 0), (0, 1), (1, 1)]);
+        base.homography = None;
+        let other = grid(&[(2, 1)]);
+        assert_eq!(merged(vec![base, other]).detected_markers.len(), 5);
+    }
+
+    /// Below `MERGE_MIN_BASE_MARKERS` placed markers the spacing is not
+    /// measured: nothing is merged.
+    #[test]
+    fn merge_onto_a_sparse_base_adds_nothing() {
+        let base = grid(&[(0, 0), (1, 0), (2, 0)]);
+        let other = grid(&[(2, 1)]);
+        assert_eq!(merged(vec![base, other]).detected_markers.len(), 3);
+    }
+
+    /// A candidate without its working-frame centre cannot be checked
+    /// against the base homography: not merged.
+    #[test]
+    fn merge_drops_a_candidate_without_a_mapped_centre() {
+        let base = grid(&[(0, 0), (1, 0), (2, 0), (0, 1), (1, 1)]);
+        let mut other = DetectionResult::default();
+        other
+            .detected_markers
+            .push(marker([40.0, 20.0], [180.0, 90.0], None));
+        assert_eq!(merged(vec![base, other]).detected_markers.len(), 5);
+    }
+
+    /// Merging is first come per board position in the priors' order, and
+    /// the same inputs give the same output: of two later results that
+    /// both place board (2, 1), within the tolerance, the earlier one's
+    /// marker is kept, wherever the base sits among them.
+    #[test]
+    fn merge_is_first_come_in_the_priors_order() {
+        let base = || grid(&[(0, 0), (1, 0), (2, 0), (0, 1), (1, 1)]);
+        let at = |w: [f64; 2]| {
+            let mut r = DetectionResult::default();
+            r.detected_markers.push(marker([40.0, 20.0], w, Some(w)));
+            r
+        };
+        let (a, b) = ([181.0, 90.0], [179.0, 91.0]);
+        let added = |out: &DetectionResult| out.detected_markers.last().unwrap().center;
+        // The base first: the others keep their order after it.
+        let out = merged(vec![base(), at(a), at(b)]);
+        assert_eq!(out.detected_markers.len(), 6);
+        assert_eq!(added(&out), a);
+        let again = merged(vec![base(), at(a), at(b)]);
+        assert_eq!(added(&again), a);
+        assert_eq!(
+            merged(vec![base(), at(b), at(a)])
+                .detected_markers
+                .last()
+                .unwrap()
+                .center,
+            b
+        );
+        // The base in the middle: the earlier prior's marker still wins.
+        assert_eq!(added(&merged(vec![at(b), base(), at(a)])), b);
     }
 
     /// A misdecoded marker off the base's homography: dropped by the model

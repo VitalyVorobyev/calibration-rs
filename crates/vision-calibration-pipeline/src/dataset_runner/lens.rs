@@ -57,6 +57,21 @@ impl CameraLens {
         &self.params
     }
 
+    /// The principal point, working px: where the optical axis meets the
+    /// working frame.
+    pub(crate) fn principal_point(&self) -> [f64; 2] {
+        [self.k.cx, self.k.cy]
+    }
+
+    /// The image pixel of the working point `[x, y]` by the forward lens
+    /// map alone, without the round trip [`PixelMapper::working_to_image`]
+    /// checks: past a fold it is a pixel another working point also maps
+    /// to. `None` where the model does not project.
+    pub(crate) fn forward(&self, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
+        let n = self.k.pixel_to_sensor(&Point2::new(x, y));
+        self.project_normalized(n.x, n.y).map(|p| [p.x, p.y])
+    }
+
     fn project_normalized(&self, x: Real, y: Real) -> Option<Point2<Real>> {
         let px = self.model.project_point_c(&Vector3::new(x, y, 1.0))?;
         (px.x.is_finite() && px.y.is_finite()).then_some(px)
@@ -81,8 +96,8 @@ impl PixelMapper for CameraLens {
     }
 
     fn working_to_image(&self, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
-        let n = self.k.pixel_to_sensor(&Point2::new(x, y));
-        let px = self.project_normalized(n.x, n.y)?;
+        let [u, v] = self.forward([x, y])?;
+        let px = Point2::new(u, v);
         // Past the fold of a radial distortion (where the radial map stops
         // increasing) several normalized points share a pixel; keep only a
         // pixel whose inverse is this point again.

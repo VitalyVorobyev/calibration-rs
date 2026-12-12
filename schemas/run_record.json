@@ -1259,6 +1259,13 @@
             "$ref": "#/$defs/FirstPassCamera"
           },
           "type": "array"
+        },
+        "second_pass_error": {
+          "description": "Why the second calibration failed, when it did. The run's result is\nthen this first calibration, from every camera's plain detections:\na failed second pass never loses a run that succeeded. `None` when\nthe second calibration is the result, or was not run (every camera\nfell back).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1278,7 +1285,7 @@
               "type": "null"
             }
           ],
-          "description": "Why its images were not re-detected through `lens`, so the second\ncalibration used its plain detections; `None` when they were."
+          "description": "Why its images were not re-detected through `lens`, so the second\ncalibration used its plain detections; `None` when they were (and\nthen the result used them unless the second pass failed:\n[`FirstPass::detection_lens`])."
         },
         "features": {
           "description": "Its features in the first calibration.",
@@ -1907,6 +1914,30 @@
             },
             "reason": {
               "const": "outside_domain",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "pixel"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The lens model folds inside the image: near `pixel` its map stops\nbeing one-to-one (for a radial distortion, the distorted radius\nstops growing with the radius), as an overfit higher-order\ncoefficient can make it. Two image points there share an undistorted\npoint, so no detection through it is trusted.",
+          "properties": {
+            "pixel": {
+              "description": "The image pixel nearest the first fold found, `[x, y]`.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "reason": {
+              "const": "folds",
               "type": "string"
             }
           },
@@ -2662,7 +2693,7 @@
               "type": "null"
             }
           ],
-          "description": "Detect the rings a second time through the lens model of a first\ncalibration. Absent (the default) = off: one detection, without a\nlens model.\n\nWithout a lens model the detector models each marker through the\nboard homography and a per-marker affine map, which cannot bend with\na strong lens distortion across the marker: on a lens with `k1`\nabout −0.4, a centre is pulled towards the principal point by a few\nhundredths of a pixel at 18 px outer radius in the image and by up\nto a tenth at 40 px. A calibration absorbs that pull at a small\nreprojection error while its focal length, distortion and poses\nmove.\n\nWhen present, a run calibrates once, re-detects every camera's\nimages through its calibrated camera, and calibrates again from those\ndetections, with the same configuration and seed; the result is the\nsecond calibration's, and the result records the first. Ellipse\ncentres are then fitted in the camera's undistorted frame;\nphotometric centres are still fitted in the image, through the best\nprojective map of the marker's undistorted neighbourhood, which\nremoves most of the pull but not all. The gain is shown on synthetic\nviews only; on real captures it is not yet shown. A camera whose\nfirst calibration fails the run's quality checks, or whose lens\ncannot map its whole image, keeps its plain detections. It costs a\nsecond detection (one plain and four through the lens per image) and\na second calibration: about twice the run time. The step belongs to\nthe run (`DatasetRun`, `vcal`, the Python dataset runner, a project\nrun); the input converters (`build_*_input`) and `detect_target`\nrefuse it."
+          "description": "Detect the rings a second time through the lens model of a first\ncalibration. Absent (the default) = off: one detection, without a\nlens model.\n\nWithout a lens model the detector models each marker through the\nboard homography and a per-marker affine map, which cannot bend with\na strong lens distortion across the marker: on a lens with `k1`\nabout −0.4, a centre is pulled towards the principal point by a few\nhundredths of a pixel at 18 px outer radius in the image and by up\nto a tenth at 40 px. A calibration absorbs that pull at a small\nreprojection error while its focal length, distortion and poses\nmove.\n\nWhen present, a run calibrates once, re-detects every camera's\nimages through its calibrated camera, and calibrates again from those\ndetections, with the same configuration and seed; the result is the\nsecond calibration's, and the result records the first. Ellipse\ncentres are then fitted in the camera's undistorted frame;\nphotometric centres are still fitted in the image, through the best\nprojective map of the marker's undistorted neighbourhood, which\nremoves most of the pull but not all. The gain is shown on synthetic\nviews only; on real captures it is not yet shown. A camera whose\nfirst calibration fails the run's quality checks, or whose lens\ncannot map its whole image one to one, keeps its plain detections;\nwhen the second calibration fails, the first is the result and the\nrecord says why. It costs a second detection (one plain and four\nthrough the lens per image) and a second calibration: about four\ntimes the run time of a single pass on six synthetic views of one\ncamera without a detection cache. The step belongs to\nthe run (`DatasetRun`, `vcal`, the Python dataset runner, a project\nrun); the input converters (`build_*_input`) and `detect_target`\nrefuse it."
         },
         "min_confidence": {
           "description": "Floor on the detector's per-marker confidence, dimensionless in\n`[0, 1]`. `None` keeps the detector's floor of 0.03, which drops only\nmarkers too weak to fit. The confidence is a product of factors in\n`[0, 1]`. With ellipse centres one of them is the edge sharpness\n`1 / (1 + (w / 3 px)²)`, so a floor `c` keeps only markers whose outer\nedge width `w` is at most `3 · √(1/c − 1)` px (0.17: 6.6 px); with\nphotometric centres it is the centre's precision `1 / (1 + σ /\n0.03 px)`, `σ` its predicted error, so the floor keeps markers with\n`σ` at most `0.03 · (1/c − 1)` px (0.17: 0.15 px).",

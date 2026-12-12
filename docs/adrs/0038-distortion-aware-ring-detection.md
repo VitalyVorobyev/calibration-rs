@@ -42,9 +42,31 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
   why, when the first calibration fails the run's quality checks (`assess`
   with the project's thresholds, the defaults for `DatasetRun`; a failed
   check of the camera or of the whole result), when its lens cannot map the
-  image's corners and edge midpoints there and back, or when no lens model
+  image's corners and edge midpoints there and back (`OutsideDomain`), when
+  its lens folds inside the image (`Folds`, below), or when no lens model
   can be built. When no camera is re-detected the second calibration is
-  skipped.
+  skipped and the first is the result.
+- **A failed second pass keeps the first result.** When the second
+  calibration fails (fewer usable views than the problem needs, a solve
+  that fails), the run's result is the first calibration, from every
+  camera's plain detections, and `FirstPass::second_pass_error` holds the
+  error's message. `FirstPass::detection_lens(camera)` is then `None` for
+  every camera: the detail and overlays serve the plain detections, the
+  ones the result used, and a project's unmatched exclusions are the first
+  detection's (the second pass records its matches apart and they replace
+  the first's only when it succeeds). Cancellation is not a failure of the
+  pass: it ends the run.
+- **The domain is checked for folds.** The corner and edge round trips
+  cannot see a fold that a strong higher-order coefficient puts between
+  them: the inverse converges to one of the preimages and maps back. The
+  run also scans the forward map's Jacobian determinant along the
+  half-lines from the principal point through the image's corners and edge
+  midpoints (in steps of 1/256 of the distance, until the map leaves the
+  image), and falls back with `LensFallback::Folds` where its sign changes.
+  For a radial distortion the determinant is `(r_d / r) · dr_d/dr`, so this
+  is the test `dr_d/dr > 0`; the same test covers tangential terms and a
+  tilted sensor. Limit: a fold confined between those eight half-lines, or
+  narrower than a step, is not seen.
 - **One iteration.** After the first calibration a lens is typically within
   a fraction of a pixel of its truth over the image. Across a marker of
   radius r such an error changes the mapping by about r times its gradient,
@@ -59,9 +81,10 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
   a radial distortion, where the forward map stops being one-to-one. The
   lens model is the camera's (projection, distortion and sensor), through
   core's camera; no camera math in the detect crate. Tested end to end on a
-  Brown–Conrady pinhole camera, alone and in a two-camera rig with
-  different lenses; the lens maps are unit-tested for a Scheimpflug sensor
-  and an equidistant (Kannala–Brandt) camera.
+  Brown–Conrady pinhole camera, alone and in a three-camera rig with
+  different lenses, one of whose cameras falls back on its coverage; the
+  lens maps are unit-tested for a Scheimpflug sensor and an equidistant
+  (Kannala–Brandt) camera.
 - **The detect crate stays independent of core** (ADR 0006): it takes a
   `PixelMapper` trait of plain `[f64; 2]` maps, and
   `DetectorConfig::detect_with_mapper` / `detect_detailed_with_mapper`.
@@ -81,19 +104,29 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
   end points mapped), each widened by a quarter, and at `ringgrid`'s two-tier
   bracket around the image median. Without a measured marker the plain
   detection is the result.
-- **Merging the runs.** The run that placed the most markers is the base; a
-  marker of another run is added only at a new board position, more than
-  half the base's median marker spacing (image) from every base marker,
-  and within 3 px of the base homography's prediction in the working frame.
-  A run anchored one lattice step off, or a misdecoded marker, names a new
-  board position at a marker the base already has and is dropped.
+- **Merging the runs.** The first of the runs (in the priors' order) that
+  placed the most markers is the base. Markers of the others are added only
+  where the base can check them: the base has a working-frame homography
+  and at least four placed markers, and the marker has its working-frame
+  centre; otherwise the base is the result unchanged. A marker is added at
+  a new board position, more than half the base's median marker spacing
+  (image) from every base marker, and within 3 px of the base homography's
+  prediction in the working frame, first come first served per board
+  position in the priors' order. A run anchored one lattice step off, or a
+  misdecoded marker, names a new board position at a marker the base
+  already has and is dropped.
 - **Cache and detail.** A mapped detection's key adds the lens's
-  `CameraParams` (JSON) to the plain key (`CacheKey::for_mapped_detection`);
-  the plain keys are unchanged. A re-run with the same first calibration
-  hits the cache for both passes. `detection_detail_through` and
-  `cached_detection_through` serve the second pass's detection for a lens
-  (the run's `first_pass` lens); the studio serves the latest calibrated
-  run's, and a project's unmatched exclusions are the second pass's.
+  `CameraParams` (JSON) and the mapped algorithm's revision
+  (`{"mapped_revision": 1, "lens": …}`) to the plain key
+  (`CacheKey::for_mapped_detection`); the plain keys are unchanged. The
+  revision is bumped with any change to what a mapped detection returns
+  (the scale priors and their margin, the merge rules and tolerances, the
+  priors' order), so a cache an earlier revision filled is not served. A
+  re-run with the same first calibration hits the cache for both passes.
+  `detection_detail_through` and `cached_detection_through` serve the
+  second pass's detection for a lens (`FirstPass::detection_lens`); the
+  studio serves the latest calibrated run's, and a project's unmatched
+  exclusions are those of the detection the result used.
 - **Entry points without a calibration refuse the key.** The converters
   (`build_*_input`) and the single-image `detect_target(_detail)` return
   `RunError::DistortionAware` rather than detect plainly (AGENTS.md §5).
@@ -105,9 +138,19 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
   schema or export version change; default results unchanged bit for bit.
 - Cost: each image is detected again through its lens: one adaptive
   detection and four mapped detections, each with `ringgrid`'s own
-  internal passes, then a second calibration. Measured on a real two-camera
-  calibration: about 2.1× the run time of a single pass (with three mapped
-  detections; the working-frame prior adds a fourth).
+  internal passes, then a second calibration. Measured on this revision:
+  about 4× the run time of a single pass, on the six synthetic
+  1280 × 960 views of one camera of the pipeline's test (`k1 = −0.38`,
+  photometric centres, release build, no detection cache): CPU time
+  3.3–3.7× and wall time 2.4–5.0× that of the plain run (the wall time on
+  a machine busy with other builds). With the plain detections already cached (a
+  plain run before), the distortion-aware run still took 2.5–3.1× the
+  plain run's wall time, because the marker measurement detects each image
+  again (and a camera that falls back is detected twice without a cache;
+  backlog DETECT-RING-PROBE-CACHE). A repeated run with the same first
+  calibration reads every detection from the cache. Runs whose time is
+  mostly the solve pay less: an earlier revision (three mapped detections)
+  took 2.1× on a real two-camera calibration.
 - The ring centres of the second pass carry no ellipses in the detection
   detail: the ellipses are fitted in the working frame.
 - Measured on synthetic views with `k1 = −0.38` (outer radius about
@@ -116,7 +159,7 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
   0.10 px RMS (−0.08 px); without distortion the same views give 0.06 px
   with no radial component. Through the run (the lens from the first
   calibration), the calibrated focal length moves from 1.75 px off to
-  0.6 px off. The remaining radial pull is the photometric fit's projective
+  0.58 px off, and `k1` from 1.8e-3 to 0.7e-3 off. The remaining radial pull is the photometric fit's projective
   local map; a mapper-aware photometric model in `ringgrid` would remove
   it. On real captures the pass has not yet been shown to be a gain
   (`docs/notes/ringgrid-bias.md`).

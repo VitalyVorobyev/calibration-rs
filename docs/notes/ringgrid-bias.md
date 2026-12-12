@@ -378,8 +378,12 @@ outer radius about 30–45 px in the image, photometric centres:
 
 Ellipse centres behave alike (0.30–0.38 px → 0.07–0.24 px over six poses,
 the radial part from about −0.25 to −0.03 px). Through the run on six such
-views, the second pass moves `fx` from 1.75 px to 0.59 px off the truth and
-`k1` from 1.8e-3 to 0.8e-3 off.
+views, the second pass moves `fx` from 1.75 px to 0.58 px off the truth and
+`k1` from 1.8e-3 to 0.7e-3 off (`fx` 901.754 → 900.582, `k1` −0.38184 →
+−0.38073 against 900 and −0.38). On a three-camera rig whose third camera
+sees the board only in a corner of its image, that camera fails the
+coverage check and keeps its plain detections, while the other two move
+`fx` from 1.56 to 0.48 px and from 0.64 to 0.17 px off their truths.
 
 Why the photometric centres keep a −0.08 px pull through the true lens
 (read from ringgrid 0.19.3, `detector/photometric_refine.rs`): with a
@@ -439,6 +443,27 @@ since):
   0.0498 px, 5197 → 5178 features; the run takes 2.1× as long.
 - Hence opt-in: the evidence shows the bias removed as predicted, not a
   calibration that is better by a measure the captures can check.
+
+*Measured* cost of the current revision (four mapped detections, the
+merge checks and the quality gate) on the six synthetic views above (one
+camera, 1280×960, photometric centres, release build, no detection cache,
+on a machine busy with other builds): the plain run took 13.6–16.8 s of
+CPU time and 12–56 s of wall time, the distortion-aware run 50.1–56.0 s
+of CPU time and 53–133 s of wall time: 3.3–3.7× the CPU time and
+2.4–5.0× the wall time of the plain run measured beside it, "about 4×" in
+the book and the manifest reference. With the plain detections cached by a plain run before, the
+distortion-aware run took 2.5–3.1× the plain run's wall time: the
+marker-measuring probe detects each image again (backlog
+DETECT-RING-PROBE-CACHE). The 2.1× of `ipgs_cam1` above is the earlier
+revision's.
+
+### Ground-truth validation
+
+Backlog DETECT-RING-DISTORTION-REAL. **Pending, nothing measured yet:**
+this place is kept for one paragraph or table from a replay of a
+three-camera rig whose truth is known (etendue's twin of a real
+calibration), comparing the plain run and the distortion-aware run
+against that truth.
 
 ## Open questions
 

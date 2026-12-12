@@ -95,11 +95,24 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   it.
 - [ ] DETECT-RING-DISTORTION-REAL - Whether
   `detector.ringgrid.distortion_aware` improves real calibrations: so far
-  shown on synthetic views only; on real captures it moves features by
-  0.02–0.07 px radially at unchanged residuals. **Done when:** a capture
-  with ground truth (a replayed synthetic twin or a measured rig) shows the
-  pass brings the camera closer to the truth, or not, and the book says
-  which. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
+  shown on synthetic views only; on real captures an earlier revision moved
+  features by 0.02–0.07 px radially, with the common-feature RMS changing
+  by −9 % to +3 %. **Done when:** a capture with ground truth (a replayed
+  synthetic twin or a measured rig) shows the pass brings the camera closer
+  to the truth, or not, and the book says which. Evidence:
+  `notes/ringgrid-bias.md` § Strong lens distortion, § Ground-truth
+  validation.
+- [ ] DETECT-RING-PROBE-CACHE - The distortion-aware pass's probe (the
+  plain adaptive detection that measures the markers before the mapped
+  detections) detects again an image whose plain detection the first pass
+  cached, and a camera that falls back is detected twice in a run without
+  a cache. **Done when:** the probe reads the first pass's cached (or
+  in-memory) plain detection, and a fallback camera's images are detected
+  once per run. Evidence: ADR 0038 § Consequences.
+- [ ] DETECT-RING-DISTORTION-BINDING-TESTS - Python tests of
+  `detection_detail(lens=…)` / `cached_detection(lens=…)` and studio-core
+  tests of `run_lenses` (a fallback camera, a failed second pass, a run of
+  another dataset). **Done when:** both test suites cover them.
 - [ ] UQ-RINGGRID-WEIGHT-DEFAULT - Decide whether
   `detector.ringgrid.covariance` becomes the default; not while the stated
   centre σ is short on sharp markers. **Done when:** a covariance honest per
@@ -430,6 +443,12 @@ developer guide: `apps/studio/DEVELOPING.md`.
 - [ ] INTAKE-DATA-STATE - A project whose images are absent shown as such in
   the Library (`ProjectEntry.data`), and a `[device]` on the sample
   projects. **Done when:** both ship.
+- [ ] APP-RUN-LENS-STALE - The app's detections of a distortion-aware ring
+  grid go through the lenses of the latest calibrated run even after the
+  manifest or the detector settings changed since that run: compare the
+  run's recorded dataset digest with the current one and fall back to the
+  plain detections (and say so) when they differ. **Done when:** a changed
+  manifest shows plain detections until the next run.
 - [ ] APP-CAMERA-ID - The detection, map, residual, `undistorted_image` and
   viewer commands accept a camera id (an untagged number or string), as the
   comparison commands do. **Done when:** the front end uses ids.

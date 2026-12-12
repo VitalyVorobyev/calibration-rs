@@ -28,6 +28,12 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+#[cfg(feature = "ringgrid")]
+use crate::ringgrid::MAPPED_REVISION;
+/// Without ring grids no detection goes through a lens model.
+#[cfg(not(feature = "ringgrid"))]
+const MAPPED_REVISION: u32 = 0;
+
 use crate::{DetectionDetail, DetectorConfig, Feature};
 
 /// Errors raised by [`DetectionCache`] implementations.
@@ -90,8 +96,10 @@ impl CacheKey {
     /// The key of a detection through a lens model
     /// ([`DetectorConfig::detect_with_mapper`]): [`Self::for_detection`]'s
     /// key, with `mapper` (the lens model's parameters as JSON, e.g. the
-    /// calibrated camera's) folded in, so a detection through another lens
-    /// model is keyed apart and one without a model keeps its key.
+    /// calibrated camera's) and the revision of the mapped detection's
+    /// algorithm folded in, so a detection through another lens model, or
+    /// by an earlier revision of the algorithm, is keyed apart and one
+    /// without a model keeps its key.
     ///
     /// A workspace internal of the distortion-aware dataset run, outside
     /// the semver promise.
@@ -102,7 +110,11 @@ impl CacheKey {
         roi: Option<[u32; 4]>,
         mapper: &Value,
     ) -> Self {
-        Self::keyed(image_bytes, config, roi, Some(mapper.clone()))
+        let identity = serde_json::json!({
+            "mapped_revision": MAPPED_REVISION,
+            "lens": mapper,
+        });
+        Self::keyed(image_bytes, config, roi, Some(identity))
     }
 
     fn keyed(
@@ -417,6 +429,12 @@ mod tests {
         let b = CacheKey::for_mapped_detection(b"img", &rings, None, &json!({ "k1": -0.3 }));
         assert_ne!(plain, a);
         assert_ne!(a, b);
+        // A cache filled before the algorithm had a revision (the lens
+        // alone as its identity) is not served.
+        assert_ne!(
+            a,
+            CacheKey::keyed(b"img", &rings, None, Some(json!({ "k1": -0.4 })))
+        );
         assert_eq!(
             a,
             CacheKey::for_mapped_detection(b"img", &rings, None, &json!({ "k1": -0.4 }))

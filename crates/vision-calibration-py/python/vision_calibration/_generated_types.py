@@ -1864,14 +1864,26 @@ class FeatureResidualHistogram(TypedDict):
     """Mean error (pixels). `0.0` when `count == 0`."""
 
 
-class FirstPass(TypedDict):
+class _FirstPassRequired(TypedDict):
+    """The keys of `FirstPass` that every payload has."""
+
+    cameras: list[FirstPassCamera]
+    """Each camera, in camera order."""
+
+
+class FirstPass(_FirstPassRequired, total=False):
     """The first calibration of a distortion-aware run
     (`detector.ringgrid.distortion_aware`): each camera's calibration, and
     whether the second pass re-detected its images through it.
     """
 
-    cameras: list[FirstPassCamera]
-    """Each camera, in camera order."""
+    second_pass_error: str | None
+    """Why the second calibration failed, when it did. The run's result is
+    then this first calibration, from every camera's plain detections:
+    a failed second pass never loses a run that succeeded. `None` when
+    the second calibration is the result, or was not run (every camera
+    fell back).
+    """
 
 
 class _FirstPassCameraRequired(TypedDict):
@@ -1891,7 +1903,9 @@ class FirstPassCamera(_FirstPassCameraRequired, total=False):
 
     fallback: LensFallback | None
     """Why its images were not re-detected through `lens`, so the second
-    calibration used its plain detections; `None` when they were.
+    calibration used its plain detections; `None` when they were (and
+    then the result used them unless the second pass failed:
+    `FirstPass::detection_lens`).
     """
 
     rms_px: float | None
@@ -3460,6 +3474,20 @@ class LeftOutImage(TypedDict):
     """Why it was left out."""
 
 
+class LensFallback_Folds(TypedDict):
+    """The lens model folds inside the image: near `pixel` its map stops
+    being one-to-one (for a radial distortion, the distorted radius
+    stops growing with the radius), as an overfit higher-order
+    coefficient can make it. Two image points there share an undistorted
+    point, so no detection through it is trusted.
+    """
+
+    pixel: tuple[float, float] | list[float]
+    """The image pixel nearest the first fold found, `[x, y]`."""
+
+    reason: Literal["folds"]
+
+
 class LensFallback_Invalid(TypedDict):
     """No lens model can be built from the camera."""
 
@@ -3495,6 +3523,7 @@ class LensFallback_QualityFailed(TypedDict):
 LensFallback: TypeAlias = (
     LensFallback_QualityFailed
     | LensFallback_OutsideDomain
+    | LensFallback_Folds
     | LensFallback_Invalid
 )
 """Why a camera of a distortion-aware run kept its plain detections."""
@@ -6207,9 +6236,12 @@ class RinggridDetectorSpec(TypedDict, total=False):
     removes most of the pull but not all. The gain is shown on synthetic
     views only; on real captures it is not yet shown. A camera whose
     first calibration fails the run's quality checks, or whose lens
-    cannot map its whole image, keeps its plain detections. It costs a
-    second detection (one plain and four through the lens per image) and
-    a second calibration: about twice the run time. The step belongs to
+    cannot map its whole image one to one, keeps its plain detections;
+    when the second calibration fails, the first is the result and the
+    record says why. It costs a second detection (one plain and four
+    through the lens per image) and a second calibration: about four
+    times the run time of a single pass on six synthetic views of one
+    camera without a detection cache. The step belongs to
     the run (`DatasetRun`, `vcal`, the Python dataset runner, a project
     run); the input converters (`build_*_input`) and `detect_target`
     refuse it.
@@ -8324,6 +8356,7 @@ __all__ = [
     "LaserlineView",
     "LeftOutImage",
     "LensFallback",
+    "LensFallback_Folds",
     "LensFallback_Invalid",
     "LensFallback_OutsideDomain",
     "LensFallback_QualityFailed",

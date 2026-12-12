@@ -70,7 +70,8 @@ use vision_calibration::dataset::{
     DatasetSpec, ManifestError, ProblemKind, SniffReport, samples, sniff_folder_report,
 };
 use vision_calibration::dataset_runner::{
-    CalibrateDatasetError, CalibrationConfig, ConfigPatch, DatasetRun, camera_image_sizes,
+    CalibrateDatasetError, CalibrationConfig, ConfigPatch, DatasetRun, FirstPass, LensFallback,
+    camera_image_sizes,
 };
 use vision_calibration::device_seed::{DeviceSeed, DeviceSpec};
 use vision_calibration::project::{
@@ -843,6 +844,9 @@ fn calibrate(
 
     let export = &run.export;
     let ids: Vec<String> = spec.cameras.iter().map(|c| c.id.clone()).collect();
+    if let Some(first) = &run.first_pass {
+        print_first_pass(first, &ids);
+    }
     print_cameras(export, &run.image_sizes, &ids);
 
     let report = assess(export, &run.image_sizes, &QualityThresholds::default())?;
@@ -856,6 +860,12 @@ fn calibrate(
         (export_path.clone(), json_text(export)?),
         (report_path.clone(), json_text(&report)?),
     ];
+    // A distortion-aware run's first calibration, and which cameras the
+    // result re-detected through it.
+    let first_pass_path = out.join("first_pass.json");
+    if let Some(first) = &run.first_pass {
+        files.push((first_pass_path.clone(), json_text(first)?));
+    }
     if html {
         let mut options = ReportOptions::default();
         let what = spec
@@ -873,6 +883,9 @@ fn calibrate(
         export_path.display(),
         report_path.display()
     );
+    if run.first_pass.is_some() {
+        say!("wrote {}", first_pass_path.display());
+    }
     if html {
         say!("wrote {}", out.join("report.html").display());
     }
@@ -881,6 +894,76 @@ fn calibrate(
     } else {
         0
     })
+}
+
+/// A distortion-aware run's first pass, as [`first_pass_lines`] says it.
+fn print_first_pass(first: &FirstPass, ids: &[String]) {
+    for line in first_pass_lines(first, ids) {
+        say!("{line}");
+    }
+}
+
+/// A distortion-aware run's first pass: per camera its features and RMS
+/// and whether the result re-detected it through its lens, or why not;
+/// then what the result is when it is the first calibration.
+fn first_pass_lines(first: &FirstPass, ids: &[String]) -> Vec<String> {
+    let mut lines = vec!["distortion-aware detection, first calibration:".to_string()];
+    for (i, camera) in first.cameras.iter().enumerate() {
+        let id = ids.get(i).map_or("?", String::as_str);
+        let rms = camera
+            .rms_px
+            .map_or_else(|| "no residuals".to_string(), |r| format!("RMS {r:.4} px"));
+        let detected = match (&camera.fallback, first.detection_lens(i)) {
+            (None, Some(_)) => "re-detected through its lens".to_string(),
+            (None, None) => "not re-detected: the second calibration failed".to_string(),
+            (Some(fallback), _) => {
+                format!("kept its plain detections: {}", fallback_reason(fallback))
+            }
+        };
+        lines.push(format!(
+            "  {id}: {} features, {rms}; {detected}",
+            camera.features
+        ));
+    }
+    if let Some(error) = &first.second_pass_error {
+        lines.push(format!(
+            "  the second calibration failed ({error}); the result is the first calibration"
+        ));
+    } else if first.cameras.iter().all(|c| c.fallback.is_some()) {
+        lines.push(
+            "  no camera was re-detected through its lens; the result is the first calibration"
+                .to_string(),
+        );
+    }
+    lines
+}
+
+/// Why a camera kept its plain detections, in a few words.
+fn fallback_reason(fallback: &LensFallback) -> String {
+    match fallback {
+        LensFallback::QualityFailed { checks } => {
+            let names: Vec<String> = checks
+                .iter()
+                .map(|c| {
+                    serde_json::to_value(c)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_string))
+                        .unwrap_or_else(|| format!("{c:?}"))
+                })
+                .collect();
+            format!("the first calibration failed {}", names.join(", "))
+        }
+        LensFallback::OutsideDomain { pixel } => format!(
+            "its lens model cannot map pixel ({:.0}, {:.0})",
+            pixel[0], pixel[1]
+        ),
+        LensFallback::Folds { pixel } => format!(
+            "its lens model folds near pixel ({:.0}, {:.0})",
+            pixel[0], pixel[1]
+        ),
+        LensFallback::Invalid { message } => format!("no lens model: {message}"),
+        other => format!("{other:?}"),
+    }
 }
 
 /// Each camera's size and parameters, with σ when the export has the
@@ -1880,5 +1963,52 @@ mod tests {
             labels: vec!["k2".into()],
         });
         assert_eq!(bound, "at_bound (labels: k2)");
+    }
+
+    /// One line per camera of a distortion-aware run, and what the result
+    /// is when the second calibration did not replace the first.
+    #[test]
+    fn the_first_pass_says_each_camera_and_the_result() {
+        let lens = serde_json::json!({
+            "projection": { "type": "pinhole" },
+            "distortion": { "type": "none" },
+            "sensor": { "type": "identity" },
+            "intrinsics": { "fx": 900.0, "fy": 900.0, "cx": 640.0, "cy": 480.0 },
+        });
+        let ids = ["cam0".to_string(), "cam1".to_string()];
+        let first: FirstPass = serde_json::from_value(serde_json::json!({
+            "cameras": [
+                { "features": 120, "rms_px": 0.12, "lens": lens },
+                { "features": 80, "rms_px": null, "lens": lens,
+                  "fallback": { "reason": "quality_failed", "checks": ["feature_coverage"] } },
+            ]
+        }))
+        .unwrap();
+        let lines = first_pass_lines(&first, &ids);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(
+            lines[1].contains("cam0: 120 features, RMS 0.1200 px; re-detected through its lens")
+        );
+        assert!(lines[2].contains("cam1: 80 features, no residuals; kept its plain detections"));
+        assert!(lines[2].contains("feature_coverage"), "{}", lines[2]);
+
+        let mut value = serde_json::to_value(&first).unwrap();
+        value["second_pass_error"] = "too few views".into();
+        let failed: FirstPass = serde_json::from_value(value).unwrap();
+        let lines = first_pass_lines(&failed, &ids);
+        assert!(lines[1].contains("not re-detected: the second calibration failed"));
+        assert!(lines[3].contains("failed (too few views); the result is the first calibration"));
+
+        let mut value = serde_json::to_value(&first).unwrap();
+        value["cameras"][0]["fallback"] =
+            serde_json::json!({ "reason": "folds", "pixel": [3.0, 4.0] });
+        let none: FirstPass = serde_json::from_value(value).unwrap();
+        let lines = first_pass_lines(&none, &ids);
+        assert!(
+            lines[1].contains("its lens model folds near pixel (3, 4)"),
+            "{}",
+            lines[1]
+        );
+        assert!(lines[3].contains("no camera was re-detected through its lens"));
     }
 }

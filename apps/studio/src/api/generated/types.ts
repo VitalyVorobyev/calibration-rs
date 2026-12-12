@@ -71,6 +71,16 @@ export type LensFallback =
     }
   | {
       /**
+       * The image pixel nearest the first fold found, `[x, y]`.
+       *
+       * @minItems 2
+       * @maxItems 2
+       */
+      pixel: [number, number];
+      reason: "folds";
+    }
+  | {
+      /**
        * Why.
        */
       message: string;
@@ -2396,6 +2406,14 @@ export interface FirstPass {
    * Each camera, in camera order.
    */
   cameras: FirstPassCamera[];
+  /**
+   * Why the second calibration failed, when it did. The run's result is
+   * then this first calibration, from every camera's plain detections:
+   * a failed second pass never loses a run that succeeded. `None` when
+   * the second calibration is the result, or was not run (every camera
+   * fell back).
+   */
+  second_pass_error?: string | null;
 }
 /**
  * One camera of a [`FirstPass`].
@@ -2403,7 +2421,9 @@ export interface FirstPass {
 export interface FirstPassCamera {
   /**
    * Why its images were not re-detected through `lens`, so the second
-   * calibration used its plain detections; `None` when they were.
+   * calibration used its plain detections; `None` when they were (and
+   * then the result used them unless the second pass failed:
+   * [`FirstPass::detection_lens`]).
    */
   fallback?: LensFallback | null;
   /**
@@ -3707,9 +3727,12 @@ export interface RinggridDetectorSpec {
    * removes most of the pull but not all. The gain is shown on synthetic
    * views only; on real captures it is not yet shown. A camera whose
    * first calibration fails the run's quality checks, or whose lens
-   * cannot map its whole image, keeps its plain detections. It costs a
-   * second detection (one plain and four through the lens per image) and
-   * a second calibration: about twice the run time. The step belongs to
+   * cannot map its whole image one to one, keeps its plain detections;
+   * when the second calibration fails, the first is the result and the
+   * record says why. It costs a second detection (one plain and four
+   * through the lens per image) and a second calibration: about four
+   * times the run time of a single pass on six synthetic views of one
+   * camera without a detection cache. The step belongs to
    * the run (`DatasetRun`, `vcal`, the Python dataset runner, a project
    * run); the input converters (`build_*_input`) and `detect_target`
    * refuse it.
