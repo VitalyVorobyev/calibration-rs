@@ -159,10 +159,26 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
   0.10 px RMS (−0.08 px); without distortion the same views give 0.06 px
   with no radial component. Through the run (the lens from the first
   calibration), the calibrated focal length moves from 1.75 px off to
-  0.58 px off, and `k1` from 1.8e-3 to 0.7e-3 off. The remaining radial pull is the photometric fit's projective
-  local map; a mapper-aware photometric model in `ringgrid` would remove
-  it. On real captures the pass has not yet been shown to be a gain
-  (`docs/notes/ringgrid-bias.md`).
+  0.58 px off, and `k1` from 1.8e-3 to 0.7e-3 off. The remaining radial
+  pull is the photometric fit's projective local map; a mapper-aware
+  photometric model in `ringgrid` would remove it.
+- Validated against the truth of etendue's replay of real cells. These are
+  real poses and lenses, but the pixels are ideal analytic images (exact
+  ring coverage, Gaussian blur σ 0.6 px, no noise), measured before the
+  stricter merge preconditions.
+  - On a three-camera rig with ≈ 20 px rings, detections went from
+    0.084–0.090 to 0.021–0.023 px RMS against the truth. The worst fx/fy
+    went from 0.896 to 0.172 px and the hand-eye from 0.270 to 0.064 mm.
+  - On ≈ 13 px rings, the worst fx/fy went from 0.367 to 0.078 px.
+  - On a six-camera tilted rig (Scheimpflug sensors, the tilted lens map's
+    first use beyond unit tests), the worst fx/fy went from 0.436 to
+    0.061 px and the hand-eye from 0.075 to 0.016 mm.
+  - No camera fell back. The released 1.1.0 and the branch with the key off
+    agree to within 2 features, so the gain is the option's.
+  - The radial pull left (≈ −0.019 px at 20 px rings, −0.009 px at 13 px)
+    is consistent with the photometric local map's r² growth.
+  - Rendered images with noise and real captures are not yet shown
+    (`docs/notes/ringgrid-bias.md` § Ground-truth validation).
 
 ## Alternatives rejected
 

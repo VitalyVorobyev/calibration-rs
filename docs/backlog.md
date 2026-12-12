@@ -94,12 +94,16 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   through a projective local map. **Done when:** the `ringgrid` docs say
   it.
 - [ ] DETECT-RING-DISTORTION-REAL - Whether
-  `detector.ringgrid.distortion_aware` improves real calibrations: so far
-  shown on synthetic views only; on real captures an earlier revision moved
-  features by 0.02–0.07 px radially, with the common-feature RMS changing
-  by −9 % to +3 %. **Done when:** a capture with ground truth (a replayed
-  synthetic twin or a measured rig) shows the pass brings the camera closer
-  to the truth, or not, and the book says which. Evidence:
+  `detector.ringgrid.distortion_aware` improves calibrations from rendered
+  and real images. Against the truth of replayed real cells, on ideal
+  analytic images, it brings every calibrated quantity closer on a
+  three-camera rig (two ring sizes) and a six-camera tilted rig. That is
+  real poses and lenses with synthetic pixels, measured before the stricter
+  merge preconditions. On real captures an earlier revision moved features
+  by 0.02–0.07 px radially, with the common-feature RMS changing by −9 % to
+  +3 %. **Done when:** the replay's Blender renders (with noise), on the
+  current revision, give the same verdict, and a real capture with a truth
+  (a measured rig) shows it or not; the book says which. Evidence:
   `notes/ringgrid-bias.md` § Strong lens distortion, § Ground-truth
   validation.
 - [ ] DETECT-RING-PROBE-CACHE - The distortion-aware pass's probe (the

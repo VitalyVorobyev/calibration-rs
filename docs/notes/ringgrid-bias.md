@@ -459,11 +459,87 @@ revision's.
 
 ### Ground-truth validation
 
-Backlog DETECT-RING-DISTORTION-REAL. **Pending, nothing measured yet:**
-this place is kept for one paragraph or table from a replay of a
-three-camera rig whose truth is known (etendue's twin of a real
-calibration), comparing the plain run and the distortion-aware run
-against that truth.
+Backlog DETECT-RING-DISTORTION-REAL. *Measured* with etendue's replay of
+real calibration cells, truth known: the real cells' poses and lenses, with
+synthetic pixels.
+
+**Limits.**
+
+- The Blender renders of the replay were no longer available. The images are
+  **ideal analytic images** of the replay scenes: exact supersampled ring
+  coverage through the true camera model, Gaussian blur σ 0.6 px, no
+  noise.
+- This proxy was shown earlier to match the Blender render's detector bias
+  on the large rings (0.0877 against 0.0864 px RMS, radial −0.073 against
+  −0.071 px).
+- Measured on the branch head before the stricter merge preconditions
+  (base homography, four placed markers, mapped centre), the merge order
+  and the fold scan; not re-measured since.
+- This is not a real-capture result. The gate verdict on rendered images
+  is still open.
+
+Three arms:
+
+- (a) the released 1.1.0;
+- (b) this branch with the key off;
+- (c) the key on.
+
+(a) and (b) agree to within 2 features, so the detector-stack update
+contributes nothing; the gain is the option's. Each table is (b) → (c),
+errors against the truth:
+
+**Three-camera rig** (eye-to-hand, 8 views × 3 cameras, coded hex ring
+grid, Brown–Conrady); no camera fell back on either target.
+
+| quantity | large rings (outer radius ≈ 20 px) | small rings (≈ 13 px) |
+|---|---|---|
+| features (of 1462 / 3360) | 1220 → 1289 | 3003 → 3151 |
+| detections vs truth, RMS px | 0.084–0.090 → 0.021–0.023 | 0.038–0.041 → 0.0097–0.0105 |
+| radial mean px | −0.068…−0.077 → −0.018…−0.020 | −0.032…−0.035 → −0.008…−0.009 |
+| tangential RMS px | 0.023–0.030 → 0.0023–0.0024 | — |
+| reprojection RMS px | 0.0112 → 0.0033 | 0.0058 → 0.0034 |
+| fx/fy, worst px | 0.896 → 0.172 | 0.367 → 0.078 |
+| cx/cy, worst px | 0.266 → 0.040 | 0.119 → 0.024 |
+| k1/k2, worst | 2.49e-3 → 5.3e-4 | 9.3e-4 → 2.9e-4 |
+| camera in rig | 0.023°, 0.077 mm → 0.004°, 0.020 mm | 0.009°, 0.043 mm → 0.002°, 0.012 mm |
+| hand-eye | 0.270 mm, 0.0106° → 0.064 mm, 0.0012° | 0.122 mm, 0.0031° → 0.035 mm, 0.0009° |
+| target pose | 0.0016°, 0.015 mm → 0.0002°, 0.002 mm | — |
+
+**Six-camera tilted rig**: eye-in-hand, 20 views × 6 cameras, coded ring
+grid, Scheimpflug sensors.
+
+- This is the first exercise of the tilted-sensor lens map beyond its unit
+  tests. All six cameras were re-detected and none fell back.
+- Both arms run without `target.blur_shift`, which the library rightly
+  refuses on images whose blur does not vary.
+
+| quantity | off → on |
+|---|---|
+| features (of 25217) | 21345 → 23043 |
+| detections vs truth, RMS px | 0.057–0.060 → 0.012–0.013 |
+| radial mean px | −0.046…−0.048 → ≈ −0.010 |
+| reprojection RMS px | 0.0071 → 0.0036 |
+| fx/fy, worst px | 0.436 → 0.061 |
+| cx/cy, worst px | 0.150 → 0.042 |
+| tilt, worst | 0.0039° → 0.0020° |
+| hand-eye | 0.075 mm, 0.0069° → 0.016 mm, 0.0017° |
+
+- **Every calibrated quantity moves towards the truth** on all three cases.
+- **What remains** is a radial pull of about −0.019 px at ≈ 20 px rings
+  and −0.009 px at ≈ 13 px, against −0.08 px on the synthetic 30–45 px
+  rings above. That is consistent with a pull growing roughly as the
+  square of the ring radius, and with ringgrid's photometric local map as
+  its source (DETECT-RING-MAPPED-PHOTOMETRIC); it is not shown to be that.
+- **Cost seen there.** This is indicative only: the machine was heavily
+  loaded by other builds.
+  - The three-camera runs took 5–6× the wall time of the plain run.
+  - The six-camera run's mapped pass took 2204 s for 120 images, at about
+    one core.
+  - Both passes detect a run's images one after another (the dataset
+    runner's converters loop over the images, and `ringgrid` has no
+    internal parallelism). The second pass is not less parallel than the
+    first; it makes five detections per image (the plain probe and four
+    through the lens) where the first makes one.
 
 ## Open questions
 

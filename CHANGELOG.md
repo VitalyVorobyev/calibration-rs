@@ -18,7 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `k1 = −0.38`, photometric centres detected through the true lens went
   from 0.31 px to 0.10 px RMS (part of the pull remains: the photometric fit still
   works in the image), and the run's focal length from 1.75 px to 0.58 px off the
-  truth; the gain is shown on synthetic data only. A run takes about four
+  truth. Against the truth of replayed real three- and six-camera rigs
+  (real poses and lenses, ideal synthetic images, no noise), every
+  calibrated quantity moved closer: the worst focal-length error, for
+  example, from 0.90 to 0.17 px, 0.37 to 0.08 px and 0.44 to 0.06 px. On
+  real captures the gain is not yet shown. A run takes about four
   times as long (six synthetic views of one camera, no detection cache).
   `DatasetRun`, `vcal calibrate`, project runs and Python's
   `calibrate_dataset` honour it; the result and a project run's record keep
