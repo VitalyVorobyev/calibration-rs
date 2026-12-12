@@ -42,11 +42,11 @@ schemars = { version = "1", features = ["derive"] }
 # it accepts and its corner-stage defaults. The version and features of the
 # root workspace's pin (the one `vision-calibration-detect` builds on), so
 # the build holds one `calib-targets`.
-calib-targets = { version = "0.17.0", default-features = false, features = ["image"] }
+calib-targets = { version = "0.18.0", default-features = false, features = ["image"] }
 # The ring-grid detector's own confidence floor, which the dataset form
 # serves. The version of the root workspace's pin (the one
 # `vision-calibration-detect` builds on), so the build holds one `ringgrid`.
-ringgrid = "0.19.1"
+ringgrid = "0.19.3"
 # Seed files written as TOML (`export_seed`), as the library reads them.
 toml = "1"
 

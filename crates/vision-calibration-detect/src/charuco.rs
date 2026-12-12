@@ -256,7 +256,7 @@ fn prepare(
     let params = params_for(cfg)?;
     // ChESS corner pre-detection feeds the ChArUco identifier, with the
     // same config the detector re-detects corners with.
-    let corners = detect::detect_corners(luma, &params.chess);
+    let corners = detect::detect_corners(&detect::gray_view(luma), &params.chess);
     let detector = CtCharucoDetector::new(params)
         .map_err(|e| DetectError::InvalidConfig(format!("invalid charuco board: {e}")))?;
     Ok((detector, corners))

@@ -41,6 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   laser calibration is refused when the config is set; the default solver
   runs it. Without a cover every result is unchanged.
 
+### Changed
+
+- **Detectors.** `calib-targets` 0.18 (with `chess-corners` 2.1.1) and
+  `ringgrid` 0.19.3. Chessboard and PuzzleBoard corners are unchanged on
+  the public datasets; on the stereo ChArUco set 0.4 % more corners are
+  kept, at the same residuals. Ring grids keep a slightly different
+  set of markers: on fifteen real ring-grid calibrations the point count
+  changes by −0.8 % to +10.5 % and the mean and RMS reprojection errors by
+  at most 1.5 %, in both directions. The detection cache is rebuilt on the
+  next run.
+
 ### Fixed
 
 - A rig of tilted (Scheimpflug) cameras initialized from scratch now keeps

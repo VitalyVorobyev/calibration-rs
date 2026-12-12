@@ -395,15 +395,9 @@ dependencies = [
 
 [[package]]
 name = "box-image-pyramid"
-version = "0.4.2"
+version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9df10ad1e3a240711ead31880fec6b0535f1d7b63d00a6b492cd03e2b1b6cfd4"
-
-[[package]]
-name = "box-image-pyramid"
-version = "2.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e031e4803a4caefa880dac40cd076d20f3214dc11e04f86fcb5e894e752095c8"
+checksum = "b8512448ba8d9091b94cb0e989678a65306190d576045510ffa4efb292236554"
 dependencies = [
  "rayon",
 ]
@@ -518,9 +512,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df275b47df4e9007738a060f1a4fd481c082df8d43f44c97b5a0a2100e295c8c"
+checksum = "595d5257206ee18a53af9cdb6e53191f688c9206555a766f0ccb2d731ca61ecf"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-charuco",
@@ -529,7 +523,6 @@ dependencies = [
  "calib-targets-marker",
  "calib-targets-print",
  "calib-targets-puzzleboard",
- "chess-corners",
  "image",
  "nalgebra 0.35.0",
  "thiserror 2.0.21",
@@ -537,9 +530,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-aruco"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9dbb9d75803ab997b83a4b783d9f05ac18b1455ee20bf3184e671bfb172112d2"
+checksum = "3d1c2564a06a8d8a67491ffe075025c7f4ebd374e6f0c3c94dffcc19fb3222ab"
 dependencies = [
  "calib-targets-core",
  "log",
@@ -550,9 +543,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-charuco"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59b0df0f035e660d10f926b8c283ab9d7f6b1242f6388bb364084684767ced3d"
+checksum = "864767f64191074f8973d073ee3013d69d6bc262c154133417b0055c44d8dd96"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-chessboard",
@@ -568,13 +561,12 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-chessboard"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b5e7be83a64719dc78cd29fb57f919df6849fae8280b08e07ee423f9c23feec"
+checksum = "3a73509513378bc5f8dd8fe36693e63ec180c694aa2edd40c2595bc66497a3f2"
 dependencies = [
  "calib-targets-core",
  "chess-corners",
- "log",
  "nalgebra 0.35.0",
  "projective-grid",
  "serde",
@@ -583,9 +575,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-core"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "914a4444c45183b93846c2a1b9e472bad9a1c7dedb8c8d6cab444f131466d5ed"
+checksum = "672c642c88c9bf03376fed8adf27bbdb44a628ee444f94e286affdf8c6b67e9d"
 dependencies = [
  "chess-corners",
  "libm",
@@ -598,24 +590,22 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-marker"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b1bf20cd34f6b3ce822017cfe691fe1c1a55d9c45fdfb6e65cfb89f40722a5b"
+checksum = "757a872d1909d8c984ddefa6dc5a72b4d24d458500f354c66468756fbf41485c"
 dependencies = [
  "calib-targets-chessboard",
  "calib-targets-core",
- "log",
  "nalgebra 0.35.0",
  "serde",
- "serde_json",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "calib-targets-print"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1eccf6346bb942eb7777db1172f54ec691933ef661c1e662860649b5dce103ed"
+checksum = "9da27afb0f95e9aad2085e18dd343be33c4eaf105ed3abf97f62ab11e0305015"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-charuco",
@@ -630,15 +620,14 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-puzzleboard"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be48d1380bf57d114b81ea5bcb86201fc07147c81e269b7c851a9ca64058c9cc"
+checksum = "479a54588d320f49385249aa06f0c4208d52bfc83a94cfabfefaed2f2f4b4b5a"
 dependencies = [
  "calib-targets-chessboard",
  "calib-targets-core",
  "nalgebra 0.35.0",
  "serde",
- "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -762,11 +751,11 @@ dependencies = [
 
 [[package]]
 name = "chess-corners"
-version = "2.1.0"
+version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0f60935a4a23518060c763b18a6f4f8a096fd247fc46ece6a16408b0b286436"
+checksum = "3f1548e274956bfe293755b1423608b08057914f3f00e6194ffa38ec07e51684"
 dependencies = [
- "box-image-pyramid 2.1.0",
+ "box-image-pyramid",
  "chess-corners-core",
  "image",
  "rayon",
@@ -775,9 +764,9 @@ dependencies = [
 
 [[package]]
 name = "chess-corners-core"
-version = "2.1.0"
+version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20b0b6ef278dad7a0fb51284e62dd41d804081716271b867f28229e547ac74db"
+checksum = "43f93f545d9b9bc813b511eee3e51a27bca53b9635722d5a47de87488de25941"
 dependencies = [
  "rayon",
  "serde",
@@ -1050,7 +1039,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -4141,9 +4130,9 @@ dependencies = [
 
 [[package]]
 name = "projective-grid"
-version = "0.14.6"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3baac122c9490ff961e0c2478d96de7b1e0e5b740fc9dcc25052a060be24e571"
+checksum = "a6174437e728e0fbb8921d318b4739ba3c8b8a9a85d4236b4507c626e76278a6"
 dependencies = [
  "delaunator",
  "nalgebra 0.35.0",
@@ -4253,11 +4242,11 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "radsym"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09c9c83bf8dae60a9ec4a03d339d1ce68bd9ca22797c11df5fed8a9d367554da"
+checksum = "b3aed54a13a23356e6af8962bf5818300ecfeb7620872402563388e3459f0329"
 dependencies = [
- "box-image-pyramid 0.4.2",
+ "box-image-pyramid",
  "nalgebra 0.34.2",
  "thiserror 2.0.21",
 ]
@@ -4591,9 +4580,9 @@ dependencies = [
 
 [[package]]
 name = "ringgrid"
-version = "0.19.1"
+version = "0.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7b8196e1e6f1ae476f9146d1eabb4cbfc43b4f3296f552daa78f61adf6739a1"
+checksum = "5c31e0f4805b276e598687cf7fab81e2f51ef654a3ab86d50ffe3f8b62d8bbae"
 dependencies = [
  "image",
  "nalgebra 0.35.0",

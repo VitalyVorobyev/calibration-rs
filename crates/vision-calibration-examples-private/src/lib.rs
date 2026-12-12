@@ -316,7 +316,7 @@ pub fn detect_target(
     params.chess = params
         .chess
         .with_upscale(chess_corners::UpscaleConfig::fixed(TARGET_DETECT_UPSCALE));
-    let result = detect_puzzleboard(tile, &params).map_err(|e| anyhow!("detect: {e}"))?;
+    let result = detect_puzzleboard(&detect::gray_view(tile), &params).map_err(|e| anyhow!("detect: {e}"))?;
 
     let mut pts_3d: Vec<Pt3> = Vec::new();
     let mut pts_2d: Vec<Pt2> = Vec::new();
@@ -380,7 +380,7 @@ pub fn detect_charuco(
     .with_marker_layout(MarkerLayout::OpenCvCharuco);
     let params = CharucoParams::for_board(board);
     let chess_config = detect::default_chess_config();
-    let corners = detect::detect_corners(tile, &chess_config);
+    let corners = detect::detect_corners(&detect::gray_view(tile), &chess_config);
     let detector = CharucoDetector::new(params).map_err(|e| anyhow!("charuco detector: {e}"))?;
     let detection = detector
         .detect_with_corners(&detect::gray_view(tile), &corners)

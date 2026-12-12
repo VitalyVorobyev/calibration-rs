@@ -158,7 +158,7 @@ fn detect_view(
         .with_context(|| format!("failed to decode {}", path.display()))?
         .to_luma8();
 
-    let detection = detect::detect_chessboard(&img, &default_chess_config(), board_params);
+    let detection = detect::detect_chessboard(&detect::gray_view(&img), &default_chess_config(), board_params);
     let Some(detection) = detection else {
         return Ok(None);
     };

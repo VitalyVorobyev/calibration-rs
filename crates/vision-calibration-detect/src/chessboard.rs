@@ -160,7 +160,7 @@ pub(crate) fn detect_detailed(
     // The blur at every corner, in `detection.corners` order, measured on
     // the image the corners were found in.
     let mut blurs = if cfg.measure_blur {
-        feature_blurs(chessboard_blur(luma, &detection))
+        feature_blurs(chessboard_blur(&detect::gray_view(luma), &detection))
     } else {
         Vec::new()
     };
@@ -486,7 +486,8 @@ mod tests {
         let mut params = ChessboardParams::default();
         apply_board_override(cfg.chess_corners, &mut params).unwrap();
         let chess = chess_config_for_override(cfg.chess_corners).unwrap();
-        let reference = detect::detect_chessboard(img, &chess, &params).unwrap();
+        let reference =
+            detect::detect_chessboard(&detect::gray_view(img), &chess, &params).unwrap();
         for (corner, feature) in board.corners.iter().zip(&detail.features) {
             let c = reference
                 .corners
