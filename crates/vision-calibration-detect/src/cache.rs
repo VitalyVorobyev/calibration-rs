@@ -89,18 +89,20 @@ impl CacheKey {
 
     /// The key of a detection through a lens model
     /// ([`DetectorConfig::detect_with_mapper`]): [`Self::for_detection`]'s
-    /// key, with `mapper` (the lens model's parameters, e.g. the calibrated
-    /// camera's) folded in, so a detection through another lens model is
-    /// keyed apart and one without a model keeps its key.
+    /// key, with `mapper` (the lens model's parameters as JSON, e.g. the
+    /// calibrated camera's) folded in, so a detection through another lens
+    /// model is keyed apart and one without a model keeps its key.
+    ///
+    /// A workspace internal of the distortion-aware dataset run, outside
+    /// the semver promise.
+    #[doc(hidden)]
     pub fn for_mapped_detection(
         image_bytes: &[u8],
         config: &DetectorConfig,
         roi: Option<[u32; 4]>,
-        mapper: &impl Serialize,
+        mapper: &Value,
     ) -> Self {
-        let mapper = serde_json::to_value(mapper)
-            .expect("a lens model's parameters are a plain record; they serialize");
-        Self::keyed(image_bytes, config, roi, Some(mapper))
+        Self::keyed(image_bytes, config, roi, Some(mapper.clone()))
     }
 
     fn keyed(

@@ -151,12 +151,18 @@ center_method = "photometric"
 distortion_aware = {}
 ```
 
-The run then calibrates once, builds each camera's lens from that calibration, detects every image of the camera again in the lens's undistorted frame (the centres are still reported in image pixels), and calibrates again with the same configuration and seed. The second calibration is the result. On the synthetic views above the centres came to 0.10 px RMS, and the focal length from 1.75 px to 0.6 px off the truth.
+The run then calibrates once, builds each camera's lens from that calibration, detects every image of the camera again through it, and calibrates again with the same configuration and seed. The second calibration is the result. How the second detection uses the lens depends on the centre method:
 
-- **Opt-in.** Without the setting nothing changes. With it, a run costs a second detection (about four detector passes per image) and a second calibration.
-- **Both centre methods.** Ellipse and photometric centres both gain. The ring overlays of the second detection carry no ellipses: they are fitted in the undistorted frame.
-- **Runs only.** `DatasetRun`, `vcal calibrate`, a project run and Python's `calibrate_dataset` honour it; the input builders (`build_planar_input` and the others) have no calibration to detect through and detect once.
-- **The cache.** The second detection is cached under a key that includes the lens, so a repeated run reads both detections from the cache.
+- **Ellipse centres** are fitted in the lens's undistorted frame, where a ring's edges are ellipses again, and reported in image pixels.
+- **Photometric centres** are still fitted in the image, through the best projective map of the marker's undistorted neighbourhood. That follows the distortion across the marker better than the homography does, but cannot bend with it, so part of the pull remains.
+
+On the synthetic views above, detected through the true lens, the photometric centres came to 0.10 px RMS (0.08 px of it towards the principal point, against the 0.06 px floor without distortion); through the run, which detects through its own first calibration, the focal length went from 1.75 px to 0.6 px off the truth. **This gain is shown on synthetic views only.** On real captures through lenses of this kind the second detection moved the centres outwards by 0.02 to 0.07 px at unchanged residuals; whether that brings the calibration closer to the truth is not yet shown.
+
+- **Opt-in.** Without the setting nothing changes. With it, each image is detected again: one plain detection to measure the markers and four detections through the lens, each with the detector's own internal passes, then a second calibration. A two-camera calibration took about 2.1 times as long.
+- **The first pass is recorded.** The result (`DatasetCalibration::first_pass`, and a project run's record) holds each camera's first calibration: its features, RMS error and lens. A camera whose first calibration fails the run's quality checks (the project's thresholds, or the defaults), or whose lens cannot map its whole image, keeps its plain detections, and the record says why (`LensFallback`).
+- **Runs only.** `DatasetRun`, `vcal calibrate`, a project run and Python's `calibrate_dataset` honour it. The input builders (`build_planar_input` and the others) and `detect_target` have no calibration to detect through, and refuse it with `RunError::DistortionAware`.
+- **The cache and overlays.** The second detection is cached under a key that includes the lens, so a repeated run reads both detections from the cache. `detection_detail` returns the first (plain) detection; `detection_detail_through` with a camera's recorded lens returns the second, the one the result used. The ring overlays of the second detection carry no ellipses: they are fitted in the undistorted frame. The app shows the detections of the latest calibrated run.
+- **Camera models.** Tested end to end on a Brown–Conrady camera, alone and in a two-camera rig with different lenses; the lens maps are tested for a tilted (Scheimpflug) sensor and a fisheye (Kannala–Brandt) camera.
 
 Smaller rings are the other answer, for a target not yet made: the pull grows with the ring's size in the image, and rings of at most 18 to 20 px outer radius keep it to a few hundredths of a pixel on such a lens ([Choosing a Target](#choosing-a-target)).
 

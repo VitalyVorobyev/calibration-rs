@@ -9,68 +9,117 @@ centre is pulled towards the principal point, more for larger rings
 (`docs/notes/ringgrid-bias.md` § Strong lens distortion). The calibration
 absorbs the pull at a tight reprojection RMS while the focal length,
 distortion and hand-eye translation move. `ringgrid` accepts a pixel mapper
-(`detect_with_mapper`): it detects and fits in a working frame the mapper
-defines and reports each centre in image pixels. The mapper needs a camera
-model, which is what the calibration produces: a chicken-and-egg that a
-second pass breaks.
+(`detect_with_mapper`). The mapper needs a camera model, which is what the
+calibration produces: a chicken-and-egg that a second pass breaks.
+
+What `ringgrid` 0.19.3 does with a mapper (read from its source):
+
+- **Ellipse centres** (`center_method = "ellipse"`): the edges are sampled
+  and the conics fitted in the working frame, where a ring's edges are
+  conics again; the centre is mapped back to image pixels.
+- **Photometric centres** (`"photometric"`): the fit still runs in image
+  pixels (`detector/photometric_refine.rs`). Its local map from board to
+  image becomes the best homography through the marker's mapped
+  neighbourhood (a 5 × 5 grid at 0.65 of the outer radius sent through
+  `working_to_image`), in place of the board homography and an affine
+  correction. It follows the distortion across the marker better, but it is
+  projective and cannot bend with it.
 
 ## Decision
 
 - **A run-level second pass, opt-in.** The manifest key
   `detector.ringgrid.distortion_aware = {}` (`RinggridDistortionAwareSpec`,
   an empty `#[non_exhaustive]` struct, so options can be added without a
-  break) makes `calibrate_dataset_with` (behind `DatasetRun`, `vcal` and
-  the Python dataset runner) calibrate once, build each camera's lens from
-  its calibrated `CameraParams`, re-detect every image of that camera
-  through it, and calibrate again with the same config, seed and options.
-  The second calibration is the result. Absent, nothing changes.
+  break) makes `calibrate_dataset_with` (behind `DatasetRun`, project runs,
+  `vcal` and the Python dataset runner) calibrate once, build each camera's
+  lens from its calibrated `CameraParams`, re-detect every image of that
+  camera through it, and calibrate again with the same config, seed and
+  options. The second calibration is the result. Absent, nothing changes.
+- **The first pass is recorded and checked.** `DatasetCalibration` and a
+  project run's record carry `first_pass` (`FirstPass`: per camera its
+  features, RMS error, lens, and a typed `LensFallback` when it was not
+  re-detected). A camera keeps its plain detections, and the record says
+  why, when the first calibration fails the run's quality checks (`assess`
+  with the project's thresholds, the defaults for `DatasetRun`; a failed
+  check of the camera or of the whole result), when its lens cannot map the
+  image's corners and edge midpoints there and back, or when no lens model
+  can be built. When no camera is re-detected the second calibration is
+  skipped.
+- **One iteration.** After the first calibration a lens is typically within
+  a fraction of a pixel of its truth over the image. Across a marker of
+  radius r such an error changes the mapping by about r times its gradient,
+  which moves a mapped marker centre by about a thousandth of a pixel. What
+  remains after the second pass is the mapped detector's own floor, not the
+  lens's error, so a third pass gains nothing measurable.
 - **The working frame is the camera's pinhole**: image → working is
   back-projection to the unit-depth plane and the camera's `K`; working →
-  image is its inverse. The working frame keeps the image's pixel scale, so
-  a ring's size there is close to its size in the image. A pixel whose
-  back-projection does not reproject within 1e-3 px is outside the mapper's
-  domain. The lens model is the camera's (projection, distortion and
-  sensor), through core's camera; no camera math in the detect crate.
+  image is its inverse. The working frame keeps the image's pixel scale.
+  Each map checks its own round trip within 1e-3 px and gives `None`
+  otherwise: an inverse that did not converge, or a point past the fold of
+  a radial distortion, where the forward map stops being one-to-one. The
+  lens model is the camera's (projection, distortion and sensor), through
+  core's camera; no camera math in the detect crate. Tested end to end on a
+  Brown–Conrady pinhole camera, alone and in a two-camera rig with
+  different lenses; the lens maps are unit-tested for a Scheimpflug sensor
+  and an equidistant (Kannala–Brandt) camera.
 - **The detect crate stays independent of core** (ADR 0006): it takes a
   `PixelMapper` trait of plain `[f64; 2]` maps, and
   `DetectorConfig::detect_with_mapper` / `detect_detailed_with_mapper`.
   Only the ring grid takes a mapper; another detector refuses one with
-  `InvalidConfig`. The pipeline's crate-private `CameraLens` implements the
-  trait. The facade does not re-export the trait: the run is the supported
-  entry point.
+  `InvalidConfig`. The trait, both methods and
+  `CacheKey::for_mapped_detection` are `#[doc(hidden)]` workspace internals
+  (AGENTS.md §2), outside the semver promise; the facade does not re-export
+  the trait. The dataset run is the supported entry point; the pipeline's
+  crate-private `CameraLens` implements the trait.
 - **Scale priors in the wrapper.** `ringgrid` runs a mapped detection at one
-  marker-scale prior, seeded by a single-scale pass. On a board seen at a
-  wide range of marker sizes that finds fewer markers than the adaptive
-  detection the single pass uses. The wrapper first runs the adaptive
-  detection, then the mapped one at the measured range of outer diameters
-  (widened by a quarter each way) and at `ringgrid`'s two-tier bracket
-  around their median, and merges the results by board position, starting
-  from the run that placed the most markers. Without a measured marker it
-  falls back to the plain detection.
-- **Cache.** A mapped detection's key adds the lens's `CameraParams` (JSON)
-  to the plain key (`CacheKey::for_mapped_detection`); the plain keys are
-  unchanged. A re-run with the same first calibration hits the cache for
-  both passes.
-- **The converters (`build_*_input`) detect once**, without the key: they
-  have no calibration to map through. The acceptance bench uses them, so
-  the key does not change its numbers.
+  marker-scale prior, which serves both of its stages: a seeding pass in
+  image pixels and fits in the working frame, where undoing a barrel
+  distortion enlarges the markers away from the centre (about 1.5×
+  mid-field and 2.4× at a corner under `k1 = −0.38`). The wrapper first runs
+  the plain adaptive detection, then the mapped one at the measured range of
+  outer diameters in the image and in the working frame (each ellipse's axis
+  end points mapped), each widened by a quarter, and at `ringgrid`'s two-tier
+  bracket around the image median. Without a measured marker the plain
+  detection is the result.
+- **Merging the runs.** The run that placed the most markers is the base; a
+  marker of another run is added only at a new board position, more than
+  half the base's median marker spacing (image) from every base marker,
+  and within 3 px of the base homography's prediction in the working frame.
+  A run anchored one lattice step off, or a misdecoded marker, names a new
+  board position at a marker the base already has and is dropped.
+- **Cache and detail.** A mapped detection's key adds the lens's
+  `CameraParams` (JSON) to the plain key (`CacheKey::for_mapped_detection`);
+  the plain keys are unchanged. A re-run with the same first calibration
+  hits the cache for both passes. `detection_detail_through` and
+  `cached_detection_through` serve the second pass's detection for a lens
+  (the run's `first_pass` lens); the studio serves the latest calibrated
+  run's, and a project's unmatched exclusions are the second pass's.
+- **Entry points without a calibration refuse the key.** The converters
+  (`build_*_input`) and the single-image `detect_target(_detail)` return
+  `RunError::DistortionAware` rather than detect plainly (AGENTS.md §5).
 
 ## Consequences
 
-- Additive: an optional manifest key, a detect-crate trait and two methods,
-  a cache-key constructor; no schema or export version change; default
-  results unchanged bit for bit.
-- A run with the key costs a second detection of every image (the adaptive
-  detection and three mapped ones per image) and a second calibration.
+- Additive: an optional manifest key, an optional `first_pass` in the
+  result and the run record, a `RunError` variant, two detail functions; no
+  schema or export version change; default results unchanged bit for bit.
+- Cost: each image is detected again through its lens: one adaptive
+  detection and four mapped detections, each with `ringgrid`'s own
+  internal passes, then a second calibration. Measured on a real two-camera
+  calibration: about 2.1× the run time of a single pass (with three mapped
+  detections; the working-frame prior adds a fourth).
 - The ring centres of the second pass carry no ellipses in the detection
   detail: the ellipses are fitted in the working frame.
 - Measured on synthetic views with `k1 = −0.38` (outer radius about
-  30–45 px in the image): the centre error falls from about 0.30 px RMS
-  (−0.27 px towards the principal point) to about 0.09 px; the calibrated
-  focal length moves from 1.75 px off to 0.6 px off. The real-data effect
-  is in `docs/notes/ringgrid-bias.md`.
-- The pass is one iteration: the second calibration's lens is not used for
-  a third detection.
+  30–45 px in the image), detected through the **true** lens: photometric
+  centres go from 0.31 px RMS (−0.29 px towards the principal point) to
+  0.10 px RMS (−0.08 px); without distortion the same views give 0.06 px
+  with no radial component. Through the run (the lens from the first
+  calibration), the calibrated focal length moves from 1.75 px off to
+  0.6 px off. The remaining radial pull is the photometric fit's projective
+  local map; a mapper-aware photometric model in `ringgrid` would remove
+  it. On real captures the pass has not yet been shown to be a gain
+  (`docs/notes/ringgrid-bias.md`).
 
 ## Alternatives rejected
 
@@ -78,13 +127,15 @@ second pass breaks.
   spec): available only where one is given; the run's own first
   calibration is always there. A seeded run already starts the first pass
   from its seed.
-- **Iterating to convergence**: the second pass removes most of the bias,
-  and each further pass costs a full detection.
+- **Iterating to convergence**: see "One iteration" above.
 - **Correcting the centres with a model of the bias**: the bias depends on
   the marker's size, blur and position; detecting through the lens removes
   it at its source.
 - **Smaller rings only** (target-design guidance): stays the advice for
   new targets, but does not help a capture already made.
+- **Working-frame priors only**: on the synthetic views they seed fewer
+  markers than image priors (the seeding pass runs in image pixels); both
+  are kept.
 - **A multi-scale mapped detection in `ringgrid`**: the right home for the
   scale handling above, not available in the `ringgrid` the workspace
   uses; the wrapper's priors and merge are replaced by it when it is.

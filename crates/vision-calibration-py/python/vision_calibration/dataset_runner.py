@@ -35,6 +35,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _vision_calibration as _native
+from ._generated_types import FirstPass
 from ._generated_types import (
     DatasetSpec,
     DetectorSpec,
@@ -551,6 +552,12 @@ class DatasetCalibration:
     """Views the manifest's images formed before screening."""
     rejected: list[RejectedDetection] = field(default_factory=list)
     """Detections left out, with the reason for each."""
+    first_pass: FirstPass | None = None
+    """The first calibration of a distortion-aware run
+    (``detector.ringgrid.distortion_aware``): per camera its features, RMS
+    error, the calibrated camera (``lens``) and, for a camera whose images
+    were not re-detected through it, the ``fallback`` reason; ``None`` for
+    any other run."""
 
 
 def calibrate_dataset(
@@ -572,7 +579,10 @@ def calibrate_dataset(
     ``None`` for the defaults) and exported. A ring-grid manifest with
     ``detector.ringgrid.distortion_aware = {}`` calibrates once, detects the
     rings again through each camera's calibrated lens and calibrates again;
-    the second calibration is the result.
+    the second calibration is the result, and ``first_pass`` records the
+    first. A camera whose first calibration fails the default quality checks
+    (:func:`~vision_calibration.assess`), or whose lens cannot map its whole
+    image, keeps its plain detections, and ``first_pass`` says why.
 
     With a ``seed``, every initialization of the workflow starts from it: the
     lenses (intrinsics, distortion and tilt), the mounts, the hand-eye and the
@@ -672,6 +682,7 @@ def calibrate_dataset(
         usable_views=int(raw["usable_views"]),
         total_views=int(raw["total_views"]),
         rejected=_rejected(raw["rejected"]),
+        first_pass=cast("FirstPass | None", raw.get("first_pass")),
     )
 
 
@@ -778,8 +789,8 @@ def detect_target(
     ``{"ringgrid": {"center_method": "photometric"}}`` each marker's; adding
     ``"covariance": {}`` there reports each centre's covariance (``cov_px``).
     ``"distortion_aware": {}`` there is a setting of a calibration run
-    (``calibrate_dataset``); a single detection has no calibrated lens to
-    detect through and detects once.
+    (:func:`calibrate_dataset`): a single detection has no calibrated lens to
+    detect through and refuses it.
 
     Raises
     ------
@@ -787,7 +798,8 @@ def detect_target(
         If ``image`` is not a 2-D ``uint8`` array.
     RunError
         If the target is impossible (``kind == "invalid_target_config"``),
-        e.g. an unknown ChArUco dictionary.
+        e.g. an unknown ChArUco dictionary, or the detector sets
+        ``ringgrid.distortion_aware`` (``kind == "distortion_aware"``).
     """
     return _features(
         _native.detect_target(
@@ -838,6 +850,7 @@ def detection_detail(
     base_dir: str | os.PathLike[str] | None = None,
     cache: FsDetectionCache | None = None,
     force_redetect: bool = False,
+    lens: Mapping[str, Any] | None = None,
 ) -> DetectionDetail:
     """The detail of a run's detection of one image.
 
@@ -851,13 +864,20 @@ def detection_detail(
     the features (``force_redetect`` detects again and overwrites both). A
     calibration never reads the detail.
 
+    For a distortion-aware ring grid (``detector.ringgrid.distortion_aware``)
+    this is the first pass's (plain) detection. Pass the camera's ``lens``
+    from the run's ``first_pass`` (``first_pass["cameras"][camera]["lens"]``)
+    for the detection its second pass made through it: the one the result
+    used, unless that camera has a ``fallback``.
+
     Raises
     ------
     RunError
         The image is not one of the camera's (``kind`` is
         ``"image_not_in_dataset"``), its cached features differ from a fresh
-        detection (``"detail_mismatch"``; refresh the cache), or it cannot be
-        read or detected.
+        detection (``"detail_mismatch"``; refresh the cache), it cannot be
+        read or detected, or a ``lens`` is given for a manifest that does not
+        set ``distortion_aware`` (``"distortion_aware"``).
     """
     return _detection_detail(
         _native.detection_detail(
@@ -867,6 +887,7 @@ def detection_detail(
             _base_dir_arg(base_dir),
             _cache_arg(cache),
             force_redetect,
+            None if lens is None else dict(lens),
         )
     )
 
@@ -878,6 +899,7 @@ def cached_detection(
     cache: FsDetectionCache,
     *,
     base_dir: str | os.PathLike[str] | None = None,
+    lens: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """What ``cache`` holds for one image, without detecting it.
 
@@ -890,13 +912,17 @@ def cached_detection(
     :func:`detection_detail` reused without detecting), or ``None`` when
     there is none. The image file is read for its cache key (its bytes with
     the detector, its configuration and the camera's region of interest, as
-    a run keys it); nothing is decoded, detected or written.
+    a run keys it); nothing is decoded, detected or written. ``lens`` reads
+    the detection a distortion-aware run's second pass made through it, as
+    for :func:`detection_detail`.
 
     Raises
     ------
     RunError
         The image is not one of the camera's (``kind`` is
-        ``"image_not_in_dataset"``), or it or a cache entry cannot be read.
+        ``"image_not_in_dataset"``), it or a cache entry cannot be read, or a
+        ``lens`` is given for a manifest that does not set
+        ``distortion_aware`` (``"distortion_aware"``).
     """
     return cast(
         "dict[str, Any] | None",
@@ -906,5 +932,6 @@ def cached_detection(
             os.fspath(image),
             _cache_arg(cache),
             _base_dir_arg(base_dir),
+            None if lens is None else dict(lens),
         ),
     )

@@ -46,12 +46,18 @@ pub struct HandeyeRunResult {
 /// [`SingleCamHandeyeInput`] for `SingleCamHandeye`.
 ///
 /// `control` as for [`build_planar_input`](super::build_planar_input).
+///
+/// A manifest that sets `detector.ringgrid.distortion_aware` is refused
+/// ([`RunError::DistortionAware`]) before any image is read: that pass
+/// needs a calibrated lens, which only a dataset run
+/// ([`DatasetRun`](super::DatasetRun)) has.
 pub fn build_single_cam_handeye_input(
     spec: &DatasetSpec,
     base_dir: &Path,
     detection: Detection<'_>,
     control: &RunControl,
 ) -> Result<HandeyeRunResult, RunError> {
+    super::refuse_distortion_aware(spec.detector.as_ref(), "build_single_cam_handeye_input")?;
     build_single_cam_handeye_input_with(
         spec,
         base_dir,

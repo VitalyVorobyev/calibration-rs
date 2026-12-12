@@ -841,14 +841,21 @@ pub struct RinggridDetectorSpec {
     /// move.
     ///
     /// When present, a run calibrates once, re-detects every camera's
-    /// images in the undistorted frame of its calibrated camera (each centre
-    /// is still reported in image pixels), and calibrates again from those
+    /// images through its calibrated camera, and calibrates again from those
     /// detections, with the same configuration and seed; the result is the
-    /// second calibration's. It costs a second detection (about four
-    /// detector passes per image) and a second calibration. Either centre
-    /// method gains from it. The step belongs to the run (`DatasetRun`,
-    /// `vcal`, the Python dataset runner, a project run); the input
-    /// converters (`build_*_input`) detect once, without it.
+    /// second calibration's, and the result records the first. Ellipse
+    /// centres are then fitted in the camera's undistorted frame;
+    /// photometric centres are still fitted in the image, through the best
+    /// projective map of the marker's undistorted neighbourhood, which
+    /// removes most of the pull but not all. The gain is shown on synthetic
+    /// views only; on real captures it is not yet shown. A camera whose
+    /// first calibration fails the run's quality checks, or whose lens
+    /// cannot map its whole image, keeps its plain detections. It costs a
+    /// second detection (one plain and four through the lens per image) and
+    /// a second calibration: about twice the run time. The step belongs to
+    /// the run (`DatasetRun`, `vcal`, the Python dataset runner, a project
+    /// run); the input converters (`build_*_input`) and `detect_target`
+    /// refuse it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distortion_aware: Option<RinggridDistortionAwareSpec>,
 }

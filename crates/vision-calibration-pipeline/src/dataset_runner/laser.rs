@@ -142,6 +142,11 @@ pub struct RigHandeyeLaserlineRunResult {
 ///
 /// `control` as for [`build_planar_input`](super::build_planar_input), and
 /// told each laser image done ([`Progress::LaserExtraction`](vision_calibration_core::Progress)).
+///
+/// A manifest that sets `detector.ringgrid.distortion_aware` is refused
+/// ([`RunError::DistortionAware`]) before any image is read: that pass
+/// needs a calibrated lens, which only a dataset run
+/// ([`DatasetRun`](super::DatasetRun)) has.
 pub fn build_laserline_device_input(
     spec: &DatasetSpec,
     base_dir: &Path,
@@ -149,6 +154,7 @@ pub fn build_laserline_device_input(
     laser_extractor: &dyn LaserPixelExtractor,
     control: &RunControl,
 ) -> Result<LaserlineRunResult, RunError> {
+    super::refuse_distortion_aware(spec.detector.as_ref(), "build_laserline_device_input")?;
     build_laserline_device_input_with(
         spec,
         base_dir,
@@ -316,6 +322,11 @@ pub(crate) fn build_laserline_device_input_with(
 ///
 /// `control` as for [`build_planar_input`](super::build_planar_input), and
 /// told each laser image done ([`Progress::LaserExtraction`](vision_calibration_core::Progress)).
+///
+/// A manifest that sets `detector.ringgrid.distortion_aware` is refused
+/// ([`RunError::DistortionAware`]) before any image is read: that pass
+/// needs a calibrated lens, which only a dataset run
+/// ([`DatasetRun`](super::DatasetRun)) has.
 pub fn build_rig_laserline_device_input(
     spec: &DatasetSpec,
     base_dir: &Path,
@@ -323,6 +334,7 @@ pub fn build_rig_laserline_device_input(
     laser_extractor: &dyn LaserPixelExtractor,
     control: &RunControl,
 ) -> Result<RigLaserlineRunResult, RunError> {
+    super::refuse_distortion_aware(spec.detector.as_ref(), "build_rig_laserline_device_input")?;
     build_rig_laserline_device_input_with(
         spec,
         base_dir,
@@ -439,6 +451,11 @@ pub(crate) fn build_rig_laserline_device_input_with(
 ///
 /// `control` as for [`build_planar_input`](super::build_planar_input), and
 /// told each laser image done ([`Progress::LaserExtraction`](vision_calibration_core::Progress)).
+///
+/// A manifest that sets `detector.ringgrid.distortion_aware` is refused
+/// ([`RunError::DistortionAware`]) before any image is read: that pass
+/// needs a calibrated lens, which only a dataset run
+/// ([`DatasetRun`](super::DatasetRun)) has.
 pub fn build_rig_handeye_laserline_input(
     spec: &DatasetSpec,
     base_dir: &Path,
@@ -446,6 +463,7 @@ pub fn build_rig_handeye_laserline_input(
     laser_extractor: &dyn LaserPixelExtractor,
     control: &RunControl,
 ) -> Result<RigHandeyeLaserlineRunResult, RunError> {
+    super::refuse_distortion_aware(spec.detector.as_ref(), "build_rig_handeye_laserline_input")?;
     build_rig_handeye_laserline_input_with(
         spec,
         base_dir,

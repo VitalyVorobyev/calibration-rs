@@ -609,14 +609,15 @@ pub mod dataset {
 pub mod dataset_runner {
     pub use vision_calibration_pipeline::dataset_runner::{
         CachedDetection, CalibrateDatasetError, CalibrationConfig, CalibrationExport, ConfigPatch,
-        CovarianceFault, DatasetCalibration, DatasetRun, Detection, HandeyeRunResult,
-        LaserPixelExtractor, LaserlineRunResult, PairedViews, PlanarRunResult, PoseRow,
-        RejectReason, RejectedDetection, RigHandeyeLaserlineRunResult, RigLaserlineRunResult,
-        RigRunResult, RunError, UnpairedLaserFrame, ViewLaserFrames, ViewPoses,
-        build_laserline_device_input, build_planar_input, build_rig_extrinsics_input,
+        CovarianceFault, DatasetCalibration, DatasetRun, Detection, FirstPass, FirstPassCamera,
+        HandeyeRunResult, LaserPixelExtractor, LaserlineRunResult, LensFallback, PairedViews,
+        PlanarRunResult, PoseRow, RejectReason, RejectedDetection, RigHandeyeLaserlineRunResult,
+        RigLaserlineRunResult, RigRunResult, RunError, UnpairedLaserFrame, ViewLaserFrames,
+        ViewPoses, build_laserline_device_input, build_planar_input, build_rig_extrinsics_input,
         build_rig_handeye_input, build_rig_handeye_laserline_input,
         build_rig_laserline_device_input, build_single_cam_handeye_input, cached_detection,
-        camera_image_sizes, detect_target, detect_target_detail, detection_detail, input_files,
+        cached_detection_through, camera_image_sizes, detect_target, detect_target_detail,
+        detection_detail, detection_detail_through, input_files,
     };
 }
 

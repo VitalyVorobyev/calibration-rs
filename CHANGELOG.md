@@ -11,16 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Distortion-aware ring-grid detection, opt-in:
   `detector.ringgrid.distortion_aware = {}` in a manifest makes a run
-  calibrate once, detect every camera's rings again in the undistorted frame
-  of its calibrated lens, and calibrate again; the second calibration is the
-  result. Without a lens model a ring's centre is pulled towards the
-  principal point on a strongly distorting lens, more for larger rings
-  (measured on synthetic views with `k1 = −0.38`: 0.31 px RMS, through the
-  lens 0.10 px; the calibrated focal length moves from 1.75 px to 0.6 px off).
-  `DatasetRun`, `vcal calibrate`, project runs and Python's
-  `calibrate_dataset` honour it; the input builders detect once. The
-  detect crate gains `PixelMapper` and `DetectorConfig::detect_with_mapper`
-  (ring grid only) and `CacheKey::for_mapped_detection`; the dataset crate
+  calibrate once, detect every camera's rings again through its calibrated
+  lens, and calibrate again; the second calibration is the result. Without
+  a lens model a ring's centre is pulled towards the principal point on a
+  strongly distorting lens, more for larger rings. On synthetic views with
+  `k1 = −0.38`, photometric centres detected through the true lens went
+  from 0.31 px to 0.10 px RMS (part of the pull remains: the photometric
+  fit still works in the image), and the run's focal length from 1.75 px to
+  0.6 px off; the gain is shown on synthetic data only. A run takes about
+  twice as long. `DatasetRun`, `vcal calibrate`, project runs and Python's
+  `calibrate_dataset` honour it; the result and a project run's record keep
+  the first pass (`FirstPass`), and a camera whose first calibration fails
+  the run's quality checks, or whose lens cannot map its image, keeps its
+  plain detections (`LensFallback`). The input builders and `detect_target`
+  refuse the key (`RunError::DistortionAware`).
+  `detection_detail_through` and `cached_detection_through` (and a `lens`
+  argument in Python) return the detection the second pass used; the app
+  shows the latest run's. The dataset crate gains
   `RinggridDistortionAwareSpec`. The book states the ring-size limit for
   such lenses (at most 18–20 px outer radius in the image).
 

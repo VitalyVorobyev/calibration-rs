@@ -2,7 +2,9 @@
 //! Detect screen's matrix shows (per view and camera, the features found
 //! and the detector's outcome), read through the library's
 //! `dataset_runner::cached_detection`, which keys every image as a run
-//! does: nothing is decoded, detected or written.
+//! does: nothing is decoded, detected or written. A distortion-aware ring
+//! grid's images are read as a run's second pass detects them, through the
+//! lens each camera's first calibration gave ([`run_lenses`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -10,8 +12,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use schemars::JsonSchema;
 use serde::Serialize;
+use vision_calibration::core::CameraParams;
 use vision_calibration::dataset::{DatasetSpec, RinggridLatticeSpec, TargetSpec};
-use vision_calibration::dataset_runner::{RejectReason, cached_detection};
+use vision_calibration::dataset_runner::{
+    Detection, RejectReason, cached_detection, cached_detection_through, detection_detail,
+    detection_detail_through,
+};
 use vision_calibration::detect::{DetectionDetail, DetectionOutcome, FsDetectionCache};
 use vision_calibration::project::{Project, RunSource, RunState};
 
@@ -110,15 +116,21 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What the project's cache holds of camera `camera`'s image `path`.
+/// What the project's cache holds of camera `camera`'s image `path`,
+/// through `lens` (the camera's [`run_lenses`] entry) when it has one.
 fn cache_state(
     cache: &FsDetectionCache,
     dataset: &DatasetSpec,
     data_root: &Path,
     camera: usize,
     path: &Path,
+    lens: Option<&CameraParams>,
 ) -> ImageDetectionState {
-    match cached_detection(dataset, data_root, camera, path, cache) {
+    let cached = match lens {
+        None => cached_detection(dataset, data_root, camera, path, cache),
+        Some(lens) => cached_detection_through(dataset, data_root, camera, path, cache, lens),
+    };
+    match cached {
         Ok(None) => ImageDetectionState::NotDetected,
         Ok(Some(cached)) => ImageDetectionState::Detected {
             features: cached.feature_count,
@@ -252,14 +264,9 @@ pub struct LeftOut {
 
 /// The images run `id` (or the latest calibrated run) left out.
 pub fn left_out(project: &Project, id: Option<&str>) -> Result<Option<LeftOut>, StudioError> {
-    let info = match id {
-        Some(id) => Some(project.run(id)?),
-        None => project.runs()?.into_iter().rev().find(|run| {
-            matches!(&run.state, RunState::Recorded(record)
-                if matches!(record.source, RunSource::Calibrated(_)))
-        }),
+    let Some(info) = run_or_latest(project, id)? else {
+        return Ok(None);
     };
-    let Some(info) = info else { return Ok(None) };
     let reasons = match &info.state {
         RunState::Recorded(record) => match &record.source {
             RunSource::Calibrated(run) => run
@@ -277,8 +284,13 @@ pub fn left_out(project: &Project, id: Option<&str>) -> Result<Option<LeftOut>, 
     }))
 }
 
-/// What the project's cache holds of every image, read in parallel.
-pub fn cache_states(images: &Images, cache: &FsDetectionCache) -> Vec<ImageDetectionState> {
+/// What the project's cache holds of every image, read in parallel,
+/// through `lenses` ([`run_lenses`]).
+pub fn cache_states(
+    images: &Images,
+    cache: &FsDetectionCache,
+    lenses: &[Option<CameraParams>],
+) -> Vec<ImageDetectionState> {
     let cells = images.cells();
     for_each_parallel(&cells, |cell| {
         cache_state(
@@ -287,7 +299,80 @@ pub fn cache_states(images: &Images, cache: &FsDetectionCache) -> Vec<ImageDetec
             &images.data_root,
             cell.camera,
             &cell.path,
+            lens(lenses, cell.camera),
         )
+    })
+}
+
+/// The detail of camera `camera`'s image `path`, as a calibration of the
+/// project detects it: through the camera's [`run_lenses`] entry when it
+/// has one.
+pub fn image_detail(
+    dataset: &DatasetSpec,
+    data_root: &Path,
+    camera: usize,
+    path: &Path,
+    detection: Detection<'_>,
+    lenses: &[Option<CameraParams>],
+) -> Result<DetectionDetail, StudioError> {
+    Ok(match lens(lenses, camera) {
+        None => detection_detail(dataset, data_root, camera, path, detection)?,
+        Some(lens) => detection_detail_through(dataset, data_root, camera, path, detection, lens)?,
+    })
+}
+
+fn lens(lenses: &[Option<CameraParams>], camera: usize) -> Option<&CameraParams> {
+    lenses.get(camera).and_then(Option::as_ref)
+}
+
+/// The lens each camera's images are detected through: for a
+/// distortion-aware ring grid (`detector.ringgrid.distortion_aware`), the
+/// camera the first calibration of run `id` (else the latest calibrated
+/// run) gave, for each camera that run re-detected through it, so the
+/// detections shown are the ones that run's result used. Empty for any
+/// other dataset, or without such a run.
+pub fn run_lenses(
+    project: &Project,
+    dataset: &DatasetSpec,
+    id: Option<&str>,
+) -> Result<Vec<Option<CameraParams>>, StudioError> {
+    let aware = matches!(dataset.target, TargetSpec::Ringgrid { .. })
+        && dataset
+            .detector
+            .as_ref()
+            .and_then(|d| d.ringgrid.as_ref())
+            .is_some_and(|r| r.distortion_aware.is_some());
+    if !aware {
+        return Ok(Vec::new());
+    }
+    let Some(info) = run_or_latest(project, id)? else {
+        return Ok(Vec::new());
+    };
+    Ok(match &info.state {
+        RunState::Recorded(record) => match &record.source {
+            RunSource::Calibrated(run) => run
+                .first_pass
+                .iter()
+                .flat_map(|first| &first.cameras)
+                .map(|c| c.fallback.is_none().then(|| c.lens.clone()))
+                .collect(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    })
+}
+
+/// Run `id`, or the project's latest calibrated run.
+fn run_or_latest(
+    project: &Project,
+    id: Option<&str>,
+) -> Result<Option<vision_calibration::project::RunInfo>, StudioError> {
+    Ok(match id {
+        Some(id) => Some(project.run(id)?),
+        None => project.runs()?.into_iter().rev().find(|run| {
+            matches!(&run.state, RunState::Recorded(record)
+                if matches!(record.source, RunSource::Calibrated(_)))
+        }),
     })
 }
 

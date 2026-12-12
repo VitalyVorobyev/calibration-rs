@@ -9,7 +9,7 @@ use vision_calibration_dataset::{DatasetSpec, ProblemKind};
 
 use super::{EXPORT_FILE, Exclusions, FeatureExclusion, QUALITY_FILE, REPORT_FILE, RunSeed};
 use crate::analysis::{QualityThresholds, Verdict};
-use crate::dataset_runner::{CalibrationConfig, ConfigPatch, RejectReason};
+use crate::dataset_runner::{CalibrationConfig, ConfigPatch, FirstPass, RejectReason};
 
 /// The record of one run, `run.json`: what went in, a digest of it, and a
 /// summary of what came out. Written once with the run and never changed.
@@ -78,6 +78,12 @@ pub struct CalibratedRun {
     /// it was recorded.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<UsedImage>,
+    /// The first calibration of a distortion-aware run
+    /// (`detector.ringgrid.distortion_aware`): each camera's lens and
+    /// whether the second pass re-detected its images through it. Absent
+    /// for any other run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_pass: Option<FirstPass>,
     /// Whether every image was detected again rather than read from the
     /// detection cache.
     pub redetected: bool,

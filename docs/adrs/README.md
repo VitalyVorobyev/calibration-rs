@@ -47,8 +47,8 @@ them; layouts, commands and component wiring go to rustdoc or
 
 ## Data and tools
 
-- [0016 — Dataset ingestion](0016-dataset-ingestion.md)
-- [0038 — Distortion-aware ring detection is a second pass of the run](0038-distortion-aware-ring-detection.md)
 - [0012 — The export is the result's wire contract](0012-export-contract.md)
 - [0014 — Desktop app](0014-desktop-app.md)
+- [0016 — Dataset ingestion](0016-dataset-ingestion.md)
 - [0033 — Projects and runs belong to the library](0033-projects-and-runs.md)
+- [0038 — Distortion-aware ring detection is a second pass of the run](0038-distortion-aware-ring-detection.md)

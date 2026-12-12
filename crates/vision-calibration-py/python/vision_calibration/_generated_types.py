@@ -86,6 +86,13 @@ class CalibratedRun(_CalibratedRunRequired, total=False):
     detection kept.
     """
 
+    first_pass: FirstPass | None
+    """The first calibration of a distortion-aware run
+    (`detector.ringgrid.distortion_aware`): each camera's lens and
+    whether the second pass re-detected its images through it. Absent
+    for any other run.
+    """
+
     images: list[UsedImage]
     """Each image the calibration used, one per frame of the export's image
     manifest and in its order, with the hash of its content: what tells
@@ -1857,6 +1864,42 @@ class FeatureResidualHistogram(TypedDict):
     """Mean error (pixels). `0.0` when `count == 0`."""
 
 
+class FirstPass(TypedDict):
+    """The first calibration of a distortion-aware run
+    (`detector.ringgrid.distortion_aware`): each camera's calibration, and
+    whether the second pass re-detected its images through it.
+    """
+
+    cameras: list[FirstPassCamera]
+    """Each camera, in camera order."""
+
+
+class _FirstPassCameraRequired(TypedDict):
+    """The keys of `FirstPassCamera` that every payload has."""
+
+    features: int
+    """Its features in the first calibration."""
+
+    lens: CameraParams
+    """The camera the first calibration gave: the lens its images are
+    re-detected through.
+    """
+
+
+class FirstPassCamera(_FirstPassCameraRequired, total=False):
+    """One camera of a `FirstPass`."""
+
+    fallback: LensFallback | None
+    """Why its images were not re-detected through `lens`, so the second
+    calibration used its plain detections; `None` when they were.
+    """
+
+    rms_px: float | None
+    """The root-mean-square reprojection error of those features, pixels;
+    `None` without residuals.
+    """
+
+
 class _FocusDiagnostic_FittedRequired(TypedDict):
     """The keys of `FocusDiagnostic_Fitted` that every payload has."""
 
@@ -3415,6 +3458,46 @@ class LeftOutImage(TypedDict):
 
     reason: RejectReason
     """Why it was left out."""
+
+
+class LensFallback_Invalid(TypedDict):
+    """No lens model can be built from the camera."""
+
+    message: str
+    """Why."""
+
+    reason: Literal["invalid"]
+
+
+class LensFallback_OutsideDomain(TypedDict):
+    """The lens model cannot map the whole image: at `pixel` its inverse
+    does not return to the pixel (outside the model's valid domain).
+    """
+
+    pixel: tuple[float, float] | list[float]
+    """The first image pixel found unmappable, `[x, y]`."""
+
+    reason: Literal["outside_domain"]
+
+
+class LensFallback_QualityFailed(TypedDict):
+    """The first calibration failed the run's quality checks
+    (`assess`) for this camera, or as a
+    whole: its lens is not trusted.
+    """
+
+    checks: list[CheckKind]
+    """The checks that failed."""
+
+    reason: Literal["quality_failed"]
+
+
+LensFallback: TypeAlias = (
+    LensFallback_QualityFailed
+    | LensFallback_OutsideDomain
+    | LensFallback_Invalid
+)
+"""Why a camera of a distortion-aware run kept its plain detections."""
 
 
 class _LibraryScanRequired(TypedDict):
@@ -6115,14 +6198,21 @@ class RinggridDetectorSpec(TypedDict, total=False):
     move.
 
     When present, a run calibrates once, re-detects every camera's
-    images in the undistorted frame of its calibrated camera (each centre
-    is still reported in image pixels), and calibrates again from those
+    images through its calibrated camera, and calibrates again from those
     detections, with the same configuration and seed; the result is the
-    second calibration's. It costs a second detection (about four
-    detector passes per image) and a second calibration. Either centre
-    method gains from it. The step belongs to the run (`DatasetRun`,
-    `vcal`, the Python dataset runner, a project run); the input
-    converters (`build_*_input`) detect once, without it.
+    second calibration's, and the result records the first. Ellipse
+    centres are then fitted in the camera's undistorted frame;
+    photometric centres are still fitted in the image, through the best
+    projective map of the marker's undistorted neighbourhood, which
+    removes most of the pull but not all. The gain is shown on synthetic
+    views only; on real captures it is not yet shown. A camera whose
+    first calibration fails the run's quality checks, or whose lens
+    cannot map its whole image, keeps its plain detections. It costs a
+    second detection (one plain and four through the lens per image) and
+    a second calibration: about twice the run time. The step belongs to
+    the run (`DatasetRun`, `vcal`, the Python dataset runner, a project
+    run); the input converters (`build_*_input`) and `detect_target`
+    refuse it.
     """
 
     min_confidence: float | None
@@ -6689,6 +6779,13 @@ class _RunSource_CalibratedRequired(TypedDict):
 
 class RunSource_Calibrated(_RunSource_CalibratedRequired, total=False):
     """The project calibrated it."""
+
+    first_pass: FirstPass | None
+    """The first calibration of a distortion-aware run
+    (`detector.ringgrid.distortion_aware`): each camera's lens and
+    whether the second pass re-detected its images through it. Absent
+    for any other run.
+    """
 
     images: list[UsedImage]
     """Each image the calibration used, one per frame of the export's image
@@ -8162,6 +8259,8 @@ __all__ = [
     "FeatureBlur",
     "FeatureExclusion",
     "FeatureResidualHistogram",
+    "FirstPass",
+    "FirstPassCamera",
     "FocusDiagnostic",
     "FocusDiagnostic_Fitted",
     "FocusDiagnostic_NoBlur",
@@ -8224,6 +8323,10 @@ __all__ = [
     "LaserlineStats",
     "LaserlineView",
     "LeftOutImage",
+    "LensFallback",
+    "LensFallback_Invalid",
+    "LensFallback_OutsideDomain",
+    "LensFallback_QualityFailed",
     "LibraryScan",
     "MarkerDetail",
     "Measurement",

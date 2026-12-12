@@ -117,10 +117,13 @@ class DetectTargetTest(unittest.TestCase):
         self.assertEqual(ctx.exception.kind, "invalid_target_config")
         weighted = {"ringgrid": {"center_method": "photometric", "covariance": {}}}
         self.assertEqual(len(vc.detect_target(blank, target, weighted)), 0)
-        # The distortion-aware pass belongs to a calibration run; a single
-        # detection accepts the setting and detects once.
+        # The distortion-aware pass belongs to a calibration run: a single
+        # detection has no calibrated lens and refuses the setting.
         aware = {"ringgrid": {"distortion_aware": {}}}
-        self.assertEqual(len(vc.detect_target(blank, target, aware)), 0)
+        with self.assertRaises(vc.RunError) as refused:
+            vc.detect_target(blank, target, aware)
+        self.assertEqual(refused.exception.kind, "distortion_aware")
+        self.assertEqual(refused.exception.field, "detector.ringgrid.distortion_aware")
         with self.assertRaises(Exception):
             vc.detect_target(blank, target, {"ringgrid": {"distortion_aware": {"passes": 2}}})
 

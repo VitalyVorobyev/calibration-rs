@@ -65,6 +65,7 @@ pub use detail::{
 };
 pub use error::DetectError;
 pub use feature::{Feature, FeatureBlur, reject_ambiguous_detection};
+#[doc(hidden)]
 pub use pixel_mapper::PixelMapper;
 
 #[cfg(feature = "charuco")]
@@ -183,14 +184,17 @@ impl DetectorConfig {
 
     /// [`detect`](Self::detect) through a lens model: the detector works in
     /// `mapper`'s undistorted frame and reports each feature in image
-    /// pixels. Only the ring-grid detector takes a mapper; on a strongly
-    /// distorting lens it keeps a marker's fitted centre from being pulled
-    /// towards the principal point.
+    /// pixels. Only the ring-grid detector takes a mapper.
+    ///
+    /// A workspace internal of the distortion-aware dataset run
+    /// (`detector.ringgrid.distortion_aware`), outside the semver promise:
+    /// the run is the supported entry point.
     ///
     /// # Errors
     ///
     /// As [`detect`](Self::detect), and [`DetectError::InvalidConfig`] for a
     /// detector that takes no mapper.
+    #[doc(hidden)]
     pub fn detect_with_mapper(
         &self,
         image: GrayImageView<'_>,
@@ -204,10 +208,12 @@ impl DetectorConfig {
     /// [`detect_detailed`](Self::detect_detailed). A ring's fitted ellipses
     /// are in the mapper's frame, not the image's, so the detail leaves them
     /// out; its centre, covariance and the origin dots are in image pixels.
+    /// A workspace internal, as `detect_with_mapper`.
     ///
     /// # Errors
     ///
     /// As [`detect_with_mapper`](Self::detect_with_mapper).
+    #[doc(hidden)]
     pub fn detect_detailed_with_mapper(
         &self,
         image: GrayImageView<'_>,

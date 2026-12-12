@@ -373,13 +373,24 @@ outer radius about 30–45 px in the image, photometric centres:
 | detection | markers (one view) | centre error RMS px | radial mean px |
 |---|---:|---:|---:|
 | without a mapper | 59 | 0.31 | −0.29 |
-| through the true lens | 58 | 0.10 | −0.08 |
+| through the true lens | 61 | 0.10 | −0.08 |
 | without a mapper, `k1 = k2 = 0` | 60 | 0.06 | +0.005 |
 
 Ellipse centres behave alike (0.30–0.38 px → 0.07–0.24 px over six poses,
 the radial part from about −0.25 to −0.03 px). Through the run on six such
 views, the second pass moves `fx` from 1.75 px to 0.59 px off the truth and
 `k1` from 1.8e-3 to 0.8e-3 off.
+
+Why the photometric centres keep a −0.08 px pull through the true lens
+(read from ringgrid 0.19.3, `detector/photometric_refine.rs`): with a
+mapper, ellipse fitting runs in the working frame, but the photometric fit
+still runs in image pixels. Its `local_map` becomes a DLT homography fitted
+to a 5 × 5 grid of board points at 0.65 of the outer radius, each sent
+through `working_to_image`: the best projective map of the marker's
+neighbourhood, which follows the distortion better than the board
+homography with an affine correction but cannot bend with it. A
+mapper-aware photometric model (each model sample through the mapper) is a
+`ringgrid` change (backlog DETECT-RING-MAPPED-PHOTOMETRIC).
 
 ringgrid's mapped detection runs at one marker-scale prior, seeded by a
 single-scale pass. On one view the adaptive detection found 40 markers,
@@ -389,10 +400,24 @@ detection at the measured range and at ringgrid's two-tier bracket around
 the median diameter and merges by board position: 41 (ellipse) and 44
 (photometric) markers on that view.
 
+One prior serves two frames: the seeding pass detects in image pixels, the
+fits run in the working frame, where undoing `k1 = −0.38` enlarges a marker
+about 1.5× mid-field and 2.4× at a corner. Priors measured in the working
+frame alone (each ellipse's axis end points through the mapper) seeded
+fewer markers on the six synthetic views than image priors (per view
+63/28/24/29/30/23 against 65/55/45/47/47/22), so the wrapper runs both,
+plus the two-tier bracket, and merges. A merged marker must name a new
+board position, lie more than half the base's median marker spacing from
+every base marker in the image, and lie within 3 px of the base
+homography's prediction in the working frame: a run anchored one lattice
+step off, or a misdecoded marker, is dropped.
+
 *Measured* on the three-camera eye-to-hand captures (`rtv3s_rg_small`,
 `rtv3s_rg_large` and their `_ell` ellipse-centre twins; Brown–Conrady
 `k1` −0.34 to −0.37 on all three cameras; registry configs, one pass
-against two):
+against two; measured with the image-frame priors only and before the
+merge checks and the first-pass quality gate were added, not re-run
+since):
 
 | entry | centres | features 1 → 2 | radial shift of common centres px | common-feature RMS px | max \|Δfx\| px | Δt `rig_se3_base` mm |
 |---|---|---:|---:|---:|---:|---:|
@@ -433,6 +458,8 @@ against two):
 - Whether the stated centre σ can be made honest per blur bin (it is 3×
   short on sharp markers, [display-targets.md](display-targets.md)).
 - ringgrid's `local_map` rustdoc calls the map "exact" without a mapper;
-  that holds only without lens distortion (a doc fix in the external crate).
+  that holds only without lens distortion, and its `DetectedMarker` /
+  `PixelMapper` docs imply photometric centres are fitted in the working
+  frame (doc fixes in the external crate; backlog DETECT-RING-LOCALMAP-DOC).
 - A multi-scale mapped detection in ringgrid would replace the wrapper's
   priors and merge (§ Strong lens distortion).

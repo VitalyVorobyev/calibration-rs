@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use vision_calibration_core::lexical_absolute;
 use vision_calibration_detect::Feature;
@@ -44,13 +44,17 @@ pub(crate) struct ConvertOptions {
 /// Per slot whose detection a conversion masked, whether each of the
 /// slot's masked points (in the order of [`ConvertOptions`]'s masks)
 /// matched a feature. A record of the run rather than an option: two logs
-/// always compare equal.
+/// always compare equal. A clone is a copy; [`Self::shared`] is the same
+/// log.
 #[derive(Debug, Default)]
-struct MatchLog(Mutex<BTreeMap<(usize, PathBuf), Vec<bool>>>);
+struct MatchLog(Arc<Mutex<Matches>>);
+
+/// Per slot, whether each masked point matched.
+type Matches = BTreeMap<(usize, PathBuf), Vec<bool>>;
 
 impl Clone for MatchLog {
     fn clone(&self) -> Self {
-        Self(Mutex::new(self.entries()))
+        Self(Arc::new(Mutex::new(self.entries())))
     }
 }
 
@@ -61,6 +65,19 @@ impl PartialEq for MatchLog {
 }
 
 impl MatchLog {
+    /// This log, shared: what one records the other holds.
+    fn shared(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+
+    /// Forget every entry.
+    fn clear(&self) {
+        match self.0.lock() {
+            Ok(mut guard) => guard.clear(),
+            Err(poisoned) => poisoned.into_inner().clear(),
+        }
+    }
+
     fn entries(&self) -> BTreeMap<(usize, PathBuf), Vec<bool>> {
         // A panic elsewhere while the log was held leaves the entries it had.
         match self.0.lock() {
@@ -85,10 +102,22 @@ impl MatchLog {
 
 impl ConvertOptions {
     /// These options, detecting each camera's images through its lens model
-    /// (`lens[camera]`; a camera without one is detected plainly).
-    pub(crate) fn with_lens(mut self, lens: Vec<Option<CameraLens>>) -> Self {
-        self.lens = lens;
-        self
+    /// (`lens[camera]`; a camera without one is detected plainly). The
+    /// match log is these options' own: what the returned options' masks
+    /// record, [`Self::point_matched`] of these reads.
+    pub(crate) fn through(&self, lens: Vec<Option<CameraLens>>) -> Self {
+        Self {
+            excluded: self.excluded.clone(),
+            masks: self.masks.clone(),
+            matched: self.matched.shared(),
+            lens,
+        }
+    }
+
+    /// Forget which masked points matched: the next detection's masks
+    /// record from scratch.
+    pub(crate) fn restart_match_log(&self) {
+        self.matched.clear();
     }
 
     /// Camera `camera`'s lens model, when its detection goes through one.

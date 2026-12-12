@@ -6,19 +6,19 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vision_calibration_core::{
-    CameraParams, FrameKind, FrameRef, ImageManifest, Iso3, LaserPlane, PixelRect, RunControl,
-    Uncertainty, data_relative_path,
+    CameraParams, FrameKind, FrameRef, ImageManifest, Iso3, LaserPlane, PixelRect, Progress,
+    RunControl, Uncertainty, data_relative_path,
 };
-use vision_calibration_dataset::{DatasetSpec, ManifestError, ProblemKind, TargetSpec};
+use vision_calibration_dataset::{DatasetSpec, ManifestError, ProblemKind};
 use vision_calibration_detect::{DetectionCache, FsDetectionCache};
 
 use super::convert_options::ConvertOptions;
+use super::distortion_aware::{FirstPass, distortion_aware, second_pass_lenses};
 use super::handeye::build_single_cam_handeye_input_with;
 use super::laser::{
     build_laserline_device_input_with, build_rig_handeye_laserline_input_with,
     build_rig_laserline_device_input_with,
 };
-use super::lens::CameraLens;
 use super::planar::build_planar_input_with;
 use super::rig::{build_rig_extrinsics_input_with, build_rig_handeye_input_with};
 use super::seed::OrderedSeed;
@@ -28,6 +28,7 @@ use super::{
     camera_image_sizes, require_pose_pairing,
 };
 use crate::Error;
+use crate::analysis::QualityThresholds;
 use crate::common::{CalibratedCameras, ExportDiagnostics};
 use crate::device_seed::{DeviceSeed, DeviceSeedError};
 use crate::laserline_device::{
@@ -284,6 +285,10 @@ pub struct DatasetCalibration {
     pub total_views: usize,
     /// Detections left out, each with its camera, image and reason.
     pub rejected: Vec<RejectedDetection>,
+    /// The first calibration of a distortion-aware run
+    /// (`detector.ringgrid.distortion_aware`) and which cameras the second
+    /// pass re-detected through it; `None` for any other run.
+    pub first_pass: Option<FirstPass>,
 }
 
 /// Why a [`DatasetRun`] failed.
@@ -608,7 +613,10 @@ impl<'a> DatasetRun<'a> {
     /// read ([`Progress::Detection`], [`Progress::LaserExtraction`]), each
     /// calibration step ([`Progress::Step`]) and each solver iteration
     /// ([`Progress::Iteration`]), and is polled at each of them. Without
-    /// one, the run reports nothing and never stops early.
+    /// one, the run reports nothing and never stops early. A
+    /// distortion-aware run (`detector.ringgrid.distortion_aware`) reports
+    /// the step `distortion_aware_second_pass` before its second detection,
+    /// whose image count starts again from 1.
     ///
     /// [`Progress::Detection`]: vision_calibration_core::Progress::Detection
     /// [`Progress::LaserExtraction`]: vision_calibration_core::Progress::LaserExtraction
@@ -669,13 +677,16 @@ impl<'a> DatasetRun<'a> {
             control.unwrap_or(&no_control),
             &ConvertOptions::default(),
             seed,
+            &QualityThresholds::default(),
         )
     }
 }
 
 /// [`DatasetRun::calibrate`], leaving out of the input what `options`
 /// names (a project's exclusions); with no exclusions it is exactly the
-/// builder's run.
+/// builder's run. `quality` holds the checks a distortion-aware run's
+/// first calibration must pass for a camera to be re-detected through it
+/// (the builder's run uses the defaults).
 #[allow(clippy::too_many_arguments)] // The builder's settings and the crate-internal exclusions.
 pub(crate) fn calibrate_dataset_with(
     spec: &DatasetSpec,
@@ -686,6 +697,7 @@ pub(crate) fn calibrate_dataset_with(
     control: &RunControl,
     options: &ConvertOptions,
     seed: Option<&DeviceSeed>,
+    quality: &QualityThresholds,
 ) -> Result<DatasetCalibration, CalibrateDatasetError> {
     let topology = spec.topology;
     let config = match config {
@@ -723,7 +735,9 @@ pub(crate) fn calibrate_dataset_with(
 
     // With `detector.ringgrid.distortion_aware`, the run calibrates once,
     // re-detects each camera's images through its calibrated lens and
-    // calibrates again; the second calibration is the result.
+    // calibrates again; the second calibration is the result. A camera
+    // whose first calibration is not trusted keeps its plain detections
+    // (`second_pass_lenses`), and the record says so.
     let first = calibrate_once(
         spec,
         base_dir,
@@ -737,36 +751,39 @@ pub(crate) fn calibrate_dataset_with(
     if !distortion_aware(spec) {
         return Ok(first);
     }
-    let lens = first
-        .export
-        .cameras()
-        .camera_params()
-        .iter()
-        .map(|params| CameraLens::new(params).map(Some))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(Error::from)?;
-    let options = options.clone().with_lens(lens);
-    calibrate_once(
+    let (lens, first_pass) = second_pass_lenses(&first.export, &first.image_sizes, quality)?;
+    if lens.iter().all(Option::is_none) {
+        // Nothing to re-detect: the second calibration would be the first.
+        return Ok(DatasetCalibration {
+            first_pass: Some(first_pass),
+            ..first
+        });
+    }
+    // The second pass's masks record into the same log, from scratch: a
+    // project's unmatched exclusions are the second detection's.
+    options.restart_match_log();
+    // The second pass's detection and steps report from the start again;
+    // this step names it.
+    control.report(Progress::step(SECOND_PASS_STEP));
+    let second = calibrate_once(
         spec,
         base_dir,
         config,
         detection,
         laser_extractor,
         control,
-        &options,
+        &options.through(lens),
         &seed,
-    )
+    )?;
+    Ok(DatasetCalibration {
+        first_pass: Some(first_pass),
+        ..second
+    })
 }
 
-/// Whether the manifest asks for the distortion-aware ring-grid pass.
-fn distortion_aware(spec: &DatasetSpec) -> bool {
-    matches!(spec.target, TargetSpec::Ringgrid { .. })
-        && spec
-            .detector
-            .as_ref()
-            .and_then(|d| d.ringgrid.as_ref())
-            .is_some_and(|r| r.distortion_aware.is_some())
-}
+/// The [`Progress::Step`] a distortion-aware run reports before its second
+/// detection and calibration.
+const SECOND_PASS_STEP: &str = "distortion_aware_second_pass";
 
 /// One detection and calibration of [`calibrate_dataset_with`], its
 /// detections through the lens models `options` carries, if any.
@@ -816,6 +833,7 @@ fn calibrate_once(
                 usable_views: run.usable_views,
                 total_views: run.total_views,
                 rejected: run.rejected,
+                first_pass: None,
             })
         }};
     }
@@ -1363,6 +1381,7 @@ mod tests {
                 &RunControl::default(),
                 &options,
                 None,
+                &QualityThresholds::default(),
             )
             .unwrap()
         };
@@ -1420,6 +1439,7 @@ mod tests {
             &RunControl::default(),
             &ConvertOptions::default(),
             None,
+            &QualityThresholds::default(),
         )
         .unwrap();
         let json = |run: &DatasetCalibration| serde_json::to_string(&run.export).unwrap();
