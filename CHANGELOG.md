@@ -46,9 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Detectors.** `calib-targets` 0.18 (with `chess-corners` 2.1.1) and
   `ringgrid` 0.19.3. Chessboard, ChArUco and PuzzleBoard corners are
   unchanged on the public datasets. Ring grids keep a slightly different
-  set of markers, mostly within 1 % per camera on real captures and up to
-  10 % more on one, with the residuals within 2 %. The detection cache is
-  rebuilt on the next run.
+  set of markers: on fifteen real ring-grid calibrations the point count
+  changes by −0.8 % to +10.5 % and the mean and RMS reprojection errors by
+  at most 1.5 %, in both directions. The detection cache is rebuilt on the
+  next run.
 
 ### Fixed
 
