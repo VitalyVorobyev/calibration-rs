@@ -1031,7 +1031,9 @@ pub struct ChessCornersDetectorSpec {
     /// each corner (with either strategy); `{ radon_locator = {} }` is ChESS
     /// located by Radon: ChESS finds the corners and each moves to the
     /// nearest corner of a whole-image Radon detection (with the ChESS
-    /// strategy only). See [`CornerRefinerSpec`].
+    /// strategy only); `{ center_of_mass = {} }` is ChESS's own centre of
+    /// mass, with no refiner (with the ChESS strategy only). See
+    /// [`CornerRefinerSpec`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refiner: Option<CornerRefinerSpec>,
 }
@@ -1039,8 +1041,9 @@ pub struct ChessCornersDetectorSpec {
 /// How a corner is placed to sub-pixel accuracy. The manifest's copy of the
 /// detector's corner refiner (see [`DetectorSpec`]).
 ///
-/// In JSON: `{"saddle_point": {}}` or `{"radon_locator": {}}`, each with its
-/// optional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A
+/// In JSON: `{"saddle_point": {}}`, `{"radon_locator": {}}` or
+/// `{"center_of_mass": {}}`, each with its optional parameters inside; in
+/// TOML, `refiner = { saddle_point = {} }`. A
 /// bare `refiner = "saddle_point"` is refused with an error that names that
 /// spelling.
 ///
@@ -1077,6 +1080,25 @@ pub enum CornerRefinerSpec {
     /// PuzzleBoard targets into the corners. Needs the ChESS strategy; costs
     /// a Radon detection of the whole image besides the ChESS one.
     RadonLocator(RadonLocatorSpec),
+    /// ChESS's own localizer, the centre of mass of its response, with no
+    /// image refiner: what the ChESS strategy does without a refiner, named.
+    /// Needs the ChESS strategy.
+    CenterOfMass(CenterOfMassRefinerSpec),
+}
+
+/// [`CornerRefinerSpec::CenterOfMass`]'s settings: none today
+/// (`{ center_of_mass = {} }`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct CenterOfMassRefinerSpec {}
+
+impl CenterOfMassRefinerSpec {
+    /// ChESS's centre of mass.
+    pub fn new() -> Self {
+        Self::default()
+    }
 }
 
 impl<'de> Deserialize<'de> for CornerRefinerSpec {
@@ -1087,22 +1109,26 @@ impl<'de> Deserialize<'de> for CornerRefinerSpec {
         enum Tagged {
             SaddlePoint(SaddlePointRefinerSpec),
             RadonLocator(RadonLocatorSpec),
+            CenterOfMass(CenterOfMassRefinerSpec),
         }
         struct Visitor;
         impl<'de> serde::de::Visitor<'de> for Visitor {
             type Value = CornerRefinerSpec;
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a corner refiner: { saddle_point = {} } or { radon_locator = {} }")
+                f.write_str(
+                    "a corner refiner: { saddle_point = {} }, { radon_locator = {} } or \
+                     { center_of_mass = {} }",
+                )
             }
             fn visit_str<E: serde::de::Error>(self, name: &str) -> Result<Self::Value, E> {
                 Err(E::custom(match name {
-                    "saddle_point" | "radon_locator" => format!(
+                    "saddle_point" | "radon_locator" | "center_of_mass" => format!(
                         "refiner \"{name}\" takes its parameters in a table: write \
                          refiner = {{ {name} = {{}} }} (JSON: {{\"{name}\": {{}}}})"
                     ),
                     _ => format!(
-                        "unknown refiner \"{name}\": expected refiner = {{ saddle_point = {{}} }} \
-                         or refiner = {{ radon_locator = {{}} }}"
+                        "unknown refiner \"{name}\": expected refiner = {{ saddle_point = {{}} }}, \
+                         refiner = {{ radon_locator = {{}} }} or refiner = {{ center_of_mass = {{}} }}"
                     ),
                 }))
             }
@@ -1114,6 +1140,7 @@ impl<'de> Deserialize<'de> for CornerRefinerSpec {
                     match Tagged::deserialize(serde::de::value::MapAccessDeserializer::new(map))? {
                         Tagged::SaddlePoint(s) => CornerRefinerSpec::SaddlePoint(s),
                         Tagged::RadonLocator(r) => CornerRefinerSpec::RadonLocator(r),
+                        Tagged::CenterOfMass(c) => CornerRefinerSpec::CenterOfMass(c),
                     },
                 )
             }

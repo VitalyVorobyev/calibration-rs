@@ -451,6 +451,63 @@ mod tests {
         }
     }
 
+    /// `center_of_mass` is the corner stage of the earlier default bit for
+    /// bit: every position and label `detect::detect_chessboard` gives with
+    /// the detector's own ChESS configuration and no refiner.
+    #[test]
+    fn center_of_mass_is_chess_without_a_refiner_bit_for_bit() {
+        use crate::corner_blur::known_blur::camera_image;
+        use crate::{CenterOfMassRefiner, CornerRefiner};
+        let blurred = camera_image(
+            calib_targets::generate::chessboard_document(6, 8, 25.4),
+            24,
+            250.0,
+            1.0,
+            1.0,
+            7,
+        );
+        let sharp = synthetic_board_image().to_luma8();
+        for (img, square) in [
+            (
+                crate::corner_pass::subpixel_shifted(&sharp, [0.3, 0.6]),
+                0.020,
+            ),
+            (blurred, 0.0254),
+        ] {
+            let mut cfg = ChessboardConfig::new(6, 8, square);
+            cfg.chess_corners = Some(ChessCornersConfig {
+                refiner: Some(CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())),
+                ..ChessCornersConfig::default()
+            });
+            let features = detect(&cfg, &img).unwrap();
+            assert_eq!(features.len(), 48);
+            let chess = crate::chess_options::chess_config_for_override(None).unwrap();
+            assert!(chess.refiner.is_none(), "no image refiner");
+            let reference = detect::detect_chessboard(
+                &detect::gray_view(&img),
+                &chess,
+                &ChessboardParams::default(),
+            )
+            .unwrap();
+            assert_eq!(reference.corners.len(), features.len());
+            for f in &features {
+                let grid = [
+                    (f.world_xyz[0] / square).round() as i32,
+                    (f.world_xyz[1] / square).round() as i32,
+                ];
+                let c = reference
+                    .corners
+                    .iter()
+                    .find(|c| [c.grid.u, c.grid.v] == grid)
+                    .expect("the same labels");
+                assert_eq!(
+                    f.image_xy,
+                    [f64::from(c.position.x), f64::from(c.position.y)]
+                );
+            }
+        }
+    }
+
     /// ChESS's centre of mass pulls corners toward the pixel grid; the
     /// saddle point does not. A blurred board is moved by eighths of a pixel
     /// along the diagonal: an unbiased localizer moves every corner with it,
@@ -459,13 +516,13 @@ mod tests {
     #[test]
     fn the_centre_of_mass_locks_to_the_pixel_grid_and_the_saddle_point_does_not() {
         use crate::corner_blur::known_blur::camera_image;
-        use crate::{CornerRefiner, SaddlePointRefiner};
+        use crate::{CenterOfMassRefiner, CornerRefiner, SaddlePointRefiner};
         let document = calib_targets::generate::chessboard_document(6, 8, 25.4);
         let img = camera_image(document, 24, 250.0, 1.0, 0.0, 7);
-        let lag = |refiner: Option<CornerRefiner>| {
+        let lag = |refiner: CornerRefiner| {
             let mut cfg = ChessboardConfig::new(6, 8, 0.0254);
             cfg.chess_corners = Some(ChessCornersConfig {
-                refiner,
+                refiner: Some(refiner),
                 ..ChessCornersConfig::default()
             });
             let at_rest = detect(&cfg, &img).unwrap();
@@ -486,8 +543,8 @@ mod tests {
             }
             (sq.iter().sum::<f64>() / sq.len() as f64).sqrt()
         };
-        let centre_of_mass = lag(None);
-        let saddle = lag(Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())));
+        let centre_of_mass = lag(CornerRefiner::CenterOfMass(CenterOfMassRefiner::new()));
+        let saddle = lag(CornerRefiner::SaddlePoint(SaddlePointRefiner::new()));
         // Measured: 0.025 px against 0.003 px (the resampling's own error).
         assert!(centre_of_mass > 0.015, "{centre_of_mass}");
         assert!(
@@ -581,15 +638,35 @@ mod tests {
     /// bias there.
     #[test]
     fn refiners_keep_every_corner() {
-        use crate::{CornerRefiner, CornerStrategy, RadonLocator, SaddlePointRefiner};
+        use crate::{
+            CenterOfMassRefiner, CornerRefiner, CornerStrategy, RadonLocator, SaddlePointRefiner,
+        };
         let upright = synthetic_board_image().to_luma8();
         let shift = [0.3f32, 0.6];
         let moved_img = crate::corner_pass::subpixel_shifted(&upright, shift);
         let base: ChessboardConfig = serde_json::from_value(board_config()).unwrap();
         let exact = detect(&base, &upright).unwrap();
         assert_eq!(exact.len(), 48);
-        let chess = detect(&base, &moved_img).unwrap();
+        let mut center_of_mass = base;
+        center_of_mass.chess_corners = Some(ChessCornersConfig {
+            refiner: Some(CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())),
+            ..ChessCornersConfig::default()
+        });
+        let chess = detect(&center_of_mass, &moved_img).unwrap();
         assert_eq!(chess.len(), 48);
+        // Without a refiner, ChESS places the corners by its centre of mass.
+        assert_eq!(detect(&base, &moved_img).unwrap(), chess);
+        // ChESS's centre of mass is the chess strategy's localizer.
+        let mut radon_com = center_of_mass;
+        radon_com.chess_corners = Some(ChessCornersConfig {
+            strategy: Some(CornerStrategy::Radon),
+            refiner: Some(CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())),
+            ..ChessCornersConfig::default()
+        });
+        assert!(matches!(
+            detect(&radon_com, &moved_img),
+            Err(DetectError::InvalidConfig(_))
+        ));
         // Signed offsets of `features` from `reference` (shifted by
         // `by`), matched by target point: their mean and largest length.
         let offsets = |features: &[Feature], reference: &[Feature], by: [f32; 2]| {

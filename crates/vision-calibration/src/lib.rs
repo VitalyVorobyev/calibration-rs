@@ -565,15 +565,15 @@ pub mod core {
 /// feature, downloads them.
 pub mod dataset {
     pub use vision_calibration_dataset::{
-        CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, CornerRefinerSpec,
-        CornerStrategySpec, CoverThickness, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec,
-        ImageNoiseSpec, ImagePattern, LaserExtractionSpec, LaserScanAxis, LaserScatter,
-        ManifestError, PoseColumnMap, PoseConvention, PosePairing, ProblemKind, RadonLocatorSpec,
-        RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec, RinggridDetectorSpec,
-        RinggridDistortionAwareSpec, RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource,
-        RotationFormat, SaddlePointRefinerSpec, SniffAlternative, SniffError, SniffReport,
-        TargetCoverSpec, TargetSpec, TransformConvention, TranslationUnits, UnmatchedCornerSpec,
-        ValidationError, sniff_folder, sniff_folder_report, validate,
+        CameraSource, CenterOfMassRefinerSpec, ChessCornersDetectorSpec, CornerCovarianceSpec,
+        CornerRefinerSpec, CornerStrategySpec, CoverThickness, DATASET_SPEC_VERSION, DatasetSpec,
+        DetectorSpec, ImageNoiseSpec, ImagePattern, LaserExtractionSpec, LaserScanAxis,
+        LaserScatter, ManifestError, PoseColumnMap, PoseConvention, PosePairing, ProblemKind,
+        RadonLocatorSpec, RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec,
+        RinggridDetectorSpec, RinggridDistortionAwareSpec, RinggridLatticeSpec, RobotPoseFormat,
+        RobotPoseSource, RotationFormat, SaddlePointRefinerSpec, SniffAlternative, SniffError,
+        SniffReport, TargetCoverSpec, TargetSpec, TransformConvention, TranslationUnits,
+        UnmatchedCornerSpec, ValidationError, sniff_folder, sniff_folder_report, validate,
     };
 
     /// Sample datasets: real calibration images with a ready manifest.
@@ -659,9 +659,9 @@ pub mod project {
 /// ([`DetectionDetail`](detect::DetectionDetail)).
 pub mod detect {
     pub use vision_calibration_detect::{
-        CacheError, CacheKey, CachedFeatures, CharucoConfig, CharucoDetail, ChessCornersConfig,
-        ChessboardConfig, ChessboardDetail, CornerCovariance, CornerDetail, CornerQuality,
-        CornerRefiner, CornerStrategy, DetectError, DetectionCache, DetectionDetail,
+        CacheError, CacheKey, CachedFeatures, CenterOfMassRefiner, CharucoConfig, CharucoDetail,
+        ChessCornersConfig, ChessboardConfig, ChessboardDetail, CornerCovariance, CornerDetail,
+        CornerQuality, CornerRefiner, CornerStrategy, DetectError, DetectionCache, DetectionDetail,
         DetectionOutcome, DetectorConfig, EdgeBitDetail, EllipseDetail, Feature, FeatureBlur,
         FsDetectionCache, GrayImageView, ImageNoise, MarkerDetail, PointRejection,
         PuzzleboardConfig, PuzzleboardDecode, PuzzleboardDetail, RadonLocator, RejectedMarker,

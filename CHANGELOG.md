@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `refiner = { center_of_mass = {} }` (`CornerRefinerSpec::CenterOfMass`,
+  `CornerRefiner::CenterOfMass`, with the empty settings types
+  `CenterOfMassRefinerSpec` and `CenterOfMassRefiner`): ChESS's own centre
+  of mass with no refiner, the corner placement of ChESS when `refiner` is
+  left out, named. It needs the ChESS strategy.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

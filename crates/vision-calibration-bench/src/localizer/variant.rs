@@ -11,8 +11,8 @@ use vision_calibration_dataset::{ChessCornersDetectorSpec, DatasetSpec};
 /// ChESS with a refiner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Variant {
-    /// ChESS with its centre-of-mass refinement (no refiner; the default of
-    /// every chess-corner target in this release).
+    /// ChESS with its centre-of-mass refinement (`refiner = { center_of_mass
+    /// = {} }`).
     Chess,
     /// The manifest's own corner settings, unchanged: the detector's default
     /// where the manifest sets no refiner.
@@ -66,7 +66,10 @@ impl Variant {
         map.remove("strategy");
         map.remove("refiner");
         match self {
-            Self::Chess => {}
+            // Named: an absent refiner is the detector's default.
+            Self::Chess => {
+                map.insert("refiner".into(), json!({ "center_of_mass": {} }));
+            }
             Self::Default => unreachable!("returned above"),
             Self::Radon => {
                 map.insert("strategy".into(), json!("radon"));

@@ -573,6 +573,15 @@ fn validate_refiner(
                 }
             }
         }
+        CornerRefinerSpec::CenterOfMass(_) => {
+            if strategy == Some(CornerStrategySpec::Radon) {
+                return bad(
+                    "chess_corners.refiner.center_of_mass is the chess strategy's localizer; \
+                     under strategy = \"radon\" leave the refiner out"
+                        .to_string(),
+                );
+            }
+        }
         CornerRefinerSpec::RadonLocator(radon) => {
             if strategy == Some(CornerStrategySpec::Radon) {
                 return bad(

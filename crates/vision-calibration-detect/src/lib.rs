@@ -74,8 +74,8 @@ pub use pixel_mapper::PixelMapper;
 pub use charuco::{CharucoConfig, validate_charuco_layout, validate_dictionary};
 #[cfg(any(feature = "charuco", feature = "chessboard", feature = "puzzleboard"))]
 pub use chess_options::{
-    ChessCornersConfig, CornerCovariance, CornerRefiner, CornerStrategy, ImageNoise, RadonLocator,
-    SaddlePointRefiner, UnmatchedCorner,
+    CenterOfMassRefiner, ChessCornersConfig, CornerCovariance, CornerRefiner, CornerStrategy,
+    ImageNoise, RadonLocator, SaddlePointRefiner, UnmatchedCorner,
 };
 #[cfg(feature = "chessboard")]
 pub use chessboard::ChessboardConfig;

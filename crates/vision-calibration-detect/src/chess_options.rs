@@ -101,9 +101,10 @@ pub struct ChessCornersConfig {
     /// How each corner the strategy finds is placed to sub-pixel accuracy.
     /// `None` (the default) keeps the strategy's own localizer: ChESS's
     /// centre of mass of its response, Radon's peak fit of its response.
-    /// Honoured by the chessboard, ChArUco and PuzzleBoard detectors; see
-    /// [`CornerRefiner`] for the choices and how they combine with the
-    /// strategy.
+    /// [`CornerRefiner::CenterOfMass`] names ChESS's own localizer
+    /// explicitly. Honoured by the chessboard, ChArUco and
+    /// PuzzleBoard detectors; see [`CornerRefiner`] for the choices and how
+    /// they combine with the strategy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refiner: Option<CornerRefiner>,
 }
@@ -118,10 +119,10 @@ impl ChessCornersConfig {
 /// How the corners a strategy finds are placed to sub-pixel accuracy
 /// ([`ChessCornersConfig::refiner`]).
 ///
-/// In JSON: `{"saddle_point": {}}` or `{"radon_locator": {}}`, each with its
-/// optional parameters inside (the spelling of `chess-corners`' own image
-/// refiner). A bare `"saddle_point"` is refused with an error that names
-/// the `{"saddle_point": {}}` spelling.
+/// In JSON: `{"saddle_point": {}}`, `{"radon_locator": {}}` or
+/// `{"center_of_mass": {}}`, each with its optional parameters inside (the
+/// spelling of `chess-corners`' own image refiner). A bare `"saddle_point"`
+/// is refused with an error that names the `{"saddle_point": {}}` spelling.
 ///
 /// Every pixel quantity is in pixels of the input image, also where a
 /// detector runs its corner finder on an upscaled copy (PuzzleBoard under
@@ -171,6 +172,25 @@ pub enum CornerRefiner {
     /// ChESS one: several times the corner stage's time. The corners a
     /// ChArUco detector re-detects itself keep ChESS's position.
     RadonLocator(RadonLocator),
+    /// ChESS's own localizer, the centre of mass of its response, with no
+    /// image refiner: what the ChESS strategy does without a refiner, named.
+    /// The strategy must be ChESS.
+    CenterOfMass(CenterOfMassRefiner),
+}
+
+/// [`CornerRefiner::CenterOfMass`]'s settings: none today
+/// (`{"center_of_mass": {}}`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct CenterOfMassRefiner {}
+
+impl CenterOfMassRefiner {
+    /// ChESS's centre of mass.
+    pub fn new() -> Self {
+        Self::default()
+    }
 }
 
 impl<'de> Deserialize<'de> for CornerRefiner {
@@ -181,12 +201,15 @@ impl<'de> Deserialize<'de> for CornerRefiner {
         enum Tagged {
             SaddlePoint(SaddlePointRefiner),
             RadonLocator(RadonLocator),
+            CenterOfMass(CenterOfMassRefiner),
         }
         struct Visitor;
         impl<'de> serde::de::Visitor<'de> for Visitor {
             type Value = CornerRefiner;
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(r#"a corner refiner: {"saddle_point": {}} or {"radon_locator": {}}"#)
+                f.write_str(
+                    r#"a corner refiner: {"saddle_point": {}}, {"radon_locator": {}} or {"center_of_mass": {}}"#,
+                )
             }
             fn visit_str<E: serde::de::Error>(self, name: &str) -> Result<Self::Value, E> {
                 Err(E::custom(bare_refiner_message(name)))
@@ -199,6 +222,7 @@ impl<'de> Deserialize<'de> for CornerRefiner {
                     match Tagged::deserialize(serde::de::value::MapAccessDeserializer::new(map))? {
                         Tagged::SaddlePoint(s) => CornerRefiner::SaddlePoint(s),
                         Tagged::RadonLocator(r) => CornerRefiner::RadonLocator(r),
+                        Tagged::CenterOfMass(c) => CornerRefiner::CenterOfMass(c),
                     },
                 )
             }
@@ -210,13 +234,14 @@ impl<'de> Deserialize<'de> for CornerRefiner {
 /// The error for a refiner spelled as a bare string.
 fn bare_refiner_message(name: &str) -> String {
     match name {
-        "saddle_point" | "radon_locator" => format!(
+        "saddle_point" | "radon_locator" | "center_of_mass" => format!(
             "refiner \"{name}\" takes its parameters in a table: write \
              {{\"{name}\": {{}}}} (TOML: refiner = {{ {name} = {{}} }})"
         ),
         _ => format!(
-            "unknown refiner \"{name}\": expected {{\"saddle_point\": {{}}}} or \
-             {{\"radon_locator\": {{}}}} (TOML: refiner = {{ saddle_point = {{}} }})"
+            "unknown refiner \"{name}\": expected {{\"saddle_point\": {{}}}}, \
+             {{\"radon_locator\": {{}}}} or {{\"center_of_mass\": {{}}}} \
+             (TOML: refiner = {{ saddle_point = {{}} }})"
         ),
     }
 }
@@ -441,6 +466,15 @@ pub(crate) fn chess_config_for_override(
     }
     match override_cfg.and_then(|cfg| cfg.refiner) {
         None => {}
+        Some(CornerRefiner::CenterOfMass(_)) => {
+            if matches!(config.strategy, DetectionStrategy::Radon(_)) {
+                return Err(DetectError::InvalidConfig(
+                    "chess_corners.refiner.center_of_mass is the chess strategy's localizer; \
+                     under strategy = \"radon\" leave the refiner out"
+                        .to_string(),
+                ));
+            }
+        }
         Some(CornerRefiner::SaddlePoint(saddle)) => {
             config = config.with_refiner(ImageRefiner::SaddlePoint(saddle_point_config(saddle)?));
             // A corner the saddle point rejects keeps its centre-of-mass

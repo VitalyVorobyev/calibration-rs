@@ -448,6 +448,12 @@ class CandidateGrid(TypedDict):
     """
 
 
+CenterOfMassRefinerSpec: TypeAlias = dict[str, Any]
+"""`CornerRefinerSpec::CenterOfMass`'s settings: none today
+(`{ center_of_mass = {} }`).
+"""
+
+
 class _CharucoDetailRequired(TypedDict):
     """The keys of `CharucoDetail` that every payload has."""
 
@@ -563,7 +569,9 @@ class ChessCornersDetectorSpec(TypedDict, total=False):
     each corner (with either strategy); `{ radon_locator = {} }` is ChESS
     located by Radon: ChESS finds the corners and each moves to the
     nearest corner of a whole-image Radon detection (with the ChESS
-    strategy only). See `CornerRefinerSpec`.
+    strategy only); `{ center_of_mass = {} }` is ChESS's own centre of
+    mass, with no refiner (with the ChESS strategy only). See
+    `CornerRefinerSpec`.
     """
 
     strategy: CornerStrategySpec | None
@@ -777,6 +785,15 @@ class CornerQuality(_CornerQualityRequired, total=False):
     """
 
 
+class CornerRefinerSpec_CenterOfMass(TypedDict):
+    """ChESS's own localizer, the centre of mass of its response, with no
+    image refiner: what the ChESS strategy does without a refiner, named.
+    Needs the ChESS strategy.
+    """
+
+    center_of_mass: CenterOfMassRefinerSpec
+
+
 class CornerRefinerSpec_RadonLocator(TypedDict):
     """ChESS located by Radon: ChESS finds the corners (its absolute
     response floor and strengths, on which `min_corner_strength` is
@@ -810,12 +827,14 @@ class CornerRefinerSpec_SaddlePoint(TypedDict):
 CornerRefinerSpec: TypeAlias = (
     CornerRefinerSpec_SaddlePoint
     | CornerRefinerSpec_RadonLocator
+    | CornerRefinerSpec_CenterOfMass
 )
 """How a corner is placed to sub-pixel accuracy. The manifest's copy of the
 detector's corner refiner (see `DetectorSpec`).
 
-In JSON: `{"saddle_point": {}}` or `{"radon_locator": {}}`, each with its
-optional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A
+In JSON: `{"saddle_point": {}}`, `{"radon_locator": {}}` or
+`{"center_of_mass": {}}`, each with its optional parameters inside; in
+TOML, `refiner = { saddle_point = {} }`. A
 bare `refiner = "saddle_point"` is refused with an error that names that
 spelling.
 
@@ -8408,6 +8427,7 @@ __all__ = [
     "CameraSummary",
     "CandidateCameraConfig",
     "CandidateGrid",
+    "CenterOfMassRefinerSpec",
     "CharucoDetail",
     "CheckKind",
     "CheckStatus",
@@ -8422,6 +8442,7 @@ __all__ = [
     "CornerDetail",
     "CornerQuality",
     "CornerRefinerSpec",
+    "CornerRefinerSpec_CenterOfMass",
     "CornerRefinerSpec_RadonLocator",
     "CornerRefinerSpec_SaddlePoint",
     "CornerStrategySpec",
