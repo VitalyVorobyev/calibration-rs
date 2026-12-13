@@ -45,10 +45,12 @@ pub struct SplitSpread {
     /// Pairs that calibrated.
     pub pairs: usize,
     /// Per camera `[fx, fy, cx, cy, first distortion term]`, px (the
-    /// distortion term unitless).
+    /// distortion term unitless); NaN (`null` in JSON) without a pair.
+    #[serde(deserialize_with = "nan_from_null")]
     pub intrinsics: Vec<[f64; 5]>,
     /// Per camera after the first, its pose relative to the first:
     /// `[rotation mdeg, translation in target units × 1000]`.
+    #[serde(deserialize_with = "nan_from_null")]
     pub extrinsics: Vec<[f64; 2]>,
     /// The hand-eye: `[rotation mdeg, translation in target units × 1000]`.
     pub handeye: Option<[f64; 2]>,
@@ -63,6 +65,18 @@ pub struct CameraEstimate {
     pub value: [f64; 4],
     /// Their standard deviations.
     pub sigma: [Option<f64>; 4],
+}
+
+/// Read arrays whose NaNs were written as `null` (JSON has no NaN).
+fn nan_from_null<'de, D, const N: usize>(d: D) -> Result<Vec<[f64; N]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    [Option<f64>; N]: Deserialize<'de>,
+{
+    let v: Vec<[Option<f64>; N]> = Deserialize::deserialize(d)?;
+    Ok(v.into_iter()
+        .map(|a| a.map(|x| x.unwrap_or(f64::NAN)))
+        .collect())
 }
 
 /// Everything the study measures for one localizer on one dataset.
@@ -469,4 +483,27 @@ pub fn evaluate(
         split_failures,
         per_view,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_split_without_pairs_round_trips_through_json() {
+        let e = VariantEval {
+            split: SplitSpread {
+                intrinsics: vec![[f64::NAN; 5]],
+                extrinsics: vec![[1.0, f64::NAN]],
+                ..SplitSpread::default()
+            },
+            ..VariantEval::default()
+        };
+        let text = serde_json::to_string(&e).unwrap();
+        assert!(text.contains("[null,null,null,null,null]"), "{text}");
+        let back: VariantEval = serde_json::from_str(&text).unwrap();
+        assert!(back.split.intrinsics[0].iter().all(|x| x.is_nan()));
+        assert_eq!(back.split.extrinsics[0][0], 1.0);
+        assert!(back.split.extrinsics[0][1].is_nan());
+    }
 }
