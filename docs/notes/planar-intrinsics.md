@@ -188,6 +188,10 @@ each arm kept, px; parameter movement against the ChESS arm.
   0.058 and ChESS's 0.135 px. The ChArUco rig's intrinsics move by
   hundreds of pixels between arms: that calibration is poorly determined,
   and its parameters do not rank the localizers.
+- **Detection time**, the run's detection stage on one machine (images in
+  parallel, no cache), on `kuka_1`, `stereo_charuco` and one high-resolution
+  PuzzleBoard camera: the saddle point ≈ 1× ChESS, Radon 0.9–4.7×, ChESS
+  located by Radon 1.7–5.2× (it runs both detections).
 - **Defaults stay.** Every arm is opt-in; the default is ChESS, byte for
   byte. Whether the saddle point becomes the plain chessboard's default is
   backlog DETECT-CORNER-DEFAULT.
