@@ -22,7 +22,8 @@ use vision_calibration::single_cam_handeye::{
     step_handeye_optimize, step_intrinsics_init, step_intrinsics_optimize,
 };
 use vision_calibration_core::{
-    CameraModel, CameraParams, Iso3, NoMeta, PlanarDataset, RigDataset, RigView, RigViewObs, View,
+    CameraModel, CameraParams, Iso3, NoMeta, PlanarDataset, RigDataset, RigView, RigViewObs,
+    Uncertainty, View,
 };
 use vision_calibration_dataset::{DatasetSpec, ProblemKind};
 use vision_calibration_optim::RobotPoseMeta;
@@ -47,6 +48,28 @@ impl<'a> FitContext<'a> {
     /// The seeds of `entry` (manifest `spec`): a Scheimpflug planar entry's
     /// device-spec seed, a rig hand-eye entry's intrinsics seed.
     pub fn new(entry: &'a BenchEntry, spec: &DatasetSpec) -> Result<Self> {
+        // The held-out scoring (`pose`) predicts each corner where its
+        // point projects: a cover's refraction or a blur-coupled shift
+        // would be scored as error.
+        let target = match entry.problem {
+            ProblemKind::PlanarIntrinsics => planar_intrinsics_config(entry).target,
+            ProblemKind::RigExtrinsics => rig_extrinsics_config(entry).target,
+            ProblemKind::RigHandeye => rig_handeye_config(entry).target,
+            _ => Default::default(),
+        };
+        let planar_target = entry
+            .planar_intrinsics
+            .as_ref()
+            .and_then(|o| o.target.as_ref());
+        if spec.target_cover.is_some()
+            || !target.is_default()
+            || planar_target.is_some_and(|t| !t.is_default())
+        {
+            anyhow::bail!(
+                "entry `{}`: the localizer study does not model a target cover or a blur shift",
+                entry.id
+            );
+        }
         let planar_seed = if entry.is_scheimpflug_planar() {
             let rel = entry
                 .device_spec
@@ -127,6 +150,24 @@ pub struct Fitted {
     pub cam_se3_rig: Vec<Iso3>,
     /// The hand-eye of a robot dataset.
     pub robot: Option<RobotChain>,
+    /// The estimate's covariance, as the calibration reports it.
+    pub uncertainty: Uncertainty,
+}
+
+impl Fitted {
+    /// Standard deviation of camera `c`'s `name` (`fx`, `cx`, ...) from the
+    /// reported covariance (labels `name` for one camera, `cam{c}.name` for
+    /// several).
+    pub fn sigma(&self, c: usize, name: &str) -> Option<f64> {
+        let Uncertainty::Available(cov) = &self.uncertainty else {
+            return None;
+        };
+        cov.std_dev(&format!("cam{c}.{name}")).or_else(|| {
+            (self.cameras.len() == 1)
+                .then(|| cov.std_dev(name))
+                .flatten()
+        })
+    }
 }
 
 /// Calibrate `views` of a `problem` dataset with `num_cameras` cameras.
@@ -137,7 +178,7 @@ pub fn fit(
     views: &[&StudyView],
 ) -> Result<Fitted> {
     let entry = ctx.entry;
-    let (cameras, cam_se3_rig, robot) = match problem {
+    let (cameras, cam_se3_rig, robot, uncertainty) = match problem {
         ProblemKind::PlanarIntrinsics => {
             let dataset = PlanarDataset::new(
                 views
@@ -160,16 +201,20 @@ pub fn fit(
                     target,
                 )?
                 .export
-                .camera
             } else {
                 let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
                 session.set_config(planar_intrinsics_config(entry))?;
                 session.set_input(dataset)?;
                 step_init(&mut session, None)?;
                 step_optimize(&mut session, None)?;
-                session.export()?.camera
+                session.export()?
             };
-            (vec![camera], vec![Iso3::identity()], None)
+            (
+                vec![camera.camera],
+                vec![Iso3::identity()],
+                None,
+                camera.uncertainty,
+            )
         }
         ProblemKind::SingleCamHandeye => {
             let input = SingleCamHandeyeInput::new(
@@ -205,7 +250,12 @@ pub fn fit(
                     gripper_se3_target,
                 },
             };
-            (vec![export.camera], vec![Iso3::identity()], Some(chain))
+            (
+                vec![export.camera],
+                vec![Iso3::identity()],
+                Some(chain),
+                export.uncertainty,
+            )
         }
         ProblemKind::RigExtrinsics => {
             let dataset = RigDataset::new(
@@ -223,7 +273,7 @@ pub fn fit(
             step_rig_init(&mut session, None)?;
             step_rig_optimize(&mut session, None)?;
             let export = session.export()?;
-            (export.cameras, export.cam_se3_rig, None)
+            (export.cameras, export.cam_se3_rig, None, export.uncertainty)
         }
         ProblemKind::RigHandeye => {
             let dataset = RigDataset::new(
@@ -264,7 +314,12 @@ pub fn fit(
                     gripper_se3_target,
                 },
             };
-            (export.cameras, export.cam_se3_rig, Some(chain))
+            (
+                export.cameras,
+                export.cam_se3_rig,
+                Some(chain),
+                export.uncertainty,
+            )
         }
         other => anyhow::bail!("the localizer study does not cover {other:?}"),
     };
@@ -277,5 +332,6 @@ pub fn fit(
         models,
         cam_se3_rig,
         robot,
+        uncertainty,
     })
 }

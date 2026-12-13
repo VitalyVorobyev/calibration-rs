@@ -311,3 +311,98 @@ pub fn subset(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vision_calibration_core::{Pt2, Pt3};
+
+    /// An observation of the target points with x = `ids`, image positions
+    /// offset by `dx`.
+    fn obs(ids: &[u32], dx: f64) -> CorrespondenceView {
+        let p3 = ids
+            .iter()
+            .map(|&i| Pt3::new(f64::from(i), 0.0, 0.0))
+            .collect();
+        let p2 = ids
+            .iter()
+            .map(|&i| Pt2::new(f64::from(i) * 10.0 + dx, 5.0))
+            .collect();
+        CorrespondenceView::new(p3, p2).unwrap()
+    }
+
+    fn view(paths: [Option<&str>; 2], cameras: [Option<CorrespondenceView>; 2]) -> StudyView {
+        StudyView {
+            key: usize::MAX,
+            cameras: cameras.into(),
+            robot: None,
+            paths: paths.map(|p| p.map(PathBuf::from)).into(),
+        }
+    }
+
+    fn data(views: Vec<StudyView>) -> StudyData {
+        StudyData {
+            problem: ProblemKind::RigExtrinsics,
+            num_cameras: 2,
+            total_views: views.len(),
+            views,
+            detection_ms: 0,
+        }
+    }
+
+    #[test]
+    fn views_sharing_an_image_share_a_key_numbered_by_path() {
+        let o = || Some(obs(&[0, 1, 2], 0.0));
+        let mut sets = vec![
+            data(vec![
+                view([Some("c0/2.png"), Some("c1/2.png")], [o(), o()]),
+                view([Some("c0/1.png"), Some("c1/1.png")], [o(), o()]),
+            ]),
+            // The other localizer lost view 1's first camera and found a
+            // view 3 the first did not.
+            data(vec![
+                view([None, Some("c1/1.png")], [None, o()]),
+                view([Some("c0/3.png"), Some("c1/3.png")], [o(), o()]),
+                view([Some("c0/2.png"), Some("c1/2.png")], [o(), o()]),
+            ]),
+        ];
+        assign_keys(&mut sets);
+        let keys = |d: &StudyData| d.views.iter().map(|v| v.key).collect::<Vec<_>>();
+        // Ordered by first path: c0/1 → 0, c0/2 → 1, c0/3 → 2.
+        assert_eq!(keys(&sets[0]), vec![1, 0]);
+        assert_eq!(keys(&sets[1]), vec![0, 2, 1]);
+    }
+
+    #[test]
+    fn common_keeps_shared_views_and_corners_with_each_ones_positions() {
+        let mut sets = vec![
+            data(vec![
+                view(
+                    [Some("a/0"), Some("b/0")],
+                    [Some(obs(&[0, 1, 2, 3], 0.0)), Some(obs(&[0, 1, 2], 0.0))],
+                ),
+                view(
+                    [Some("a/1"), Some("b/1")],
+                    [Some(obs(&[0, 1, 2], 0.0)), None],
+                ),
+            ]),
+            data(vec![view(
+                [Some("a/0"), Some("b/0")],
+                [Some(obs(&[1, 2, 3, 4], 0.25)), Some(obs(&[0], 0.25))],
+            )]),
+        ];
+        assign_keys(&mut sets);
+        let shared = common(&sets, 2).unwrap();
+        for (d, dx) in shared.iter().zip([0.0, 0.25]) {
+            assert_eq!(d.views.len(), 1, "view 1 is not in the second set");
+            let v = &d.views[0];
+            let c0 = v.cameras[0].as_ref().unwrap();
+            let xs: Vec<f64> = c0.points_3d.iter().map(|p| p.x).collect();
+            assert_eq!(xs, vec![1.0, 2.0, 3.0]);
+            assert_eq!(c0.points_2d[0].x, 10.0 + dx, "its own positions");
+            // Camera 1 shares one corner, under the minimum of two.
+            assert!(v.cameras[1].is_none());
+            assert_eq!(d.feature_count(), 3);
+        }
+    }
+}

@@ -1,5 +1,17 @@
 //! The target's pose in a calibrated rig from one view's corners alone, the
 //! cameras held fixed: the held-out tests' only per-view fit.
+//!
+//! The pipeline scores held-out views the same way for one camera
+//! (`analysis::cross_validation`, a pose-only solve with the camera fixed),
+//! but only inside its camera-model comparison of a planar calibration,
+//! and not for public use. The study needs one pose for several cameras
+//! through a rig's extrinsics, every problem kind, and a fit that is
+//! deterministic and cheap enough to run for every view of every fold of
+//! every localizer, so it keeps this small Levenberg–Marquardt on the six
+//! pose parameters (unweighted, no robust loss: the score is the plain
+//! residual). It predicts each corner where its point projects; the study
+//! refuses an entry with a target cover or a blur shift, which this
+//! prediction would score as error.
 
 use nalgebra::{Matrix6, Translation3, UnitQuaternion, Vector3, Vector6};
 use vision_calibration_core::{CameraModel, CorrespondenceView, Iso3, Pt2};

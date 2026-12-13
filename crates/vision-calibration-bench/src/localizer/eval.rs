@@ -1,16 +1,28 @@
-//! The tests a biased localizer cannot win by fitting its own bias: views
-//! held out of the calibration, the robot's prediction of a view, the
-//! agreement of a rig's cameras, the scatter of split-half calibrations,
-//! and where the held-out residual grows.
+//! What the study measures for one localizer on one dataset.
+//!
+//! Most of it measures noise and consistency, not accuracy: a residual
+//! after each view's pose is refitted to that view's corners (in-sample or
+//! held out of the camera's fit, which differ little), a rig's epipolar
+//! distance and triangulated board lengths. A localizer with a smaller
+//! residual places corners with less scatter about *some* consistent
+//! model; a bias it shares across views is absorbed by the camera and the
+//! poses and never shows. The bias-sensitive measures are the signed means
+//! (epipolar offset, board length against the printed square), the pixel
+//! lock of the corners, the split-half scatter of the parameters, and,
+//! the only prediction with an external reference, a robot dataset's views
+//! placed by the robot and the hand-eye with no per-view fit.
 
 use std::collections::HashMap;
 
-use serde::Serialize;
-use vision_calibration_core::{CameraModel, CorrespondenceView, Iso3, Pt3};
+use serde::{Deserialize, Serialize};
+use vision_calibration_core::{CorrespondenceView, Iso3};
 
 use super::data::{PointId, StudyData, StudyView, point_id};
 use super::fit::{FitContext, Fitted, fit};
+use super::geometry::{board_lengths, epipolar, local_geometry, pitch, rot_mdeg, trans_milli};
+use super::lock::PixelLock;
 use super::pose::{residuals, solve};
+use super::stats::{Acc, Bin, Bins, Clustered, ClusteredMean, rms, splitmix64};
 
 /// The study's resampling settings.
 #[derive(Debug, Clone, Copy)]
@@ -26,92 +38,9 @@ pub struct EvalOptions {
 /// Each corner's measured blur σ (px), by `(view key, camera, point)`.
 pub type BlurMap = HashMap<(usize, usize, PointId), f64>;
 
-/// Residual lengths (px) and their summaries.
-#[derive(Debug, Clone, Default)]
-struct Acc {
-    errs: Vec<f64>,
-    radial_sum: f64,
-}
-
-impl Acc {
-    fn push(&mut self, e: [f64; 2]) {
-        self.errs.push(e[0].hypot(e[1]));
-    }
-    fn rms(&self) -> Option<f64> {
-        (!self.errs.is_empty())
-            .then(|| (self.errs.iter().map(|e| e * e).sum::<f64>() / self.errs.len() as f64).sqrt())
-    }
-    fn median(&self) -> Option<f64> {
-        if self.errs.is_empty() {
-            return None;
-        }
-        let mut v = self.errs.clone();
-        v.sort_by(f64::total_cmp);
-        Some(v[v.len() / 2])
-    }
-    fn ssr(&self) -> f64 {
-        self.errs.iter().map(|e| e * e).sum()
-    }
-}
-
-/// One bin of the held-out residual.
-#[derive(Debug, Clone, Serialize)]
-pub struct Bin {
-    /// The bin's range.
-    pub label: String,
-    /// Corners in it.
-    pub n: usize,
-    /// Their RMS residual, px.
-    pub rms_px: Option<f64>,
-    /// Their mean residual along the radius from the principal point
-    /// (positive outward), px; radial bins only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mean_radial_px: Option<f64>,
-}
-
-struct Bins {
-    edges: &'static [f64],
-    unit: &'static str,
-    accs: Vec<Acc>,
-}
-
-impl Bins {
-    fn new(edges: &'static [f64], unit: &'static str) -> Self {
-        Self {
-            edges,
-            unit,
-            accs: vec![Acc::default(); edges.len()],
-        }
-    }
-    fn push(&mut self, x: f64, e: [f64; 2], radial: f64) {
-        if !x.is_finite() {
-            return;
-        }
-        let i = self.edges.iter().rposition(|&lo| x >= lo).unwrap_or(0);
-        self.accs[i].push(e);
-        self.accs[i].radial_sum += radial;
-    }
-    fn finish(&self, with_radial: bool) -> Vec<Bin> {
-        self.accs
-            .iter()
-            .enumerate()
-            .map(|(i, acc)| Bin {
-                label: match self.edges.get(i + 1) {
-                    Some(hi) => format!("{}–{} {}", self.edges[i], hi, self.unit),
-                    None => format!("≥{} {}", self.edges[i], self.unit),
-                },
-                n: acc.errs.len(),
-                rms_px: acc.rms(),
-                mean_radial_px: (with_radial && !acc.errs.is_empty())
-                    .then(|| acc.radial_sum / acc.errs.len() as f64),
-            })
-            .collect()
-    }
-}
-
 /// Split-half scatter: the standard deviation of one half's estimate,
 /// `sqrt(mean((a − b)²) / 2)` over the pairs.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SplitSpread {
     /// Pairs that calibrated.
     pub pairs: usize,
@@ -125,8 +54,19 @@ pub struct SplitSpread {
     pub handeye: Option<[f64; 2]>,
 }
 
+/// One camera's intrinsics from the fit to every view, px, with the
+/// standard deviations the calibration reports (`None` without a
+/// covariance).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CameraEstimate {
+    /// `[fx, fy, cx, cy]`.
+    pub value: [f64; 4],
+    /// Their standard deviations.
+    pub sigma: [Option<f64>; 4],
+}
+
 /// Everything the study measures for one localizer on one dataset.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct VariantEval {
     /// The localizer.
     pub variant: String,
@@ -140,31 +80,48 @@ pub struct VariantEval {
     pub features: usize,
     /// Detection time, ms (cold cache on a first run).
     pub detection_ms: u64,
+    /// Per camera, the intrinsics fitted to every view, with their reported
+    /// standard deviations.
+    pub cameras: Vec<CameraEstimate>,
+    /// Pixel locking of the corner coordinates (see [`PixelLock`]): a
+    /// systematic error visible without a truth.
+    pub pixel_lock: Option<PixelLock>,
     /// RMS residual of the calibration on all views, each camera's pose
     /// refitted, px.
     pub in_sample_rms_px: Option<f64>,
     /// Noise σ from that fit with its degrees of freedom, px.
     pub noise_sigma_px: Option<f64>,
-    /// Held-out views, each camera's pose fitted to its own corners: RMS
-    /// and median, px.
-    pub heldout_pose_rms_px: Option<f64>,
+    /// Held-out views, the fold's camera fixed and each camera's pose
+    /// refitted to the view's own corners: RMS, px. A corner-noise measure,
+    /// not a prediction: the refitted pose absorbs most of what the camera
+    /// gets wrong, and it is close to `in_sample_rms_px`.
+    pub refit_rms_px: Option<f64>,
     /// The median of the same.
-    pub heldout_pose_median_px: Option<f64>,
-    /// Held-out corners.
-    pub heldout_n: usize,
-    /// Held-out views, one rig pose for all cameras: RMS, px.
-    pub heldout_rig_rms_px: Option<f64>,
+    pub refit_median_px: Option<f64>,
+    /// Corners in `refit_rms_px`.
+    pub refit_n: usize,
+    /// Held-out views, one rig pose refitted to all cameras' corners
+    /// through the fold's extrinsics: RMS, px (a consistency measure).
+    pub rig_refit_rms_px: Option<f64>,
     /// Held-out views placed by the robot and the hand-eye, no fit: RMS, px.
+    /// The study's only prediction with an external reference.
     pub heldout_robot_rms_px: Option<f64>,
     /// The median of the same.
     pub heldout_robot_median_px: Option<f64>,
-    /// Held-out matched corners' distance from the epipolar line of the
-    /// other camera, RMS, px.
+    /// Held-out matched corners' signed distance from the epipolar line of
+    /// the other camera: RMS, px (a consistency measure).
     pub epipolar_rms_px: Option<f64>,
+    /// Their signed mean with a standard error clustered by view: a
+    /// systematic offset between the cameras.
+    pub epipolar_mean_px: Option<ClusteredMean>,
     /// Held-out corners triangulated by each camera pair, the distance of
     /// every two on one board row or column 1 to 7 squares apart against
-    /// the board's declared size: RMS error, % of a square.
+    /// the board's declared size: RMS error, % of a square (scatter and
+    /// scale error together).
     pub board_length_rms_pct: Option<f64>,
+    /// Their signed mean (positive: longer than printed) with a standard
+    /// error clustered by view: the scale error alone.
+    pub board_length_mean_pct: Option<ClusteredMean>,
     /// Corner pairs measured.
     pub board_length_pairs: usize,
     /// Per-view pose of each camera pair against the calibrated one,
@@ -188,19 +145,21 @@ pub struct VariantEval {
     /// Split halves whose calibration failed.
     pub split_failures: usize,
     /// Each held-out view's squared residuals, for paired comparisons
-    /// between localizers over the same views.
+    /// between localizers over the same views and folds.
     pub per_view: Vec<ViewScore>,
 }
 
 /// One held-out view's residuals: sums of squares (px²) and counts.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ViewScore {
     /// The view's key.
     pub key: usize,
-    /// Each camera's own pose fitted.
-    pub pose_ssr: f64,
-    /// Corners in `pose_ssr`.
-    pub pose_n: usize,
+    /// The fold that held it out.
+    pub fold: usize,
+    /// Each camera's own pose refitted.
+    pub refit_ssr: f64,
+    /// Corners in `refit_ssr`.
+    pub refit_n: usize,
     /// Placed by the robot and the hand-eye.
     pub robot_ssr: f64,
     /// Corners in `robot_ssr`.
@@ -211,58 +170,6 @@ const RADIAL: &[f64] = &[0.0, 0.25, 0.5, 0.75];
 const OBLIQUITY: &[f64] = &[0.0, 20.0, 35.0, 50.0];
 const SCALE: &[f64] = &[0.0, 10.0, 20.0, 40.0];
 const BLUR: &[f64] = &[0.0, 1.0, 2.0, 3.0];
-
-/// The board pitch of a view: the smallest step between its corners'
-/// target x coordinates.
-fn pitch(obs: &CorrespondenceView) -> f64 {
-    let mut xs: Vec<f64> = obs.points_3d.iter().map(|p| p.x).collect();
-    xs.sort_by(f64::total_cmp);
-    xs.windows(2)
-        .map(|w| w[1] - w[0])
-        .filter(|d| *d > 1e-9)
-        .fold(f64::INFINITY, f64::min)
-}
-
-/// Obliquity (the angle between the board's normal and the ray to `p`,
-/// degrees) and projected square size (px) of the board at `p`.
-fn local_geometry(model: &CameraModel, cam_se3_target: &Iso3, p: &Pt3, pitch: f64) -> (f64, f64) {
-    let s = pitch * 0.01;
-    let proj = |q: Pt3| model.project_point(&(cam_se3_target * q));
-    let (Some(p0), Some(pa), Some(pb)) = (
-        proj(*p),
-        proj(Pt3::new(p.x + s, p.y, p.z)),
-        proj(Pt3::new(p.x, p.y + s, p.z)),
-    ) else {
-        return (f64::NAN, f64::NAN);
-    };
-    let (a, b) = ((pa - p0) / s, (pb - p0) / s);
-    let normal = cam_se3_target.rotation * nalgebra::Vector3::z();
-    let ray = (cam_se3_target * p).coords;
-    let cos = (normal.dot(&ray).abs() / ray.norm()).clamp(0.0, 1.0);
-    (
-        cos.acos().to_degrees(),
-        (a.norm() * b.norm()).sqrt() * pitch,
-    )
-}
-
-fn rot_mdeg(a: &Iso3, b: &Iso3) -> f64 {
-    a.rotation.angle_to(&b.rotation).to_degrees() * 1e3
-}
-
-fn trans_milli(a: &Iso3, b: &Iso3) -> f64 {
-    (a.translation.vector - b.translation.vector).norm() * 1e3
-}
-
-fn splitmix(mut z: u64) -> u64 {
-    z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
-}
-
-fn rms(v: &[f64]) -> Option<f64> {
-    (!v.is_empty()).then(|| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt())
-}
 
 /// Each camera's pose fitted to its own corners in `view`.
 fn camera_poses(fitted: &Fitted, view: &StudyView) -> Vec<Option<Iso3>> {
@@ -342,8 +249,8 @@ pub fn evaluate(
     let mut pose_acc = Acc::default();
     let mut rig_acc = Acc::default();
     let mut robot_acc = Acc::default();
-    let mut epi = Vec::new();
-    let mut lengths = Vec::new();
+    let mut epi = Clustered::default();
+    let mut lengths = Clustered::default();
     let mut radial = Bins::new(RADIAL, "r/rmax");
     let mut obliquity = Bins::new(OBLIQUITY, "deg");
     let mut scale = Bins::new(SCALE, "px/square");
@@ -408,8 +315,10 @@ pub fn evaluate(
                             .for_each(|e| rig_acc.push(e));
                     }
                 }
-                epipolar(&fold, &present, &mut epi);
-                board_lengths(&fold, &present, &mut lengths);
+                epi.next_view();
+                epipolar(&fold, &present, epi.current());
+                lengths.next_view();
+                board_lengths(&fold, &present, lengths.current());
             }
             if let (Some(chain), Some(robot)) = (&fold.robot, &view.robot) {
                 let rig_se3_target = chain.rig_se3_target(robot);
@@ -425,12 +334,13 @@ pub fn evaluate(
                 }
             }
             let ssr = |v: &[f64]| (v.iter().map(|e| e * e).sum::<f64>(), v.len());
-            let (pose_ssr, pose_n) = ssr(&pose_acc.errs[pose_from..]);
+            let (refit_ssr, refit_n) = ssr(&pose_acc.errs[pose_from..]);
             let (robot_ssr, robot_n) = ssr(&robot_acc.errs[robot_from..]);
             per_view.push(ViewScore {
                 key: view.key,
-                pose_ssr,
-                pose_n,
+                fold: f,
+                refit_ssr,
+                refit_n,
                 robot_ssr,
                 robot_n,
             });
@@ -445,7 +355,7 @@ pub fn evaluate(
     let mut d_he: Vec<[f64; 2]> = Vec::new();
     for s in 0..opts.splits {
         let half =
-            |v: &&StudyView| splitmix(opts.seed ^ ((s as u64) << 32) ^ v.key as u64) & 1 == 0;
+            |v: &&StudyView| splitmix64(opts.seed ^ ((s as u64) << 32) ^ v.key as u64) & 1 == 0;
         let a: Vec<&StudyView> = all.iter().copied().filter(half).collect();
         let b: Vec<&StudyView> = all.iter().copied().filter(|v| !half(v)).collect();
         let (Ok(fa), Ok(fb)) = (
@@ -502,17 +412,34 @@ pub fn evaluate(
         total_views: data.total_views,
         observations: data.observation_count(),
         features: data.feature_count(),
+        cameras: (0..n_cam)
+            .map(|c| {
+                let k = &full.cameras[c].intrinsics;
+                CameraEstimate {
+                    value: [k.fx, k.fy, k.cx, k.cy],
+                    sigma: ["fx", "fy", "cx", "cy"].map(|name| full.sigma(c, name)),
+                }
+            })
+            .collect(),
         detection_ms: data.detection_ms,
+        pixel_lock: PixelLock::of(
+            data.views
+                .iter()
+                .flat_map(|v| v.cameras.iter().flatten())
+                .flat_map(|obs| obs.points_2d.iter()),
+        ),
         in_sample_rms_px: in_sample.rms(),
         noise_sigma_px,
-        heldout_pose_rms_px: pose_acc.rms(),
-        heldout_pose_median_px: pose_acc.median(),
-        heldout_n: pose_acc.errs.len(),
-        heldout_rig_rms_px: rig_acc.rms(),
+        refit_rms_px: pose_acc.rms(),
+        refit_median_px: pose_acc.median(),
+        refit_n: pose_acc.errs.len(),
+        rig_refit_rms_px: rig_acc.rms(),
         heldout_robot_rms_px: robot_acc.rms(),
         heldout_robot_median_px: robot_acc.median(),
-        epipolar_rms_px: rms(&epi),
-        board_length_rms_pct: rms(&lengths),
+        epipolar_rms_px: epi.rms(),
+        epipolar_mean_px: epi.mean(),
+        board_length_rms_pct: lengths.rms(),
+        board_length_mean_pct: lengths.mean(),
         board_length_pairs: lengths.len(),
         rel_pose_rot_mdeg: rms(&rel_rot),
         rel_pose_trans_milli: rms(&rel_trans),
@@ -525,89 +452,4 @@ pub fn evaluate(
         split_failures,
         per_view,
     })
-}
-
-/// The distance (px, in the first camera of each pair) of each corner the
-/// pair both see from the epipolar line of its match, by the fold's
-/// calibration.
-fn epipolar(fold: &Fitted, present: &[(usize, &CorrespondenceView)], out: &mut Vec<f64>) {
-    for (a, &(i, oi)) in present.iter().enumerate() {
-        for &(j, oj) in &present[a + 1..] {
-            let i_se3_j = fold.cam_se3_rig[i] * fold.cam_se3_rig[j].inverse();
-            let t = i_se3_j.translation.vector;
-            let fx = fold.cameras[i].intrinsics.fx;
-            let index: HashMap<PointId, usize> =
-                (0..oj.len()).map(|k| (point_id(oj, k), k)).collect();
-            for k in 0..oi.len() {
-                let Some(&m) = index.get(&point_id(oi, k)) else {
-                    continue;
-                };
-                let bi = fold.models[i].backproject_pixel(&oi.points_2d[k]).direction;
-                let bj =
-                    i_se3_j.rotation * fold.models[j].backproject_pixel(&oj.points_2d[m]).direction;
-                let n = t.cross(&bj);
-                let (nn, bn) = (n.norm(), bi.norm());
-                if nn > 0.0 && bn > 0.0 {
-                    out.push((bi.dot(&n) / (nn * bn)).asin() * fx);
-                }
-            }
-        }
-    }
-}
-
-/// The longest board distance measured, in squares.
-const MAX_SQUARES: i64 = 7;
-
-/// For each camera pair, the held-out corners both see triangulated (the
-/// midpoint of the two rays, by the fold's calibration), and each distance
-/// between two of them on one board row or column, 1 to [`MAX_SQUARES`]
-/// squares apart, against the board's declared size: the error in % of a
-/// square, pushed to `out`.
-fn board_lengths(fold: &Fitted, present: &[(usize, &CorrespondenceView)], out: &mut Vec<f64>) {
-    for (a, &(i, oi)) in present.iter().enumerate() {
-        for &(j, oj) in &present[a + 1..] {
-            let i_se3_j = fold.cam_se3_rig[i] * fold.cam_se3_rig[j].inverse();
-            let cj = i_se3_j.translation.vector;
-            let step = pitch(oi);
-            if !step.is_finite() {
-                continue;
-            }
-            let index: HashMap<PointId, usize> =
-                (0..oj.len()).map(|k| (point_id(oj, k), k)).collect();
-            // Grid cell → triangulated point.
-            let mut grid: HashMap<(i64, i64), nalgebra::Vector3<f64>> = HashMap::new();
-            for k in 0..oi.len() {
-                let Some(&m) = index.get(&point_id(oi, k)) else {
-                    continue;
-                };
-                let di = fold.models[i].backproject_pixel(&oi.points_2d[k]).direction;
-                let dj =
-                    i_se3_j.rotation * fold.models[j].backproject_pixel(&oj.points_2d[m]).direction;
-                // Closest points of `s·di` and `cj + t·dj`.
-                let (a11, a12, a22) = (di.dot(&di), -di.dot(&dj), dj.dot(&dj));
-                let (b1, b2) = (di.dot(&cj), -dj.dot(&cj));
-                let det = a11 * a22 - a12 * a12;
-                if det.abs() < 1e-12 {
-                    continue;
-                }
-                let s = (b1 * a22 - a12 * b2) / det;
-                let t = (a11 * b2 - a12 * b1) / det;
-                let x = (di * s + cj + dj * t) * 0.5;
-                let p = oi.points_3d[k];
-                grid.insert(
-                    ((p.x / step).round() as i64, (p.y / step).round() as i64),
-                    x,
-                );
-            }
-            for (&(gx, gy), x) in &grid {
-                for n in 1..=MAX_SQUARES {
-                    for other in [(gx + n, gy), (gx, gy + n)] {
-                        if let Some(y) = grid.get(&other) {
-                            out.push(((x - y).norm() - n as f64 * step) / step * 100.0);
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

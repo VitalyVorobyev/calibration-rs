@@ -1,28 +1,35 @@
-//! The corner-localizer study (`calib-bench diagnose localizer`): which
-//! localizer makes the best calibration from real images, judged by tests a
-//! localizer cannot pass by fitting its own bias.
+//! The corner-localizer study (`calib-bench diagnose localizer`): how the
+//! corner localizers compare on real images, without a truth for corner
+//! positions.
 //!
 //! Each entry is detected once per localizer (through the detection cache,
 //! so a rerun reads its features back), then judged on its own features and
 //! on the corners every localizer found:
 //!
-//! * held-out views: `folds`-fold over views; each fold calibrates the
-//!   others the way the bench calibrates the entry and predicts its views,
-//!   each camera's pose fitted to its corners alone, a rig's one pose for
-//!   all cameras, and a robot dataset's view placed by the robot pose and
-//!   the hand-eye with no fit at all;
-//! * a rig's cameras: the per-view pose of each camera pair against the
-//!   calibrated one, and the held-out epipolar distance of matched corners;
-//! * split halves: the scatter of the intrinsics, the extrinsics and the
-//!   hand-eye between random halves;
+//! * noise and consistency: the residual of held-out views after each
+//!   camera's pose (or a rig's one pose) is refitted to the view's corners,
+//!   a rig's epipolar distance and triangulated board lengths (RMS);
+//! * bias-sensitive: the signed epipolar offset and board-length error with
+//!   view-clustered standard errors, the corners' pixel locking, the
+//!   split-half scatter of the intrinsics, the extrinsics and the hand-eye;
+//! * prediction: a robot dataset's held-out views placed by the robot pose
+//!   and the fold's hand-eye with no fit at all, compared per fold
+//!   ([`paired`]);
 //! * where the held-out residual grows: by radius, by the board's
 //!   obliquity to the ray, by the projected square size and by measured blur.
+//!
+//! The study's note (`docs/notes/corner-localizer-study.md`) says what of
+//! this harness stays once its question is settled.
 
 pub mod data;
 pub mod eval;
 pub mod fit;
+pub mod geometry;
+pub mod lock;
+pub mod paired;
 pub mod pose;
 pub mod report;
+pub mod stats;
 pub mod synth;
 pub mod timing;
 pub mod variant;
@@ -30,7 +37,7 @@ pub mod variant;
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use vision_calibration_dataset::TargetSpec;
 
 use crate::detect::detection_cache;
@@ -40,6 +47,7 @@ use crate::run::progress_label;
 use data::{StudyData, assign_keys, common, detect, point_id};
 use eval::{BlurMap, EvalOptions, VariantEval, evaluate};
 use fit::FitContext;
+use paired::{Paired, paired};
 pub use variant::Variant;
 
 /// The study's settings.
@@ -56,7 +64,7 @@ pub struct StudyOptions {
 }
 
 /// One localizer that produced no result.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VariantFailure {
     /// The localizer.
     pub variant: String,
@@ -65,7 +73,7 @@ pub struct VariantFailure {
 }
 
 /// The study of one entry.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EntryStudy {
     /// The entry id.
     pub id: String,
@@ -79,6 +87,10 @@ pub struct EntryStudy {
     pub own: Vec<VariantEval>,
     /// Each localizer on the corners every localizer found.
     pub common: Vec<VariantEval>,
+    /// Each localizer against the first, over the same held-out views and
+    /// folds: on the common corners where they were judged, else on each
+    /// one's own.
+    pub paired: Vec<Paired>,
     /// Localizers that failed.
     pub failures: Vec<VariantFailure>,
 }
@@ -179,6 +191,18 @@ pub fn study_entry(entry: &BenchEntry, opts: &StudyOptions) -> Result<EntryStudy
     } else {
         Vec::new()
     };
+    let (compared, corners) = if common_evals.is_empty() {
+        (&own, "own")
+    } else {
+        (&common_evals, "common")
+    };
+    let paired = match compared.split_first() {
+        Some((reference, rest)) => rest
+            .iter()
+            .map(|e| paired(reference, e, corners, opts.eval.seed))
+            .collect(),
+        None => Vec::new(),
+    };
     Ok(EntryStudy {
         id: entry.id.clone(),
         target: target.to_owned(),
@@ -186,6 +210,7 @@ pub fn study_entry(entry: &BenchEntry, opts: &StudyOptions) -> Result<EntryStudy
         num_cameras: datasets.first().map_or(0, |d| d.num_cameras),
         own,
         common: common_evals,
+        paired,
         failures,
     })
 }

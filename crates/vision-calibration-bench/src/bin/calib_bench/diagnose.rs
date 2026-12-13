@@ -2,8 +2,9 @@
 
 use super::handeye::{DiagnoseHandeyeArgs, cmd_diagnose_handeye};
 use super::localizer::{
-    DiagnoseLocalizerArgs, DiagnoseLocalizerSyntheticArgs, DiagnoseLocalizerTimingArgs,
-    cmd_diagnose_localizer, cmd_diagnose_localizer_synthetic, cmd_diagnose_localizer_timing,
+    DiagnoseLocalizerArgs, DiagnoseLocalizerReportArgs, DiagnoseLocalizerSyntheticArgs,
+    DiagnoseLocalizerTimingArgs, cmd_diagnose_localizer, cmd_diagnose_localizer_report,
+    cmd_diagnose_localizer_synthetic, cmd_diagnose_localizer_timing,
 };
 use super::*;
 
@@ -26,10 +27,13 @@ pub(super) enum DiagnoseCommand {
     Floor(DiagnoseFloorArgs),
     /// Profile detector and extractor stages without running calibration.
     Stages(DiagnoseStagesArgs),
-    /// Compare corner localizers on chess-corner datasets by held-out
-    /// views, robot-predicted views, rig consistency and split-half
-    /// scatter.
+    /// Compare corner localizers on chess-corner datasets: noise and
+    /// consistency (refit residuals, a rig's epipolar distance and board
+    /// lengths), bias (signed means, pixel locking, split-half scatter) and
+    /// robot-predicted views.
     Localizer(DiagnoseLocalizerArgs),
+    /// Merge `diagnose localizer` JSON reports and print their tables.
+    LocalizerReport(DiagnoseLocalizerReportArgs),
     /// The localizers on rendered chessboards with truth, over square
     /// size, blur and tilt (supporting evidence for `diagnose localizer`).
     LocalizerSynthetic(DiagnoseLocalizerSyntheticArgs),
@@ -88,6 +92,7 @@ pub(super) fn cmd_diagnose(args: &DiagnoseArgs) -> Result<()> {
         DiagnoseCommand::Floor(args) => cmd_diagnose_floor(args),
         DiagnoseCommand::Stages(args) => cmd_diagnose_stages(args),
         DiagnoseCommand::Localizer(args) => cmd_diagnose_localizer(args),
+        DiagnoseCommand::LocalizerReport(args) => cmd_diagnose_localizer_report(args),
         DiagnoseCommand::LocalizerSynthetic(args) => cmd_diagnose_localizer_synthetic(args),
         DiagnoseCommand::LocalizerTiming(args) => cmd_diagnose_localizer_timing(args),
     }

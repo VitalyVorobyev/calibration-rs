@@ -11,8 +11,12 @@ use vision_calibration_dataset::{ChessCornersDetectorSpec, DatasetSpec};
 /// ChESS with a refiner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Variant {
-    /// ChESS with its centre-of-mass refinement (today's default).
+    /// ChESS with its centre-of-mass refinement (no refiner; the default of
+    /// every chess-corner target in this release).
     Chess,
+    /// The manifest's own corner settings, unchanged: the detector's default
+    /// where the manifest sets no refiner.
+    Default,
     /// The Radon strategy (detector and its own peak fit).
     Radon,
     /// ChESS with the saddle-point refiner of this window radius (px).
@@ -47,6 +51,9 @@ impl Variant {
     /// spec's other chess-corner settings are kept, the strategy and the
     /// refiner are replaced.
     pub fn apply(self, spec: &mut DatasetSpec) -> Result<()> {
+        if self == Self::Default {
+            return Ok(());
+        }
         let base = spec
             .detector
             .as_ref()
@@ -60,6 +67,7 @@ impl Variant {
         map.remove("refiner");
         match self {
             Self::Chess => {}
+            Self::Default => unreachable!("returned above"),
             Self::Radon => {
                 map.insert("strategy".into(), json!("radon"));
             }
@@ -90,6 +98,7 @@ impl fmt::Display for Variant {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Chess => f.write_str("chess"),
+            Self::Default => f.write_str("default"),
             Self::Radon => f.write_str("radon"),
             Self::Saddle { radius } => write!(f, "saddle:r{radius}"),
             Self::Locator { keep_chess: false } => f.write_str("locator"),
@@ -101,11 +110,12 @@ impl fmt::Display for Variant {
 impl FromStr for Variant {
     type Err = anyhow::Error;
 
-    /// `chess`, `radon`, `saddle` (radius 2) or `saddle:r<N>`, `locator`
+    /// `chess`, `default`, `radon`, `saddle` (radius 2) or `saddle:r<N>`, `locator`
     /// (drop) or `locator:keep`.
     fn from_str(s: &str) -> Result<Self> {
         Ok(match s {
             "chess" => Self::Chess,
+            "default" => Self::Default,
             "radon" => Self::Radon,
             "saddle" => Self::Saddle { radius: 2 },
             "locator" => Self::Locator { keep_chess: false },
@@ -116,8 +126,8 @@ impl FromStr for Variant {
                     .and_then(|r| r.parse().ok())
                     .with_context(|| {
                         format!(
-                            "unknown localizer `{other}`: expected chess, radon, saddle, \
-                             saddle:r<N>, locator or locator:keep"
+                            "unknown localizer `{other}`: expected chess, default, radon, \
+                             saddle, saddle:r<N>, locator or locator:keep"
                         )
                     })?;
                 Self::Saddle { radius }
@@ -135,6 +145,8 @@ mod tests {
         for v in Variant::default_set() {
             assert_eq!(v.to_string().parse::<Variant>().unwrap(), v);
         }
+        assert_eq!("default".parse::<Variant>().unwrap(), Variant::Default);
+        assert_eq!(Variant::Default.to_string(), "default");
         assert!("nope".parse::<Variant>().is_err());
     }
 }

@@ -14,6 +14,7 @@ use vision_calibration_core::RunControl;
 use vision_calibration_dataset::DatasetSpec;
 use vision_calibration_pipeline::dataset_runner::{Detection, build_planar_input};
 
+use super::stats::uniform;
 use super::variant::Variant;
 
 /// Interior corners of the rendered board.
@@ -47,16 +48,8 @@ pub struct SynthCell {
     pub bias_px: Option<f64>,
 }
 
-fn splitmix(z: &mut u64) -> f64 {
-    *z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let mut x = *z;
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    ((x ^ (x >> 31)) >> 11) as f64 / (1u64 << 53) as f64
-}
-
 fn gauss(z: &mut u64) -> f64 {
-    let (u, v) = (splitmix(z).max(1e-300), splitmix(z));
+    let (u, v) = (uniform(z).max(1e-300), uniform(z));
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
@@ -131,8 +124,8 @@ fn render(
         (max_y - min_y + 2.0 * margin).ceil() as usize,
     );
     let (cx, cy) = (
-        margin - min_x + splitmix(seed),
-        margin - min_y + splitmix(seed),
+        margin - min_x + uniform(seed),
+        margin - min_y + uniform(seed),
     );
     let hmat = Matrix3::new(f, 0.0, cx, 0.0, f, cy, 0.0, 0.0, 1.0) * pose;
     let inv = hmat

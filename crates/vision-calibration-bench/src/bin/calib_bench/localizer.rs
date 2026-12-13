@@ -36,6 +36,18 @@ pub(super) struct DiagnoseLocalizerSyntheticArgs {
     out: Option<PathBuf>,
 }
 
+/// Arguments for `diagnose localizer-report`.
+#[derive(Parser)]
+pub(super) struct DiagnoseLocalizerReportArgs {
+    /// JSON reports of `diagnose localizer` (comma-separated), merged in
+    /// this order.
+    #[arg(long = "input", required = true, num_args = 1.., value_delimiter = ',')]
+    inputs: Vec<PathBuf>,
+    /// Write the Markdown report here (it is always printed to stdout).
+    #[arg(long)]
+    md: Option<PathBuf>,
+}
+
 /// Arguments for `diagnose localizer`.
 #[derive(Parser)]
 pub(super) struct DiagnoseLocalizerArgs {
@@ -45,8 +57,9 @@ pub(super) struct DiagnoseLocalizerArgs {
     /// Where the datasets come from.
     #[command(flatten)]
     datasets: DatasetSources,
-    /// Localizers (comma-separated): chess, radon, saddle, saddle:rN,
-    /// locator, locator:keep. The first is the summaries' reference.
+    /// Localizers (comma-separated): chess, default, radon, saddle,
+    /// saddle:rN, locator, locator:keep (`default`: the manifest's own
+    /// settings). The first is the summaries' reference.
     /// Default: chess, radon, saddle:r2, saddle:r3, saddle:r4, locator,
     /// locator:keep.
     #[arg(long, value_delimiter = ',')]
@@ -107,6 +120,31 @@ pub(super) fn cmd_diagnose_localizer(args: &DiagnoseLocalizerArgs) -> Result<()>
     }
     println!("{md}");
     Ok(())
+}
+
+/// Merge study reports and print the note's tables.
+#[cfg(feature = "tier-b")]
+pub(super) fn cmd_diagnose_localizer_report(args: &DiagnoseLocalizerReportArgs) -> Result<()> {
+    use vision_calibration_bench::localizer::{self, EntryStudy};
+    let mut studies: Vec<EntryStudy> = Vec::new();
+    for path in &args.inputs {
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+        let mut these: Vec<EntryStudy> =
+            serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
+        studies.append(&mut these);
+    }
+    let md = localizer::report::markdown(&studies);
+    if let Some(path) = &args.md {
+        std::fs::write(path, &md).with_context(|| format!("write {}", path.display()))?;
+    }
+    println!("{md}");
+    Ok(())
+}
+
+#[cfg(not(feature = "tier-b"))]
+pub(super) fn cmd_diagnose_localizer_report(_args: &DiagnoseLocalizerReportArgs) -> Result<()> {
+    anyhow::bail!("diagnose localizer-report requires --features tier-b")
 }
 
 #[cfg(feature = "tier-b")]
