@@ -187,6 +187,24 @@ pub struct VariantEval {
     pub fold_failures: usize,
     /// Split halves whose calibration failed.
     pub split_failures: usize,
+    /// Each held-out view's squared residuals, for paired comparisons
+    /// between localizers over the same views.
+    pub per_view: Vec<ViewScore>,
+}
+
+/// One held-out view's residuals: sums of squares (px²) and counts.
+#[derive(Debug, Clone, Serialize)]
+pub struct ViewScore {
+    /// The view's key.
+    pub key: usize,
+    /// Each camera's own pose fitted.
+    pub pose_ssr: f64,
+    /// Corners in `pose_ssr`.
+    pub pose_n: usize,
+    /// Placed by the robot and the hand-eye.
+    pub robot_ssr: f64,
+    /// Corners in `robot_ssr`.
+    pub robot_n: usize,
 }
 
 const RADIAL: &[f64] = &[0.0, 0.25, 0.5, 0.75];
@@ -331,6 +349,7 @@ pub fn evaluate(
     let mut scale = Bins::new(SCALE, "px/square");
     let mut blur_bins = Bins::new(BLUR, "px σ");
     let mut fold_failures = 0;
+    let mut per_view = Vec::new();
     for f in 0..folds {
         let train: Vec<&StudyView> = all.iter().copied().filter(|v| v.key % folds != f).collect();
         let test: Vec<&StudyView> = all.iter().copied().filter(|v| v.key % folds == f).collect();
@@ -342,6 +361,7 @@ pub fn evaluate(
             continue;
         };
         for view in test {
+            let (pose_from, robot_from) = (pose_acc.errs.len(), robot_acc.errs.len());
             let poses = camera_poses(&fold, view);
             for (c, (obs, pose)) in view.cameras.iter().zip(&poses).enumerate() {
                 let (Some(obs), Some(pose)) = (obs, pose) else {
@@ -404,6 +424,16 @@ pub fn evaluate(
                     .for_each(|e| robot_acc.push(e));
                 }
             }
+            let ssr = |v: &[f64]| (v.iter().map(|e| e * e).sum::<f64>(), v.len());
+            let (pose_ssr, pose_n) = ssr(&pose_acc.errs[pose_from..]);
+            let (robot_ssr, robot_n) = ssr(&robot_acc.errs[robot_from..]);
+            per_view.push(ViewScore {
+                key: view.key,
+                pose_ssr,
+                pose_n,
+                robot_ssr,
+                robot_n,
+            });
         }
     }
 
@@ -493,6 +523,7 @@ pub fn evaluate(
         blur_bins: blur_bins.finish(false),
         fold_failures,
         split_failures,
+        per_view,
     })
 }
 
