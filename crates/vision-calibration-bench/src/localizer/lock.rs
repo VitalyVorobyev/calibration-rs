@@ -8,6 +8,12 @@
 //! between them) does not: the mean of `cos(2π·frac)` over every x and y
 //! coordinate is 0 for uniform fractions, positive when they gather at
 //! integers, negative when they gather at half-integers.
+//!
+//! A detector that works on an upscaled copy (the PuzzleBoard's 2×) locks
+//! to that copy's grid: in the original image, to whole and half pixels
+//! alike. `cos(4π·frac)` shows that lock, which `cos(2π·frac)` averages
+//! away; the share of coordinates within 0.1 px of an integer (0.2 when
+//! uniform) is the plainest reading of the first.
 
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::Pt2;
@@ -21,27 +27,48 @@ pub struct PixelLock {
     pub se: f64,
     /// Coordinates (twice the corners).
     pub n: usize,
+    /// Mean of `cos(4π·frac(c))`: locking to whole and half pixels alike.
+    #[serde(default)]
+    pub mean_cos_half: Option<f64>,
+    /// Its standard error.
+    #[serde(default)]
+    pub se_half: Option<f64>,
+    /// Share of coordinates within 0.1 px of an integer (0.2 when uniform).
+    #[serde(default)]
+    pub near_integer: Option<f64>,
 }
 
 impl PixelLock {
     /// The statistic of `points`; `None` with fewer than two coordinates.
     pub fn of<'a>(points: impl IntoIterator<Item = &'a Pt2>) -> Option<Self> {
-        let c: Vec<f64> = points
+        let frac: Vec<f64> = points
             .into_iter()
             .flat_map(|p| [p.x, p.y])
             .filter(|v| v.is_finite())
-            .map(|v| (std::f64::consts::TAU * v.rem_euclid(1.0)).cos())
+            .map(|v| v.rem_euclid(1.0))
             .collect();
-        let n = c.len();
+        let n = frac.len();
         if n < 2 {
             return None;
         }
-        let mean = c.iter().sum::<f64>() / n as f64;
-        let var = c.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64;
+        let mean_se = |k: f64| {
+            let c: Vec<f64> = frac
+                .iter()
+                .map(|f| (k * std::f64::consts::TAU * f).cos())
+                .collect();
+            let mean = c.iter().sum::<f64>() / n as f64;
+            let var = c.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64;
+            (mean, (var / n as f64).sqrt())
+        };
+        let ((mean, se), (half, se_half)) = (mean_se(1.0), mean_se(2.0));
+        let near = frac.iter().filter(|f| **f <= 0.1 || **f >= 0.9).count();
         Some(Self {
             mean_cos: mean,
-            se: (var / n as f64).sqrt(),
+            se,
             n,
+            mean_cos_half: Some(half),
+            se_half: Some(se_half),
+            near_integer: Some(near as f64 / n as f64),
         })
     }
 }
@@ -68,6 +95,8 @@ mod tests {
         assert!(lock.mean_cos.abs() < 3.0 * lock.se, "{lock:?}");
         // cos of a uniform phase has variance 1/2.
         assert!((lock.se - (0.5f64 / 1e4).sqrt()).abs() < 1e-3);
+        assert!(lock.mean_cos_half.unwrap().abs() < 3.0 * lock.se_half.unwrap());
+        assert!((lock.near_integer.unwrap() - 0.2).abs() < 0.02);
     }
 
     #[test]
@@ -83,6 +112,15 @@ mod tests {
         let to_halves = PixelLock::of(&points(|u| pull(u) + 0.5)).unwrap();
         assert!(to_halves.mean_cos < -10.0 * to_halves.se, "{to_halves:?}");
         assert!((to_integers.mean_cos + to_halves.mean_cos).abs() < 1e-9);
+        // The half-pixel phase cannot tell the two apart: what a 2× grid's
+        // lock looks like in the original pixels.
+        let (a, b) = (
+            to_integers.mean_cos_half.unwrap(),
+            to_halves.mean_cos_half.unwrap(),
+        );
+        assert!(a.abs() > 10.0 * to_integers.se_half.unwrap() && (a - b).abs() < 1e-9);
+        assert!(to_integers.near_integer.unwrap() > 0.22);
+        assert!(to_halves.near_integer.unwrap() < 0.18);
         // Negative coordinates take the same fractional part convention.
         let neg: Vec<Pt2> = points(pull)
             .iter()

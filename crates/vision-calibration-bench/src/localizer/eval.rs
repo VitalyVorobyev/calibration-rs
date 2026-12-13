@@ -67,6 +67,7 @@ pub struct CameraEstimate {
 
 /// Everything the study measures for one localizer on one dataset.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct VariantEval {
     /// The localizer.
     pub variant: String,
@@ -86,6 +87,10 @@ pub struct VariantEval {
     /// Pixel locking of the corner coordinates (see [`PixelLock`]): a
     /// systematic error visible without a truth.
     pub pixel_lock: Option<PixelLock>,
+    /// Median projected square size of the held-out corners, px.
+    pub square_px_median: Option<f64>,
+    /// Median measured blur σ of the held-out corners, px.
+    pub blur_px_median: Option<f64>,
     /// RMS residual of the calibration on all views, each camera's pose
     /// refitted, px.
     pub in_sample_rms_px: Option<f64>,
@@ -170,6 +175,11 @@ const RADIAL: &[f64] = &[0.0, 0.25, 0.5, 0.75];
 const OBLIQUITY: &[f64] = &[0.0, 20.0, 35.0, 50.0];
 const SCALE: &[f64] = &[0.0, 10.0, 20.0, 40.0];
 const BLUR: &[f64] = &[0.0, 1.0, 2.0, 3.0];
+
+fn median(v: &mut [f64]) -> Option<f64> {
+    v.sort_by(f64::total_cmp);
+    v.get(v.len() / 2).copied()
+}
 
 /// Each camera's pose fitted to its own corners in `view`.
 fn camera_poses(fitted: &Fitted, view: &StudyView) -> Vec<Option<Iso3>> {
@@ -257,6 +267,7 @@ pub fn evaluate(
     let mut blur_bins = Bins::new(BLUR, "px σ");
     let mut fold_failures = 0;
     let mut per_view = Vec::new();
+    let (mut squares, mut blurs) = (Vec::new(), Vec::new());
     for f in 0..folds {
         let train: Vec<&StudyView> = all.iter().copied().filter(|v| v.key % folds != f).collect();
         let test: Vec<&StudyView> = all.iter().copied().filter(|v| v.key % folds == f).collect();
@@ -294,9 +305,13 @@ pub fn evaluate(
                     let (sk, sc) = local_geometry(&fold.models[c], pose, &obs.points_3d[i], step);
                     obliquity.push(sk, e, 0.0);
                     scale.push(sc, e, 0.0);
+                    if sc.is_finite() {
+                        squares.push(sc);
+                    }
                     if let Some(sigma) = blur.and_then(|b| b.get(&(view.key, c, point_id(obs, i))))
                     {
                         blur_bins.push(*sigma, e, 0.0);
+                        blurs.push(*sigma);
                     }
                 }
             }
@@ -428,6 +443,8 @@ pub fn evaluate(
                 .flat_map(|v| v.cameras.iter().flatten())
                 .flat_map(|obs| obs.points_2d.iter()),
         ),
+        square_px_median: median(&mut squares),
+        blur_px_median: median(&mut blurs),
         in_sample_rms_px: in_sample.rms(),
         noise_sigma_px,
         refit_rms_px: pose_acc.rms(),

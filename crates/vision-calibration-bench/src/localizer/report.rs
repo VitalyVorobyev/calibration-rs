@@ -273,8 +273,9 @@ fn mean_cell(m: Option<ClusteredMean>, digits: usize) -> String {
 
 fn bias_table(out: &mut String, studies: &[EntryStudy]) {
     out.push_str(
-        "| dataset | localizer | pixel lock (own) | epipolar mean px | board length mean % | \
-         split σ fx | split σ cx | split hand-eye mdeg |\n|---|---|---|---|---|---|---|---|\n",
+        "| dataset | localizer | pixel lock (own) | ½-px lock | within 0.1 px | epipolar mean px | \
+         board length mean % | split σ fx | split σ cx | split σ cy | split hand-eye mdeg / ‰ |\n\
+         |---|---|---|---|---|---|---|---|---|---|---|\n",
     );
     for s in studies {
         let common = evals(s, true);
@@ -283,18 +284,73 @@ fn bias_table(out: &mut String, studies: &[EntryStudy]) {
             let lock = e.pixel_lock.map_or("–".to_owned(), |l| {
                 format!("{:+.3} ± {:.3}", l.mean_cos, l.se)
             });
+            let half = e
+                .pixel_lock
+                .and_then(|l| Some(format!("{:+.3} ± {:.3}", l.mean_cos_half?, l.se_half?)))
+                .unwrap_or_else(|| "–".to_owned());
+            let near = num(e.pixel_lock.and_then(|l| l.near_integer), 3);
+            let he = c
+                .split
+                .handeye
+                .map_or("–".to_owned(), |h| format!("{:.1} / {:.2}", h[0], h[1]));
             let _ = writeln!(
                 out,
-                "| {} | {} | {lock} | {} | {} | {} | {} | {} |",
+                "| {} | {} | {lock} | {half} | {near} | {} | {} | {} | {} | {} | {he} |",
                 s.id,
                 e.variant,
                 mean_cell(c.epipolar_mean_px, 3),
                 mean_cell(c.board_length_mean_pct, 3),
                 num(split_fx(c), 2),
                 num(split_cx(c), 2),
-                num(c.split.handeye.map(|h| h[0]), 1),
+                num(mean(c.split.intrinsics.iter().map(|k| k[3])), 2),
             );
         }
+    }
+    out.push('\n');
+}
+
+/// Each localizer's refit and robot-predicted residual against the
+/// reference's, beside the entry's median square size and blur.
+fn scale_table(out: &mut String, studies: &[&EntryStudy], order: &[String]) {
+    let _ = write!(out, "| dataset | square px | blur σ px |");
+    for v in order.iter().skip(1) {
+        let _ = write!(out, " {v} refit / robot |");
+    }
+    let _ = writeln!(
+        out,
+        "\n|---|---|---|{}",
+        "---|".repeat(order.len().saturating_sub(1))
+    );
+    for s in studies {
+        let ev = evals(s, true);
+        let Some(reference) = ev.first() else {
+            continue;
+        };
+        let _ = write!(
+            out,
+            "| {} | {} | {} |",
+            s.id,
+            num(reference.square_px_median, 1),
+            num(reference.blur_px_median, 2)
+        );
+        for v in order.iter().skip(1) {
+            let cell = ev
+                .iter()
+                .find(|e| e.variant == *v)
+                .map_or("–".to_owned(), |e| {
+                    let r = |a: Option<f64>, b: Option<f64>| match (a, b) {
+                        (Some(a), Some(b)) => format!("{:.3}", a / b),
+                        _ => "–".to_owned(),
+                    };
+                    format!(
+                        "{} / {}",
+                        r(e.refit_rms_px, reference.refit_rms_px),
+                        r(e.heldout_robot_rms_px, reference.heldout_robot_rms_px)
+                    )
+                });
+            let _ = write!(out, " {cell} |");
+        }
+        out.push('\n');
     }
     out.push('\n');
 }
@@ -394,6 +450,12 @@ pub fn markdown(studies: &[EntryStudy]) -> String {
     for (kind, list) in &kinds {
         let _ = writeln!(out, "## Per dataset: {kind}\n");
         per_dataset(&mut out, list, &order);
+        let _ = writeln!(
+            out,
+            "Against image scale and blur (medians over the held-out corners; ratios to \
+             `{reference}`, common corners):\n"
+        );
+        scale_table(&mut out, list, &order);
     }
     for s in studies {
         let _ = writeln!(
@@ -440,6 +502,9 @@ mod tests {
                 mean_cos: if variant == "chess" { 0.08 } else { 0.01 },
                 se: 0.004,
                 n: 2000,
+                mean_cos_half: Some(0.03),
+                se_half: Some(0.004),
+                near_integer: Some(0.25),
             }),
             board_length_mean_pct: Some(ClusteredMean {
                 mean: -0.12,
@@ -483,7 +548,7 @@ mod tests {
             "| saddle:r2 | 0.50 [0.50] | – | – | – | 1.05 |",
             "| board | saddle:r2 | own | 0.500 [0.500, 0.500] | 5/5 (0.500–0.500); views 10/10 |",
             "1.050 [1.050, 1.050] | 0/5 (1.050–1.050); views 0/10 |",
-            "| board | chess | +0.080 ± 0.004 | – | -0.120 ± 0.030 |",
+            "| board | chess | +0.080 ± 0.004 | +0.030 ± 0.004 | 0.250 | – | -0.120 ± 0.030 |",
             "## Per dataset: chessboard",
             "| board | saddle:r2 | 10/10 | 1000 / 1000 | 0.100 / 0.100 |",
         ] {
