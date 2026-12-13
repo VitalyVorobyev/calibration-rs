@@ -324,7 +324,7 @@ struct DiagnoseLocalizerTimingArgs {
     variants: Vec<String>,
     /// Images timed per localizer and round.
     #[arg(long, default_value_t = 8)]
-    images: usize,
+    count: usize,
     /// Interleaved rounds; the lowest round median counts.
     #[arg(long, default_value_t = 2)]
     rounds: usize,
@@ -1157,7 +1157,7 @@ fn cmd_diagnose_localizer_timing(args: &DiagnoseLocalizerTimingArgs) -> Result<(
     println!("| dataset | localizer | images | median ms/image |\n|---|---|---|---|");
     for id in &args.dataset_ids {
         let entry = args.datasets.find(id)?;
-        for t in timing::time_entry(&entry, &variants, args.images, args.rounds)? {
+        for t in timing::time_entry(&entry, &variants, args.count, args.rounds)? {
             println!(
                 "| {} | {} | {} | {:.0} |",
                 t.id, t.variant, t.images, t.median_ms
