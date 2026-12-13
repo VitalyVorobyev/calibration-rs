@@ -587,6 +587,25 @@ export type ImageNoiseSpec =
       stated: number;
     };
 /**
+ * How a corner is placed to sub-pixel accuracy. The manifest's copy of the
+ * detector's corner refiner (see [`DetectorSpec`]).
+ *
+ * In JSON: `{"saddle_point": {}}` or `{"radon": {}}`, each with its
+ * optional parameters inside; in TOML, `refiner = { saddle_point = {} }`.
+ *
+ * Measured on rendered boards with exact ground truth, both place corners
+ * closer to the truth than ChESS's own localizer, the saddle point most of
+ * all on a plain chessboard; rendered images do not show which is better
+ * on a real camera's.
+ */
+export type CornerRefinerSpec =
+  | {
+      saddle_point: SaddlePointRefinerSpec;
+    }
+  | {
+      radon: RadonRefinerSpec;
+    };
+/**
  * The corner detector a chessboard-like detector runs. The manifest's copy
  * of the detector's corner strategy (see [`DetectorSpec`]).
  */
@@ -706,6 +725,24 @@ export type TargetSpec =
        * `"puzzle_12x12"`; the `puzzle_` prefix is optional).
        */
       layout: string;
+      /**
+       * The column of the master pattern the board's left column of
+       * squares is cut from. Omitted keeps 0, the master's left column;
+       * `origin_col` plus the layout's cols must not exceed 501.
+       */
+      origin_col?: number;
+      /**
+       * The row of the 501 × 501-square master pattern the board's top
+       * row of squares is cut from. Omitted keeps 0, the master's top
+       * row; `origin_row` plus the layout's rows must not exceed 501.
+       *
+       * A board printed from elsewhere on the master pattern decodes to
+       * its own place there and is found only with that place declared.
+       * Its target points are in the board's own frame whatever the
+       * origin: the top-left outer corner of the board is the origin of
+       * the target frame.
+       */
+      origin_row?: number;
     }
   | {
       /**
@@ -1849,6 +1886,7 @@ export interface StudioApiTypes {
   CornerDefaults?: CornerDefaults;
   CornerDetail?: CornerDetail;
   CornerQuality?: CornerQuality;
+  CornerRefinerSpec?: CornerRefinerSpec;
   CornerStrategySpec?: CornerStrategySpec;
   CovarianceStatus?: CovarianceStatus;
   CoverThickness?: CoverThickness;
@@ -2019,6 +2057,7 @@ export interface StudioApiTypes {
   QualityCheck?: QualityCheck;
   QualityReport?: QualityReport;
   QualityThresholds?: QualityThresholds;
+  RadonRefinerSpec?: RadonRefinerSpec;
   ReadManifestArgs?: ReadManifestArgs;
   RecentProjectsArgs?: RecentProjectsArgs;
   RecentProjectsReply?: RecentProjectsReply;
@@ -2090,6 +2129,7 @@ export interface StudioApiTypes {
   RunSource?: RunSource;
   RunState?: RunState;
   RunSummary?: RunSummary;
+  SaddlePointRefinerSpec?: SaddlePointRefinerSpec;
   SampleInfo?: SampleInfo;
   SampleProject?: SampleProject;
   SaveProjectArgs?: SaveProjectArgs;
@@ -3554,6 +3594,7 @@ export interface CameraSource {
  *
  * The manifest declares its own detector types (this one,
  * [`ChessCornersDetectorSpec`], [`CornerStrategySpec`],
+ * [`CornerRefinerSpec`], [`SaddlePointRefinerSpec`], [`RadonRefinerSpec`],
  * [`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`],
  * [`RinggridCenterSpec`], [`RinggridCovarianceSpec`]) instead of reusing the
  * detector crate's: the manifest crate and the detector crate do not depend
@@ -3563,8 +3604,9 @@ export interface CameraSource {
  */
 export interface DetectorSpec {
   /**
-   * ChESS corner extractor options shared by chessboard-like
-   * detectors (plain chessboard and ChArUco).
+   * ChESS corner extractor options shared by the chessboard-like
+   * detectors (plain chessboard, ChArUco and PuzzleBoard; a PuzzleBoard
+   * refuses `covariance`).
    */
   chess_corners?: ChessCornersDetectorSpec | null;
   /**
@@ -3643,6 +3685,18 @@ export interface ChessCornersDetectorSpec {
    */
   min_corner_strength?: number | null;
   /**
+   * How each corner the strategy finds is placed to sub-pixel accuracy.
+   * `None` (the default) keeps the strategy's own localizer (ChESS's
+   * centre of mass, Radon's peak fit).
+   *
+   * `{ saddle_point = {} }` fits a quadratic surface to the image around
+   * each corner (with either strategy); `{ radon = {} }` is ChESS located
+   * by Radon: ChESS finds the corners and each moves to the nearest
+   * corner of a whole-image Radon detection (with the ChESS strategy
+   * only). See [`CornerRefinerSpec`].
+   */
+  refiner?: CornerRefinerSpec | null;
+  /**
    * Corner detector. `None` keeps ChESS.
    */
   strategy?: CornerStrategySpec | null;
@@ -3671,6 +3725,48 @@ export interface CornerCovarianceSpec {
    * is unreliable on JPEG or demosaiced images; give `stated` for those.
    */
   image_noise?: ImageNoiseSpec & string;
+}
+/**
+ * The saddle-point refiner's tuning: see [`CornerRefinerSpec::SaddlePoint`].
+ * Each field left out keeps the corner detector's default.
+ */
+export interface SaddlePointRefinerSpec {
+  /**
+   * Margin on the fitted Hessian's determinant (dimensionless, `>= 0`):
+   * a saddle needs `det(H) < −det_margin`. `None` keeps `1e-3`.
+   */
+  det_margin?: number | null;
+  /**
+   * Largest move from the detector's position to the fitted saddle, in
+   * pixels (`>= 0`, also capped at `radius + 0.5`). `None` keeps 1.5.
+   */
+  max_offset?: number | null;
+  /**
+   * Smallest `|det(H)|` of an accepted fit (dimensionless, `>= 0`).
+   * `None` keeps `1e-4`.
+   */
+  min_abs_det?: number | null;
+  /**
+   * Half-size of the fitted patch in pixels, at least 1 (the patch is
+   * `(2·radius + 1)²`). `None` keeps 2.
+   */
+  radius?: number | null;
+}
+/**
+ * The Radon locator's settings: see [`CornerRefinerSpec::Radon`].
+ */
+export interface RadonRefinerSpec {
+  /**
+   * How far the Radon corner may lie from the ChESS corner it locates,
+   * in pixels (`> 0`). `None` keeps 1.0.
+   */
+  max_distance_px?: number | null;
+  /**
+   * The Radon detection's response floor, a fraction in `(0, 1]` of the
+   * frame's strongest response. `None` keeps 0.05, low enough to keep
+   * the corners of a dimly lit part of the board.
+   */
+  threshold?: number | null;
 }
 /**
  * Ring-grid detector overrides (see [`DetectorSpec::ringgrid`]).

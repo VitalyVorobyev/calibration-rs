@@ -50,7 +50,10 @@ const LAYOUTS: Record<string, Layout> = {
     board: ["rows", "cols", "square_size_m"],
     markers: ["marker_size_m", "dictionary"],
   },
-  puzzleboard: { board: ["layout", "cell_size_m"] },
+  puzzleboard: {
+    board: ["layout", "cell_size_m"],
+    options: ["origin_row", "origin_col"],
+  },
   ringgrid: {
     board: ["rows", "long_row_cols", "pitch_m"],
     markers: ["marker_outer_radius_m", "marker_inner_radius_m", "marker_ring_width_m"],
@@ -115,6 +118,17 @@ export function targetFields(kind: string): Record<string, FieldUi> {
     "target.cols": { label: corners ? "Inner cols" : "Cols" },
     "target.long_row_cols": { label: "Long-row cols" },
     "target.layout": { label: "Layout" },
+    // Where the board is cut from the 501 × 501-square master pattern.
+    "target.origin_row": {
+      label: "Origin row",
+      implied: 0,
+      hint: "The master pattern's row the board's top row of squares is cut from; 0 for a board from the master's corner.",
+    },
+    "target.origin_col": {
+      label: "Origin col",
+      implied: 0,
+      hint: "The master pattern's column the board's left column of squares is cut from.",
+    },
     "target.square_size_m": mm("Square"),
     "target.cell_size_m": mm("Cell"),
     "target.pitch_m": mm("Pitch"),

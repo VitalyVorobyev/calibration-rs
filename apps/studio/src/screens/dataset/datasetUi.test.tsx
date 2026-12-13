@@ -74,7 +74,20 @@ describe("the form's tabs", () => {
       "target.square_size_m",
     ]);
     const puzzle = datasetUi("planar_intrinsics", 1, "target", "puzzleboard").groups!;
-    expect(puzzle.map((g) => g.id)).toEqual(["target-kind", "target-board"]);
+    expect(puzzle.map((g) => g.id)).toEqual([
+      "target-kind",
+      "target-board",
+      "target-options",
+    ]);
+    // Where the board is cut from the master pattern, the master's corner while left out.
+    expect(puzzle[2]!.fields).toEqual(["target.origin_row", "target.origin_col"]);
+    const puzzleFields = datasetUi(
+      "planar_intrinsics",
+      1,
+      "target",
+      "puzzleboard",
+    ).fields!;
+    expect(puzzleFields["target.origin_row"]?.implied).toBe(0);
     const rings = datasetUi("planar_intrinsics", 1, "target", "ringgrid").groups!;
     expect(rings.find((g) => g.id === "target-options")?.fields).toEqual([
       "target.lattice",
