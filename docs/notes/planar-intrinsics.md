@@ -215,5 +215,7 @@ the image's), it was −5…−12 % on the high-resolution cameras and
   PuzzleBoard camera: the saddle point ≈ 1× ChESS, Radon 0.9–4.7×, ChESS
   located by Radon 1.7–5.2× (it runs both detections).
 - **Defaults stay.** Every arm is opt-in; the default is ChESS, byte for
-  byte. Whether the saddle point becomes the plain chessboard's default is
-  backlog DETECT-CORNER-DEFAULT.
+  byte. Whether the saddle point becomes the default is backlog
+  DETECT-CORNER-DEFAULT; the study that judges the localizers without
+  ground truth (held-out views, a rig's epipolar distance and board
+  lengths, split halves) is [corner-localizer-study.md](corner-localizer-study.md).

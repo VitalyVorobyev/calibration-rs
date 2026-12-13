@@ -353,7 +353,7 @@ struct DiagnoseLocalizerArgs {
     /// Where the datasets come from.
     #[command(flatten)]
     datasets: DatasetSources,
-    /// Localizers (comma-separated): chess, radon, saddle, saddle:r<N>,
+    /// Localizers (comma-separated): chess, radon, saddle, saddle:rN,
     /// locator, locator:keep. The first is the summaries' reference.
     /// Default: chess, radon, saddle:r2, saddle:r3, saddle:r4, locator,
     /// locator:keep.

@@ -80,17 +80,19 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   entries. **Done when:** dropped (a result change) or kept with
   the measured reason in its rustdoc.
 - [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner becomes the
-  plain chessboard's default corner localizer. On the four public
-  chessboards it lowers the reprojection RMS by 9–36 %, with the same
-  corners on three and 4 % more on `opencv_stereo`; on etendue's rendered
-  chessboards (under ChESS) it is the most accurate localizer measured
-  (0.012 px RMS against the Radon strategy's 0.058 and ChESS's 0.135); no
-  real dataset here has a truth. A changed default changes every
-  chessboard result and the bench baselines. **Done when:** a real capture
-  with a truth (a measured rig, or held-out views scored against a
-  reference calibration) decides it, and the default is changed with
-  refrozen baselines or kept with the reason in the book. Evidence:
-  `notes/planar-intrinsics.md` § Corner localizer.
+  default corner localizer of chess-corner targets. Studied without ground
+  truth on every bench dataset (`notes/corner-localizer-study.md`): at
+  radius 2 under ChESS it lowers the held-out view error by 27 %
+  (chessboard), 12 % (PuzzleBoard) and 3 % (ChArUco), the held-out
+  epipolar distance by 27 / 11 / 23 % and the triangulated board-length
+  error by 41 / 19 / 6 %, at ChESS's corners and cost; on `kuka_1` the
+  robot-predicted views are 4 % worse with it (and with every non-ChESS
+  localizer), elsewhere unchanged or better. A changed default moves every
+  image-detected result: from 1.0 that is a major (AGENTS.md §8). **Done
+  when:** the owner decides; for 1.x the additive route is a named
+  `center_of_mass` refiner and documentation recommending the saddle point,
+  with the default flipped in 2.0 together with refrozen suite observations
+  and bench baselines.
 - [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
   decodes nothing (the fixed-board search admits only the declared
   board's origins) and says only that the decode failed. On a decode
