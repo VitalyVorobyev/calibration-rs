@@ -13,10 +13,9 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "schemars")]
 use schemars::JsonSchema;
 
-use crate::chess_options::{
-    ChessCornersConfig, apply_board_override, chess_config_for_override, cov_px,
-};
+use crate::chess_options::{ChessCornersConfig, apply_board_override, cov_px};
 use crate::corner_blur::feature_blurs;
+use crate::corner_pass::CornerPass;
 use crate::detail::{
     ChessboardDetail, CornerDetail, CornerQuality, DetectionDetail, PointRejection, RejectedPoint,
     TargetDetail,
@@ -118,13 +117,13 @@ pub(crate) fn detect_detailed(
     // used only for output validation, not as input parameters.
     let mut board_params = ChessboardParams::default();
     apply_board_override(cfg.chess_corners, &mut board_params)?;
-    let chess_cfg = chess_config_for_override(cfg.chess_corners)?;
+    let pass = CornerPass::new(cfg.chess_corners)?;
 
     // `detect::detect_chessboard`, in its two stages, so the corner cloud the
     // board was labelled from is at hand: the corner pass, then the board
     // detector on its corners, with the frame's noise level recorded on the
     // detection's quality.
-    let frame = chessboard::detect_corner_frame(&detect::gray_view(luma), &chess_cfg);
+    let frame = pass.detect(&detect::gray_view(luma));
     let detector =
         chessboard::ChessboardDetector::new(board_params).map_err(|err| DetectError::Backend {
             detector: "chessboard",
@@ -485,7 +484,7 @@ mod tests {
 
         let mut params = ChessboardParams::default();
         apply_board_override(cfg.chess_corners, &mut params).unwrap();
-        let chess = chess_config_for_override(cfg.chess_corners).unwrap();
+        let chess = crate::chess_options::chess_config_for_override(cfg.chess_corners).unwrap();
         let reference =
             detect::detect_chessboard(&detect::gray_view(img), &chess, &params).unwrap();
         for (corner, feature) in board.corners.iter().zip(&detail.features) {
@@ -524,6 +523,41 @@ mod tests {
             serde_json::from_str::<DetectionDetail>(&json).unwrap(),
             detail
         );
+    }
+
+    /// Each refiner keeps every corner of a clean board, with its label,
+    /// within a fraction of a pixel of the default corner stage's position,
+    /// and the detail's features are `detect`'s.
+    #[test]
+    fn refiners_keep_every_corner() {
+        use crate::{CornerRefiner, CornerStrategy, RadonRefiner, SaddlePointRefiner};
+        let img = synthetic_board_image().to_luma8();
+        let base: ChessboardConfig = serde_json::from_value(board_config()).unwrap();
+        let plain = detect(&base, &img).unwrap();
+        assert_eq!(plain.len(), 48);
+        for (strategy, refiner) in [
+            (None, CornerRefiner::SaddlePoint(SaddlePointRefiner::new())),
+            (
+                Some(CornerStrategy::Radon),
+                CornerRefiner::SaddlePoint(SaddlePointRefiner::new()),
+            ),
+            (None, CornerRefiner::Radon(RadonRefiner::new())),
+        ] {
+            let mut cfg = base;
+            cfg.chess_corners = Some(ChessCornersConfig {
+                strategy,
+                refiner: Some(refiner),
+                ..ChessCornersConfig::default()
+            });
+            let features = detect(&cfg, &img).unwrap();
+            assert_eq!(features.len(), plain.len(), "{refiner:?}");
+            for f in &features {
+                let p = plain.iter().find(|p| p.world_xyz == f.world_xyz).unwrap();
+                let d = (f.image_xy[0] - p.image_xy[0]).hypot(f.image_xy[1] - p.image_xy[1]);
+                assert!(d < 0.5, "{refiner:?}: {d} px");
+            }
+            assert_eq!(detect_detailed(&cfg, &img).unwrap().features, features);
+        }
     }
 
     #[test]

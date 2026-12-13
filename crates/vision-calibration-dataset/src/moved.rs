@@ -68,6 +68,10 @@ pub(crate) enum TargetSpecWire {
         layout: String,
         cell_size_m: f64,
         #[serde(default)]
+        origin_row: u32,
+        #[serde(default)]
+        origin_col: u32,
+        #[serde(default)]
         measure_blur: Moved,
     },
     Ringgrid {
@@ -132,12 +136,16 @@ impl TryFrom<TargetSpecWire> for TargetSpec {
             TargetSpecWire::Puzzleboard {
                 layout,
                 cell_size_m,
+                origin_row,
+                origin_col,
                 measure_blur,
             } => {
                 refuse("measure_blur", &measure_blur)?;
                 TargetSpec::Puzzleboard {
                     layout,
                     cell_size_m,
+                    origin_row,
+                    origin_col,
                 }
             }
             TargetSpecWire::Ringgrid {

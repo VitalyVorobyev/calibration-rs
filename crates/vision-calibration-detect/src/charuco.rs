@@ -18,9 +18,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "schemars")]
 use schemars::JsonSchema;
 
-use crate::chess_options::{
-    ChessCornersConfig, apply_board_override, chess_config_for_override, cov_px,
-};
+use crate::chess_options::{ChessCornersConfig, apply_board_override, cov_px};
+use crate::corner_pass::CornerPass;
 use crate::detail::{
     CharucoDetail, CornerDetail, CornerQuality, DetectionDetail, MarkerDetail, RejectedMarker,
     TargetDetail,
@@ -115,7 +114,7 @@ pub fn validate_charuco_layout(rows: u32, cols: u32, dictionary: &str) -> Result
         .map_err(|e| DetectError::InvalidConfig(format!("invalid charuco board: {e}")))
 }
 
-fn params_for(cfg: &CharucoConfig) -> Result<CharucoParams, DetectError> {
+fn params_for(cfg: &CharucoConfig) -> Result<(CharucoParams, CornerPass), DetectError> {
     validate_charuco_layout(cfg.rows, cfg.cols, &cfg.dictionary)?;
     let dictionary = builtins::builtin_dictionary(&cfg.dictionary)
         .expect("validated above; builtin lookup is deterministic");
@@ -150,10 +149,14 @@ fn params_for(cfg: &CharucoConfig) -> Result<CharucoParams, DetectError> {
     // One corner config for the whole detection: the front-end pass below
     // and the detector's own corner re-detection both read `params.chess`.
     // Re-detection left at the default would drop the override (a threshold,
-    // the Radon strategy, the covariance) for the corners it replaces.
-    params.chess = chess_config_for_override(cfg.chess_corners)?;
+    // the Radon strategy, the saddle-point refiner, the covariance) for the
+    // corners it replaces. A Radon locator places the front end's corners
+    // only: re-detection runs within a small window, where a frame-relative
+    // Radon floor has no meaning.
+    let pass = CornerPass::new(cfg.chess_corners)?;
+    params.chess = pass.finder;
     apply_board_override(cfg.chess_corners, &mut params.chessboard)?;
-    Ok(params)
+    Ok((params, pass))
 }
 
 /// Detect the ChArUco board `cfg` describes in `luma`.
@@ -253,10 +256,10 @@ fn prepare(
     cfg: &CharucoConfig,
     luma: &image::GrayImage,
 ) -> Result<(CtCharucoDetector, Vec<ChessCorner>), DetectError> {
-    let params = params_for(cfg)?;
+    let (params, pass) = params_for(cfg)?;
     // ChESS corner pre-detection feeds the ChArUco identifier, with the
     // same config the detector re-detects corners with.
-    let corners = detect::detect_corners(&detect::gray_view(luma), &params.chess);
+    let corners = pass.detect(&detect::gray_view(luma)).corners;
     let detector = CtCharucoDetector::new(params)
         .map_err(|e| DetectError::InvalidConfig(format!("invalid charuco board: {e}")))?;
     Ok((detector, corners))
@@ -509,11 +512,47 @@ mod tests {
         }
     }
 
+    /// Each refiner identifies the clean board's corners, each within a
+    /// fraction of a pixel of the default corner stage's position; the
+    /// saddle-point refiner reaches the detector's own re-detection.
+    #[test]
+    fn refiners_identify_the_board() {
+        use crate::{CornerRefiner, RadonRefiner, SaddlePointRefiner};
+        let img = synthetic_board_image().to_luma8();
+        let base: CharucoConfig = serde_json::from_value(board_config()).unwrap();
+        let plain = detect(&base, &img).unwrap();
+        assert!(plain.len() >= 40, "{} corners", plain.len());
+        for refiner in [
+            CornerRefiner::SaddlePoint(SaddlePointRefiner::new()),
+            CornerRefiner::Radon(RadonRefiner::new()),
+        ] {
+            let mut cfg = base.clone();
+            cfg.chess_corners = Some(ChessCornersConfig {
+                refiner: Some(refiner),
+                ..ChessCornersConfig::default()
+            });
+            let (params, pass) = params_for(&cfg).unwrap();
+            assert_eq!(params.chess, pass.finder);
+            assert_eq!(
+                params.chess.refiner.is_some(),
+                matches!(refiner, CornerRefiner::SaddlePoint(_))
+            );
+            let features = detect(&cfg, &img).unwrap();
+            assert_eq!(features.len(), plain.len(), "{refiner:?}");
+            for f in &features {
+                let p = plain.iter().find(|p| p.world_xyz == f.world_xyz).unwrap();
+                let d = (f.image_xy[0] - p.image_xy[0]).hypot(f.image_xy[1] - p.image_xy[1]);
+                assert!(d < 0.5, "{refiner:?}: {d} px");
+            }
+            assert_eq!(detect_detailed(&cfg, &img).unwrap().features, features);
+        }
+    }
+
     #[test]
     fn re_detection_runs_with_the_corner_override() {
         let mut cfg: CharucoConfig = serde_json::from_value(board_config()).unwrap();
         assert_eq!(
-            params_for(&cfg).unwrap().chess,
+            params_for(&cfg).unwrap().0.chess,
             calib_targets::detect::default_chess_config(),
             "no override keeps the detector's default"
         );
@@ -525,8 +564,8 @@ mod tests {
             ..ChessCornersConfig::default()
         });
         assert_eq!(
-            params_for(&cfg).unwrap().chess,
-            chess_config_for_override(cfg.chess_corners).unwrap()
+            params_for(&cfg).unwrap().0.chess,
+            crate::chess_options::chess_config_for_override(cfg.chess_corners).unwrap()
         );
     }
 

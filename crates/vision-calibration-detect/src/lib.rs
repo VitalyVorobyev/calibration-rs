@@ -45,12 +45,14 @@ mod pixel_mapper;
 
 #[cfg(feature = "charuco")]
 mod charuco;
-#[cfg(any(feature = "charuco", feature = "chessboard"))]
+#[cfg(any(feature = "charuco", feature = "chessboard", feature = "puzzleboard"))]
 mod chess_options;
 #[cfg(feature = "chessboard")]
 mod chessboard;
 #[cfg(any(feature = "chessboard", feature = "puzzleboard"))]
 mod corner_blur;
+#[cfg(any(feature = "charuco", feature = "chessboard", feature = "puzzleboard"))]
+mod corner_pass;
 #[cfg(feature = "puzzleboard")]
 mod puzzleboard;
 #[cfg(feature = "ringgrid")]
@@ -70,8 +72,11 @@ pub use pixel_mapper::PixelMapper;
 
 #[cfg(feature = "charuco")]
 pub use charuco::{CharucoConfig, validate_charuco_layout, validate_dictionary};
-#[cfg(any(feature = "charuco", feature = "chessboard"))]
-pub use chess_options::{ChessCornersConfig, CornerCovariance, CornerStrategy, ImageNoise};
+#[cfg(any(feature = "charuco", feature = "chessboard", feature = "puzzleboard"))]
+pub use chess_options::{
+    ChessCornersConfig, CornerCovariance, CornerRefiner, CornerStrategy, ImageNoise, RadonRefiner,
+    SaddlePointRefiner,
+};
 #[cfg(feature = "chessboard")]
 pub use chessboard::ChessboardConfig;
 #[cfg(feature = "puzzleboard")]
@@ -240,7 +245,7 @@ impl DetectorConfig {
     /// Whether the config asks for each feature's pixel covariance: a
     /// corner's (chessboard and ChArUco, `ChessCornersConfig::covariance`)
     /// or a ring centre's (`RinggridConfig::covariance`). The PuzzleBoard
-    /// detector provides none.
+    /// detector provides none (it refuses a config that asks).
     pub fn requests_covariance(&self) -> bool {
         match self {
             #[cfg(feature = "chessboard")]

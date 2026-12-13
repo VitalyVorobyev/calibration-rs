@@ -295,6 +295,14 @@ fn types_in_facade_signatures_are_nameable() {
     let _: Option<dataset::RobotPoseFormat> = None;
     let _: Option<dataset::ChessCornersDetectorSpec> = None;
     let _: Option<dataset::CornerStrategySpec> = None;
+    let _: Option<dataset::CornerRefinerSpec> = None;
+    let _ = dataset::SaddlePointRefinerSpec::new();
+    let _ = dataset::RadonRefinerSpec::new();
+    let _ = dataset::TargetSpec::puzzleboard_with_origin("puzzle_12x12", 0.012, 3, 5);
+    let _: Option<detect::CornerRefiner> = None;
+    let _ = detect::SaddlePointRefiner::new();
+    let _ = detect::RadonRefiner::new();
+    let _ = detect::PuzzleboardConfig::new(12, 12, 0.012).with_origin(3, 5);
     let _: Option<dataset::CornerCovarianceSpec> = None;
     let _: Option<dataset::ImageNoiseSpec> = None;
     let _: Option<laserline_device::LaserlineParams> = None;

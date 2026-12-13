@@ -551,6 +551,18 @@ class ChessCornersDetectorSpec(TypedDict, total=False):
     the resulting sparse view conditions worse than the weak corners did.
     """
 
+    refiner: CornerRefinerSpec | None
+    """How each corner the strategy finds is placed to sub-pixel accuracy.
+    `None` (the default) keeps the strategy's own localizer (ChESS's
+    centre of mass, Radon's peak fit).
+
+    `{ saddle_point = {} }` fits a quadratic surface to the image around
+    each corner (with either strategy); `{ radon = {} }` is ChESS located
+    by Radon: ChESS finds the corners and each moves to the nearest
+    corner of a whole-image Radon detection (with the ChESS strategy
+    only). See `CornerRefinerSpec`.
+    """
+
     strategy: CornerStrategySpec | None
     """Corner detector. `None` keeps ChESS."""
 
@@ -758,6 +770,48 @@ class CornerQuality(_CornerQualityRequired, total=False):
     """The image noise level, gray levels (1σ), the corner covariances were
     computed with; `None` when no covariance was computed.
     """
+
+
+class CornerRefinerSpec_Radon(TypedDict):
+    """ChESS located by Radon: ChESS finds the corners (its absolute
+    response floor and strengths, on which `min_corner_strength` is
+    tuned, decide which), and each is moved to the nearest corner of a
+    whole-image Radon detection within `max_distance_px`; one without is
+    dropped, and a Radon corner places one corner only (the nearest).
+    Radon's sub-pixel positions without Radon's frame-relative
+    floor, which lets marker edges and dots of ChArUco and PuzzleBoard
+    targets into the corners. Needs the ChESS strategy; costs a Radon
+    detection of the whole image besides the ChESS one.
+    """
+
+    radon: RadonRefinerSpec
+
+
+class CornerRefinerSpec_SaddlePoint(TypedDict):
+    """The saddle-point image refiner of the corner detector: a quadratic
+    surface fitted to the image patch around each corner, re-centred
+    until the fitted saddle sits at the patch centre. Works with either
+    strategy. Under ChESS a corner it rejects is dropped; under Radon a
+    corner it does not refine keeps the Radon position. ChArUco
+    re-detection runs it too. Marker edges and dots next to a corner can
+    disturb the fit.
+    """
+
+    saddle_point: SaddlePointRefinerSpec
+
+
+CornerRefinerSpec: TypeAlias = CornerRefinerSpec_SaddlePoint | CornerRefinerSpec_Radon
+"""How a corner is placed to sub-pixel accuracy. The manifest's copy of the
+detector's corner refiner (see `DetectorSpec`).
+
+In JSON: `{"saddle_point": {}}` or `{"radon": {}}`, each with its
+optional parameters inside; in TOML, `refiner = { saddle_point = {} }`.
+
+Measured on rendered boards with exact ground truth, both place corners
+closer to the truth than ChESS's own localizer, the saddle point most of
+all on a plain chessboard; rendered images do not show which is better
+on a real camera's.
+"""
 
 
 CornerStrategySpec: TypeAlias = Literal["chess", "radon"]
@@ -1245,6 +1299,7 @@ class DetectorSpec(TypedDict, total=False):
 
     The manifest declares its own detector types (this one,
     `ChessCornersDetectorSpec`, `CornerStrategySpec`,
+    `CornerRefinerSpec`, `SaddlePointRefinerSpec`, `RadonRefinerSpec`,
     `CornerCovarianceSpec`, `ImageNoiseSpec`, `RinggridDetectorSpec`,
     `RinggridCenterSpec`, `RinggridCovarianceSpec`) instead of reusing the
     detector crate's: the manifest crate and the detector crate do not depend
@@ -1254,8 +1309,9 @@ class DetectorSpec(TypedDict, total=False):
     """
 
     chess_corners: ChessCornersDetectorSpec | None
-    """ChESS corner extractor options shared by chessboard-like
-    detectors (plain chessboard and ChArUco).
+    """ChESS corner extractor options shared by the chessboard-like
+    detectors (plain chessboard, ChArUco and PuzzleBoard; a PuzzleBoard
+    refuses `covariance`).
     """
 
     measure_blur: bool | None
@@ -5016,6 +5072,21 @@ class QualityThresholds(TypedDict, total=False):
     """
 
 
+class RadonRefinerSpec(TypedDict, total=False):
+    """The Radon locator's settings: see `CornerRefinerSpec::Radon`."""
+
+    max_distance_px: float | None
+    """How far the Radon corner may lie from the ChESS corner it locates,
+    in pixels (`> 0`). `None` keeps 1.0.
+    """
+
+    threshold: float | None
+    """The Radon detection's response floor, a fraction in `(0, 1]` of the
+    frame's strongest response. `None` keeps 0.05, low enough to keep
+    the corners of a dimly lit part of the board.
+    """
+
+
 class RankedCandidate(TypedDict):
     """One candidate view, scored by the uncertainty it would leave."""
 
@@ -6925,6 +6996,32 @@ class RunSummary(_RunSummaryRequired, total=False):
     """
 
 
+class SaddlePointRefinerSpec(TypedDict, total=False):
+    """The saddle-point refiner's tuning: see `CornerRefinerSpec::SaddlePoint`.
+    Each field left out keeps the corner detector's default.
+    """
+
+    det_margin: float | None
+    """Margin on the fitted Hessian's determinant (dimensionless, `>= 0`):
+    a saddle needs `det(H) < −det_margin`. `None` keeps `1e-3`.
+    """
+
+    max_offset: float | None
+    """Largest move from the detector's position to the fitted saddle, in
+    pixels (`>= 0`, also capped at `radius + 0.5`). `None` keeps 1.5.
+    """
+
+    min_abs_det: float | None
+    """Smallest `|det(H)|` of an accepted fit (dimensionless, `>= 0`).
+    `None` keeps `1e-4`.
+    """
+
+    radius: int | None
+    """Half-size of the fitted patch in pixels, at least 1 (the patch is
+    `(2·radius + 1)²`). `None` keeps 2.
+    """
+
+
 class ScanFailure(TypedDict):
     """A folder or project a scan could not read, or a project file it did not
     read (`LibraryScan::skipped`). A scan never fails on one.
@@ -7858,11 +7955,8 @@ class TargetSpec_Chessboard(TypedDict):
     """Edge length of one square in metres."""
 
 
-class TargetSpec_Puzzleboard(TypedDict):
-    """Puzzleboard target: a self-identifying chessboard. The layout name
-    carries the board's dimensions, so the manifest fully determines
-    detection.
-    """
+class _TargetSpec_PuzzleboardRequired(TypedDict):
+    """The keys of `TargetSpec_Puzzleboard` that every payload has."""
 
     cell_size_m: float
     """Edge length of one cell in metres."""
@@ -7871,6 +7965,31 @@ class TargetSpec_Puzzleboard(TypedDict):
     layout: str
     """Board dimensions as `puzzle_<rows>x<cols>` (e.g.
     `"puzzle_12x12"`; the `puzzle_` prefix is optional).
+    """
+
+
+class TargetSpec_Puzzleboard(_TargetSpec_PuzzleboardRequired, total=False):
+    """Puzzleboard target: a self-identifying chessboard. The layout name
+    carries the board's dimensions, and the origin its place on the
+    master pattern, so the manifest fully determines detection.
+    """
+
+    origin_col: int
+    """The column of the master pattern the board's left column of
+    squares is cut from. Omitted keeps 0, the master's left column;
+    `origin_col` plus the layout's cols must not exceed 501.
+    """
+
+    origin_row: int
+    """The row of the 501 × 501-square master pattern the board's top
+    row of squares is cut from. Omitted keeps 0, the master's top
+    row; `origin_row` plus the layout's rows must not exceed 501.
+
+    A board printed from elsewhere on the master pattern decodes to
+    its own place there and is found only with that place declared.
+    Its target points are in the board's own frame whatever the
+    origin: the top-left outer corner of the board is the origin of
+    the target frame.
     """
 
 
@@ -8239,6 +8358,9 @@ __all__ = [
     "CornerCovarianceSpec",
     "CornerDetail",
     "CornerQuality",
+    "CornerRefinerSpec",
+    "CornerRefinerSpec_Radon",
+    "CornerRefinerSpec_SaddlePoint",
     "CornerStrategySpec",
     "CorrespondenceView",
     "CovarianceStatus",
@@ -8425,6 +8547,7 @@ __all__ = [
     "QualityCheck",
     "QualityReport",
     "QualityThresholds",
+    "RadonRefinerSpec",
     "RankedCandidate",
     "RankedRobotPose",
     "RefusalReason",
@@ -8500,6 +8623,7 @@ __all__ = [
     "RunState_Unreadable",
     "RunState_Unrecorded",
     "RunSummary",
+    "SaddlePointRefinerSpec",
     "ScanFailure",
     "ScheimpflugParams",
     "SecondOrderError",

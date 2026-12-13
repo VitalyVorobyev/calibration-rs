@@ -152,6 +152,40 @@ class DetectTargetTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             vc.Features(image_xy=np.zeros((2, 2)), world_xyz=np.zeros((2, 3)), cov_px=np.zeros((3, 3)))
 
+    def test_corner_refiners(self) -> None:
+        r, t = _images.board_poses(1)[0]
+        image = _images.render_board(r, t)
+        plain = vc.detect_target(image, _images.TARGET)
+        for refiner in ({"saddle_point": {}}, {"saddle_point": {"radius": 3}}, {"radon": {}}):
+            features = vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": refiner}})
+            self.assertEqual(len(features), len(plain), refiner)
+            np.testing.assert_array_equal(features.world_xyz, plain.world_xyz)
+            moved = np.linalg.norm(features.image_xy - plain.image_xy, axis=1)
+            self.assertLess(moved.max(), 0.5, refiner)
+        # Radon cannot locate the Radon strategy's own corners; checked before detection.
+        with self.assertRaises(vc.RunError):
+            vc.detect_target(
+                image, _images.TARGET, {"chess_corners": {"strategy": "radon", "refiner": {"radon": {}}}}
+            )
+        with self.assertRaises(Exception):
+            vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": "saddle_point"}})
+
+    def test_puzzleboard_origin_and_corner_options(self) -> None:
+        blank = np.zeros((64, 64), dtype=np.uint8)
+        target = {"kind": "puzzleboard", "layout": "puzzle_12x12", "cell_size_m": 0.012}
+        cut = {**target, "origin_row": 37, "origin_col": 101}
+        self.assertEqual(len(vc.detect_target(blank, cut)), 0)
+        # The corner options reach a PuzzleBoard; a corner covariance does not.
+        self.assertEqual(
+            len(vc.detect_target(blank, cut, {"chess_corners": {"refiner": {"radon": {}}}})), 0
+        )
+        with self.assertRaises(vc.RunError) as ctx:
+            vc.detect_target(blank, cut, {"chess_corners": {"covariance": {}}})
+        self.assertEqual(ctx.exception.field, "detector.chess_corners.covariance")
+        # A board past the 501-square master pattern is refused.
+        with self.assertRaises(Exception):
+            vc.detect_target(blank, {**target, "origin_row": 490})
+
     def test_corner_blur_is_opt_in(self) -> None:
         r, t = _images.board_poses(1)[0]
         # A lens blur of 1 px, so the corners are not sharper than a pixel.

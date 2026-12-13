@@ -1,19 +1,21 @@
 //! Shared ChESS corner-stage options for chessboard-like detectors.
 //!
-//! The corner detector's `strategy` (ChESS or Radon), and two thresholds at
-//! two different stages of the same pipeline:
+//! The corner detector's `strategy` (ChESS or Radon), the `refiner` that
+//! places each corner it finds, and two thresholds at two different stages
+//! of the same pipeline:
 //!
 //! 1. `threshold_value` gates the **corner detector** — which response peaks
 //!    become corners at all.
 //! 2. `min_corner_strength` gates the **grid builder** — which of those
 //!    corners are strong enough to be trusted as lattice nodes.
 //!
-//! All three default to `calib-targets`' tuned values and only need
+//! All of them default to `calib-targets`' tuned values and only need
 //! overriding for inputs at the edges of what those values were tuned for.
 
 use calib_targets::chessboard::ChessboardParams;
 use calib_targets::core::{DetectorConfig, PositionCovariance};
-use calib_targets::detect::{NoiseLevel, Uncertainty, default_chess_config};
+use calib_targets::detect::{ImageRefiner, NoiseLevel, Uncertainty, default_chess_config};
+use chess_corners::{DetectionStrategy, SaddlePointConfig};
 use serde::{Deserialize, Serialize};
 
 use crate::DetectError;
@@ -88,6 +90,15 @@ pub struct ChessCornersConfig {
     /// [`CornerCovariance`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covariance: Option<CornerCovariance>,
+
+    /// How each corner the strategy finds is placed to sub-pixel accuracy.
+    /// `None` (the default) keeps the strategy's own localizer: ChESS's
+    /// centre of mass of its response, Radon's peak fit of its response.
+    /// Honoured by the chessboard, ChArUco and PuzzleBoard detectors; see
+    /// [`CornerRefiner`] for the choices and how they combine with the
+    /// strategy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refiner: Option<CornerRefiner>,
 }
 
 impl ChessCornersConfig {
@@ -96,6 +107,128 @@ impl ChessCornersConfig {
         Self::default()
     }
 }
+
+/// How the corners a strategy finds are placed to sub-pixel accuracy
+/// ([`ChessCornersConfig::refiner`]).
+///
+/// In JSON: `{"saddle_point": {}}` or `{"radon": {}}`, each with its optional
+/// parameters inside (the spelling of `chess-corners`' own image refiner).
+///
+/// Measured on rendered boards with exact ground truth, both are more
+/// accurate than ChESS's own localizer, the saddle point most of all on a
+/// plain chessboard. Rendered images are not evidence about a real camera's:
+/// measure on your own images before relying on either.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum CornerRefiner {
+    /// `chess-corners`' saddle-point image refiner: a quadratic surface
+    /// fitted to the image patch around each corner, re-centred until the
+    /// fitted saddle sits at the patch centre. It works with either
+    /// strategy. Under ChESS it replaces the centre of mass and a corner it
+    /// rejects is dropped; under Radon it starts from the peak fit, and a
+    /// corner it does not refine keeps its peak-fit position. With
+    /// `covariance`, a corner carries the saddle fit's covariance, and one
+    /// it did not refine to convergence carries none.
+    ///
+    /// On ChArUco boards the detector's own re-detection of corners it
+    /// rejects runs the same refiner. Marker edges and dots next to a corner
+    /// can disturb the fit, which can lose or misplace a few corners of a
+    /// turned ChArUco board.
+    SaddlePoint(SaddlePointRefiner),
+    /// ChESS located by Radon: the ChESS strategy finds the corners, with
+    /// its absolute response floor and strengths (which the grid builders'
+    /// [`min_corner_strength`](ChessCornersConfig::min_corner_strength) is
+    /// tuned on), and each is then moved to the nearest corner of a
+    /// whole-image Radon detection within
+    /// [`max_distance_px`](RadonRefiner::max_distance_px); a corner without
+    /// one is dropped, and a Radon corner nearest to several places only the
+    /// nearest of them. It keeps the ChESS corner's grid directions and
+    /// strength, and takes the Radon corner's position (and its covariance,
+    /// with `covariance`).
+    ///
+    /// This gives Radon's sub-pixel positions without Radon's frame-relative
+    /// response floor, which on ChArUco and PuzzleBoard targets lets marker
+    /// edges and dots into the corner cloud and can lose the board. The
+    /// strategy must be ChESS (a Radon strategy's corners are already
+    /// Radon's). It costs a Radon detection of the whole image on top of the
+    /// ChESS one: several times the corner stage's time. The corners a
+    /// ChArUco detector re-detects itself keep ChESS's position.
+    Radon(RadonRefiner),
+}
+
+/// The saddle-point refiner's tuning ([`CornerRefiner::SaddlePoint`]), the
+/// fields of `chess-corners`' `SaddlePointConfig`. Every field left out
+/// keeps `chess-corners`' default; the defaults suit most images.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+#[non_exhaustive]
+pub struct SaddlePointRefiner {
+    /// Half-size of the fitted image patch, in pixels (the patch is
+    /// `(2·radius + 1)²`); at least 1. `None` keeps 2 (a 5×5 patch). On
+    /// cells of about 4 px the default patch spans the neighbouring
+    /// corners.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<u32>,
+    /// Margin on the determinant of the fitted quadratic's Hessian
+    /// (dimensionless, finite and `>= 0`): a saddle is confirmed only when
+    /// `det(H) < −det_margin`. `None` keeps `1e-3`. Raise it to demand a
+    /// sharper saddle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub det_margin: Option<f32>,
+    /// Largest move from the detector's position to the fitted saddle, in
+    /// pixels (finite and `>= 0`; also capped at `radius + 0.5`). A
+    /// refinement that moves farther is rejected. `None` keeps 1.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_offset: Option<f32>,
+    /// Smallest `|det(H)|` (dimensionless, finite and `>= 0`): a patch whose
+    /// fitted surface is flatter is rejected. `None` keeps `1e-4`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_abs_det: Option<f32>,
+}
+
+impl SaddlePointRefiner {
+    /// The saddle-point refiner with `chess-corners`' default tuning.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+/// The Radon locator's settings ([`CornerRefiner::Radon`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[serde(deny_unknown_fields, default)]
+#[non_exhaustive]
+pub struct RadonRefiner {
+    /// How far a Radon corner may lie from the ChESS corner it locates, in
+    /// pixels (finite and `> 0`). `None` keeps 1.0: ChESS's and Radon's
+    /// positions of one corner differ by a few tenths of a pixel, and
+    /// neighbouring corners lie a cell apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_distance_px: Option<f32>,
+    /// The Radon detection's response floor, a fraction in `(0, 1]` of the
+    /// frame's strongest response. `None` keeps 0.05: Radon only locates
+    /// corners ChESS found, and its own default floor (0.28) drops the
+    /// corners of a dimly lit part of the board, which ChESS's absolute
+    /// floor keeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold: Option<f32>,
+}
+
+impl RadonRefiner {
+    /// The Radon locator with its default distance and floor.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+/// [`RadonRefiner::max_distance_px`]'s default, pixels.
+pub(crate) const RADON_LOCATE_MAX_DISTANCE_PX: f32 = 1.0;
+
+/// [`RadonRefiner::threshold`]'s default.
+pub(crate) const RADON_LOCATE_THRESHOLD: f32 = 0.05;
 
 /// Per-corner covariance options; see [`ChessCornersConfig::covariance`].
 ///
@@ -196,7 +329,71 @@ pub(crate) fn chess_config_for_override(
         };
         config.uncertainty = Uncertainty::Propagated { noise };
     }
+    match override_cfg.and_then(|cfg| cfg.refiner) {
+        None => {}
+        Some(CornerRefiner::SaddlePoint(saddle)) => {
+            config = config.with_refiner(ImageRefiner::SaddlePoint(saddle_point_config(saddle)?));
+        }
+        Some(CornerRefiner::Radon(radon)) => {
+            // Checked here, so that every detector refuses it the same way;
+            // the locator itself is `corner_pass`'s.
+            radon_locator_settings(radon)?;
+            if matches!(config.strategy, DetectionStrategy::Radon(_)) {
+                return Err(DetectError::InvalidConfig(
+                    "chess_corners.refiner.radon locates the corners the chess strategy finds; \
+                     under strategy = \"radon\" the corners are Radon's already"
+                        .to_string(),
+                ));
+            }
+        }
+    }
     Ok(config)
+}
+
+/// `chess-corners`' saddle-point tuning for `refiner`.
+fn saddle_point_config(refiner: SaddlePointRefiner) -> Result<SaddlePointConfig, DetectError> {
+    let mut config = SaddlePointConfig::default();
+    if let Some(radius) = refiner.radius {
+        config.radius = i32::try_from(radius)
+            .ok()
+            .filter(|r| *r >= 1)
+            .ok_or_else(|| {
+                DetectError::InvalidConfig(format!(
+                    "chess_corners.refiner.saddle_point.radius must be in 1..={}, got {radius}",
+                    i32::MAX
+                ))
+            })?;
+    }
+    let non_negative = |name: &str, value: Option<f32>, default: f32| match value {
+        None => Ok(default),
+        Some(v) if v.is_finite() && v >= 0.0 => Ok(v),
+        Some(v) => Err(DetectError::InvalidConfig(format!(
+            "chess_corners.refiner.saddle_point.{name} must be finite and >= 0, got {v}"
+        ))),
+    };
+    config.det_margin = non_negative("det_margin", refiner.det_margin, config.det_margin)?;
+    config.max_offset = non_negative("max_offset", refiner.max_offset, config.max_offset)?;
+    config.min_abs_det = non_negative("min_abs_det", refiner.min_abs_det, config.min_abs_det)?;
+    Ok(config)
+}
+
+/// The Radon locator's `(max_distance_px, threshold)`, defaults filled in.
+pub(crate) fn radon_locator_settings(refiner: RadonRefiner) -> Result<(f32, f32), DetectError> {
+    let distance = refiner
+        .max_distance_px
+        .unwrap_or(RADON_LOCATE_MAX_DISTANCE_PX);
+    if !(distance.is_finite() && distance > 0.0) {
+        return Err(DetectError::InvalidConfig(format!(
+            "chess_corners.refiner.radon.max_distance_px must be finite and > 0, got {distance}"
+        )));
+    }
+    let threshold = refiner.threshold.unwrap_or(RADON_LOCATE_THRESHOLD);
+    if !(threshold.is_finite() && threshold > 0.0 && threshold <= 1.0) {
+        return Err(DetectError::InvalidConfig(format!(
+            "chess_corners.refiner.radon.threshold must be in (0, 1], got {threshold}"
+        )));
+    }
+    Ok((distance, threshold))
 }
 
 /// A corner's covariance as [`Feature::cov_px`](crate::Feature::cov_px):
