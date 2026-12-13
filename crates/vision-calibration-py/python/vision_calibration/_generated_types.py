@@ -1846,7 +1846,8 @@ class FeatureBlur(TypedDict):
     in px², stored as `[xx, xy, yy]` (the layout of
     `Feature::cov_px`), in the image frame of `image_xy`. Its principal
     axes are the directions of least and most blur, and `√(tr Σ / 2) =
-    √((xx + yy) / 2)` is the PSF's width σ in pixels.
+    √((xx + yy) / 2)` is the fitted Gaussian's width σ in pixels. That is
+    the PSF's width when the PSF is Gaussian; for other PSFs see below.
 
     `Σ` is the blur **as the image shows it, including the pixel's area
     integration**: for a Gaussian optical PSF of covariance `Σ_o` seen by
@@ -1872,7 +1873,16 @@ class FeatureBlur(TypedDict):
     Under a non-Gaussian PSF (a defocus disc, a halo) `Σ` is the covariance
     of the Gaussian that blurs the print most like the lens does, not the
     PSF's second moment; it then depends on the cell size and the pattern,
-    so compare values measured on the same board.
+    so compare values measured on the same board. On rendered images
+    blurred by a known defocus PSF (sensor tilt 0–15°, both sides of
+    focus), the ratio of `√(tr Σ / 2)` to the PSF's second-moment width
+    (pixel aperture removed on both sides) grows with the blur and depends
+    on the target. As the PSF's σ goes from 0.5 to 4 px it goes from about
+    1.05 to 1.12 on chessboard corners, 1.06 to 1.19 on PuzzleBoard
+    corners, 1.07 to 1.24 on plain ring markers (highest near σ = 2 px) and
+    1.07 to 1.37 on coded ring markers. A Gaussian part in the PSF brings
+    the ratio closer to 1. So the width is not yet a measurement of the
+    PSF's second moment that holds across target kinds and blur levels.
     """
 
     cov: tuple[tuple[float, float, float] | list[float], tuple[float, float, float] | list[float], tuple[float, float, float] | list[float]] | list[tuple[float, float, float] | list[float]]
@@ -4219,7 +4229,10 @@ class PointBlur(TypedDict):
     [xy, yy]]`, px², stored as `[xx, xy, yy]` (the layout of
     `PointCovariance`'s entries). Its principal axes are the directions of
     least and most blur, and `sigma_px` `= √(tr Σ / 2)` is
-    the PSF's width. `Σ` is the blur as the image shows it, **including the
+    that Gaussian's width. It equals the optical PSF's second-moment width
+    only for a Gaussian PSF: under defocus the detectors read it 5–37 % wide,
+    depending on the target kind and the blur, so compare widths measured on
+    one kind of target. `Σ` is the blur as the image shows it, **including the
     pixel's area integration**: for a Gaussian optical PSF of covariance `Σ_o`
     seen by square pixels, `Σ ≈ Σ_o + I/12`, so a model of the optics adds
     `I/12` to its prediction before comparing it with `Σ`.

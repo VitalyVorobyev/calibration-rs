@@ -122,6 +122,31 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   lockfile, or hashing the lowered detector config with the crates'
   `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved
   patch release of a detection crate changes the cache key, tested.
+- [ ] DETECT-BLUR-PATTERN-INDEPENDENT - `Feature::blur` is not yet a
+  measurement of the PSF's second moment that holds across target kinds
+  and blur levels. Downstream evidence (etendue gate G25.3: synthetic
+  images whose blur is known exactly, sensor tilt 0–15°, both sides of
+  focus): the ratio of the reported per-feature width `√(tr Σ / 2)` to
+  the true PSF σ (pixel aperture removed) goes, as σ goes 0.5 → 4 px,
+  from 1.046 to 1.121 on chessboards, 1.058 to 1.191 on PuzzleBoards,
+  1.069 to 1.239 on plain ring grids (not monotonic, highest near
+  σ = 2 px) and 1.066 to 1.366 on coded ring grids; a Gaussian part of
+  0.6 px in the PSF lowers the small-σ ratio by about 0.02. It depends on
+  the target kind and on the blur itself because each detector fits a
+  Gaussian edge model, which matches a defocus PSF's second moment only
+  for a Gaussian PSF. Used by: focus and pupil fits from a calibration
+  run's per-feature blur (downstream), and `target.blur_shift`, whose
+  regressor is the measured σ (a target-dependent scale changes the
+  fitted coefficient; a blur-dependent ratio makes the shift nonlinear in
+  the true blur). Goal: a blur estimate that reads the PSF's σ within a
+  stated tolerance (to be set with the measurement, e.g. 2 %) for every
+  target kind over σ 0.5–4 px, under defocus PSFs with and without a
+  Gaussian part. **Done when:** synthetic images with known blur, per
+  target kind (chessboard, PuzzleBoard, plain and coded ring grids; the
+  downstream harness exists), show the ratio within the stated tolerance
+  over that range, and the rustdoc and book state the tolerance in place
+  of the current ratios. Evidence: the ratios above; the book's blur
+  section.
 - [ ] DETECT-MARKER-BOARD - A `marker_board` target: calib-targets'
   checkerboard with three circle markers (`MarkerBoardSpec`: `rows`,
   `cols` inner corners, `cell_size`, `circles: [MarkerCircleSpec; 3]` each a

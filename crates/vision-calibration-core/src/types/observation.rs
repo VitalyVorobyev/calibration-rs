@@ -153,7 +153,10 @@ impl PointCovariance {
 /// [xy, yy]]`, px², stored as `[xx, xy, yy]` (the layout of
 /// [`PointCovariance`]'s entries). Its principal axes are the directions of
 /// least and most blur, and [`sigma_px`](Self::sigma_px) `= √(tr Σ / 2)` is
-/// the PSF's width. `Σ` is the blur as the image shows it, **including the
+/// that Gaussian's width. It equals the optical PSF's second-moment width
+/// only for a Gaussian PSF: under defocus the detectors read it 5–37 % wide,
+/// depending on the target kind and the blur, so compare widths measured on
+/// one kind of target. `Σ` is the blur as the image shows it, **including the
 /// pixel's area integration**: for a Gaussian optical PSF of covariance `Σ_o`
 /// seen by square pixels, `Σ ≈ Σ_o + I/12`, so a model of the optics adds
 /// `I/12` to its prediction before comparing it with `Σ`.
@@ -262,8 +265,8 @@ impl PointBlur {
         self.cov
     }
 
-    /// The PSF's width `√(tr Σ / 2)`, px: the root mean of its two
-    /// principal variances.
+    /// The fitted Gaussian PSF's width `√(tr Σ / 2)`, px: the root mean of
+    /// its two principal variances.
     pub fn sigma_px(&self) -> f64 {
         (0.5 * (self.psf_px[0] + self.psf_px[2])).sqrt()
     }
