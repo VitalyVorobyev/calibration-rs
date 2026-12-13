@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Corner refiners, opt-in: `detector.chess_corners.refiner` chooses how
+  each corner is placed to sub-pixel accuracy, for chessboard, ChArUco and
+  PuzzleBoard targets alike. `{ saddle_point = {} }` is the corner
+  detector's saddle-point image refiner (a quadratic fit to the image
+  around each corner, under either strategy; optional `radius`,
+  `max_offset`, `det_margin`, `min_abs_det`). `{ radon = {} }` is ChESS
+  located by Radon: ChESS finds the corners and each moves to the nearest
+  corner of a whole-image Radon detection within `max_distance_px`
+  (default 1 px; one without is dropped), at a Radon response floor of
+  `threshold` (default 0.05); it needs the ChESS strategy. Left out, every
+  detection is the same as before, bit for bit. In Rust,
+  `ChessCornersConfig::refiner` (`CornerRefiner`, `SaddlePointRefiner`,
+  `RadonRefiner`) and the manifest's `ChessCornersDetectorSpec::refiner`
+  (`CornerRefinerSpec`, `SaddlePointRefinerSpec`, `RadonRefinerSpec`); in
+  Python, the manifest payload and `types.CornerRefinerSpec`; in the app,
+  the detector settings' Refiner.
+- PuzzleBoard targets honour `detector.chess_corners` (strategy,
+  thresholds, refiner), which they used to refuse. `covariance` stays
+  refused for them: their ChESS corners are detected on an upscaled image,
+  for which no covariance is reported.
+- A PuzzleBoard cut from anywhere on the 501 × 501 master pattern:
+  `origin_row` and `origin_col` in the target (`TargetSpec::Puzzleboard`,
+  `TargetSpec::puzzleboard_with_origin`, `PuzzleboardConfig::with_origin`),
+  both 0 when left out, the master's top-left corner as before. The board's
+  target points stay in its own frame whatever the origin. An origin that
+  puts the board past the master pattern is refused before detection. The
+  app's target form shows them.
+
+### Changed
+
+- Documentation: the distortion-aware ring-grid detection measured on
+  rendered images. On Blender-rendered replays of real calibration cells
+  (real poses and lenses, rendered pixels with ground truth), the option
+  brings the detections, the focal lengths and the hand-eye translation
+  closer to the truth, as on the ideal images measured before, but the
+  hand-eye rotation got worse on two of three runs: it follows the
+  reference camera's principal-point error, which the option does not by
+  itself improve. The detection chapter has the numbers.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

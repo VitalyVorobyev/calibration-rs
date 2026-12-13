@@ -146,3 +146,48 @@ reprojection < 1e-4 px.
 - **Related**: ADR 0011 (the Scheimpflug sibling's seeded route — the
   tilt↔focal↔distortion trade-off that makes from-scratch init fragile
   there does not arise in the frontal planar family).
+
+## Corner localizer (`detector.chess_corners.refiner`)
+
+*Measured* with `calib-bench run` on this repository's datasets, each
+manifest detected four ways: ChESS (the default), the Radon strategy, ChESS
+with the saddle-point refiner, and ChESS located by Radon (the `radon`
+refiner, at its defaults). The workflow configuration is the default for
+every arm; DS8 from its local PNG copy. Reprojection RMS over the features
+each arm kept, px; parameter movement against the ChESS arm.
+
+| dataset | target | ChESS | Radon | saddle point | ChESS located by Radon |
+|---|---|---|---|---|---|
+| `kuka_1` (1 camera, hand-eye) | chessboard | 0.152 | 0.162 | 0.138 | 0.162 |
+| `stereo` rig | chessboard | 0.281 | 0.177 | 0.179 | 0.177 |
+| DS8 (3 cameras, hand-eye) | chessboard | 0.313 | 0.269 (−2 % features) | 0.265 | 0.269 |
+| `opencv_stereo` (640 × 480 JPEG) | chessboard | 0.239 | 0.213 (−17 % features) | 0.199 (+4 %) | 0.227 (+4 %) |
+| `stereo_charuco` rig | ChArUco | 0.450 | 0.386 (−42 % features) | 0.455 | 0.446 (−23 %) |
+| private ChArUco rig (6 × 720 × 540) | ChArUco | 0.832 | no board found | 0.817 | 0.522 (−61 %) |
+| private PuzzleBoards, high resolution (4 cameras) | PuzzleBoard | 0.062–0.088 | −6…−19 % RMS, −12…−20 % features | −5…−12 % RMS | −7…+4 % RMS, ≤ 1 % fewer |
+| private PuzzleBoards, lower resolution (3 cameras) | PuzzleBoard | 0.21–0.36 | no board found | +5…+28 % RMS | +17…+82 % RMS, −21…−42 % features |
+
+- **Plain chessboards.** The saddle point lowers the reprojection RMS on all
+  four (−9 % to −36 %) with the same corners; Radon and ChESS located by
+  Radon (identical there: Radon finds every corner, and the located
+  positions are Radon's) lower it on three and raise it on `kuka_1`. The
+  focal lengths move by up to 0.12 px (`kuka_1`) and 0.57 px (DS8) with the
+  saddle point, 0.9 px and 5.1 px with Radon.
+- **ChArUco and low-resolution PuzzleBoards.** Radon's frame-relative floor
+  lets marker edges and dots in and loses the board. ChESS located by Radon
+  keeps the board but drops the corners its Radon detection does not
+  confirm within 1 px: a quarter to three fifths of them on these small
+  cells. Relaxed (`threshold = 0.01`, `max_distance_px = 1.5`) it keeps
+  more but fits worse. The saddle point is neutral on ChArUco and worse on
+  the small PuzzleBoard cells.
+- **What this cannot say.** No dataset here has ground truth, and a lower
+  reprojection RMS says the corners agree better with the calibrated model,
+  not that they are nearer the truth; arms that keep different corners are
+  not comparable at all. On etendue's rendered boards with exact truth the
+  saddle point placed chessboard corners at 0.012 px RMS against Radon's
+  0.058 and ChESS's 0.135 px. The ChArUco rig's intrinsics move by
+  hundreds of pixels between arms: that calibration is poorly determined,
+  and its parameters do not rank the localizers.
+- **Defaults stay.** Every arm is opt-in; the default is ChESS, byte for
+  byte. Whether the saddle point becomes the plain chessboard's default is
+  backlog DETECT-CORNER-DEFAULT.

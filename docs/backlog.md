@@ -79,6 +79,58 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   `saddles_land_at_the_rendered_corners` and the private PuzzleBoard
   entries. **Done when:** dropped (a result change) or kept with
   the measured reason in its rustdoc.
+- [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner becomes the
+  plain chessboard's default corner localizer. On the four public
+  chessboards it lowers the reprojection RMS by 9–36 % with the same
+  corners, and on rendered boards it is the most accurate localizer; no
+  real dataset here has a truth. A changed default changes every
+  chessboard result and the bench baselines. **Done when:** a real capture
+  with a truth (a measured rig, or held-out views scored against a
+  reference calibration) decides it, and the default is changed with
+  refrozen baselines or kept with the reason in the book. Evidence:
+  `notes/planar-intrinsics.md` § Corner localizer.
+- [ ] DETECT-MARKER-BOARD - A `marker_board` target: calib-targets'
+  checkerboard with three circle markers (`MarkerBoardSpec`: `rows`,
+  `cols` inner corners, `cell_size`, `circles: [MarkerCircleSpec; 3]` each a
+  cell and a polarity, `circle_diameter_rel`, default 0.5), detected with
+  `detect_marker_board_with_corners` over a `CornerPass`, so the
+  `chess_corners` options (refiner included) apply as for the other
+  chessboard-like targets. The circles fix the labels, so a partial view is
+  labelled in the board frame (unlike a plain chessboard, no whole-board
+  rule). Sketch: `TargetSpec::MarkerBoard { rows, cols, square_size_m,
+  circles: [{ cell: [i, j], polarity: "white" | "black" }; 3],
+  circle_diameter_rel }` (`deny_unknown_fields`), `MarkerBoardConfig` and a
+  `DetectorConfig::MarkerBoard` variant behind a `marker` feature, a
+  `MarkerBoardDetail` overlay (corners plus the three circles), schemas,
+  bindings, app seed and form, a synthetic-board test and the manifest
+  reference. **Done when:** a manifest with the target calibrates the
+  pipeline's synthetic planar test and partial views keep their labels.
+- [ ] DETECT-PUZZLEPOLE - A `puzzlepole` target (the PuzzleBoard pattern
+  wrapped round a cylinder; `PuzzlePoleSpec`: `circumference_squares`,
+  `start_row`, `axial_start_col`, `axial_squares`, `cell_size_mm`).
+  Its object points are 3-D, so it needs a non-planar target first: every
+  planar workflow initialises from a homography (`world_xyz.z == 0`).
+  Sketch: the detector part is small (`PuzzlePoleConfig` → `PuzzlePoleParams`
+  over a `CornerPass`, `Feature::world_xyz` from the detection's
+  correspondences in metres); the calibration part is a DLT/PnP
+  initialisation for non-coplanar points in the planar workflows, or a
+  refusal of the target outside single-pose PnP. **Done when:** decided
+  which, and the chosen part lands with a rendered-pole test.
+- [ ] DETECT-TARGET-LAYOUT - One accessor for a target's printed layout,
+  for an application that draws or checks a board without detecting it:
+  `dataset_runner::target_layout(&TargetSpec) -> Result<TargetLayout,
+  RunError>`, lowered exactly as detection is. `TargetLayout` is
+  `#[non_exhaustive]` with `points: Vec<LayoutPoint { id: Option<u32>,
+  world_xyz: [f64; 3] }>` (chessboard corners, ChArUco corners with their
+  ids, PuzzleBoard corners with their master ids at the declared origin)
+  and, for a ring grid, `rings: Vec<LayoutRing { id: Option<u32>,
+  codeword: Option<u16>, centre_xyz, outer_radius_m, inner_radius_m }>`
+  from ringgrid's `BoardLayout`. Ids and points equal what the detectors
+  report for the same board, tested per kind. This replaces re-exporting
+  calib-targets' print model (`calib_targets::printable`), which would put
+  calib-targets' own semver inside the v1 contract. **Done when:** the
+  accessor, its schema, its Python binding and a per-kind test against a
+  detection land.
 - [ ] DETECT-RING-MAPPED-PHOTOMETRIC - Upstream in `ringgrid`: a
   photometric centre fit that models the marker in the mapper's working
   frame (each sample through `working_to_image`), not through one
@@ -94,18 +146,18 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   through a projective local map. **Done when:** the `ringgrid` docs say
   it.
 - [ ] DETECT-RING-DISTORTION-REAL - Whether
-  `detector.ringgrid.distortion_aware` improves calibrations from rendered
-  and real images. Against the truth of replayed real cells, on ideal
-  analytic images, it brings every calibrated quantity closer on a
-  three-camera rig (two ring sizes) and a six-camera tilted rig. That is
-  real poses and lenses with synthetic pixels, measured before the stricter
-  merge preconditions. On real captures an earlier revision moved features
-  by 0.02–0.07 px radially, with the common-feature RMS changing by −9 % to
-  +3 %. **Done when:** the replay's Blender renders (with noise), on the
-  current revision, give the same verdict, and a real capture with a truth
-  (a measured rig) shows it or not; the book says which. Evidence:
-  `notes/ringgrid-bias.md` § Strong lens distortion, § Ground-truth
-  validation.
+  `detector.ringgrid.distortion_aware` improves calibrations from real
+  images. The rendered-image part is done: on the replay's Blender renders
+  (real poses and lenses, rendered pixels with ground truth; a three-camera
+  rig with two ring sizes and a six-camera tilted rig) it brings the
+  detections, the intrinsics and the hand-eye translation closer to the
+  truth, while the hand-eye rotation, limited by the reference camera's
+  principal point, got worse on two of the three runs. On real captures an
+  earlier revision moved features by 0.02–0.07 px radially, with the
+  common-feature RMS changing by −9 % to +3 %. **Done when:** a real
+  capture with a truth (a measured rig) shows it or not; the book says
+  which. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion,
+  § Ground-truth validation.
 - [ ] DETECT-RING-PROBE-CACHE - The distortion-aware pass's probe (the
   plain adaptive detection that measures the markers before the mapped
   detections) detects again an image whose plain detection the first pass

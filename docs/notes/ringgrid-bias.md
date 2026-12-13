@@ -461,7 +461,13 @@ revision's.
 
 Backlog DETECT-RING-DISTORTION-REAL. *Measured* with etendue's replay of
 real calibration cells, truth known: the real cells' poses and lenses, with
-synthetic pixels.
+synthetic pixels. Two kinds of pixels were measured: ideal analytic images
+first (§ Ideal analytic images, below), then the replay's Blender renders
+(§ Rendered images). The rendered images confirm the gain in the
+detections, the intrinsics and the hand-eye translation, and **do not
+reproduce the ideal images' hand-eye rotation result**.
+
+#### Ideal analytic images
 
 **Limits.**
 
@@ -540,6 +546,43 @@ grid, Scheimpflug sensors.
     internal parallelism). The second pass is not less parallel than the
     first; it makes five detections per image (the plain probe and four
     through the lens) where the first makes one.
+
+#### Rendered images
+
+*Measured* downstream, on etendue's Blender-rendered replays: 256 samples
+per pixel, the real cells' poses and lenses, rendered pixels with ground
+truth. Three runs, each option off → on, errors against the truth:
+
+- a three-camera rig, eye-to-hand, 8 views, with large and with small
+  rings (two runs);
+- a six-camera tilted rig, eye-in-hand, 20 views.
+
+| quantity | three-camera, large rings | three-camera, small rings | six-camera tilted |
+|---|---|---|---|
+| detections vs truth, RMS px | 0.082–0.089 → 0.026–0.027 | 0.042–0.046 → 0.021–0.022 | 0.059–0.063 → 0.021–0.022 |
+| radial mean px | −0.07 → −0.019 | −0.033 → −0.009 | −0.047 → −0.011 |
+| fx/fy, worst px | 0.82 → 0.20 | 0.42 → 0.16 | 0.46 → 0.08 |
+| hand-eye translation | 0.292 → 0.123 mm | 0.059 → 0.020 mm | 0.067 → 0.014 mm |
+| hand-eye rotation | 0.0077° → 0.0167° | 0.0181° → 0.0149° | 0.0039° → 0.0066° |
+
+- **The detections, the intrinsics and the hand-eye translation** move
+  towards the truth in all three runs, as on the ideal images. The
+  rendered detections keep a floor of about 0.02 px against the truth that
+  the ideal images (0.010–0.023 px) did not have.
+- **The hand-eye rotation is worse with the option on two of the three
+  runs.** Its error follows the *reference* camera's principal-point
+  error: a principal point off by δc tilts that camera's rays by about
+  δc / f, and the hand-eye rotation is solved through the reference
+  camera. With that camera's principal-point error removed, the rotation
+  error is 0.0015–0.0031° in all six runs, unchanged by the option. With
+  every principal point held at the truth and the option on, the large
+  rings give 0.0004° and 0.039 mm, against 0.0033° and 0.268 mm with it
+  off.
+- **So the option removes most of the ring-centre pull** and improves the
+  intrinsics and the hand-eye translation; **it does not by itself improve
+  a hand-eye rotation limited by a poorly determined principal point**,
+  which with few views (8 here) the pull's removal can move either way.
+- **Run time**, measured downstream: 3.7–5.4× the plain run.
 
 ## Open questions
 
