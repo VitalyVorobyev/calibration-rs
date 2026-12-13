@@ -23,6 +23,29 @@ import _images
 KUKA = Path(__file__).resolve().parents[3] / "data/kuka_1"
 
 
+def _has_puzzleboard_renderer() -> bool:
+    """Whether calib-targets (the printer) and Pillow are installed."""
+    try:
+        import calib_targets  # noqa: F401
+        import PIL  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _render_puzzleboard(origin_row: int, origin_col: int) -> np.ndarray:
+    """A 12 x 12 PuzzleBoard of 12 mm cells cut from the master pattern at
+    ``(origin_row, origin_col)``, as calib-targets prints it, in gray levels."""
+    import io
+
+    import calib_targets
+    from PIL import Image
+
+    document = calib_targets.puzzleboard_document(12, 12, 12.0, origin_row=origin_row, origin_col=origin_col)
+    bundle = calib_targets.render_target_bundle(document)
+    return np.asarray(Image.open(io.BytesIO(bundle.png_bytes)).convert("L"), dtype=np.uint8)
+
+
 def kuka_images_present() -> bool:
     """Whether the kuka_1 images are real PNGs, not Git LFS pointers."""
     first = KUKA / "01.png"
@@ -156,7 +179,12 @@ class DetectTargetTest(unittest.TestCase):
         r, t = _images.board_poses(1)[0]
         image = _images.render_board(r, t)
         plain = vc.detect_target(image, _images.TARGET)
-        for refiner in ({"saddle_point": {}}, {"saddle_point": {"radius": 3}}, {"radon": {}}):
+        for refiner in (
+            {"saddle_point": {}},
+            {"saddle_point": {"radius": 3}},
+            {"radon_locator": {}},
+            {"radon_locator": {"on_unmatched": "keep_chess"}},
+        ):
             features = vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": refiner}})
             self.assertEqual(len(features), len(plain), refiner)
             np.testing.assert_array_equal(features.world_xyz, plain.world_xyz)
@@ -165,10 +193,16 @@ class DetectTargetTest(unittest.TestCase):
         # Radon cannot locate the Radon strategy's own corners; checked before detection.
         with self.assertRaises(vc.RunError):
             vc.detect_target(
-                image, _images.TARGET, {"chess_corners": {"strategy": "radon", "refiner": {"radon": {}}}}
+                image, _images.TARGET, {"chess_corners": {"strategy": "radon", "refiner": {"radon_locator": {}}}}
             )
-        with self.assertRaises(Exception):
+        # A bare refiner name is refused with the table spelling.
+        with self.assertRaises(Exception) as ctx:
             vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": "saddle_point"}})
+        self.assertIn("saddle_point = {}", str(ctx.exception))
+        # Out of range is refused before detection.
+        for refiner in ({"saddle_point": {"radius": 17}}, {"radon_locator": {"max_distance_px": 5.0}}):
+            with self.assertRaises(Exception):
+                vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": refiner}})
 
     def test_puzzleboard_origin_and_corner_options(self) -> None:
         blank = np.zeros((64, 64), dtype=np.uint8)
@@ -177,7 +211,7 @@ class DetectTargetTest(unittest.TestCase):
         self.assertEqual(len(vc.detect_target(blank, cut)), 0)
         # The corner options reach a PuzzleBoard; a corner covariance does not.
         self.assertEqual(
-            len(vc.detect_target(blank, cut, {"chess_corners": {"refiner": {"radon": {}}}})), 0
+            len(vc.detect_target(blank, cut, {"chess_corners": {"refiner": {"radon_locator": {}}}})), 0
         )
         with self.assertRaises(vc.RunError) as ctx:
             vc.detect_target(blank, cut, {"chess_corners": {"covariance": {}}})
@@ -185,6 +219,25 @@ class DetectTargetTest(unittest.TestCase):
         # A board past the 501-square master pattern is refused.
         with self.assertRaises(Exception):
             vc.detect_target(blank, {**target, "origin_row": 490})
+
+    @unittest.skipUnless(_has_puzzleboard_renderer(), "needs calib-targets and Pillow to render a board")
+    def test_puzzleboard_cut_away_from_the_master_origin(self) -> None:
+        """A board cut from the master pattern at an origin, rendered as
+        calib-targets prints it: declared with that origin it decodes, in
+        its own frame (the target points of the same board at the master's
+        origin); declared at the master's origin it does not decode."""
+        target = {"kind": "puzzleboard", "layout": "puzzle_12x12", "cell_size_m": 0.012}
+        at_zero = vc.detect_target(_render_puzzleboard(0, 0), target)
+        image = _render_puzzleboard(37, 101)
+        cut = vc.detect_target(image, {**target, "origin_row": 37, "origin_col": 101})
+        self.assertEqual(len(at_zero), 11 * 11)
+        self.assertEqual(len(cut), len(at_zero))
+
+        def points(features: Any) -> list[tuple[float, float]]:
+            return sorted((round(x, 9), round(y, 9)) for x, y, _ in features.world_xyz)
+
+        self.assertEqual(points(cut), points(at_zero))
+        self.assertEqual(len(vc.detect_target(image, target)), 0)
 
     def test_corner_blur_is_opt_in(self) -> None:
         r, t = _images.board_poses(1)[0]

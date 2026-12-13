@@ -138,7 +138,8 @@ pub(crate) fn detect_detailed(
     };
     // No board in frame is "no features", not an error.
     let Some(mut detection) = detector.detect(&frame.corners) else {
-        let rejected = unlabelled(&frame.corners, &[], None);
+        let mut rejected = unlabelled(&frame.corners, &[], None);
+        rejected.extend(frame.unlocated_rejections());
         return Ok(DetectionDetail::finish(
             Vec::new(),
             Vec::<CornerDetail>::new(),
@@ -169,6 +170,7 @@ pub(crate) fn detect_detailed(
         &detection.corners,
         detection.cell_size.map(f64::from),
     );
+    rejected.extend(frame.unlocated_rejections());
     let mut features = Vec::new();
     let mut corners = Vec::new();
     for (corner, blur) in detection.corners.iter().zip(blurs) {
@@ -526,22 +528,49 @@ mod tests {
     }
 
     /// Each refiner keeps every corner of a clean board, with its label,
-    /// within a fraction of a pixel of the default corner stage's position,
-    /// and the detail's features are `detect`'s.
+    /// and the detail's features are `detect`'s. On the rendered board, whose
+    /// corners lie on pixel boundaries, every localizer agrees exactly; on
+    /// the board moved by a fraction of a pixel, each refiner moves the
+    /// corners (it does run) and has no systematic shift against the truth
+    /// (no pixel-convention error), nor against ChESS beyond ChESS's own
+    /// bias there.
     #[test]
     fn refiners_keep_every_corner() {
-        use crate::{CornerRefiner, CornerStrategy, RadonRefiner, SaddlePointRefiner};
-        let img = synthetic_board_image().to_luma8();
+        use crate::{CornerRefiner, CornerStrategy, RadonLocator, SaddlePointRefiner};
+        let upright = synthetic_board_image().to_luma8();
+        let shift = [0.3f32, 0.6];
+        let moved_img = crate::corner_pass::subpixel_shifted(&upright, shift);
         let base: ChessboardConfig = serde_json::from_value(board_config()).unwrap();
-        let plain = detect(&base, &img).unwrap();
-        assert_eq!(plain.len(), 48);
+        let exact = detect(&base, &upright).unwrap();
+        assert_eq!(exact.len(), 48);
+        let chess = detect(&base, &moved_img).unwrap();
+        assert_eq!(chess.len(), 48);
+        // Signed offsets of `features` from `reference` (shifted by
+        // `by`), matched by target point: their mean and largest length.
+        let offsets = |features: &[Feature], reference: &[Feature], by: [f32; 2]| {
+            assert_eq!(features.len(), reference.len());
+            let (mut mean, mut largest) = ([0.0f64; 2], 0.0f64);
+            for f in features {
+                let r = reference
+                    .iter()
+                    .find(|r| r.world_xyz == f.world_xyz)
+                    .unwrap();
+                let dx = f.image_xy[0] - (r.image_xy[0] - f64::from(by[0]));
+                let dy = f.image_xy[1] - (r.image_xy[1] - f64::from(by[1]));
+                mean[0] += dx / features.len() as f64;
+                mean[1] += dy / features.len() as f64;
+                largest = largest.max(dx.hypot(dy));
+            }
+            (mean, largest)
+        };
+        let (chess_bias, _) = offsets(&chess, &exact, shift);
         for (strategy, refiner) in [
             (None, CornerRefiner::SaddlePoint(SaddlePointRefiner::new())),
             (
                 Some(CornerStrategy::Radon),
                 CornerRefiner::SaddlePoint(SaddlePointRefiner::new()),
             ),
-            (None, CornerRefiner::Radon(RadonRefiner::new())),
+            (None, CornerRefiner::RadonLocator(RadonLocator::new())),
         ] {
             let mut cfg = base;
             cfg.chess_corners = Some(ChessCornersConfig {
@@ -549,15 +578,81 @@ mod tests {
                 refiner: Some(refiner),
                 ..ChessCornersConfig::default()
             });
-            let features = detect(&cfg, &img).unwrap();
-            assert_eq!(features.len(), plain.len(), "{refiner:?}");
-            for f in &features {
-                let p = plain.iter().find(|p| p.world_xyz == f.world_xyz).unwrap();
-                let d = (f.image_xy[0] - p.image_xy[0]).hypot(f.image_xy[1] - p.image_xy[1]);
-                assert!(d < 0.5, "{refiner:?}: {d} px");
+            let on_exact = detect(&cfg, &upright).unwrap();
+            assert_eq!(offsets(&on_exact, &exact, [0.0; 2]).1, 0.0, "{refiner:?}");
+            let features = detect(&cfg, &moved_img).unwrap();
+            let (against_chess, moved) = offsets(&features, &chess, [0.0; 2]);
+            let (against_truth, error) = offsets(&features, &exact, shift);
+            assert!(moved > 0.01 && moved < 0.5, "{refiner:?}: moved {moved} px");
+            for axis in 0..2 {
+                assert!(
+                    against_truth[axis].abs() < 0.05,
+                    "{refiner:?}: {against_truth:?}"
+                );
+                assert!(
+                    (against_chess[axis] + chess_bias[axis]).abs() < 0.05,
+                    "{refiner:?}: {against_chess:?} against ChESS biased {chess_bias:?}"
+                );
             }
-            assert_eq!(detect_detailed(&cfg, &img).unwrap().features, features);
+            let detail = detect_detailed(&cfg, &moved_img).unwrap();
+            assert_eq!(detail.features, features);
+            assert!(
+                !detail
+                    .rejected
+                    .iter()
+                    .any(|r| matches!(r.reason, PointRejection::Unlocated { .. })),
+                "{refiner:?}: a clean board's corners are all located"
+            );
         }
+    }
+
+    /// The Radon locator drops the corners it finds no Radon corner for and
+    /// lists every one in the detail, or keeps them at their ChESS position
+    /// under `keep_chess`.
+    #[test]
+    fn unlocated_corners_are_reported_or_kept() {
+        use crate::{CornerRefiner, RadonLocator, UnmatchedCorner};
+        let img = synthetic_board_image().to_luma8();
+        let base: ChessboardConfig = serde_json::from_value(board_config()).unwrap();
+        let plain = detect_detailed(&base, &img).unwrap();
+        // A locator whose Radon detection keeps only the frame's strongest
+        // responses leaves most corners without a Radon corner.
+        let with = |policy| {
+            let mut locator = RadonLocator::new();
+            locator.threshold_value = Some(1.0);
+            locator.on_unmatched = policy;
+            let mut cfg = base;
+            cfg.chess_corners = Some(ChessCornersConfig {
+                refiner: Some(CornerRefiner::RadonLocator(locator)),
+                ..ChessCornersConfig::default()
+            });
+            detect_detailed(&cfg, &img).unwrap()
+        };
+        let dropped = with(None);
+        let unlocated: Vec<_> = dropped
+            .rejected
+            .iter()
+            .filter(|r| matches!(r.reason, PointRejection::Unlocated { .. }))
+            .collect();
+        assert!(!unlocated.is_empty());
+        assert!(dropped.features.len() < plain.features.len());
+        // Each one is a corner the plain pass found, at its ChESS position.
+        for r in &unlocated {
+            assert!(
+                plain.features.iter().any(|f| f.image_xy == r.image_xy)
+                    || plain.rejected.iter().any(|p| p.image_xy == r.image_xy),
+                "{:?}",
+                r.image_xy
+            );
+        }
+        let kept = with(Some(UnmatchedCorner::KeepChess));
+        assert!(
+            !kept
+                .rejected
+                .iter()
+                .any(|r| matches!(r.reason, PointRejection::Unlocated { .. }))
+        );
+        assert_eq!(kept.features.len(), plain.features.len());
     }
 
     #[test]

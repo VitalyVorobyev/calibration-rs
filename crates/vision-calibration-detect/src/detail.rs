@@ -406,6 +406,14 @@ pub enum PointRejection {
         /// The detector's confidence in the centre, in `[0, 1]`.
         confidence: f64,
     },
+    /// A corner the Radon locator left without a Radon corner, dropped
+    /// (the locator's `on_unmatched = "drop"`), at its ChESS position. Every
+    /// such corner is listed. The ChArUco detector's own re-detection of
+    /// missing corners can still place a corner there, at ChESS's position.
+    Unlocated {
+        /// The ChESS response.
+        strength: f64,
+    },
 }
 
 impl DetectionDetail {

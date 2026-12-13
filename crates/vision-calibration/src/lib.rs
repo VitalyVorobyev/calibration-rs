@@ -568,12 +568,12 @@ pub mod dataset {
         CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, CornerRefinerSpec,
         CornerStrategySpec, CoverThickness, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec,
         ImageNoiseSpec, ImagePattern, LaserExtractionSpec, LaserScanAxis, LaserScatter,
-        ManifestError, PoseColumnMap, PoseConvention, PosePairing, ProblemKind, RadonRefinerSpec,
+        ManifestError, PoseColumnMap, PoseConvention, PosePairing, ProblemKind, RadonLocatorSpec,
         RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec, RinggridDetectorSpec,
         RinggridDistortionAwareSpec, RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource,
         RotationFormat, SaddlePointRefinerSpec, SniffAlternative, SniffError, SniffReport,
-        TargetCoverSpec, TargetSpec, TransformConvention, TranslationUnits, ValidationError,
-        sniff_folder, sniff_folder_report, validate,
+        TargetCoverSpec, TargetSpec, TransformConvention, TranslationUnits, UnmatchedCornerSpec,
+        ValidationError, sniff_folder, sniff_folder_report, validate,
     };
 
     /// Sample datasets: real calibration images with a ready manifest.
@@ -664,10 +664,10 @@ pub mod detect {
         CornerRefiner, CornerStrategy, DetectError, DetectionCache, DetectionDetail,
         DetectionOutcome, DetectorConfig, EdgeBitDetail, EllipseDetail, Feature, FeatureBlur,
         FsDetectionCache, GrayImageView, ImageNoise, MarkerDetail, PointRejection,
-        PuzzleboardConfig, PuzzleboardDecode, PuzzleboardDetail, RadonRefiner, RejectedMarker,
+        PuzzleboardConfig, PuzzleboardDecode, PuzzleboardDetail, RadonLocator, RejectedMarker,
         RejectedPoint, RingCenter, RingDetail, RinggridCenterMethod, RinggridCoding,
         RinggridConfig, RinggridCovariance, RinggridDetail, RinggridLattice, SaddlePointRefiner,
-        TargetDetail, reject_ambiguous_detection,
+        TargetDetail, UnmatchedCorner, reject_ambiguous_detection,
     };
 }
 

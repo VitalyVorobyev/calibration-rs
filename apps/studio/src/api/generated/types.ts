@@ -590,8 +590,14 @@ export type ImageNoiseSpec =
  * How a corner is placed to sub-pixel accuracy. The manifest's copy of the
  * detector's corner refiner (see [`DetectorSpec`]).
  *
- * In JSON: `{"saddle_point": {}}` or `{"radon": {}}`, each with its
- * optional parameters inside; in TOML, `refiner = { saddle_point = {} }`.
+ * In JSON: `{"saddle_point": {}}` or `{"radon_locator": {}}`, each with its
+ * optional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A
+ * bare `refiner = "saddle_point"` is refused with an error that names that
+ * spelling.
+ *
+ * Pixel quantities are in pixels of the input image for every target,
+ * also for a PuzzleBoard, whose detector runs ChESS on the image upscaled
+ * 2× and scales them itself.
  *
  * Measured on rendered boards with exact ground truth, both place corners
  * closer to the truth than ChESS's own localizer, the saddle point most of
@@ -603,8 +609,13 @@ export type CornerRefinerSpec =
       saddle_point: SaddlePointRefinerSpec;
     }
   | {
-      radon: RadonRefinerSpec;
+      radon_locator: RadonLocatorSpec;
     };
+/**
+ * What the Radon locator does with a ChESS corner no Radon corner is left
+ * for: see [`RadonLocatorSpec::on_unmatched`].
+ */
+export type UnmatchedCornerSpec = "drop" | "keep_chess";
 /**
  * The corner detector a chessboard-like detector runs. The manifest's copy
  * of the detector's corner strategy (see [`DetectorSpec`]).
@@ -1397,6 +1408,13 @@ export type PointRejection =
        */
       confidence: number;
       kind: "uncorrected_center";
+    }
+  | {
+      kind: "unlocated";
+      /**
+       * The ChESS response.
+       */
+      strength: number;
     };
 /**
  * Overlay data of one target kind.
@@ -2057,10 +2075,12 @@ export interface StudioApiTypes {
   QualityCheck?: QualityCheck;
   QualityReport?: QualityReport;
   QualityThresholds?: QualityThresholds;
-  RadonRefinerSpec?: RadonRefinerSpec;
+  RadonLocatorDefaults?: RadonLocatorDefaults;
+  RadonLocatorSpec?: RadonLocatorSpec;
   ReadManifestArgs?: ReadManifestArgs;
   RecentProjectsArgs?: RecentProjectsArgs;
   RecentProjectsReply?: RecentProjectsReply;
+  RefinerDefaults?: RefinerDefaults;
   RefusalReason?: RefusalReason;
   RejectReason?: RejectReason;
   RejectedMarker?: RejectedMarker;
@@ -2129,6 +2149,7 @@ export interface StudioApiTypes {
   RunSource?: RunSource;
   RunState?: RunState;
   RunSummary?: RunSummary;
+  SaddlePointDefaults?: SaddlePointDefaults;
   SaddlePointRefinerSpec?: SaddlePointRefinerSpec;
   SampleInfo?: SampleInfo;
   SampleProject?: SampleProject;
@@ -2184,6 +2205,7 @@ export interface StudioApiTypes {
   UndistortPointsReply?: UndistortPointsReply;
   UndistortedImageQuery?: UndistortedImageQuery;
   Unit?: Unit;
+  UnmatchedCornerSpec?: UnmatchedCornerSpec;
   UnpairedLaserFrameRef?: UnpairedLaserFrameRef;
   UnrecordedRun?: UnrecordedRun;
   UsedImage?: UsedImage;
@@ -3594,9 +3616,10 @@ export interface CameraSource {
  *
  * The manifest declares its own detector types (this one,
  * [`ChessCornersDetectorSpec`], [`CornerStrategySpec`],
- * [`CornerRefinerSpec`], [`SaddlePointRefinerSpec`], [`RadonRefinerSpec`],
- * [`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`],
- * [`RinggridCenterSpec`], [`RinggridCovarianceSpec`]) instead of reusing the
+ * [`CornerRefinerSpec`], [`SaddlePointRefinerSpec`], [`RadonLocatorSpec`],
+ * [`UnmatchedCornerSpec`], [`CornerCovarianceSpec`], [`ImageNoiseSpec`],
+ * [`RinggridDetectorSpec`], [`RinggridCenterSpec`],
+ * [`RinggridCovarianceSpec`]) instead of reusing the
  * detector crate's: the manifest crate and the detector crate do not depend
  * on each other, so a manifest is read and validated without the detectors.
  * The runner maps each to its detector counterpart, which has the same JSON
@@ -3667,8 +3690,9 @@ export interface ChessCornersDetectorSpec {
    * as a report, not as a weight.
    *
    * Supported by the `chessboard` and `charuco` targets only: the
-   * PuzzleBoard detector runs on an upscaled image, for which no
-   * covariance is reported, and a ring grid states its markers' through
+   * PuzzleBoard detector reports no corner covariance (under the ChESS
+   * strategy it finds its corners on an upscaled image, for which none
+   * is reported), and a ring grid states its markers' through
    * [`RinggridDetectorSpec::covariance`]. A manifest that sets it for
    * another target is an error.
    */
@@ -3676,7 +3700,9 @@ export interface ChessCornersDetectorSpec {
   /**
    * Minimum corner strength for a detected corner to enter the grid
    * builder. `None` keeps the detector default (`33.0`). The floor is on
-   * the strategy's response scale; under Radon the default never binds.
+   * the strategy's response scale, of the image the corner finder runs on
+   * (for a PuzzleBoard under ChESS, the image upscaled 2×); under Radon
+   * the default never binds.
    *
    * The default drops weakly-firing corners, which is the right trade
    * whenever corners are plentiful. Set `0.0` to disable it on small or
@@ -3690,10 +3716,10 @@ export interface ChessCornersDetectorSpec {
    * centre of mass, Radon's peak fit).
    *
    * `{ saddle_point = {} }` fits a quadratic surface to the image around
-   * each corner (with either strategy); `{ radon = {} }` is ChESS located
-   * by Radon: ChESS finds the corners and each moves to the nearest
-   * corner of a whole-image Radon detection (with the ChESS strategy
-   * only). See [`CornerRefinerSpec`].
+   * each corner (with either strategy); `{ radon_locator = {} }` is ChESS
+   * located by Radon: ChESS finds the corners and each moves to the
+   * nearest corner of a whole-image Radon detection (with the ChESS
+   * strategy only). See [`CornerRefinerSpec`].
    */
   refiner?: CornerRefinerSpec | null;
   /**
@@ -3706,7 +3732,9 @@ export interface ChessCornersDetectorSpec {
    *
    * Under ChESS it is an absolute floor on the raw response: a corner is
    * kept when its response exceeds it. Under Radon it is a fraction in
-   * `(0, 1]` of the frame's maximum response.
+   * `(0, 1]` of the frame's maximum response. The response is that of the
+   * image the corner finder runs on: for a PuzzleBoard under ChESS, the
+   * image upscaled 2×.
    *
    * A sibling `threshold_mode` key is rejected by `deny_unknown_fields`:
    * the corner detector has no threshold mode.
@@ -3728,45 +3756,53 @@ export interface CornerCovarianceSpec {
 }
 /**
  * The saddle-point refiner's tuning: see [`CornerRefinerSpec::SaddlePoint`].
- * Each field left out keeps the corner detector's default.
+ * Each field left out keeps the detector's default (stated on each field).
+ * The determinant thresholds are on the quadratic fitted to the 8-bit gray
+ * levels, whose Hessian is in gray levels per pixel².
  */
 export interface SaddlePointRefinerSpec {
   /**
-   * Margin on the fitted Hessian's determinant (dimensionless, `>= 0`):
-   * a saddle needs `det(H) < −det_margin`. `None` keeps `1e-3`.
+   * Margin on the fitted Hessian's determinant (finite, `>= 0`): a saddle
+   * needs `det(H) < −det_margin`. `None` keeps `1e-3`.
    */
   det_margin?: number | null;
   /**
    * Largest move from the detector's position to the fitted saddle, in
-   * pixels (`>= 0`, also capped at `radius + 0.5`). `None` keeps 1.5.
+   * pixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None`
+   * keeps 1.5.
    */
   max_offset?: number | null;
   /**
-   * Smallest `|det(H)|` of an accepted fit (dimensionless, `>= 0`).
-   * `None` keeps `1e-4`.
+   * Smallest `|det(H)|` of an accepted fit (finite, `>= 0`). `None`
+   * keeps `1e-4`.
    */
   min_abs_det?: number | null;
   /**
-   * Half-size of the fitted patch in pixels, at least 1 (the patch is
+   * Half-size of the fitted patch in pixels, in `1..=16` (the patch is
    * `(2·radius + 1)²`). `None` keeps 2.
    */
   radius?: number | null;
 }
 /**
- * The Radon locator's settings: see [`CornerRefinerSpec::Radon`].
+ * The Radon locator's settings: see [`CornerRefinerSpec::RadonLocator`].
  */
-export interface RadonRefinerSpec {
+export interface RadonLocatorSpec {
   /**
    * How far the Radon corner may lie from the ChESS corner it locates,
-   * in pixels (`> 0`). `None` keeps 1.0.
+   * in pixels of the input image, in `[0.05, 4.0]`. `None` keeps 1.0.
    */
   max_distance_px?: number | null;
   /**
-   * The Radon detection's response floor, a fraction in `(0, 1]` of the
-   * frame's strongest response. `None` keeps 0.05, low enough to keep
-   * the corners of a dimly lit part of the board.
+   * What happens to a ChESS corner left without a Radon corner: `"drop"`
+   * (the default) or `"keep_chess"`.
    */
-  threshold?: number | null;
+  on_unmatched?: UnmatchedCornerSpec | null;
+  /**
+   * The Radon detection's response floor, a fraction in `(0, 1]` of the
+   * frame's strongest Radon response. `None` keeps 0.05, low enough to
+   * keep the corners of a dimly lit part of the board.
+   */
+  threshold_value?: number | null;
 }
 /**
  * Ring-grid detector overrides (see [`DetectorSpec::ringgrid`]).
@@ -5243,10 +5279,69 @@ export interface DetectorDefaults {
    */
   radon: CornerDefaults;
   /**
+   * The corner refiners (`chess_corners.refiner`), under either
+   * strategy.
+   */
+  refiner: RefinerDefaults;
+  /**
    * The ring-grid detector (`detector.ringgrid`), for a `ringgrid`
    * target.
    */
   ringgrid: RinggridDefaults;
+}
+/**
+ * The corner refiners' defaults (`chess_corners.refiner`): what a field
+ * left out of a refiner's table means.
+ */
+export interface RefinerDefaults {
+  /**
+   * `refiner.radon_locator`.
+   */
+  radon_locator: RadonLocatorDefaults;
+  /**
+   * `refiner.saddle_point`.
+   */
+  saddle_point: SaddlePointDefaults;
+}
+/**
+ * The Radon locator's defaults.
+ */
+export interface RadonLocatorDefaults {
+  /**
+   * `max_distance_px`: how far a Radon corner may lie from the ChESS
+   * corner it locates, px.
+   */
+  max_distance_px: number;
+  /**
+   * `on_unmatched`: what happens to a corner without a Radon corner.
+   */
+  on_unmatched: UnmatchedCornerSpec;
+  /**
+   * `threshold_value`: the Radon detection's floor, a fraction of the
+   * frame's strongest response.
+   */
+  threshold_value: number;
+}
+/**
+ * The saddle-point refiner's defaults, in pixels of the input image.
+ */
+export interface SaddlePointDefaults {
+  /**
+   * `det_margin`: the margin on the fitted Hessian's determinant.
+   */
+  det_margin: number;
+  /**
+   * `max_offset`: the largest move to the fitted saddle, px.
+   */
+  max_offset: number;
+  /**
+   * `min_abs_det`: the smallest accepted `|det(H)|`.
+   */
+  min_abs_det: number;
+  /**
+   * `radius`: the fitted patch's half-size, px.
+   */
+  radius: number;
 }
 /**
  * The ring-grid detector's defaults (`detector.ringgrid`).

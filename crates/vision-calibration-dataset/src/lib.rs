@@ -56,10 +56,10 @@ pub use spec::{
     CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, CornerRefinerSpec,
     CornerStrategySpec, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec,
     ImagePattern, LaserExtractionSpec, LaserScanAxis, PoseColumnMap, PoseConvention, PosePairing,
-    ProblemKind, RadonRefinerSpec, RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec,
+    ProblemKind, RadonLocatorSpec, RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec,
     RinggridDetectorSpec, RinggridDistortionAwareSpec, RinggridLatticeSpec, RobotPoseFormat,
     RobotPoseSource, RotationFormat, SaddlePointRefinerSpec, TargetSpec, TransformConvention,
-    TranslationUnits,
+    TranslationUnits, UnmatchedCornerSpec,
 };
 pub use spec::{CoverThickness, LaserScatter, TargetCoverSpec};
 #[doc(hidden)]

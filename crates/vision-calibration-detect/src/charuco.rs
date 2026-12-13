@@ -9,7 +9,7 @@ use calib_targets::aruco::builtins;
 use calib_targets::charuco::diagnostics::{CharucoDetectDiagnostics, ComponentOutcome};
 use calib_targets::charuco::{
     CharucoBoard, CharucoBoardSpec, CharucoDetection, CharucoDetector as CtCharucoDetector,
-    CharucoParams, ChessCorner, MarkerLayout,
+    CharucoParams, MarkerLayout,
 };
 use calib_targets::core::GRID_TRANSFORMS_D4;
 use calib_targets::detect;
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use schemars::JsonSchema;
 
 use crate::chess_options::{ChessCornersConfig, apply_board_override, cov_px};
-use crate::corner_pass::CornerPass;
+use crate::corner_pass::{CornerPass, Corners};
 use crate::detail::{
     CharucoDetail, CornerDetail, CornerQuality, DetectionDetail, MarkerDetail, RejectedMarker,
     TargetDetail,
@@ -165,6 +165,7 @@ pub(crate) fn detect(
     luma: &image::GrayImage,
 ) -> Result<Vec<Feature>, DetectError> {
     let (detector, corners) = prepare(cfg, luma)?;
+    let corners = corners.corners;
     // A failed board identification (too few markers, no board in
     // frame) is "no features", not an error — same semantics as
     // the chessboard detector on a blank image.
@@ -184,7 +185,9 @@ pub(crate) fn detect_detailed(
     luma: &image::GrayImage,
 ) -> Result<DetectionDetail, DetectError> {
     let (detector, corners) = prepare(cfg, luma)?;
-    let (result, diagnostics) = detector.diagnose_with_corners(&detect::gray_view(luma), &corners);
+    let unlocated = corners.unlocated_rejections();
+    let (result, diagnostics) =
+        detector.diagnose_with_corners(&detect::gray_view(luma), &corners.corners);
     let target = |corners, markers, rejected_markers, quality| {
         TargetDetail::Charuco(CharucoDetail {
             corners,
@@ -199,7 +202,7 @@ pub(crate) fn detect_detailed(
             return Ok(DetectionDetail::finish(
                 Vec::new(),
                 Vec::<CornerDetail>::new(),
-                Vec::new(),
+                unlocated,
                 Some(not_found_reason(&err, &diagnostics)),
                 |corners| target(corners, Vec::new(), Vec::new(), CornerQuality::default()),
             ));
@@ -244,7 +247,7 @@ pub(crate) fn detect_detailed(
     Ok(DetectionDetail::finish(
         features_of(&detection),
         corners,
-        Vec::new(),
+        unlocated,
         None,
         |corners| target(corners, markers, rejected_markers, quality),
     ))
@@ -255,11 +258,11 @@ pub(crate) fn detect_detailed(
 fn prepare(
     cfg: &CharucoConfig,
     luma: &image::GrayImage,
-) -> Result<(CtCharucoDetector, Vec<ChessCorner>), DetectError> {
+) -> Result<(CtCharucoDetector, Corners), DetectError> {
     let (params, pass) = params_for(cfg)?;
     // ChESS corner pre-detection feeds the ChArUco identifier, with the
     // same config the detector re-detects corners with.
-    let corners = pass.detect(&detect::gray_view(luma)).corners;
+    let corners = pass.detect(&detect::gray_view(luma));
     let detector = CtCharucoDetector::new(params)
         .map_err(|e| DetectError::InvalidConfig(format!("invalid charuco board: {e}")))?;
     Ok((detector, corners))
@@ -517,14 +520,16 @@ mod tests {
     /// saddle-point refiner reaches the detector's own re-detection.
     #[test]
     fn refiners_identify_the_board() {
-        use crate::{CornerRefiner, RadonRefiner, SaddlePointRefiner};
-        let img = synthetic_board_image().to_luma8();
+        use crate::{CornerRefiner, PointRejection, RadonLocator, SaddlePointRefiner};
+        // Corners between pixels, where the localizers differ.
+        let img =
+            crate::corner_pass::subpixel_shifted(&synthetic_board_image().to_luma8(), [0.3, 0.6]);
         let base: CharucoConfig = serde_json::from_value(board_config()).unwrap();
         let plain = detect(&base, &img).unwrap();
         assert!(plain.len() >= 40, "{} corners", plain.len());
         for refiner in [
             CornerRefiner::SaddlePoint(SaddlePointRefiner::new()),
-            CornerRefiner::Radon(RadonRefiner::new()),
+            CornerRefiner::RadonLocator(RadonLocator::new()),
         ] {
             let mut cfg = base.clone();
             cfg.chess_corners = Some(ChessCornersConfig {
@@ -539,12 +544,23 @@ mod tests {
             );
             let features = detect(&cfg, &img).unwrap();
             assert_eq!(features.len(), plain.len(), "{refiner:?}");
+            let mut moved = 0.0f64;
             for f in &features {
                 let p = plain.iter().find(|p| p.world_xyz == f.world_xyz).unwrap();
                 let d = (f.image_xy[0] - p.image_xy[0]).hypot(f.image_xy[1] - p.image_xy[1]);
                 assert!(d < 0.5, "{refiner:?}: {d} px");
+                moved = moved.max(d);
             }
-            assert_eq!(detect_detailed(&cfg, &img).unwrap().features, features);
+            assert!(moved > 0.01, "{refiner:?} moved no corner ({moved} px)");
+            let detail = detect_detailed(&cfg, &img).unwrap();
+            assert_eq!(detail.features, features);
+            assert!(
+                !detail
+                    .rejected
+                    .iter()
+                    .any(|r| matches!(r.reason, PointRejection::Unlocated { .. })),
+                "{refiner:?}: a clean board's corners are all located"
+            );
         }
     }
 

@@ -166,7 +166,7 @@ Target-detector settings: how the target's features are found, where [`TargetSpe
 
 A setting for another target family than the manifest's is an error when it would change anything (an all-default group is accepted for any target).
 
-The manifest declares its own detector types (this one, [`ChessCornersDetectorSpec`], [`CornerStrategySpec`], [`CornerRefinerSpec`], [`SaddlePointRefinerSpec`], [`RadonRefinerSpec`], [`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`], [`RinggridCenterSpec`], [`RinggridCovarianceSpec`]) instead of reusing the detector crate's: the manifest crate and the detector crate do not depend on each other, so a manifest is read and validated without the detectors. The runner maps each to its detector counterpart, which has the same JSON spelling.
+The manifest declares its own detector types (this one, [`ChessCornersDetectorSpec`], [`CornerStrategySpec`], [`CornerRefinerSpec`], [`SaddlePointRefinerSpec`], [`RadonLocatorSpec`], [`UnmatchedCornerSpec`], [`CornerCovarianceSpec`], [`ImageNoiseSpec`], [`RinggridDetectorSpec`], [`RinggridCenterSpec`], [`RinggridCovarianceSpec`]) instead of reusing the detector crate's: the manifest crate and the detector crate do not depend on each other, so a manifest is read and validated without the detectors. The runner maps each to its detector counterpart, which has the same JSON spelling.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -183,11 +183,11 @@ ChESS corner extractor overrides. The manifest's copy of the detector's ChESS op
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `covariance` | [CornerCovarianceSpec](#cornercovariancespec) | no | Attach the detector's per-corner position covariance to every observation. Absent (the default) = off.<br><br>The covariance is the image noise propagated through the corner localizer, plus the localizer's systematic-error model. When present, a calibration weights each corner by it (whitened residuals) and its report gives the unit-weight scale factor σ̂₀ instead of an RMS in pixels.<br><br>Off by default, and not recommended for calibration. On real chessboard and ChArUco images, weighting by it did not improve the accuracy on held-out views and made it slightly worse on some cameras; its stated uncertainty was no closer to the real scatter. It even ranks corners in the wrong order: corners with a larger reported covariance agree better with the calibrated geometry. Use it as a report, not as a weight.<br><br>Supported by the `chessboard` and `charuco` targets only: the PuzzleBoard detector runs on an upscaled image, for which no covariance is reported, and a ring grid states its markers' through [`RinggridDetectorSpec::covariance`]. A manifest that sets it for another target is an error. |
-| `min_corner_strength` | number | no | Minimum corner strength for a detected corner to enter the grid builder. `None` keeps the detector default (`33.0`). The floor is on the strategy's response scale; under Radon the default never binds.<br><br>The default drops weakly-firing corners, which is the right trade whenever corners are plentiful. Set `0.0` to disable it on small or soft image tiles, where the floor can remove a third of the board and the resulting sparse view conditions worse than the weak corners did. |
-| `refiner` | [CornerRefinerSpec](#cornerrefinerspec) | no | How each corner the strategy finds is placed to sub-pixel accuracy. `None` (the default) keeps the strategy's own localizer (ChESS's centre of mass, Radon's peak fit).<br><br>`{ saddle_point = {} }` fits a quadratic surface to the image around each corner (with either strategy); `{ radon = {} }` is ChESS located by Radon: ChESS finds the corners and each moves to the nearest corner of a whole-image Radon detection (with the ChESS strategy only). See [`CornerRefinerSpec`]. |
+| `covariance` | [CornerCovarianceSpec](#cornercovariancespec) | no | Attach the detector's per-corner position covariance to every observation. Absent (the default) = off.<br><br>The covariance is the image noise propagated through the corner localizer, plus the localizer's systematic-error model. When present, a calibration weights each corner by it (whitened residuals) and its report gives the unit-weight scale factor σ̂₀ instead of an RMS in pixels.<br><br>Off by default, and not recommended for calibration. On real chessboard and ChArUco images, weighting by it did not improve the accuracy on held-out views and made it slightly worse on some cameras; its stated uncertainty was no closer to the real scatter. It even ranks corners in the wrong order: corners with a larger reported covariance agree better with the calibrated geometry. Use it as a report, not as a weight.<br><br>Supported by the `chessboard` and `charuco` targets only: the PuzzleBoard detector reports no corner covariance (under the ChESS strategy it finds its corners on an upscaled image, for which none is reported), and a ring grid states its markers' through [`RinggridDetectorSpec::covariance`]. A manifest that sets it for another target is an error. |
+| `min_corner_strength` | number | no | Minimum corner strength for a detected corner to enter the grid builder. `None` keeps the detector default (`33.0`). The floor is on the strategy's response scale, of the image the corner finder runs on (for a PuzzleBoard under ChESS, the image upscaled 2×); under Radon the default never binds.<br><br>The default drops weakly-firing corners, which is the right trade whenever corners are plentiful. Set `0.0` to disable it on small or soft image tiles, where the floor can remove a third of the board and the resulting sparse view conditions worse than the weak corners did. |
+| `refiner` | [CornerRefinerSpec](#cornerrefinerspec) | no | How each corner the strategy finds is placed to sub-pixel accuracy. `None` (the default) keeps the strategy's own localizer (ChESS's centre of mass, Radon's peak fit).<br><br>`{ saddle_point = {} }` fits a quadratic surface to the image around each corner (with either strategy); `{ radon_locator = {} }` is ChESS located by Radon: ChESS finds the corners and each moves to the nearest corner of a whole-image Radon detection (with the ChESS strategy only). See [`CornerRefinerSpec`]. |
 | `strategy` | [CornerStrategySpec](#cornerstrategyspec) | no | Corner detector. `None` keeps ChESS. |
-| `threshold_value` | number | no | Acceptance threshold on the corner response. `None` keeps the strategy's default.<br><br>Under ChESS it is an absolute floor on the raw response: a corner is kept when its response exceeds it. Under Radon it is a fraction in `(0, 1]` of the frame's maximum response.<br><br>A sibling `threshold_mode` key is rejected by `deny_unknown_fields`: the corner detector has no threshold mode. |
+| `threshold_value` | number | no | Acceptance threshold on the corner response. `None` keeps the strategy's default.<br><br>Under ChESS it is an absolute floor on the raw response: a corner is kept when its response exceeds it. Under Radon it is a fraction in `(0, 1]` of the frame's maximum response. The response is that of the image the corner finder runs on: for a PuzzleBoard under ChESS, the image upscaled 2×.<br><br>A sibling `threshold_mode` key is rejected by `deny_unknown_fields`: the corner detector has no threshold mode. |
 
 Unknown fields are rejected.
 
@@ -217,39 +217,51 @@ One of:
 
 How a corner is placed to sub-pixel accuracy. The manifest's copy of the detector's corner refiner (see [`DetectorSpec`]).
 
-In JSON: `{"saddle_point": {}}` or `{"radon": {}}`, each with its optional parameters inside; in TOML, `refiner = { saddle_point = {} }`.
+In JSON: `{"saddle_point": {}}` or `{"radon_locator": {}}`, each with its optional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A bare `refiner = "saddle_point"` is refused with an error that names that spelling.
+
+Pixel quantities are in pixels of the input image for every target, also for a PuzzleBoard, whose detector runs ChESS on the image upscaled 2× and scales them itself.
 
 Measured on rendered boards with exact ground truth, both place corners closer to the truth than ChESS's own localizer, the saddle point most of all on a plain chessboard; rendered images do not show which is better on a real camera's.
 
 One of:
 
-**`saddle_point`** ([SaddlePointRefinerSpec](#saddlepointrefinerspec)): The saddle-point image refiner of the corner detector: a quadratic surface fitted to the image patch around each corner, re-centred until the fitted saddle sits at the patch centre. Works with either strategy. Under ChESS a corner it rejects is dropped; under Radon a corner it does not refine keeps the Radon position. ChArUco re-detection runs it too. Marker edges and dots next to a corner can disturb the fit.
+**`saddle_point`** ([SaddlePointRefinerSpec](#saddlepointrefinerspec)): The saddle-point image refiner of the corner detector: a quadratic surface fitted to the image patch around each corner, re-centred until the fitted saddle sits at the patch centre. Works with either strategy, and never removes a corner: under ChESS a corner it rejects or does not converge on keeps its centre-of-mass position (and that localizer's covariance); under Radon it keeps its peak-fit position. ChArUco re-detection runs it too. Marker edges and dots next to a corner can disturb the fit.
 
-**`radon`** ([RadonRefinerSpec](#radonrefinerspec)): ChESS located by Radon: ChESS finds the corners (its absolute response floor and strengths, on which `min_corner_strength` is tuned, decide which), and each is moved to the nearest corner of a whole-image Radon detection within `max_distance_px`; one without is dropped, and a Radon corner places one corner only (the nearest). Radon's sub-pixel positions without Radon's frame-relative floor, which lets marker edges and dots of ChArUco and PuzzleBoard targets into the corners. Needs the ChESS strategy; costs a Radon detection of the whole image besides the ChESS one.
+**`radon_locator`** ([RadonLocatorSpec](#radonlocatorspec)): ChESS located by Radon: ChESS finds the corners (its absolute response floor and strengths, on which `min_corner_strength` is tuned, decide which), and each is moved to the nearest corner of a whole-image Radon detection within `max_distance_px`; a Radon corner places one corner only (the nearest). A corner left without one is dropped and reported in the detection detail, unless `on_unmatched = "keep_chess"`. Radon's sub-pixel positions without Radon's frame-relative floor, which lets marker edges and dots of ChArUco and PuzzleBoard targets into the corners. Needs the ChESS strategy; costs a Radon detection of the whole image besides the ChESS one.
 
 ## SaddlePointRefinerSpec
 
-The saddle-point refiner's tuning: see [`CornerRefinerSpec::SaddlePoint`]. Each field left out keeps the corner detector's default.
+The saddle-point refiner's tuning: see [`CornerRefinerSpec::SaddlePoint`]. Each field left out keeps the detector's default (stated on each field). The determinant thresholds are on the quadratic fitted to the 8-bit gray levels, whose Hessian is in gray levels per pixel².
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `det_margin` | number | no | Margin on the fitted Hessian's determinant (dimensionless, `>= 0`): a saddle needs `det(H) < −det_margin`. `None` keeps `1e-3`. |
-| `max_offset` | number | no | Largest move from the detector's position to the fitted saddle, in pixels (`>= 0`, also capped at `radius + 0.5`). `None` keeps 1.5. |
-| `min_abs_det` | number | no | Smallest `\|det(H)\|` of an accepted fit (dimensionless, `>= 0`). `None` keeps `1e-4`. |
-| `radius` | integer | no | Half-size of the fitted patch in pixels, at least 1 (the patch is `(2·radius + 1)²`). `None` keeps 2. |
+| `det_margin` | number | no | Margin on the fitted Hessian's determinant (finite, `>= 0`): a saddle needs `det(H) < −det_margin`. `None` keeps `1e-3`. |
+| `max_offset` | number | no | Largest move from the detector's position to the fitted saddle, in pixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None` keeps 1.5. |
+| `min_abs_det` | number | no | Smallest `\|det(H)\|` of an accepted fit (finite, `>= 0`). `None` keeps `1e-4`. |
+| `radius` | integer | no | Half-size of the fitted patch in pixels, in `1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2. |
 
 Unknown fields are rejected.
 
-## RadonRefinerSpec
+## RadonLocatorSpec
 
-The Radon locator's settings: see [`CornerRefinerSpec::Radon`].
+The Radon locator's settings: see [`CornerRefinerSpec::RadonLocator`].
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `max_distance_px` | number | no | How far the Radon corner may lie from the ChESS corner it locates, in pixels (`> 0`). `None` keeps 1.0. |
-| `threshold` | number | no | The Radon detection's response floor, a fraction in `(0, 1]` of the frame's strongest response. `None` keeps 0.05, low enough to keep the corners of a dimly lit part of the board. |
+| `max_distance_px` | number | no | How far the Radon corner may lie from the ChESS corner it locates, in pixels of the input image, in `[0.05, 4.0]`. `None` keeps 1.0. |
+| `on_unmatched` | [UnmatchedCornerSpec](#unmatchedcornerspec) | no | What happens to a ChESS corner left without a Radon corner: `"drop"` (the default) or `"keep_chess"`. |
+| `threshold_value` | number | no | The Radon detection's response floor, a fraction in `(0, 1]` of the frame's strongest Radon response. `None` keeps 0.05, low enough to keep the corners of a dimly lit part of the board. |
 
 Unknown fields are rejected.
+
+## UnmatchedCornerSpec
+
+What the Radon locator does with a ChESS corner no Radon corner is left for: see [`RadonLocatorSpec::on_unmatched`].
+
+| Value | Description |
+|---|---|
+| `drop` | Drop it, and report it in the detection detail. The default, and it stays the default: every corner is then placed by one localizer, so the corners share one bias model. |
+| `keep_chess` | Keep it at its ChESS position (and ChESS's covariance): no corner is lost, at the cost of two localizers' biases in one corner cloud. |
 
 ## CornerStrategySpec
 

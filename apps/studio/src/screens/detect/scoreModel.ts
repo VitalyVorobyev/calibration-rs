@@ -56,7 +56,7 @@ export function scoreData(detail: DetectionDetail): ScoreData | null {
       kept.push({ value: corner.score, index });
   });
   (detail.rejected ?? []).forEach((point, index) => {
-    if (point.reason.kind === "unlabelled")
+    if (point.reason.kind === "unlabelled" || point.reason.kind === "unlocated")
       rejected.push({ value: point.reason.strength, index });
   });
   return kept.length + rejected.length === 0

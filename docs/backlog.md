@@ -81,14 +81,47 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   the measured reason in its rustdoc.
 - [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner becomes the
   plain chessboard's default corner localizer. On the four public
-  chessboards it lowers the reprojection RMS by 9–36 % with the same
-  corners, and on rendered boards it is the most accurate localizer; no
+  chessboards it lowers the reprojection RMS by 9–36 %, with the same
+  corners on three and 4 % more on `opencv_stereo`; on etendue's rendered
+  chessboards (under ChESS) it is the most accurate localizer measured
+  (0.012 px RMS against the Radon strategy's 0.058 and ChESS's 0.135); no
   real dataset here has a truth. A changed default changes every
   chessboard result and the bench baselines. **Done when:** a real capture
   with a truth (a measured rig, or held-out views scored against a
   reference calibration) decides it, and the default is changed with
   refrozen baselines or kept with the reason in the book. Evidence:
   `notes/planar-intrinsics.md` § Corner localizer.
+- [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
+  decodes nothing (the fixed-board search admits only the declared
+  board's origins) and says only that the decode failed. On a decode
+  failure under the fixed-board search, run one full-pattern search on the
+  same corners and, when it decodes, report the master rows and columns
+  the visible corners decode to beside the declared board's, as a typed
+  field of the not-found detail (a view shows part of a board, so it
+  bounds the origin rather than naming it). Deferred from the refiner
+  change: it adds a detail type to the v1 contract and a second decode on
+  every failed view. **Done when:** a board rendered at one origin and
+  declared at another reports where it decodes, tested, and a correct
+  declaration costs nothing extra.
+- [ ] DETECT-CHARUCO-PROVENANCE - Per-corner provenance for ChArUco under
+  the Radon locator: the corners the board is assembled from are placed
+  by Radon, the corners the detector re-detects around decoded markers by
+  ChESS, so one detection mixes two localizers' biases, and an `unlocated`
+  rejection can come back as a ChESS-placed feature. Record each corner's
+  localizer in `CornerDetail` (and so in the app's overlay), or re-locate
+  the re-detected corners too. **Done when:** a ChArUco detail under the
+  locator says which localizer placed each corner, tested on a synthetic
+  board.
+- [ ] DETECT-CACHE-BACKEND-PIN - Pre-existing: the detection-cache key
+  carries a hard-coded `"calib-targets 0.18.0 / chess-corners 2.1.1"`
+  (`backend::CALIB_TARGETS`), checked against this workspace's lockfile,
+  while the published requirements are carets: a downstream build that
+  resolves a later patch release reuses cached detections the new release
+  would move. Either pin the detection crates exactly (`=0.18.0`,
+  `=2.1.1`) or key on the resolved versions (a build script reading the
+  lockfile, or hashing the lowered detector config with the crates'
+  `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved
+  patch release of a detection crate changes the cache key, tested.
 - [ ] DETECT-MARKER-BOARD - A `marker_board` target: calib-targets'
   checkerboard with three circle markers (`MarkerBoardSpec`: `rows`,
   `cols` inner corners, `cell_size`, `circles: [MarkerCircleSpec; 3]` each a

@@ -11,24 +11,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Corner refiners, opt-in: `detector.chess_corners.refiner` chooses how
   each corner is placed to sub-pixel accuracy, for chessboard, ChArUco and
-  PuzzleBoard targets alike. `{ saddle_point = {} }` is the corner
-  detector's saddle-point image refiner (a quadratic fit to the image
-  around each corner, under either strategy; optional `radius`,
-  `max_offset`, `det_margin`, `min_abs_det`). `{ radon = {} }` is ChESS
-  located by Radon: ChESS finds the corners and each moves to the nearest
-  corner of a whole-image Radon detection within `max_distance_px`
-  (default 1 px; one without is dropped), at a Radon response floor of
-  `threshold` (default 0.05); it needs the ChESS strategy. Left out, every
-  detection is the same as before, bit for bit. In Rust,
+  PuzzleBoard targets alike, its pixel quantities in pixels of the given
+  image. `{ saddle_point = {} }` is the corner detector's saddle-point
+  image refiner (a quadratic fit to the image around each corner, under
+  either strategy; optional `radius` 1–16 px, `max_offset` 0–16.5 px,
+  `det_margin`, `min_abs_det`); it never removes a corner: one it rejects
+  keeps its ChESS centre-of-mass (or Radon peak-fit) position.
+  `{ radon_locator = {} }` is ChESS located by Radon: ChESS finds the
+  corners and each moves to the nearest corner of a whole-image Radon
+  detection within `max_distance_px` (0.05–4 px, default 1), at a Radon
+  response floor of `threshold_value` (default 0.05); it needs the ChESS
+  strategy. A corner without a Radon corner is dropped and listed in the
+  detection detail as an `unlocated` rejected point (`on_unmatched =
+  "drop"`, the default), or kept at its ChESS position (`"keep_chess"`).
+  A bare `refiner = "saddle_point"` is refused with the table spelling.
+  Left out, every detection is the same as before, bit for bit. In Rust,
   `ChessCornersConfig::refiner` (`CornerRefiner`, `SaddlePointRefiner`,
-  `RadonRefiner`) and the manifest's `ChessCornersDetectorSpec::refiner`
-  (`CornerRefinerSpec`, `SaddlePointRefinerSpec`, `RadonRefinerSpec`); in
-  Python, the manifest payload and `types.CornerRefinerSpec`; in the app,
-  the detector settings' Refiner.
+  `RadonLocator`, `UnmatchedCorner`, with the defaults and ranges as
+  associated constants) and the manifest's
+  `ChessCornersDetectorSpec::refiner` (`CornerRefinerSpec`,
+  `SaddlePointRefinerSpec`, `RadonLocatorSpec`, `UnmatchedCornerSpec`);
+  `PointRejection::Unlocated` in the detail; in Python, the manifest
+  payload and `types.CornerRefinerSpec`; in the app, the detector
+  settings' Refiner, with the defaults read from the back end.
 - PuzzleBoard targets honour `detector.chess_corners` (strategy,
   thresholds, refiner), which they used to refuse. `covariance` stays
-  refused for them: their ChESS corners are detected on an upscaled image,
-  for which no covariance is reported.
+  refused for them: the PuzzleBoard detector reports no corner covariance.
+  Under the ChESS strategy its corner detector runs on the image upscaled
+  2×, where `threshold_value` and `min_corner_strength` act.
 - A PuzzleBoard cut from anywhere on the 501 × 501 master pattern:
   `origin_row` and `origin_col` in the target (`TargetSpec::Puzzleboard`,
   `TargetSpec::puzzleboard_with_origin`, `PuzzleboardConfig::with_origin`),

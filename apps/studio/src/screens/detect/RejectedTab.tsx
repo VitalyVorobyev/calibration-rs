@@ -75,7 +75,8 @@ export function RejectedTab({
                     {item.marker && (
                       <span className="text-fg-muted">{item.sentence}</span>
                     )}
-                    {item.point?.reason.kind === "unlabelled" && (
+                    {(item.point?.reason.kind === "unlabelled" ||
+                      item.point?.reason.kind === "unlocated") && (
                       <span className="text-fg-muted">
                         response {item.point.reason.strength.toFixed(2)}
                       </span>

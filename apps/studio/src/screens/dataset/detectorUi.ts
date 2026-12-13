@@ -84,6 +84,7 @@ export function detectorFields(
   detector?: DetectorSpec | null,
 ): Record<string, FieldUi> {
   const corner = defaults?.[strategy];
+  const refiner = defaults?.refiner;
   const show = shown(targetKind, detector);
   return {
     // Optional blocks whose absence means "the detector's defaults": shown as
@@ -120,38 +121,44 @@ export function detectorFields(
     },
     "detector.chess_corners.refiner": {
       label: "Refiner",
-      hint: "How each corner is placed. Left out, the strategy's own fit. The saddle point fits the image around each corner (either strategy); Radon locates the corners ChESS finds at a whole-image Radon detection's (ChESS only, several times slower).",
-      enumLabels: { saddle_point: "Saddle point", radon: "Radon" },
+      hint: "How each corner is placed. Left out, the strategy's own fit. The saddle point fits the image around each corner (either strategy) and never removes one. The Radon locator moves each corner ChESS finds to the nearest corner of a whole-image Radon detection (ChESS only, several times slower); a corner without one is dropped unless it is kept at its ChESS position. Pixels are the image's.",
+      enumLabels: { saddle_point: "Saddle point", radon_locator: "Radon locator" },
     },
-    // The implied values are the library's documented defaults.
+    // The implied values are the back end's (`detector_defaults.refiner`).
     "detector.chess_corners.refiner.saddle_point": { frame: false },
-    "detector.chess_corners.refiner.radon": { frame: false },
-    "detector.chess_corners.refiner.radon.max_distance_px": {
+    "detector.chess_corners.refiner.radon_locator": { frame: false },
+    "detector.chess_corners.refiner.radon_locator.max_distance_px": {
       label: "Max distance",
       unit: "px",
-      implied: 1,
+      implied: refiner?.radon_locator.max_distance_px,
     },
-    "detector.chess_corners.refiner.radon.threshold": {
+    "detector.chess_corners.refiner.radon_locator.threshold_value": {
       label: "Radon threshold",
-      implied: 0.05,
+      implied: refiner?.radon_locator.threshold_value,
+    },
+    "detector.chess_corners.refiner.radon_locator.on_unmatched": {
+      label: "Unmatched corners",
+      hint: "A corner without a Radon corner: dropped (the default; every corner then has one localizer's bias) or kept at its ChESS position.",
+      implied: refiner?.radon_locator.on_unmatched,
+      enumLabels: { drop: "Drop", keep_chess: "Keep at ChESS" },
     },
     "detector.chess_corners.refiner.saddle_point.radius": {
       label: "Radius",
       unit: "px",
-      implied: 2,
+      implied: refiner?.saddle_point.radius,
     },
     "detector.chess_corners.refiner.saddle_point.max_offset": {
       label: "Max offset",
       unit: "px",
-      implied: 1.5,
+      implied: refiner?.saddle_point.max_offset,
     },
     "detector.chess_corners.refiner.saddle_point.det_margin": {
       label: "Det margin",
-      implied: 0.001,
+      implied: refiner?.saddle_point.det_margin,
     },
     "detector.chess_corners.refiner.saddle_point.min_abs_det": {
       label: "Min |det|",
-      implied: 0.0001,
+      implied: refiner?.saddle_point.min_abs_det,
     },
     "detector.chess_corners.covariance": {
       label: "Corner covariance",

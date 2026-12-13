@@ -190,9 +190,10 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
     0.020 mm and 0.067 to 0.014 mm.
   - **The hand-eye rotation got worse on two of the three**: 0.0077° to
     0.0167°, 0.0181° to 0.0149°, 0.0039° to 0.0066°. It follows the
-    reference camera's principal-point error (δc / f): with that error
-    removed the rotation error is 0.0015–0.0031° in all six runs,
-    unchanged by the option, and with every principal point at the truth
+    reference camera's principal-point error (δc / f): the rotation error
+    after subtracting that camera's principal-point error divided by its
+    focal length is 0.0015–0.0031° in all six runs, unchanged by the
+    option, and with every principal point at the truth
     and the option on the large rings give 0.0004° and 0.039 mm, against
     0.0033° and 0.268 mm with it off.
   - So the option removes most of the ring-centre pull and improves the

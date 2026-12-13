@@ -573,8 +573,9 @@ truth. Three runs, each option off → on, errors against the truth:
   runs.** Its error follows the *reference* camera's principal-point
   error: a principal point off by δc tilts that camera's rays by about
   δc / f, and the hand-eye rotation is solved through the reference
-  camera. With that camera's principal-point error removed, the rotation
-  error is 0.0015–0.0031° in all six runs, unchanged by the option. With
+  camera. The rotation error after subtracting the reference camera's
+  principal-point error divided by its focal length (δc / f, as an angle)
+  is 0.0015–0.0031° in all six runs, unchanged by the option. With
   every principal point held at the truth and the option on, the large
   rings give 0.0004° and 0.039 mm, against 0.0033° and 0.268 mm with it
   off.

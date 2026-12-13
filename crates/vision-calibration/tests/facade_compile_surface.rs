@@ -297,11 +297,15 @@ fn types_in_facade_signatures_are_nameable() {
     let _: Option<dataset::CornerStrategySpec> = None;
     let _: Option<dataset::CornerRefinerSpec> = None;
     let _ = dataset::SaddlePointRefinerSpec::new();
-    let _ = dataset::RadonRefinerSpec::new();
+    let _ = dataset::RadonLocatorSpec::new();
+    let _ = dataset::UnmatchedCornerSpec::KeepChess;
     let _ = dataset::TargetSpec::puzzleboard_with_origin("puzzle_12x12", 0.012, 3, 5);
     let _: Option<detect::CornerRefiner> = None;
     let _ = detect::SaddlePointRefiner::new();
-    let _ = detect::RadonRefiner::new();
+    let _ = detect::RadonLocator::new();
+    let _ = detect::UnmatchedCorner::KeepChess;
+    let _ = detect::SaddlePointRefiner::DEFAULT_RADIUS;
+    let _ = detect::RadonLocator::DEFAULT_MAX_DISTANCE_PX;
     let _ = detect::PuzzleboardConfig::new(12, 12, 0.012).with_origin(3, 5);
     let _: Option<dataset::CornerCovarianceSpec> = None;
     let _: Option<dataset::ImageNoiseSpec> = None;

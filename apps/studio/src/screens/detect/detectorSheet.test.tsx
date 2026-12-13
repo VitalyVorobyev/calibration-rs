@@ -115,17 +115,32 @@ describe("the detector sheet", () => {
     sheet("puzzleboard", { chess_corners: { covariance: {} } });
     expect(screen.getByRole("switch", { name: /Corner covariance/ })).toBeTruthy();
     cleanup();
-    // A refiner's parameters show the library's defaults and write only what is changed.
-    const onChange = sheet("chessboard", { chess_corners: { refiner: { radon: {} } } });
+    // A refiner's parameters show the back end's defaults and write only what is changed.
+    const onChange = sheet("chessboard", {
+      chess_corners: { refiner: { radon_locator: {} } },
+    });
     const distance = screen.getByRole<HTMLInputElement>("spinbutton", {
       name: /^Max distance/,
     });
     expect(distance.placeholder).toBe("1");
+    expect(
+      screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Radon threshold/ })
+        .placeholder,
+    ).toBe("0.05");
     fireEvent.change(distance, { target: { value: "1.5" } });
     fireEvent.blur(distance);
     expect(onChange.mock.lastCall![0]).toEqual({
-      chess_corners: { refiner: { radon: { max_distance_px: 1.5 } } },
+      chess_corners: { refiner: { radon_locator: { max_distance_px: 1.5 } } },
     });
+    cleanup();
+    sheet("chessboard", { chess_corners: { refiner: { saddle_point: {} } } });
+    expect(
+      screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Radius/ }).placeholder,
+    ).toBe("2");
+    expect(
+      screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Max offset/ })
+        .placeholder,
+    ).toBe("1.5");
   });
 
   it("shows another family's settings while the manifest sets them, so they can be cleared", () => {
