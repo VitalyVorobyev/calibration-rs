@@ -121,6 +121,9 @@ describe("sentences", () => {
     expect(rejectionSentence({ kind: "uncorrected_center", confidence: 0.5 })).toBe(
       "Photometric fit fell back to the ellipse centre",
     );
+    expect(rejectionSentence({ kind: "unlocated", strength: 40 })).toBe(
+      "Corner without a Radon corner to locate it (dropped)",
+    );
   });
 });
 

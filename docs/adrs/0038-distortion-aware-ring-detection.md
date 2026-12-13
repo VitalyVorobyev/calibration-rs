@@ -177,7 +177,32 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
     agree to within 2 features, so the gain is the option's.
   - The radial pull left (≈ −0.019 px at 20 px rings, −0.009 px at 13 px)
     is consistent with the photometric local map's r² growth.
-  - Rendered images with noise and real captures are not yet shown
+- Measured again downstream on etendue's Blender-rendered replays (256
+  samples, real poses and lenses, rendered pixels with ground truth): a
+  three-camera rig, eye-to-hand, 8 views, with large and small rings, and a
+  six-camera tilted rig, eye-in-hand, 20 views. Option off → on:
+  - Detections against the truth went from 0.082–0.089 to 0.026–0.027 px
+    RMS (large rings), 0.042–0.046 to 0.021–0.022 px (small) and
+    0.059–0.063 to 0.021–0.022 px (six-camera); the radial mean from −0.07
+    to −0.019, −0.033 to −0.009 and −0.047 to −0.011 px.
+  - The worst fx/fy went from 0.82 to 0.20, 0.42 to 0.16 and 0.46 to
+    0.08 px; the hand-eye translation from 0.292 to 0.123 mm, 0.059 to
+    0.020 mm and 0.067 to 0.014 mm.
+  - **The hand-eye rotation got worse on two of the three**: 0.0077° to
+    0.0167°, 0.0181° to 0.0149°, 0.0039° to 0.0066°. It follows the
+    reference camera's principal-point error (δc / f): the rotation error
+    after subtracting that camera's principal-point error divided by its
+    focal length is 0.0015–0.0031° in all six runs, unchanged by the
+    option, and with every principal point at the truth
+    and the option on the large rings give 0.0004° and 0.039 mm, against
+    0.0033° and 0.268 mm with it off.
+  - So the option removes most of the ring-centre pull and improves the
+    intrinsics and the hand-eye translation; it does not by itself improve
+    a hand-eye rotation limited by a poorly determined principal point
+    (few views). The ideal analytic images above did not show this; the
+    rendered images do not reproduce their rotation result.
+  - Run time, measured downstream: 3.7–5.4× the plain run.
+  - Real captures with a truth are not yet shown
     (`docs/notes/ringgrid-bias.md` § Ground-truth validation).
 
 ## Alternatives rejected

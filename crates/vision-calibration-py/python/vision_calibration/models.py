@@ -1062,7 +1062,10 @@ class PointBlur:
     ``psf_px`` is the PSF covariance ``Σ = [[xx, xy], [xy, yy]]`` as
     ``(xx, xy, yy)``, px², including the pixel's area integration (for a
     Gaussian optical PSF ``Σ_o`` seen by square pixels, ``Σ ≈ Σ_o + I/12``);
-    :attr:`sigma_px` ``= √(tr Σ / 2)`` is its width. ``cov`` is the 3×3
+    :attr:`sigma_px` ``= √(tr Σ / 2)`` is its width (the optical PSF's
+    second-moment width only for a Gaussian PSF; under defocus the
+    detectors read it 5–37 % wide, depending on the target kind and the
+    blur). ``cov`` is the 3×3
     covariance of ``(xx, xy, yy)``, px⁴, row-major; for chessboard and
     PuzzleBoard corners it allows for residuals correlated between
     neighbouring pixels.
@@ -1110,7 +1113,7 @@ class PointBlur:
 
     @property
     def sigma_px(self) -> float:
-        """The PSF's width ``√(tr Σ / 2)``, px."""
+        """The fitted Gaussian PSF's width ``√(tr Σ / 2)``, px."""
         return math.sqrt(0.5 * (self.psf_px[0] + self.psf_px[2]))
 
     def to_payload(self) -> dict[str, Any]:

@@ -72,6 +72,8 @@ export function rejectionSentence(reason: PointRejection): string {
       return "Ring has no board position (view not anchored)";
     case "uncorrected_center":
       return "Photometric fit fell back to the ellipse centre";
+    case "unlocated":
+      return "Corner without a Radon corner to locate it (dropped)";
   }
 }
 
@@ -86,6 +88,8 @@ export function rejectionTitle(kind: PointRejection["kind"]): string {
       return "Not anchored";
     case "uncorrected_center":
       return "Centre fell back";
+    case "unlocated":
+      return "Not located";
   }
 }
 

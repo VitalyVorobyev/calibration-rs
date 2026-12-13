@@ -66,9 +66,10 @@ use vision_calibration_core::{
     RunControl, View, lexical_absolute,
 };
 use vision_calibration_dataset::{
-    ChessCornersDetectorSpec, CornerCovarianceSpec, CornerStrategySpec, DatasetSpec, DetectorSpec,
-    ImageNoiseSpec, ImagePattern, ProblemKind, RinggridCenterSpec, RinggridCodingSpec,
-    RinggridDetectorSpec, RinggridLatticeSpec, TargetSpec, ValidationError,
+    ChessCornersDetectorSpec, CornerCovarianceSpec, CornerRefinerSpec, CornerStrategySpec,
+    DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern, ProblemKind, RadonLocatorSpec,
+    RinggridCenterSpec, RinggridCodingSpec, RinggridDetectorSpec, RinggridLatticeSpec,
+    SaddlePointRefinerSpec, TargetSpec, UnmatchedCornerSpec, ValidationError,
 };
 // One natural order for listing a glob's images, shared with the folder
 // sniffer, which checks a `by_index` pairing in it.
@@ -76,9 +77,10 @@ use lens::CameraLens;
 use vision_calibration_dataset::natural_cmp;
 use vision_calibration_detect::{
     CacheError, CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig,
-    CornerCovariance, CornerStrategy, DetectionCache, DetectionDetail, DetectionOutcome,
-    DetectorConfig, Feature, GrayImageView, ImageNoise, PuzzleboardConfig, RinggridCenterMethod,
-    RinggridCoding, RinggridConfig, RinggridCovariance, RinggridLattice, validate_charuco_layout,
+    CornerCovariance, CornerRefiner, CornerStrategy, DetectionCache, DetectionDetail,
+    DetectionOutcome, DetectorConfig, Feature, GrayImageView, ImageNoise, PuzzleboardConfig,
+    RadonLocator, RinggridCenterMethod, RinggridCoding, RinggridConfig, RinggridCovariance,
+    RinggridLattice, SaddlePointRefiner, UnmatchedCorner, validate_charuco_layout,
 };
 
 mod board_turn;
@@ -636,6 +638,7 @@ fn lower_chess_corners(spec: ChessCornersDetectorSpec) -> Result<ChessCornersCon
         threshold_value,
         min_corner_strength,
         covariance,
+        refiner,
         ..
     } = spec;
     let unsupported =
@@ -665,11 +668,56 @@ fn lower_chess_corners(spec: ChessCornersDetectorSpec) -> Result<ChessCornersCon
             Ok(CornerCovariance::new(image_noise))
         })
         .transpose()?;
+    let refiner = refiner
+        .map(|r| match r {
+            CornerRefinerSpec::SaddlePoint(SaddlePointRefinerSpec {
+                radius,
+                det_margin,
+                max_offset,
+                min_abs_det,
+                ..
+            }) => {
+                let mut saddle = SaddlePointRefiner::new();
+                saddle.radius = radius;
+                saddle.det_margin = det_margin;
+                saddle.max_offset = max_offset;
+                saddle.min_abs_det = min_abs_det;
+                Ok(CornerRefiner::SaddlePoint(saddle))
+            }
+            CornerRefinerSpec::RadonLocator(RadonLocatorSpec {
+                max_distance_px,
+                threshold_value,
+                on_unmatched,
+                ..
+            }) => {
+                let mut radon = RadonLocator::new();
+                radon.max_distance_px = max_distance_px;
+                radon.threshold_value = threshold_value;
+                radon.on_unmatched = match on_unmatched {
+                    None => None,
+                    Some(UnmatchedCornerSpec::Drop) => Some(UnmatchedCorner::Drop),
+                    Some(UnmatchedCornerSpec::KeepChess) => Some(UnmatchedCorner::KeepChess),
+                    Some(other) => {
+                        return Err(unsupported(
+                            "detector.chess_corners.refiner.radon_locator.on_unmatched",
+                            format!("{other:?}"),
+                        ));
+                    }
+                };
+                Ok(CornerRefiner::RadonLocator(radon))
+            }
+            other => Err(unsupported(
+                "detector.chess_corners.refiner",
+                format!("{other:?}"),
+            )),
+        })
+        .transpose()?;
     let mut config = ChessCornersConfig::default();
     config.strategy = strategy;
     config.threshold_value = threshold_value;
     config.min_corner_strength = min_corner_strength;
     config.covariance = covariance;
+    config.refiner = refiner;
     Ok(config)
 }
 
@@ -967,10 +1015,21 @@ fn detector_config(
             }
             Some(_) => Err(RunError::InvalidTargetConfig {
                 message: format!(
-                    "detector.chess_corners applies to chessboard and charuco targets, not {name}"
+                    "detector.chess_corners applies to chessboard, charuco and puzzleboard \
+                     targets, not {name}"
                 ),
             }),
             None => Ok(()),
+        }
+    };
+    // The PuzzleBoard detector honours every corner option but the
+    // covariance, which it does not report (under either strategy).
+    let refuse_corner_covariance = |name: &'static str| -> Result<(), RunError> {
+        match chess_corners {
+            Some(c) if c.covariance.is_some() => {
+                Err(RunError::CovarianceUnsupported { target: name })
+            }
+            _ => Ok(()),
         }
     };
     match target {
@@ -1016,18 +1075,22 @@ fn detector_config(
         TargetSpec::Puzzleboard {
             layout,
             cell_size_m,
+            origin_row,
+            origin_col,
             ..
         } => {
-            refuse_chess_override("puzzleboard")?;
+            refuse_corner_covariance("puzzleboard")?;
             refuse_family_settings("puzzleboard")?;
             // The manifest names a layout (`"puzzle_130x130"`); the
             // detector needs explicit dimensions. Resolve here so a typo
             // fails before any image I/O.
             let (rows, cols) = parse_puzzleboard_layout(layout)
                 .map_err(|message| RunError::InvalidTargetConfig { message })?;
-            Ok(DetectorConfig::Puzzleboard(
-                PuzzleboardConfig::new(rows, cols, *cell_size_m).with_measure_blur(measure_blur),
-            ))
+            let mut config = PuzzleboardConfig::new(rows, cols, *cell_size_m)
+                .with_measure_blur(measure_blur)
+                .with_origin(*origin_row, *origin_col);
+            config.chess_corners = chess_corners;
+            Ok(DetectorConfig::Puzzleboard(config))
         }
         TargetSpec::Ringgrid {
             pitch_m,
@@ -1859,6 +1922,150 @@ mod tests {
         );
     }
 
+    /// A PuzzleBoard's origin and corner options reach its detector; a
+    /// corner covariance is refused before any image is read.
+    #[test]
+    fn puzzleboard_origin_and_corner_options_reach_the_detector() {
+        let mut spec = spec_for_target(TargetSpec::puzzleboard_with_origin(
+            "puzzle_12x12",
+            0.012,
+            37,
+            101,
+        ));
+        spec.detector = Some(
+            serde_json::from_str(
+                r#"{"chess_corners": {"threshold_value": 20.0, "min_corner_strength": 10.0,
+                    "refiner": {"radon_locator": {"max_distance_px": 1.5}}}}"#,
+            )
+            .unwrap(),
+        );
+        let DetectorConfig::Puzzleboard(config) = target_to_detector_config(&spec).unwrap() else {
+            panic!("a puzzleboard target lowers to the puzzleboard detector");
+        };
+        assert_eq!((config.origin_row, config.origin_col), (37, 101));
+        let corners = config.chess_corners.expect("the corner options");
+        assert_eq!(corners.threshold_value, Some(20.0));
+        assert_eq!(corners.min_corner_strength, Some(10.0));
+        let Some(CornerRefiner::RadonLocator(radon)) = corners.refiner else {
+            panic!("{:?}", corners.refiner);
+        };
+        assert_eq!(radon.max_distance_px, Some(1.5));
+        assert_eq!(radon.threshold_value, None);
+        assert_eq!(radon.on_unmatched, None);
+
+        spec.detector =
+            Some(serde_json::from_str(r#"{"chess_corners": {"covariance": {}}}"#).unwrap());
+        assert!(matches!(
+            target_to_detector_config(&spec),
+            Err(RunError::CovarianceUnsupported {
+                target: "puzzleboard"
+            })
+        ));
+    }
+
+    /// Every refiner lowers to the detector's, field for field.
+    #[test]
+    fn refiners_lower_field_for_field() {
+        let lower = |json: &str| {
+            lower_chess_corners(serde_json::from_str(json).unwrap())
+                .unwrap()
+                .refiner
+        };
+        let Some(CornerRefiner::SaddlePoint(saddle)) = lower(
+            r#"{"refiner": {"saddle_point": {"radius": 3, "det_margin": 0.01,
+                "max_offset": 1.0, "min_abs_det": 0.001}}}"#,
+        ) else {
+            panic!("a saddle-point refiner");
+        };
+        assert_eq!(saddle.radius, Some(3));
+        assert_eq!(saddle.det_margin, Some(0.01));
+        assert_eq!(saddle.max_offset, Some(1.0));
+        assert_eq!(saddle.min_abs_det, Some(0.001));
+        let Some(CornerRefiner::RadonLocator(radon)) = lower(
+            r#"{"refiner": {"radon_locator": {"max_distance_px": 2.0, "threshold_value": 0.1,
+                "on_unmatched": "keep_chess"}}}"#,
+        ) else {
+            panic!("a Radon locator");
+        };
+        assert_eq!(radon.max_distance_px, Some(2.0));
+        assert_eq!(radon.threshold_value, Some(0.1));
+        assert_eq!(radon.on_unmatched, Some(UnmatchedCorner::KeepChess));
+        let Some(CornerRefiner::RadonLocator(radon)) =
+            lower(r#"{"refiner": {"radon_locator": {"on_unmatched": "drop"}}}"#)
+        else {
+            panic!("a Radon locator");
+        };
+        assert_eq!(radon.on_unmatched, Some(UnmatchedCorner::Drop));
+        assert_eq!(lower("{}"), None);
+    }
+
+    /// The manifest validator's refiner ranges are the detector's: at each
+    /// bound and just past it, a manifest validates exactly when its
+    /// detector accepts the lowered config.
+    #[test]
+    fn the_validator_and_the_detector_agree_on_the_refiner_ranges() {
+        let pixels = vec![128u8; 32 * 32];
+        let image = GrayImageView::new(32, 32, &pixels).unwrap();
+        for refiner in [
+            r#"{"saddle_point": {"radius": 0}}"#,
+            r#"{"saddle_point": {"radius": 1}}"#,
+            r#"{"saddle_point": {"radius": 16}}"#,
+            r#"{"saddle_point": {"radius": 17}}"#,
+            r#"{"saddle_point": {"max_offset": -0.01}}"#,
+            r#"{"saddle_point": {"max_offset": 0.0}}"#,
+            r#"{"saddle_point": {"max_offset": 16.5}}"#,
+            r#"{"saddle_point": {"max_offset": 16.51}}"#,
+            r#"{"saddle_point": {"det_margin": -0.01, "min_abs_det": 0.0}}"#,
+            r#"{"saddle_point": {"det_margin": 0.0, "min_abs_det": -0.01}}"#,
+            r#"{"radon_locator": {"max_distance_px": 0.049}}"#,
+            r#"{"radon_locator": {"max_distance_px": 0.05}}"#,
+            r#"{"radon_locator": {"max_distance_px": 4.0}}"#,
+            r#"{"radon_locator": {"max_distance_px": 4.01}}"#,
+            r#"{"radon_locator": {"threshold_value": 0.0}}"#,
+            r#"{"radon_locator": {"threshold_value": 1.0}}"#,
+            r#"{"radon_locator": {"threshold_value": 1.01}}"#,
+        ] {
+            for target in [
+                TargetSpec::chessboard(6, 8, 0.02),
+                TargetSpec::puzzleboard("puzzle_12x12", 0.012),
+            ] {
+                let mut spec = DatasetSpec::new(
+                    vec![CameraSource::new(
+                        "cam0",
+                        ImagePattern::Glob {
+                            pattern: "cam0/*.png".into(),
+                        },
+                    )],
+                    target,
+                    ProblemKind::PlanarIntrinsics,
+                );
+                spec.detector = Some(
+                    serde_json::from_str(&format!(
+                        r#"{{"chess_corners": {{"refiner": {refiner}}}}}"#
+                    ))
+                    .unwrap(),
+                );
+                let verdict = vision_calibration_dataset::validate(&spec);
+                assert!(
+                    matches!(
+                        verdict,
+                        Ok(()) | Err(ValidationError::BadDetectorOverride(_))
+                    ),
+                    "{verdict:?}"
+                );
+                let valid = verdict.is_ok();
+                let detects = target_to_detector_config(&spec)
+                    .unwrap()
+                    .detect(image)
+                    .is_ok();
+                assert_eq!(
+                    valid, detects,
+                    "{refiner}: validates {valid}, detects {detects}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn puzzleboard_bad_layout_fails_before_io() {
         let target = TargetSpec::puzzleboard("not-a-grid", 0.0052);
@@ -2280,8 +2487,17 @@ mod tests {
             schema_fields::<ChessCornersDetectorSpec>(),
             set(&[
                 "covariance",
+                "det_margin",
                 "image_noise",
+                "max_distance_px",
+                "max_offset",
+                "min_abs_det",
                 "min_corner_strength",
+                "on_unmatched",
+                "radius",
+                "radon_locator",
+                "refiner",
+                "saddle_point",
                 "stated",
                 "strategy",
                 "threshold_value",
@@ -2302,7 +2518,9 @@ mod tests {
                 "marker_outer_radius_m",
                 "marker_ring_width_m",
                 "marker_size_m",
+                "origin_col",
                 "origin_dots",
+                "origin_row",
                 "pitch_m",
                 "plain",
                 "rows",
@@ -2326,13 +2544,22 @@ mod tests {
                 "center_method",
                 "chess_corners",
                 "covariance",
+                "det_margin",
                 "distortion_aware",
                 "image_noise",
+                "max_distance_px",
+                "max_offset",
                 "measure_blur",
+                "min_abs_det",
                 "min_confidence",
                 "min_corner_strength",
                 "min_features_per_view",
+                "on_unmatched",
+                "radius",
+                "radon_locator",
+                "refiner",
                 "ringgrid",
+                "saddle_point",
                 "stated",
                 "strategy",
                 "threshold_value",

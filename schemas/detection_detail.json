@@ -361,7 +361,7 @@
       "type": "object"
     },
     "FeatureBlur": {
-      "description": "The blur a detector measured at one feature: the Gaussian point-spread\nfunction (PSF) that best explains the blurred print around the feature,\nand the covariance of that estimate.\n\n**`psf_px`** is the PSF's covariance matrix `Σ = [[xx, xy], [xy, yy]]`\nin px², stored as `[xx, xy, yy]` (the layout of\n[`Feature::cov_px`]), in the image frame of `image_xy`. Its principal\naxes are the directions of least and most blur, and `√(tr Σ / 2) =\n√((xx + yy) / 2)` is the PSF's width σ in pixels.\n\n`Σ` is the blur **as the image shows it, including the pixel's area\nintegration**: for a Gaussian optical PSF of covariance `Σ_o` seen by\nsquare pixels, `Σ = Σ_o + I/12`, so a perfectly focused camera has\n`Σ = I/12`. A model of the optics that predicts `Σ_o` adds `I/12` to its\nprediction before comparing it with `psf_px`. The constant is not\nsubtracted here: it is what the detector measured, its covariance is\nunchanged by a constant shift, and on a sharp feature `Σ − I/12` is\nwithin the estimate's error of zero and need not be positive definite.\n\n**`cov`** is the 3×3 covariance of `(xx, xy, yy)`, px⁴, row-major. How\nfar it can be trusted is the detector's statement. For chessboard and\nPuzzleBoard corners it allows for residuals correlated between\nneighbouring pixels, and a combination of `Σ` the print around the\ncorner constrains weakly (with one edge direction, the width along that\nedge) shows as a large variance. For a ring marker it is propagated from\nthe photometric fit's covariance of its edge width and anisotropy, and\nis honest for differences between markers of one image: with print radii\nestimated per image, every marker of an image shares one further width\noffset it does not contain (about 0.001 px on coded markers, 0.008–0.05\npx on plain rings).\n\nUnder a non-Gaussian PSF (a defocus disc, a halo) `Σ` is the covariance\nof the Gaussian that blurs the print most like the lens does, not the\nPSF's second moment; it then depends on the cell size and the pattern,\nso compare values measured on the same board.",
+      "description": "The blur a detector measured at one feature: the Gaussian point-spread\nfunction (PSF) that best explains the blurred print around the feature,\nand the covariance of that estimate.\n\n**`psf_px`** is the PSF's covariance matrix `Σ = [[xx, xy], [xy, yy]]`\nin px², stored as `[xx, xy, yy]` (the layout of\n[`Feature::cov_px`]), in the image frame of `image_xy`. Its principal\naxes are the directions of least and most blur, and `√(tr Σ / 2) =\n√((xx + yy) / 2)` is the fitted Gaussian's width σ in pixels. That is\nthe PSF's width when the PSF is Gaussian; for other PSFs see below.\n\n`Σ` is the blur **as the image shows it, including the pixel's area\nintegration**: for a Gaussian optical PSF of covariance `Σ_o` seen by\nsquare pixels, `Σ = Σ_o + I/12`, so a perfectly focused camera has\n`Σ = I/12`. A model of the optics that predicts `Σ_o` adds `I/12` to its\nprediction before comparing it with `psf_px`. The constant is not\nsubtracted here: it is what the detector measured, its covariance is\nunchanged by a constant shift, and on a sharp feature `Σ − I/12` is\nwithin the estimate's error of zero and need not be positive definite.\n\n**`cov`** is the 3×3 covariance of `(xx, xy, yy)`, px⁴, row-major. How\nfar it can be trusted is the detector's statement. For chessboard and\nPuzzleBoard corners it allows for residuals correlated between\nneighbouring pixels, and a combination of `Σ` the print around the\ncorner constrains weakly (with one edge direction, the width along that\nedge) shows as a large variance. For a ring marker it is propagated from\nthe photometric fit's covariance of its edge width and anisotropy, and\nis honest for differences between markers of one image: with print radii\nestimated per image, every marker of an image shares one further width\noffset it does not contain (about 0.001 px on coded markers, 0.008–0.05\npx on plain rings).\n\nUnder a non-Gaussian PSF (a defocus disc, a halo) `Σ` is the covariance\nof the Gaussian that blurs the print most like the lens does, not the\nPSF's second moment; it then depends on the cell size and the pattern,\nso compare values measured on the same board. On rendered images\nblurred by a known defocus PSF (sensor tilt 0–15°, both sides of\nfocus), the ratio of `√(tr Σ / 2)` to the PSF's second-moment width\n(pixel aperture removed on both sides) grows with the blur and depends\non the target. As the PSF's σ goes from 0.5 to 4 px it goes from about\n1.05 to 1.12 on chessboard corners, 1.06 to 1.19 on PuzzleBoard\ncorners, 1.07 to 1.24 on plain ring markers (highest near σ = 2 px) and\n1.07 to 1.37 on coded ring markers. A Gaussian part in the PSF brings\nthe ratio closer to 1. So the width is not yet a measurement of the\nPSF's second moment that holds across target kinds and blur levels.",
       "properties": {
         "cov": {
           "description": "The covariance of `psf_px`, px⁴, row-major.",
@@ -529,6 +529,25 @@
           "required": [
             "kind",
             "confidence"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A corner the Radon locator left without a Radon corner, dropped\n(the locator's `on_unmatched = \"drop\"`), at its ChESS position. Every\nsuch corner is listed. The ChArUco detector's own re-detection of\nmissing corners can still place a corner there, at ChESS's position.",
+          "properties": {
+            "kind": {
+              "const": "unlocated",
+              "type": "string"
+            },
+            "strength": {
+              "description": "The ChESS response.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "strength"
           ],
           "type": "object"
         }

@@ -9,8 +9,19 @@ import type { FieldUi, UiGroup } from "@vitavision/forms";
 import type { DetectorDefaults, DetectorSpec } from "../../api/generated/types";
 
 /** Whether the target's detector runs the ChESS corner stage, the one the
- * corner options tune (a plain chessboard and ChArUco). */
+ * corner options tune (a plain chessboard, ChArUco and PuzzleBoard). */
 export function usesCorners(targetKind: string): boolean {
+  return (
+    targetKind === "chessboard" ||
+    targetKind === "charuco" ||
+    targetKind === "puzzleboard"
+  );
+}
+
+/** Whether the target's detector can report a corner covariance (a plain
+ * chessboard and ChArUco: a PuzzleBoard's corners are found on an upscaled
+ * image, and the library refuses the setting for it). */
+function reportsCornerCovariance(targetKind: string): boolean {
   return targetKind === "chessboard" || targetKind === "charuco";
 }
 
@@ -73,6 +84,7 @@ export function detectorFields(
   detector?: DetectorSpec | null,
 ): Record<string, FieldUi> {
   const corner = defaults?.[strategy];
+  const refiner = defaults?.refiner;
   const show = shown(targetKind, detector);
   return {
     // Optional blocks whose absence means "the detector's defaults": shown as
@@ -83,7 +95,13 @@ export function detectorFields(
       frame: false,
       hidden: !show.corners,
       // The order a person tunes them in, not the schema's alphabetical one.
-      order: ["strategy", "threshold_value", "min_corner_strength", "covariance"],
+      order: [
+        "strategy",
+        "refiner",
+        "threshold_value",
+        "min_corner_strength",
+        "covariance",
+      ],
     },
     "detector.chess_corners.strategy": {
       label: "Strategy",
@@ -101,7 +119,54 @@ export function detectorFields(
       label: "Grid threshold",
       implied: corner?.min_corner_strength,
     },
-    "detector.chess_corners.covariance": { label: "Corner covariance" },
+    "detector.chess_corners.refiner": {
+      label: "Refiner",
+      hint: "How each corner is placed. Left out, the strategy's own fit. The saddle point fits the image around each corner (either strategy) and never removes one. The Radon locator moves each corner ChESS finds to the nearest corner of a whole-image Radon detection (ChESS only, several times slower); a corner without one is dropped unless it is kept at its ChESS position. Pixels are the image's.",
+      enumLabels: { saddle_point: "Saddle point", radon_locator: "Radon locator" },
+    },
+    // The implied values are the back end's (`detector_defaults.refiner`).
+    "detector.chess_corners.refiner.saddle_point": { frame: false },
+    "detector.chess_corners.refiner.radon_locator": { frame: false },
+    "detector.chess_corners.refiner.radon_locator.max_distance_px": {
+      label: "Max distance",
+      unit: "px",
+      implied: refiner?.radon_locator.max_distance_px,
+    },
+    "detector.chess_corners.refiner.radon_locator.threshold_value": {
+      label: "Radon threshold",
+      implied: refiner?.radon_locator.threshold_value,
+    },
+    "detector.chess_corners.refiner.radon_locator.on_unmatched": {
+      label: "Unmatched corners",
+      hint: "A corner without a Radon corner: dropped (the default; every corner then has one localizer's bias) or kept at its ChESS position.",
+      implied: refiner?.radon_locator.on_unmatched,
+      enumLabels: { drop: "Drop", keep_chess: "Keep at ChESS" },
+    },
+    "detector.chess_corners.refiner.saddle_point.radius": {
+      label: "Radius",
+      unit: "px",
+      implied: refiner?.saddle_point.radius,
+    },
+    "detector.chess_corners.refiner.saddle_point.max_offset": {
+      label: "Max offset",
+      unit: "px",
+      implied: refiner?.saddle_point.max_offset,
+    },
+    "detector.chess_corners.refiner.saddle_point.det_margin": {
+      label: "Det margin",
+      implied: refiner?.saddle_point.det_margin,
+    },
+    "detector.chess_corners.refiner.saddle_point.min_abs_det": {
+      label: "Min |det|",
+      implied: refiner?.saddle_point.min_abs_det,
+    },
+    "detector.chess_corners.covariance": {
+      label: "Corner covariance",
+      // Refused for a PuzzleBoard: shown there only while set, to be cleared.
+      hidden:
+        !reportsCornerCovariance(targetKind) &&
+        detector?.chess_corners?.covariance == null,
+    },
     "detector.chess_corners.covariance.image_noise": {
       label: "Image noise",
       enumLabels: { estimate: "Estimate", stated: "Stated σ" },

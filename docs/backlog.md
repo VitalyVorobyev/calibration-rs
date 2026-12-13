@@ -79,6 +79,116 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   `saddles_land_at_the_rendered_corners` and the private PuzzleBoard
   entries. **Done when:** dropped (a result change) or kept with
   the measured reason in its rustdoc.
+- [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner becomes the
+  plain chessboard's default corner localizer. On the four public
+  chessboards it lowers the reprojection RMS by 9–36 %, with the same
+  corners on three and 4 % more on `opencv_stereo`; on etendue's rendered
+  chessboards (under ChESS) it is the most accurate localizer measured
+  (0.012 px RMS against the Radon strategy's 0.058 and ChESS's 0.135); no
+  real dataset here has a truth. A changed default changes every
+  chessboard result and the bench baselines. **Done when:** a real capture
+  with a truth (a measured rig, or held-out views scored against a
+  reference calibration) decides it, and the default is changed with
+  refrozen baselines or kept with the reason in the book. Evidence:
+  `notes/planar-intrinsics.md` § Corner localizer.
+- [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
+  decodes nothing (the fixed-board search admits only the declared
+  board's origins) and says only that the decode failed. On a decode
+  failure under the fixed-board search, run one full-pattern search on the
+  same corners and, when it decodes, report the master rows and columns
+  the visible corners decode to beside the declared board's, as a typed
+  field of the not-found detail (a view shows part of a board, so it
+  bounds the origin rather than naming it). Deferred from the refiner
+  change: it adds a detail type to the v1 contract and a second decode on
+  every failed view. **Done when:** a board rendered at one origin and
+  declared at another reports where it decodes, tested, and a correct
+  declaration costs nothing extra.
+- [ ] DETECT-CHARUCO-PROVENANCE - Per-corner provenance for ChArUco under
+  the Radon locator: the corners the board is assembled from are placed
+  by Radon, the corners the detector re-detects around decoded markers by
+  ChESS, so one detection mixes two localizers' biases, and an `unlocated`
+  rejection can come back as a ChESS-placed feature. Record each corner's
+  localizer in `CornerDetail` (and so in the app's overlay), or re-locate
+  the re-detected corners too. **Done when:** a ChArUco detail under the
+  locator says which localizer placed each corner, tested on a synthetic
+  board.
+- [ ] DETECT-CACHE-BACKEND-PIN - Pre-existing: the detection-cache key
+  carries a hard-coded `"calib-targets 0.18.0 / chess-corners 2.1.1"`
+  (`backend::CALIB_TARGETS`), checked against this workspace's lockfile,
+  while the published requirements are carets: a downstream build that
+  resolves a later patch release reuses cached detections the new release
+  would move. Either pin the detection crates exactly (`=0.18.0`,
+  `=2.1.1`) or key on the resolved versions (a build script reading the
+  lockfile, or hashing the lowered detector config with the crates'
+  `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved
+  patch release of a detection crate changes the cache key, tested.
+- [ ] DETECT-BLUR-PATTERN-INDEPENDENT - `Feature::blur` is not yet a
+  measurement of the PSF's second moment that holds across target kinds
+  and blur levels. Downstream evidence (etendue gate G25.3: synthetic
+  images whose blur is known exactly, sensor tilt 0–15°, both sides of
+  focus): the ratio of the reported per-feature width `√(tr Σ / 2)` to
+  the true PSF σ (pixel aperture removed) goes, as σ goes 0.5 → 4 px,
+  from 1.046 to 1.121 on chessboards, 1.058 to 1.191 on PuzzleBoards,
+  1.069 to 1.239 on plain ring grids (not monotonic, highest near
+  σ = 2 px) and 1.066 to 1.366 on coded ring grids; a Gaussian part of
+  0.6 px in the PSF lowers the small-σ ratio by about 0.02. It depends on
+  the target kind and on the blur itself because each detector fits a
+  Gaussian edge model, which matches a defocus PSF's second moment only
+  for a Gaussian PSF. Used by: focus and pupil fits from a calibration
+  run's per-feature blur (downstream), and `target.blur_shift`, whose
+  regressor is the measured σ (a target-dependent scale changes the
+  fitted coefficient; a blur-dependent ratio makes the shift nonlinear in
+  the true blur). Goal: a blur estimate that reads the PSF's σ within a
+  stated tolerance (to be set with the measurement, e.g. 2 %) for every
+  target kind over σ 0.5–4 px, under defocus PSFs with and without a
+  Gaussian part. **Done when:** synthetic images with known blur, per
+  target kind (chessboard, PuzzleBoard, plain and coded ring grids; the
+  downstream harness exists), show the ratio within the stated tolerance
+  over that range, and the rustdoc and book state the tolerance in place
+  of the current ratios. Evidence: the ratios above; the book's blur
+  section.
+- [ ] DETECT-MARKER-BOARD - A `marker_board` target: calib-targets'
+  checkerboard with three circle markers (`MarkerBoardSpec`: `rows`,
+  `cols` inner corners, `cell_size`, `circles: [MarkerCircleSpec; 3]` each a
+  cell and a polarity, `circle_diameter_rel`, default 0.5), detected with
+  `detect_marker_board_with_corners` over a `CornerPass`, so the
+  `chess_corners` options (refiner included) apply as for the other
+  chessboard-like targets. The circles fix the labels, so a partial view is
+  labelled in the board frame (unlike a plain chessboard, no whole-board
+  rule). Sketch: `TargetSpec::MarkerBoard { rows, cols, square_size_m,
+  circles: [{ cell: [i, j], polarity: "white" | "black" }; 3],
+  circle_diameter_rel }` (`deny_unknown_fields`), `MarkerBoardConfig` and a
+  `DetectorConfig::MarkerBoard` variant behind a `marker` feature, a
+  `MarkerBoardDetail` overlay (corners plus the three circles), schemas,
+  bindings, app seed and form, a synthetic-board test and the manifest
+  reference. **Done when:** a manifest with the target calibrates the
+  pipeline's synthetic planar test and partial views keep their labels.
+- [ ] DETECT-PUZZLEPOLE - A `puzzlepole` target (the PuzzleBoard pattern
+  wrapped round a cylinder; `PuzzlePoleSpec`: `circumference_squares`,
+  `start_row`, `axial_start_col`, `axial_squares`, `cell_size_mm`).
+  Its object points are 3-D, so it needs a non-planar target first: every
+  planar workflow initialises from a homography (`world_xyz.z == 0`).
+  Sketch: the detector part is small (`PuzzlePoleConfig` → `PuzzlePoleParams`
+  over a `CornerPass`, `Feature::world_xyz` from the detection's
+  correspondences in metres); the calibration part is a DLT/PnP
+  initialisation for non-coplanar points in the planar workflows, or a
+  refusal of the target outside single-pose PnP. **Done when:** decided
+  which, and the chosen part lands with a rendered-pole test.
+- [ ] DETECT-TARGET-LAYOUT - One accessor for a target's printed layout,
+  for an application that draws or checks a board without detecting it:
+  `dataset_runner::target_layout(&TargetSpec) -> Result<TargetLayout,
+  RunError>`, lowered exactly as detection is. `TargetLayout` is
+  `#[non_exhaustive]` with `points: Vec<LayoutPoint { id: Option<u32>,
+  world_xyz: [f64; 3] }>` (chessboard corners, ChArUco corners with their
+  ids, PuzzleBoard corners with their master ids at the declared origin)
+  and, for a ring grid, `rings: Vec<LayoutRing { id: Option<u32>,
+  codeword: Option<u16>, centre_xyz, outer_radius_m, inner_radius_m }>`
+  from ringgrid's `BoardLayout`. Ids and points equal what the detectors
+  report for the same board, tested per kind. This replaces re-exporting
+  calib-targets' print model (`calib_targets::printable`), which would put
+  calib-targets' own semver inside the v1 contract. **Done when:** the
+  accessor, its schema, its Python binding and a per-kind test against a
+  detection land.
 - [ ] DETECT-RING-MAPPED-PHOTOMETRIC - Upstream in `ringgrid`: a
   photometric centre fit that models the marker in the mapper's working
   frame (each sample through `working_to_image`), not through one
@@ -94,18 +204,18 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   through a projective local map. **Done when:** the `ringgrid` docs say
   it.
 - [ ] DETECT-RING-DISTORTION-REAL - Whether
-  `detector.ringgrid.distortion_aware` improves calibrations from rendered
-  and real images. Against the truth of replayed real cells, on ideal
-  analytic images, it brings every calibrated quantity closer on a
-  three-camera rig (two ring sizes) and a six-camera tilted rig. That is
-  real poses and lenses with synthetic pixels, measured before the stricter
-  merge preconditions. On real captures an earlier revision moved features
-  by 0.02–0.07 px radially, with the common-feature RMS changing by −9 % to
-  +3 %. **Done when:** the replay's Blender renders (with noise), on the
-  current revision, give the same verdict, and a real capture with a truth
-  (a measured rig) shows it or not; the book says which. Evidence:
-  `notes/ringgrid-bias.md` § Strong lens distortion, § Ground-truth
-  validation.
+  `detector.ringgrid.distortion_aware` improves calibrations from real
+  images. The rendered-image part is done: on the replay's Blender renders
+  (real poses and lenses, rendered pixels with ground truth; a three-camera
+  rig with two ring sizes and a six-camera tilted rig) it brings the
+  detections, the intrinsics and the hand-eye translation closer to the
+  truth, while the hand-eye rotation, limited by the reference camera's
+  principal point, got worse on two of the three runs. On real captures an
+  earlier revision moved features by 0.02–0.07 px radially, with the
+  common-feature RMS changing by −9 % to +3 %. **Done when:** a real
+  capture with a truth (a measured rig) shows it or not; the book says
+  which. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion,
+  § Ground-truth validation.
 - [ ] DETECT-RING-PROBE-CACHE - The distortion-aware pass's probe (the
   plain adaptive detection that measures the markers before the mapped
   detections) detects again an image whose plain detection the first pass

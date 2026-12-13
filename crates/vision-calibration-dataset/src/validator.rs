@@ -2,11 +2,18 @@
 //! otherwise surface as a fail-fast `AskUser` event downstream.
 
 use crate::spec::{
-    CornerStrategySpec, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec,
-    ImagePattern, ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridDetectorSpec,
-    RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
+    CornerRefinerSpec, CornerStrategySpec, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec,
+    ImageNoiseSpec, ImagePattern, ProblemKind, RinggridCenterSpec, RinggridCodingSpec,
+    RinggridDetectorSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
 };
+use std::ops::RangeInclusive;
+
 use thiserror::Error;
+
+/// Squares per side of the PuzzleBoard master pattern a board is cut from
+/// (`calib-targets`' `MASTER_ROWS` and `MASTER_COLS`; the detector refuses a
+/// board past it too).
+const PUZZLEBOARD_MASTER_SQUARES: u32 = 501;
 
 /// Validation failure modes.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -382,6 +389,8 @@ fn validate_target(target: &TargetSpec) -> Result<(), ValidationError> {
         TargetSpec::Puzzleboard {
             layout,
             cell_size_m,
+            origin_row,
+            origin_col,
             ..
         } => {
             let trimmed = layout.trim();
@@ -404,6 +413,16 @@ fn validate_target(target: &TargetSpec) -> Result<(), ValidationError> {
             if rows < 2 || cols < 2 {
                 return Err(ValidationError::BadTarget(format!(
                     "puzzleboard layout {layout:?} requires at least 2x2 cells"
+                )));
+            }
+            // The board is a rectangle of the master pattern.
+            if u64::from(*origin_row) + u64::from(rows) > u64::from(PUZZLEBOARD_MASTER_SQUARES)
+                || u64::from(*origin_col) + u64::from(cols) > u64::from(PUZZLEBOARD_MASTER_SQUARES)
+            {
+                return Err(ValidationError::BadTarget(format!(
+                    "puzzleboard layout {layout:?} at origin_row = {origin_row}, origin_col = \
+                     {origin_col} runs past the {PUZZLEBOARD_MASTER_SQUARES} × \
+                     {PUZZLEBOARD_MASTER_SQUARES}-square master pattern"
                 )));
             }
             if !cell_size_m.is_finite() || *cell_size_m <= 0.0 {
@@ -504,8 +523,95 @@ fn validate_detector_override(spec: &DatasetSpec) -> Result<(), ValidationError>
             "chess_corners.min_corner_strength must be finite and >= 0, got {strength}"
         )));
     }
+    if let Some(chess) = &detector.chess_corners
+        && let Some(refiner) = &chess.refiner
+    {
+        validate_refiner(refiner, chess.strategy)?;
+    }
     validate_family_settings(&spec.target, detector)
 }
+
+/// The corner refiner's ranges, and the strategy it needs.
+fn validate_refiner(
+    refiner: &CornerRefinerSpec,
+    strategy: Option<CornerStrategySpec>,
+) -> Result<(), ValidationError> {
+    let bad = |message: String| Err(ValidationError::BadDetectorOverride(message));
+    match refiner {
+        CornerRefinerSpec::SaddlePoint(saddle) => {
+            if let Some(radius) = saddle.radius
+                && !SADDLE_POINT_RADIUS.contains(&radius)
+            {
+                return bad(format!(
+                    "chess_corners.refiner.saddle_point.radius must be in {}..={} (pixels), \
+                     got {radius}",
+                    SADDLE_POINT_RADIUS.start(),
+                    SADDLE_POINT_RADIUS.end()
+                ));
+            }
+            if let Some(v) = saddle.max_offset
+                && !SADDLE_POINT_MAX_OFFSET.contains(&v)
+            {
+                return bad(format!(
+                    "chess_corners.refiner.saddle_point.max_offset must be in [{}, {}] \
+                     (pixels), got {v}",
+                    SADDLE_POINT_MAX_OFFSET.start(),
+                    SADDLE_POINT_MAX_OFFSET.end()
+                ));
+            }
+            for (name, value) in [
+                ("det_margin", saddle.det_margin),
+                ("min_abs_det", saddle.min_abs_det),
+            ] {
+                if let Some(v) = value
+                    && !(v.is_finite() && v >= 0.0)
+                {
+                    return bad(format!(
+                        "chess_corners.refiner.saddle_point.{name} must be finite and >= 0, \
+                         got {v}"
+                    ));
+                }
+            }
+        }
+        CornerRefinerSpec::RadonLocator(radon) => {
+            if strategy == Some(CornerStrategySpec::Radon) {
+                return bad(
+                    "chess_corners.refiner.radon_locator locates the corners the chess strategy \
+                     finds; under strategy = \"radon\" the corners are Radon's already"
+                        .to_string(),
+                );
+            }
+            if let Some(d) = radon.max_distance_px
+                && !RADON_LOCATOR_MAX_DISTANCE_PX.contains(&d)
+            {
+                return bad(format!(
+                    "chess_corners.refiner.radon_locator.max_distance_px must be in [{}, {}] \
+                     (pixels), got {d}",
+                    RADON_LOCATOR_MAX_DISTANCE_PX.start(),
+                    RADON_LOCATOR_MAX_DISTANCE_PX.end()
+                ));
+            }
+            if let Some(t) = radon.threshold_value
+                && !(t.is_finite() && t > 0.0 && t <= 1.0)
+            {
+                return bad(format!(
+                    "chess_corners.refiner.radon_locator.threshold_value must be in (0, 1], \
+                     got {t}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The saddle-point refiner's radius range, pixels: the detector's
+/// (`SaddlePointRefiner::RADIUS_RANGE`; the two crates do not depend on each
+/// other, and the runner's tests pin the copy).
+pub(crate) const SADDLE_POINT_RADIUS: RangeInclusive<u32> = 1..=16;
+/// The saddle-point refiner's `max_offset` range, pixels.
+pub(crate) const SADDLE_POINT_MAX_OFFSET: RangeInclusive<f32> = 0.0..=16.5;
+/// The Radon locator's `max_distance_px` range, pixels.
+pub(crate) const RADON_LOCATOR_MAX_DISTANCE_PX: RangeInclusive<f32> = 0.05..=4.0;
 
 /// The per-family detector settings: each within its range, and none that
 /// would change anything set for a target family that does not read it (an
@@ -1559,6 +1665,7 @@ mod tests {
                 min_corner_strength: None,
                 strategy: None,
                 covariance: None,
+                refiner: None,
             }),
             ..DetectorSpec::default()
         });
@@ -1757,5 +1864,152 @@ mod tests {
             let err = with(&target, blur).unwrap_err();
             assert!(err.to_string().contains("measure_blur applies to"), "{err}");
         }
+    }
+
+    /// A PuzzleBoard is a rectangle of the 501 × 501 master pattern: an
+    /// origin that keeps it inside validates, one past it does not, and the
+    /// origin round-trips through the manifest, left out at the master's.
+    #[test]
+    fn a_puzzleboard_origin_is_validated_and_round_trips() {
+        let mut spec = planar_chessboard_minimal();
+        for (origin, ok) in [
+            ((0, 0), true),
+            ((489, 489), true),
+            ((490, 0), false),
+            ((0, 490), false),
+        ] {
+            spec.target =
+                TargetSpec::puzzleboard_with_origin("puzzle_12x12", 0.012, origin.0, origin.1);
+            assert_eq!(validate(&spec).is_ok(), ok, "{origin:?}");
+        }
+        let json = |t: &TargetSpec| serde_json::to_value(t).unwrap();
+        assert!(
+            json(&TargetSpec::puzzleboard("puzzle_12x12", 0.012))
+                .get("origin_row")
+                .is_none()
+        );
+        let cut = TargetSpec::puzzleboard_with_origin("puzzle_12x12", 0.012, 3, 5);
+        let value = json(&cut);
+        assert_eq!(value["origin_row"], 3);
+        assert_eq!(value["origin_col"], 5);
+        let back: TargetSpec = serde_json::from_value(value).unwrap();
+        assert!(matches!(
+            back,
+            TargetSpec::Puzzleboard {
+                origin_row: 3,
+                origin_col: 5,
+                ..
+            }
+        ));
+    }
+
+    /// Each refiner's ranges are checked, and the Radon locator needs the
+    /// ChESS strategy.
+    #[test]
+    fn corner_refiners_are_validated() {
+        use crate::spec::{
+            CornerRefinerSpec, RadonLocatorSpec, SaddlePointRefinerSpec, UnmatchedCornerSpec,
+        };
+        let with = |json: &str| {
+            let mut spec = planar_chessboard_minimal();
+            spec.detector = Some(serde_json::from_str(json).unwrap());
+            validate(&spec)
+        };
+        for ok in [
+            r#"{"chess_corners":{"refiner":{"saddle_point":{}}}}"#,
+            r#"{"chess_corners":{"strategy":"radon","refiner":{"saddle_point":{"radius":3}}}}"#,
+            r#"{"chess_corners":{"refiner":{"saddle_point":{"radius":1,"max_offset":0.0}}}}"#,
+            r#"{"chess_corners":{"refiner":{"saddle_point":{"radius":16,"max_offset":16.5}}}}"#,
+            r#"{"chess_corners":{"refiner":{"saddle_point":{"det_margin":0.0,"min_abs_det":0.0}}}}"#,
+            r#"{"chess_corners":{"refiner":{"radon_locator":{"max_distance_px":0.05}}}}"#,
+            r#"{"chess_corners":{"refiner":{"radon_locator":{"max_distance_px":4.0,"threshold_value":1.0}}}}"#,
+            r#"{"chess_corners":{"refiner":{"radon_locator":{"on_unmatched":"keep_chess"}}}}"#,
+        ] {
+            with(ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+        for bad in [
+            r#"{"chess_corners":{"refiner":{"saddle_point":{"radius":0}}}}"#,
+            r#"{"chess_corners":{"refiner":{"saddle_point":{"radius":17}}}}"#,
+            r#"{"chess_corners":{"refiner":{"saddle_point":{"max_offset":-1.0}}}}"#,
+            r#"{"chess_corners":{"refiner":{"saddle_point":{"max_offset":16.6}}}}"#,
+            r#"{"chess_corners":{"refiner":{"saddle_point":{"det_margin":-1.0}}}}"#,
+            r#"{"chess_corners":{"refiner":{"radon_locator":{"max_distance_px":0.04}}}}"#,
+            r#"{"chess_corners":{"refiner":{"radon_locator":{"max_distance_px":4.5}}}}"#,
+            r#"{"chess_corners":{"refiner":{"radon_locator":{"threshold_value":0.0}}}}"#,
+            r#"{"chess_corners":{"refiner":{"radon_locator":{"threshold_value":2.0}}}}"#,
+            r#"{"chess_corners":{"strategy":"radon","refiner":{"radon_locator":{}}}}"#,
+        ] {
+            assert!(
+                matches!(with(bad), Err(ValidationError::BadDetectorOverride(_))),
+                "{bad}"
+            );
+        }
+        let spec: ChessCornersDetectorSpec =
+            serde_json::from_str(r#"{"refiner":{"radon_locator":{"on_unmatched":"drop"}}}"#)
+                .unwrap();
+        let mut drop = RadonLocatorSpec::new();
+        drop.on_unmatched = Some(UnmatchedCornerSpec::Drop);
+        assert_eq!(spec.refiner, Some(CornerRefinerSpec::RadonLocator(drop)));
+        assert_eq!(
+            serde_json::to_string(&ChessCornersDetectorSpec {
+                refiner: Some(CornerRefinerSpec::SaddlePoint(SaddlePointRefinerSpec::new())),
+                ..ChessCornersDetectorSpec::default()
+            })
+            .unwrap(),
+            r#"{"refiner":{"saddle_point":{}}}"#
+        );
+        // The old spellings are refused.
+        for old in [
+            r#"{"refiner":{"radon":{}}}"#,
+            r#"{"refiner":{"radon_locator":{"threshold":0.1}}}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<ChessCornersDetectorSpec>(old).is_err(),
+                "{old}"
+            );
+        }
+    }
+
+    /// A refiner spelled as a bare string is refused with the table
+    /// spelling, in JSON and in TOML; an unknown key inside the table keeps
+    /// its own error.
+    #[test]
+    fn a_bare_refiner_names_the_table_spelling() {
+        use crate::spec::SaddlePointRefinerSpec;
+        for name in ["saddle_point", "radon_locator"] {
+            let json = format!(r#"{{"refiner":"{name}"}}"#);
+            let err = serde_json::from_str::<ChessCornersDetectorSpec>(&json)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(&format!("refiner = {{ {name} = {{}} }}")),
+                "{err}"
+            );
+            let err = toml::from_str::<ChessCornersDetectorSpec>(&format!("refiner = \"{name}\""))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(&format!("refiner = {{ {name} = {{}} }}")),
+                "{err}"
+            );
+        }
+        let err = serde_json::from_str::<ChessCornersDetectorSpec>(r#"{"refiner":"saddle"}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("unknown refiner \"saddle\""), "{err}");
+        let err =
+            toml::from_str::<ChessCornersDetectorSpec>("refiner = { saddle_point = { r = 1 } }")
+                .unwrap_err()
+                .to_string();
+        assert!(err.contains("unknown field `r`"), "{err}");
+        let ok: ChessCornersDetectorSpec =
+            toml::from_str("refiner = { saddle_point = { radius = 3 } }").unwrap();
+        assert!(matches!(
+            ok.refiner,
+            Some(CornerRefinerSpec::SaddlePoint(SaddlePointRefinerSpec {
+                radius: Some(3),
+                ..
+            }))
+        ));
     }
 }

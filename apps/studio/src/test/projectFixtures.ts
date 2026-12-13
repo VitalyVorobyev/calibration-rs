@@ -18,6 +18,10 @@ export const MANIFEST = {
 export const DETECTOR_DEFAULTS: DetectorDefaults = {
   chess: { threshold_value: 15, min_corner_strength: 33 },
   radon: { threshold_value: 0.28, min_corner_strength: 33 },
+  refiner: {
+    saddle_point: { radius: 2, max_offset: 1.5, det_margin: 0.001, min_abs_det: 0.0001 },
+    radon_locator: { max_distance_px: 1, threshold_value: 0.05, on_unmatched: "drop" },
+  },
   ringgrid: { center_method: "ellipse", min_confidence: 0.03 },
   measure_blur: false,
   min_features_per_view: 4,

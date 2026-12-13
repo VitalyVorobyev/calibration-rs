@@ -8,9 +8,13 @@ use calib_targets::chessboard::ChessboardParams;
 use calib_targets::core::{DetectorConfig as CornerDetectorConfig, default_chess_config};
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::{Deserialize, Serialize};
-use vision_calibration::dataset::{DatasetSpec, ProblemKind, RinggridCenterSpec};
+use vision_calibration::dataset::{
+    DatasetSpec, ProblemKind, RinggridCenterSpec, UnmatchedCornerSpec,
+};
 use vision_calibration::dataset_runner::{CalibrationConfig, ConfigPatch};
-use vision_calibration::detect::ChessboardConfig as ChessboardDetectorConfig;
+use vision_calibration::detect::{
+    ChessboardConfig as ChessboardDetectorConfig, RadonLocator, SaddlePointRefiner,
+};
 use vision_calibration::laserline_device::LaserlineDeviceConfig;
 use vision_calibration::planar_intrinsics::PlanarIntrinsicsConfig;
 use vision_calibration::rig_extrinsics::RigExtrinsicsConfig;
@@ -79,6 +83,9 @@ pub struct DetectorDefaults {
     pub chess: CornerDefaults,
     /// The corner stage under the Radon strategy.
     pub radon: CornerDefaults,
+    /// The corner refiners (`chess_corners.refiner`), under either
+    /// strategy.
+    pub refiner: RefinerDefaults,
     /// The ring-grid detector (`detector.ringgrid`), for a `ringgrid`
     /// target.
     pub ringgrid: RinggridDefaults,
@@ -103,6 +110,42 @@ pub struct CornerDefaults {
     /// corner's strength, on the strategy's response scale. Radon's scores
     /// are orders of magnitude above ChESS's, so it never binds under Radon.
     pub min_corner_strength: f32,
+}
+
+/// The corner refiners' defaults (`chess_corners.refiner`): what a field
+/// left out of a refiner's table means.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RefinerDefaults {
+    /// `refiner.saddle_point`.
+    pub saddle_point: SaddlePointDefaults,
+    /// `refiner.radon_locator`.
+    pub radon_locator: RadonLocatorDefaults,
+}
+
+/// The saddle-point refiner's defaults, in pixels of the input image.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SaddlePointDefaults {
+    /// `radius`: the fitted patch's half-size, px.
+    pub radius: u32,
+    /// `max_offset`: the largest move to the fitted saddle, px.
+    pub max_offset: f64,
+    /// `det_margin`: the margin on the fitted Hessian's determinant.
+    pub det_margin: f64,
+    /// `min_abs_det`: the smallest accepted `|det(H)|`.
+    pub min_abs_det: f64,
+}
+
+/// The Radon locator's defaults.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RadonLocatorDefaults {
+    /// `max_distance_px`: how far a Radon corner may lie from the ChESS
+    /// corner it locates, px.
+    pub max_distance_px: f64,
+    /// `threshold_value`: the Radon detection's floor, a fraction of the
+    /// frame's strongest response.
+    pub threshold_value: f64,
+    /// `on_unmatched`: what happens to a corner without a Radon corner.
+    pub on_unmatched: UnmatchedCornerSpec,
 }
 
 /// The ring-grid detector's defaults (`detector.ringgrid`).
@@ -135,6 +178,19 @@ impl DetectorDefaults {
             radon: CornerDefaults {
                 threshold_value: CornerDetectorConfig::radon().threshold,
                 min_corner_strength,
+            },
+            refiner: RefinerDefaults {
+                saddle_point: SaddlePointDefaults {
+                    radius: SaddlePointRefiner::DEFAULT_RADIUS,
+                    max_offset: decimal(SaddlePointRefiner::DEFAULT_MAX_OFFSET),
+                    det_margin: decimal(SaddlePointRefiner::DEFAULT_DET_MARGIN),
+                    min_abs_det: decimal(SaddlePointRefiner::DEFAULT_MIN_ABS_DET),
+                },
+                radon_locator: RadonLocatorDefaults {
+                    max_distance_px: decimal(RadonLocator::DEFAULT_MAX_DISTANCE_PX),
+                    threshold_value: decimal(RadonLocator::DEFAULT_THRESHOLD_VALUE),
+                    on_unmatched: UnmatchedCornerSpec::default(),
+                },
             },
             ringgrid: RinggridDefaults {
                 center_method: RinggridCenterSpec::default(),
@@ -290,7 +346,10 @@ mod tests {
         GrayImageView, PuzzleboardConfig, RinggridCenterMethod, RinggridConfig,
     };
 
-    use super::{DetectorDefaults, MIN_FEATURES_PER_VIEW};
+    use super::{
+        DetectorDefaults, MIN_FEATURES_PER_VIEW, RadonLocator, SaddlePointRefiner,
+        UnmatchedCornerSpec,
+    };
     use crate::api::{Api, ErrorKind};
     use crate::scope::RootScope;
 
@@ -463,6 +522,50 @@ mod tests {
                 "{strategy:?}"
             );
         }
+    }
+
+    /// The served refiner defaults are the detector's: stating them detects
+    /// what leaving them out does, for each refiner.
+    #[test]
+    fn the_served_refiner_defaults_are_the_detectors() {
+        use vision_calibration::detect::{CornerRefiner, UnmatchedCorner};
+        let served = DetectorDefaults::linked().refiner;
+        let json = serde_json::to_value(&served).unwrap();
+        assert_eq!(
+            json,
+            json!({
+                "saddle_point": {"radius": 2, "max_offset": 1.5, "det_margin": 0.001,
+                    "min_abs_det": 0.0001},
+                "radon_locator": {"max_distance_px": 1.0, "threshold_value": 0.05,
+                    "on_unmatched": "drop"},
+            })
+        );
+        let board = rendered_board();
+        let image = GrayImageView::new(board.width(), board.height(), board.as_raw()).unwrap();
+        let detect = |refiner: CornerRefiner| {
+            let mut corners = ChessCornersConfig::new();
+            corners.refiner = Some(refiner);
+            let mut config = ChessboardConfig::new(6, 8, 0.02);
+            config.chess_corners = Some(corners);
+            format!(
+                "{:?}",
+                DetectorConfig::Chessboard(config).detect(image).unwrap()
+            )
+        };
+        let mut saddle = SaddlePointRefiner::new();
+        let left_out = detect(CornerRefiner::SaddlePoint(saddle));
+        saddle.radius = Some(served.saddle_point.radius);
+        saddle.max_offset = Some(served.saddle_point.max_offset as f32);
+        saddle.det_margin = Some(served.saddle_point.det_margin as f32);
+        saddle.min_abs_det = Some(served.saddle_point.min_abs_det as f32);
+        assert_eq!(detect(CornerRefiner::SaddlePoint(saddle)), left_out);
+        let mut radon = RadonLocator::new();
+        let left_out = detect(CornerRefiner::RadonLocator(radon));
+        radon.max_distance_px = Some(served.radon_locator.max_distance_px as f32);
+        radon.threshold_value = Some(served.radon_locator.threshold_value as f32);
+        radon.on_unmatched = Some(UnmatchedCorner::Drop);
+        assert_eq!(served.radon_locator.on_unmatched, UnmatchedCornerSpec::Drop);
+        assert_eq!(detect(CornerRefiner::RadonLocator(radon)), left_out);
     }
 
     /// The served ring-grid and blur defaults are the detectors': the floor
