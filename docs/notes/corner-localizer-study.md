@@ -88,8 +88,9 @@ is open (backlog DETECT-CORNER-DEFAULT).
 **Decision.** On 2026-12-13 the owner decided to make the saddle point the
 default for chessboards and PuzzleBoards in 1.4.0, before that evidence
 exists, as an exception to AGENTS.md §8 (a default that moves numbers is a
-major). This is a decision, not a conclusion of this study. The change that
-applies it records it, with the re-frozen baselines; ChArUco stays as it is.
+major). This is a decision, not a conclusion of this study; the Decision
+section below records it with the re-frozen baselines. ChArUco stays as it
+is.
 
 **What would change my mind**: a capture with a truth (a measured rig, a
 calibrated robot, or a reference calibration) where ChESS's centre of mass
@@ -787,6 +788,130 @@ Sharp: the saddle point 0.02 px, Radon 0.05, ChESS 0.08–0.14. Blurred
 radius 2; radius 4 wins on large squares and fails at 6 px squares. The
 locator follows Radon. Synthetic boards say nothing about a real detector's
 bias; they show the same ordering as the real data's noise measures.
+
+## Decision (2026-12-13)
+
+The owner decided to apply the new default in 1.x ("override the project
+rule. Stay on 1.x and apply new defaults"), for chessboards and, the same
+day, for PuzzleBoards ("switch puzzleboard to saddle point default"). It
+ships in the 1.4.0 minor as an owner-approved exception to AGENTS.md §8,
+which makes a default that moves numbers a major; §8 itself is unchanged.
+The PR carries the `semver-break-accepted` label and the CHANGELOG lists
+the change under "Changed defaults (results move)".
+
+This is a decision, not a conclusion of the study. The study supports the
+saddle point as a less noisy corner estimate without the centre of mass's
+pixel locking, at the same cost and robustness; it does not show that the
+calibrated parameters are more accurate, and its one external judge (a
+robot's prediction of held-out views) is neutral to slightly negative on
+chessboards. The open evidence item stays open (backlog
+DETECT-CORNER-DEFAULT).
+
+- **Chessboard and PuzzleBoard, ChESS strategy**: an omitted `refiner` is
+  `{ saddle_point = {} }` at its default tuning (radius 2); for a
+  PuzzleBoard it is scaled for the 2× upscaled copy
+  (`saddle_point_for_upscale`) exactly as an explicit one. The chessboard
+  detector's output revision goes 2 → 3 and the PuzzleBoard's 1 → 2, so
+  detection caches re-key themselves.
+- **Opt-out**: `refiner = { center_of_mass = {} }` (refused under the Radon
+  strategy). On `kuka_1` it reproduces the 14,280 corners frozen before the
+  change bit for bit; a unit test pins it to `detect_chessboard` with no
+  refiner.
+- **Unchanged**: ChArUco (no basis: one rig gains, one is neutral), the
+  Radon strategy, ring grids.
+
+### Re-freeze: the public suite (chessboards)
+
+Old → new, from `calib-bench suite freeze` + `bless`. Before the bless,
+`suite check` put every change within 1.7 σ of the old reference; the
+intrinsics move within 1.4 σ.
+
+| entry | features | mean reprojection px | fx per camera, px: change (σ of old) |
+|---|---|---|---|
+| `kuka_1` | 14280 → 14280 | 0.1347 → 0.1237 (−8 %) | +0.11 (+0.2σ) |
+| `stereo_left` | 1540 → 1540 | 0.2339 → 0.1408 (−40 %) | +3.13 (+0.4σ) |
+| `stereo_right` | 1540 → 1540 | 0.2442 → 0.1413 (−42 %) | −4.90 (−0.6σ) |
+| `stereo_rig` | 3080 → 3080 | 0.2461 → 0.1510 (−39 %) | −0.34 (−0.1σ), −1.14 (−0.3σ) |
+| `ds8` | 13440 → 13440 | 0.2581 → 0.2024 (−22 %) | −0.02, +0.29, −0.55 (all ≤ 0.1σ) |
+| `opencv_stereo` | 1350 → 1404 | 0.2031 → 0.1703 (−16 %) | −0.47 (−0.6σ), −0.49 (−0.6σ) |
+
+cx and cy move by at most 1.33 px (`stereo_left`, +0.8σ) and 1.35σ
+(`kuka_1` cx, −0.53 px). The lower reprojection error is the lower corner
+scatter, not evidence of better parameters. The suite's `view_scatter`
+(how many times the parameters' variance across views, by leaving one out,
+exceeds what the residual noise predicts) rises as the per-corner noise
+falls (`stereo_left` 3.8 → 8.3, `stereo_right` 4.9 → 10.6, `stereo_rig`
+3.7 → 7.7, DS8 37 → 53, `kuka_1` 2.8 → 3.2) while the stated σ, which it
+scales, barely moves: the view-correlated error that limits the
+parameters is unchanged; only the noise under it fell.
+
+- **The 4.9 px fx move is `stereo_right`** (724.77 → 719.87 px): one camera
+  calibrated alone from 20 views with little perspective, whose fx has
+  σ = 8.5 px, so the move is 0.6 σ; in the jointly calibrated
+  `stereo_rig`, the same images move that camera's fx by −1.14 px. It is
+  noise in a poorly determined parameter, neither an improvement nor a
+  warning.
+- **`opencv_stereo` gains 54 features: one whole view.** View 7's right
+  image (`right07.jpg`) had no board with ChESS's centre of mass: the
+  board was labelled one cell off (36 corners inside the declared 6 × 9
+  board, 19 outside). The board assembler works on the refined positions,
+  and with the saddle point all 54 corners label inside the board. A plain
+  chessboard view enters a calibration only when it spans the whole board,
+  so the 36-corner detection was dropped and the 54-corner one is kept.
+  The refiner adds no corner; a detection can appear on a view that had
+  none.
+
+### Re-freeze: PuzzleBoards (private, aggregates)
+
+`calib-bench diagnose localizer --variants chess,default --splits 4
+--no-blur --no-common` on every PuzzleBoard entry (`chess` = the old
+default, `default` = the new): corner counts, the in-sample and the 5-fold
+refit RMS, and each camera's intrinsics move in px and in σ of the old
+estimate (the calibration's reported covariance). The committed baselines
+`rtv3s_pb_a_cam0`–`2` are re-frozen (`calib-bench accept
+--freeze-baselines`); the other entries have none.
+
+| entry | features | in-sample RMS px | refit RMS px | Δfx px (σ of old) | Δcx px (σ) | Δcy px (σ) |
+|---|---|---|---|---|---|---|
+| `rtv3s_pb_a_cam0` | 3343 → 3315 | 0.0667 → 0.0634 (-5 %) | 0.0676 → 0.0641 (-5 %) | -0.02 (-0.0σ) | -0.15 (-0.4σ) | -0.04 (-0.1σ) |
+| `rtv3s_pb_a_cam1` | 2863 → 2826 | 0.0618 → 0.0467 (-24 %) | 0.0631 → 0.0482 (-24 %) | -0.04 (-0.1σ) | +0.07 (+0.2σ) | -0.05 (-0.1σ) |
+| `rtv3s_pb_a_cam2` | 2985 → 2966 | 0.0691 → 0.0523 (-24 %) | 0.0705 → 0.0541 (-23 %) | -0.14 (-0.2σ) | +0.04 (+0.1σ) | +0.02 (+0.1σ) |
+| `rtv3s_pb_b_cam0` | 3376 → 3348 | 0.0878 → 0.0884 (+1 %) | 0.0883 → 0.0890 (+1 %) | +0.01 (+0.0σ) | +0.05 (+0.2σ) | +0.01 (+0.0σ) |
+| `rtv3s_pb_b_cam1` | 2878 → 2858 | 0.0773 → 0.0687 (-11 %) | 0.0781 → 0.0694 (-11 %) | -0.01 (-0.0σ) | -0.01 (-0.0σ) | +0.03 (+0.1σ) |
+| `rtv3s_pb_b_cam2` | 3079 → 3057 | 0.0924 → 0.0806 (-13 %) | 0.0944 → 0.0827 (-12 %) | +0.05 (+0.1σ) | -0.05 (-0.1σ) | -0.21 (-0.3σ) |
+| `imx226_pb_cam0` | 2420 → 2420 | 0.2106 → 0.1857 (-12 %) | 0.2161 → 0.1888 (-13 %) | -8.66 (-0.1σ) | -5.27 (-0.4σ) | -17.49 (-0.6σ) |
+| `scheimpflug_rig_ref_cam0` | 3196 → 3185 | 0.3588 → 0.3277 (-9 %) | 0.3600 → 0.3282 (-9 %) | -0.53 (-0.2σ) | +0.41 (+0.3σ) | +1.45 (+1.8σ) |
+| `scheimpflug_rig_ref_cam1` | 3535 → 3517 | 0.2811 → 0.2439 (-13 %) | 0.2821 → 0.2447 (-13 %) | -0.64 (-0.3σ) | -0.38 (-0.4σ) | -0.35 (-0.5σ) |
+| `scheimpflug_rig_ref_cam2` | 3150 → 3140 | 0.2737 → 0.2383 (-13 %) | 0.2748 → 0.2396 (-13 %) | -0.88 (-0.4σ) | -0.75 (-0.7σ) | -0.59 (-1.0σ) |
+| `scheimpflug_rig_ref_cam3` | 2628 → 2614 | 0.3086 → 0.2672 (-13 %) | 0.3093 → 0.2678 (-13 %) | -0.81 (-0.4σ) | +0.56 (+0.6σ) | +0.54 (+0.8σ) |
+| `scheimpflug_rig_ref_cam4` | 3041 → 3033 | 0.3535 → 0.3310 (-6 %) | 0.3543 → 0.3316 (-6 %) | -1.42 (-0.7σ) | +1.26 (+1.1σ) | +1.13 (+1.8σ) |
+| `scheimpflug_rig_ref_cam5` | 3297 → 3278 | 0.3207 → 0.3026 (-6 %) | 0.3213 → 0.3033 (-6 %) | -0.43 (-0.2σ) | +1.07 (+1.0σ) | +0.94 (+1.4σ) |
+| `rtv3s_pb_a` | 9191 → 9107 | 0.1091 → 0.1022 (-6 %) | 0.1119 → 0.1049 (-6 %) | -0.18 (-0.2σ), -0.06 (-0.1σ), +0.08 (+0.1σ) | -0.19 (-0.2σ), +0.12 (+0.1σ), +0.02 (+0.0σ) | +0.02 (+0.0σ), +0.02 (+0.0σ), -0.09 (-0.1σ) |
+| `rtv3s_pb_b` | 9333 → 9263 | 0.1243 → 0.1196 (-4 %) | 0.1265 → 0.1219 (-4 %) | -0.25 (-0.3σ), -0.04 (-0.0σ), +0.05 (+0.1σ) | +0.06 (+0.1σ), -0.03 (-0.0σ), -0.17 (-0.2σ) | +0.12 (+0.2σ), +0.03 (+0.0σ), -0.18 (-0.3σ) |
+| `imx226_pb` | 2420 → 2420 | 0.2106 → 0.1857 (-12 %) | 0.2149 → 0.1879 (-13 %) | -4.56 (-0.2σ) | -4.92 (-0.6σ) | -16.65 (-1.1σ) |
+
+The re-frozen baselines (worst per-camera mean against the 0.12 px gate):
+
+| baseline | residuals | mean px | RMS px | p95 px | max px |
+|---|---|---|---|---|---|
+| `rtv3s_pb_a_cam0` | 3343 → 3315 | 0.0563 → 0.0544 | 0.0667 → 0.0634 | 0.121 → 0.115 | 0.52 → 0.28 |
+| `rtv3s_pb_a_cam1` | 2863 → 2826 | 0.0521 → 0.0398 | 0.0618 → 0.0467 | 0.110 → 0.085 | 0.41 → 0.32 |
+| `rtv3s_pb_a_cam2` | 2985 → 2966 | 0.0562 → 0.0444 | 0.0691 → 0.0523 | 0.117 → 0.096 | 0.82 → 0.30 |
+
+- **Worse on a reported metric**: `rtv3s_pb_b_cam0`, in-sample and refit
+  RMS +0.7 % (0.0878 → 0.0884, 0.0883 → 0.0890 px). The datasets worse on
+  a study measure (split halves, corner counts) are listed in the
+  PuzzleBoard section.
+- **Fewer corners on every entry but `imx226_pb`**, 0.3–1.3 %. The lost
+  corners lie on the edge of the visible board: in four `rtv3s_pb_a_cam0`
+  views inspected, 3–8 corners per view, each on the outermost labelled
+  row or column or next to it, where the saddle fit's patch (9 × 9 px on
+  the upscaled copy) reaches past the decoded squares and the moved corner
+  no longer links into the grid. No corner inside the board was lost in
+  those views, and no entry loses a view.
+- **Largest moves**: `imx226_pb`'s cy by −17 px (−0.6σ as a planar
+  calibration, −1.1σ in the hand-eye one); the six Scheimpflug cameras'
+  principal points by up to 1.8σ.
 
 ## What a default change means for users
 

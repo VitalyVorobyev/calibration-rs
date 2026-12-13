@@ -30,7 +30,8 @@ file format breaks.
   accurate: a lower reprojection error is a closer fit, not a closer
   estimate, and no capture compared has a ground truth. A robot's
   prediction of views left out of the calibration, the one external
-  check, was unchanged on one robot chessboard and 4 % worse on another.
+  check, was unchanged on one robot chessboard, 4 % worse on another, and
+  unchanged on three robot PuzzleBoards.
 - **What moves.** Corner positions move by about 0.1 px. On the regression
   suite's chessboards the reprojection error falls by 8–42 % and the
   intrinsics move by up to 4.9 px, each within 1.4 standard deviations of

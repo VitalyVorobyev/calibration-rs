@@ -214,8 +214,12 @@ the image's), it was −5…−12 % on the high-resolution cameras and
   parallel, no cache), on `kuka_1`, `stereo_charuco` and one high-resolution
   PuzzleBoard camera: the saddle point ≈ 1× ChESS, Radon 0.9–4.7×, ChESS
   located by Radon 1.7–5.2× (it runs both detections).
-- **Defaults stay.** Every arm is opt-in; the default is ChESS, byte for
-  byte. Whether the saddle point is the right default is backlog
+- **Default from 1.4.** These arms were measured as opt-ins against
+  ChESS's centre of mass, then the default. From 1.4.0 an omitted refiner
+  under ChESS is the saddle point at radius 2 for chessboards and
+  PuzzleBoards (the owner's decision; `refiner = { center_of_mass = {} }`
+  restores the old placement bit for bit); ChArUco is unchanged. Whether
+  the saddle point is the right default is backlog
   DETECT-CORNER-DEFAULT; the study that judges the localizers without
   ground truth (noise, bias-sensitive measures, a robot's prediction) is
   [corner-localizer-study.md](corner-localizer-study.md).

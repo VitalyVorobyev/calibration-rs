@@ -116,4 +116,6 @@ evidence behind ADR 0011.
   bias-sensitive ones (signed means, pixel locking, split halves) and a
   robot's prediction of held-out views, on every bench dataset. The saddle
   point at radius 2 is less noisy and unlocked, not shown more accurate;
-  a PuzzleBoard section; what a default change costs users.
+  a PuzzleBoard section; the owner's decision to change the chessboard
+  and PuzzleBoard default in 1.4.0, with the re-frozen baselines; what a
+  default change costs users.

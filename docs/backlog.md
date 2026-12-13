@@ -90,7 +90,9 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   PuzzleBoards neutral). Nothing shows it more accurate. **Done when:** a
   real capture with a truth (a measured rig, or held-out views scored
   against a reference calibration) decides it, and the default is kept or
-  changed with refrozen baselines, the reason in the book.
+  changed with refrozen baselines, the reason in the book. The default was
+  changed for chessboards and PuzzleBoards in 1.4.0 by the owner's decision
+  before this was met; the item stays open.
 - [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
   decodes nothing (the fixed-board search admits only the declared
   board's origins) and says only that the decode failed. On a decode
