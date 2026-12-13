@@ -562,8 +562,9 @@ class ChessCornersDetectorSpec(TypedDict, total=False):
 
     refiner: CornerRefinerSpec | None
     """How each corner the strategy finds is placed to sub-pixel accuracy.
-    `None` (the default) keeps the strategy's own localizer (ChESS's
-    centre of mass, Radon's peak fit).
+    `None` (the default) is, for a chessboard under the ChESS strategy,
+    the saddle point at its default tuning; otherwise the strategy's own
+    localizer (ChESS's centre of mass, Radon's peak fit).
 
     `{ saddle_point = {} }` fits a quadratic surface to the image around
     each corner (with either strategy); `{ radon_locator = {} }` is ChESS
@@ -787,8 +788,9 @@ class CornerQuality(_CornerQualityRequired, total=False):
 
 class CornerRefinerSpec_CenterOfMass(TypedDict):
     """ChESS's own localizer, the centre of mass of its response, with no
-    image refiner: what the ChESS strategy does without a refiner, named.
-    Needs the ChESS strategy.
+    image refiner: a ChArUco or PuzzleBoard detector's default, and a
+    chessboard's before the saddle point became its default. Needs the
+    ChESS strategy.
     """
 
     center_of_mass: CenterOfMassRefinerSpec

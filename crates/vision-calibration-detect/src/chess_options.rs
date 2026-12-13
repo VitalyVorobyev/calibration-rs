@@ -99,10 +99,12 @@ pub struct ChessCornersConfig {
     pub covariance: Option<CornerCovariance>,
 
     /// How each corner the strategy finds is placed to sub-pixel accuracy.
-    /// `None` (the default) keeps the strategy's own localizer: ChESS's
-    /// centre of mass of its response, Radon's peak fit of its response.
-    /// [`CornerRefiner::CenterOfMass`] names ChESS's own localizer
-    /// explicitly. Honoured by the chessboard, ChArUco and
+    /// `None` (the default) is, for a chessboard under the ChESS strategy,
+    /// the saddle point at its default tuning
+    /// ([`CornerRefiner::SaddlePoint`]); otherwise the strategy's own
+    /// localizer: ChESS's centre of mass of its response, Radon's peak fit
+    /// of its response. [`CornerRefiner::CenterOfMass`] names ChESS's own
+    /// localizer explicitly. Honoured by the chessboard, ChArUco and
     /// PuzzleBoard detectors; see [`CornerRefiner`] for the choices and how
     /// they combine with the strategy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,8 +175,9 @@ pub enum CornerRefiner {
     /// ChArUco detector re-detects itself keep ChESS's position.
     RadonLocator(RadonLocator),
     /// ChESS's own localizer, the centre of mass of its response, with no
-    /// image refiner: what the ChESS strategy does without a refiner, named.
-    /// The strategy must be ChESS.
+    /// image refiner: what a ChArUco or PuzzleBoard detector does without a
+    /// refiner, and the chessboard detector's default before the saddle
+    /// point. The strategy must be ChESS.
     CenterOfMass(CenterOfMassRefiner),
 }
 
@@ -420,6 +423,19 @@ pub enum ImageNoise {
 ///
 /// [`DetectError::InvalidConfig`] for a stated image noise that is not finite
 /// or is negative, before any detection.
+/// A detector's corner stage with the default refiner: under the ChESS
+/// strategy an absent refiner is the saddle point at its default tuning
+/// (for the chessboard detector).
+pub(crate) fn with_default_refiner(
+    override_cfg: Option<ChessCornersConfig>,
+) -> Option<ChessCornersConfig> {
+    let mut cfg = override_cfg.unwrap_or_default();
+    if cfg.refiner.is_none() && matches!(cfg.strategy, None | Some(CornerStrategy::Chess)) {
+        cfg.refiner = Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new()));
+    }
+    Some(cfg)
+}
+
 pub(crate) fn chess_config_for_override(
     override_cfg: Option<ChessCornersConfig>,
 ) -> Result<DetectorConfig, DetectError> {

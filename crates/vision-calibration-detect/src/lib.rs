@@ -278,9 +278,10 @@ impl DetectorConfig {
     /// config between releases, so stale cache entries are not served.
     pub(crate) fn output_revision(&self) -> Option<u32> {
         match self {
-            // Labels are bounded by `cols` across and `rows` down.
+            // Labels are bounded by `cols` across and `rows` down; an absent
+            // refiner places corners with the saddle point.
             #[cfg(feature = "chessboard")]
-            Self::Chessboard(_) => Some(2),
+            Self::Chessboard(_) => Some(3),
             // Corner re-detection runs with the `chess_corners` override.
             #[cfg(feature = "charuco")]
             Self::Charuco(_) => Some(1),

@@ -117,7 +117,9 @@ pub(crate) fn detect_detailed(
     // used only for output validation, not as input parameters.
     let mut board_params = ChessboardParams::default();
     apply_board_override(cfg.chess_corners, &mut board_params)?;
-    let pass = CornerPass::new(cfg.chess_corners)?;
+    let pass = CornerPass::new(crate::chess_options::with_default_refiner(
+        cfg.chess_corners,
+    ))?;
 
     // `detect::detect_chessboard`, in its two stages, so the corner cloud the
     // board was labelled from is at hand: the corner pass, then the board
@@ -588,7 +590,10 @@ mod tests {
 
         let mut params = ChessboardParams::default();
         apply_board_override(cfg.chess_corners, &mut params).unwrap();
-        let chess = crate::chess_options::chess_config_for_override(cfg.chess_corners).unwrap();
+        let chess = crate::chess_options::chess_config_for_override(
+            crate::chess_options::with_default_refiner(cfg.chess_corners),
+        )
+        .unwrap();
         let reference =
             detect::detect_chessboard(&detect::gray_view(img), &chess, &params).unwrap();
         for (corner, feature) in board.corners.iter().zip(&detail.features) {
@@ -654,8 +659,17 @@ mod tests {
         });
         let chess = detect(&center_of_mass, &moved_img).unwrap();
         assert_eq!(chess.len(), 48);
-        // Without a refiner, ChESS places the corners by its centre of mass.
-        assert_eq!(detect(&base, &moved_img).unwrap(), chess);
+        // The default is the saddle point at its default tuning.
+        let mut saddle = base;
+        saddle.chess_corners = Some(ChessCornersConfig {
+            refiner: Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())),
+            ..ChessCornersConfig::default()
+        });
+        assert_eq!(
+            detect(&base, &moved_img).unwrap(),
+            detect(&saddle, &moved_img).unwrap()
+        );
+        assert_ne!(detect(&base, &moved_img).unwrap(), chess);
         // ChESS's centre of mass is the chess strategy's localizer.
         let mut radon_com = center_of_mass;
         radon_com.chess_corners = Some(ChessCornersConfig {

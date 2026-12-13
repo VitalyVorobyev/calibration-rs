@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed defaults (results move)
+
+This minor release changes calibration results. By the maintainer's
+decision it ships in 1.x, as an exception to this project's rule that a
+default which moves numbers waits for a major release. No API, schema or
+file format breaks.
+
+- **Chessboards place their corners with the saddle-point refiner by
+  default.** Under the ChESS strategy, an omitted
+  `detector.chess_corners.refiner` now means `{ saddle_point = {} }` at
+  its default tuning (a 5 × 5 px patch). Before, it meant ChESS's centre
+  of mass.
+- **Why.** The centre of mass pulls each corner toward the pixel grid by
+  an amount that depends on where the corner sits within its pixel, a
+  systematic error that shows on real captures without a ground truth
+  and that the saddle fit removes. The saddle point also scatters the
+  corners less, costs about the same time, and kept every board the
+  centre of mass found.
+- **What is not shown.** That calibrated parameters come out more
+  accurate: a lower reprojection error is a closer fit, not a closer
+  estimate, and no capture compared has a ground truth. A robot's
+  prediction of views left out of the calibration, the one external
+  check, was unchanged on one robot dataset and 4 % worse on another.
+- **What moves.** Corner positions move by about 0.1 px. On the regression
+  suite's chessboards the reprojection error falls by 8–42 % and the
+  intrinsics move by up to 4.9 px, each within 1.4 standard deviations of
+  the earlier estimate. A view can gain a board it had none for, because
+  the board is assembled from the refined positions (a suite dataset gains
+  one view of 54 corners).
+- **Getting the old numbers back:** `refiner = { center_of_mass = {} }`
+  under `[detector.chess_corners]` (JSON `{"center_of_mass": {}}`, Rust
+  `CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())`).
+- **Caches re-key themselves.** The chessboard detector's output revision
+  is part of every detection-cache key, so nothing it cached in an
+  earlier release is reused.
+- ChArUco boards, PuzzleBoards, the Radon strategy and ring grids are
+  unchanged.
+
 ### Added
 
 - `refiner = { center_of_mass = {} }` (`CornerRefinerSpec::CenterOfMass`,

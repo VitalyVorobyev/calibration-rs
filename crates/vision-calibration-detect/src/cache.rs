@@ -391,7 +391,7 @@ mod tests {
                     "config": { "detector": "chessboard", "rows": 17, "cols": 28, "square_size_m": 0.02 },
                     "release": release,
                     "backend": crate::backend::CALIB_TARGETS,
-                    "revision": 2,
+                    "revision": 3,
                 })
             )
         );

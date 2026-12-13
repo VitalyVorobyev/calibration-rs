@@ -81,7 +81,7 @@
               "type": "null"
             }
           ],
-          "description": "How each corner the strategy finds is placed to sub-pixel accuracy.\n`None` (the default) keeps the strategy's own localizer (ChESS's\ncentre of mass, Radon's peak fit).\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner (with either strategy); `{ radon_locator = {} }` is ChESS\nlocated by Radon: ChESS finds the corners and each moves to the\nnearest corner of a whole-image Radon detection (with the ChESS\nstrategy only); `{ center_of_mass = {} }` is ChESS's own centre of\nmass, with no refiner (with the ChESS strategy only). See\n[`CornerRefinerSpec`]."
+          "description": "How each corner the strategy finds is placed to sub-pixel accuracy.\n`None` (the default) is, for a chessboard under the ChESS strategy,\nthe saddle point at its default tuning; otherwise the strategy's own\nlocalizer (ChESS's centre of mass, Radon's peak fit).\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner (with either strategy); `{ radon_locator = {} }` is ChESS\nlocated by Radon: ChESS finds the corners and each moves to the\nnearest corner of a whole-image Radon detection (with the ChESS\nstrategy only); `{ center_of_mass = {} }` is ChESS's own centre of\nmass, with no refiner (with the ChESS strategy only). See\n[`CornerRefinerSpec`]."
         },
         "strategy": {
           "anyOf": [
@@ -153,7 +153,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "ChESS's own localizer, the centre of mass of its response, with no\nimage refiner: what the ChESS strategy does without a refiner, named.\nNeeds the ChESS strategy.",
+          "description": "ChESS's own localizer, the centre of mass of its response, with no\nimage refiner: a ChArUco or PuzzleBoard detector's default, and a\nchessboard's before the saddle point became its default. Needs the\nChESS strategy.",
           "properties": {
             "center_of_mass": {
               "$ref": "#/$defs/CenterOfMassRefinerSpec"
