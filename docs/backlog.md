@@ -79,20 +79,18 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   `saddles_land_at_the_rendered_corners` and the private PuzzleBoard
   entries. **Done when:** dropped (a result change) or kept with
   the measured reason in its rustdoc.
-- [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner becomes the
+- [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner is the right
   default corner localizer of chess-corner targets. Studied without ground
   truth on every bench dataset (`notes/corner-localizer-study.md`): at
-  radius 2 under ChESS it lowers the held-out view error by 27 %
-  (chessboard), 12 % (PuzzleBoard) and 3 % (ChArUco), the held-out
-  epipolar distance by 27 / 11 / 23 % and the triangulated board-length
-  error by 41 / 19 / 6 %, at ChESS's corners and cost; on `kuka_1` the
-  robot-predicted views are 4 % worse with it (and with every non-ChESS
-  localizer), elsewhere unchanged or better. A changed default moves every
-  image-detected result: from 1.0 that is a major (AGENTS.md §8). **Done
-  when:** the owner decides; for 1.x the additive route is a named
-  `center_of_mass` refiner and documentation recommending the saddle point,
-  with the default flipped in 2.0 together with refrozen suite observations
-  and bench baselines.
+  radius 2 under ChESS it removes the centre of mass's pixel locking and
+  lowers the corner noise (refit −27 % chessboard, −12 % PuzzleBoard, −3 %
+  ChArUco), at ChESS's corners and cost; it does not lower the parameters'
+  split-half scatter on chessboards, and the robot-predicted views are
+  neutral to slightly worse (`kuka_1` 4 % worse in every fold, the
+  PuzzleBoards neutral). Nothing shows it more accurate. **Done when:** a
+  real capture with a truth (a measured rig, or held-out views scored
+  against a reference calibration) decides it, and the default is kept or
+  changed with refrozen baselines, the reason in the book.
 - [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
   decodes nothing (the fixed-board search admits only the declared
   board's origins) and says only that the decode failed. On a decode

@@ -111,8 +111,9 @@ evidence behind ADR 0011.
   split-half scatter for every arm without the view-scatter scaling; with
   it the pooled split-half `r` is 1.03 ([uncertainty](uncertainty.md)).
 - [Corner-localizer default](corner-localizer-study.md) — which corner
-  localizer a chess-corner target should use on real images, judged by
-  held-out views, a rig's epipolar distance and triangulated board lengths,
-  split halves and residual structure on every bench dataset: ChESS with
-  the saddle-point refiner at radius 2 for chessboards and PuzzleBoards,
-  what a default change costs users, and why it waits for a major.
+  localizer a chess-corner target should use on real images, without a
+  truth: noise measures (refit, a rig's epipolar and board-length RMS),
+  bias-sensitive ones (signed means, pixel locking, split halves) and a
+  robot's prediction of held-out views, on every bench dataset. The saddle
+  point at radius 2 is less noisy and unlocked, not shown more accurate;
+  a PuzzleBoard section; what a default change costs users.
