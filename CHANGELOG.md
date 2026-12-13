@@ -14,11 +14,12 @@ decision it ships in 1.x, as an exception to this project's rule that a
 default which moves numbers waits for a major release. No API, schema or
 file format breaks.
 
-- **Chessboards place their corners with the saddle-point refiner by
-  default.** Under the ChESS strategy, an omitted
+- **Chessboards and PuzzleBoards place their corners with the
+  saddle-point refiner by default.** Under the ChESS strategy, an omitted
   `detector.chess_corners.refiner` now means `{ saddle_point = {} }` at
-  its default tuning (a 5 × 5 px patch). Before, it meant ChESS's centre
-  of mass.
+  its default tuning (a 5 × 5 px patch; for a PuzzleBoard, scaled for the
+  detector's 2× upscaled copy as an explicit one is). Before, it meant
+  ChESS's centre of mass.
 - **Why.** The centre of mass pulls each corner toward the pixel grid by
   an amount that depends on where the corner sits within its pixel, a
   systematic error that shows on real captures without a ground truth
@@ -29,21 +30,23 @@ file format breaks.
   accurate: a lower reprojection error is a closer fit, not a closer
   estimate, and no capture compared has a ground truth. A robot's
   prediction of views left out of the calibration, the one external
-  check, was unchanged on one robot dataset and 4 % worse on another.
+  check, was unchanged on one robot chessboard and 4 % worse on another.
 - **What moves.** Corner positions move by about 0.1 px. On the regression
   suite's chessboards the reprojection error falls by 8–42 % and the
   intrinsics move by up to 4.9 px, each within 1.4 standard deviations of
   the earlier estimate. A view can gain a board it had none for, because
   the board is assembled from the refined positions (a suite dataset gains
-  one view of 54 corners).
+  one view of 54 corners). On the bench's PuzzleBoards the reprojection
+  error falls on every camera but one (by up to 24 %; one is 0.7 %
+  higher), the intrinsics move within 1.8 standard deviations, and up to
+  1.3 % of the corners are lost, all at the edge of the visible board.
 - **Getting the old numbers back:** `refiner = { center_of_mass = {} }`
   under `[detector.chess_corners]` (JSON `{"center_of_mass": {}}`, Rust
   `CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())`).
-- **Caches re-key themselves.** The chessboard detector's output revision
-  is part of every detection-cache key, so nothing it cached in an
-  earlier release is reused.
-- ChArUco boards, PuzzleBoards, the Radon strategy and ring grids are
-  unchanged.
+- **Caches re-key themselves.** The chessboard and PuzzleBoard
+  detectors' output revisions are part of every detection-cache key, so
+  nothing they cached in an earlier release is reused.
+- ChArUco boards, the Radon strategy and ring grids are unchanged.
 
 ### Added
 

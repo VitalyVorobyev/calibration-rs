@@ -321,9 +321,12 @@ pub(crate) fn detect_detailed(
 
 /// The corner pass of `cfg`: under ChESS, its finder runs on the image
 /// upscaled [`DETECT_UPSCALE`] times, with the override's pixel quantities
-/// rescaled so that they stay the input image's.
+/// rescaled so that they stay the input image's; an absent refiner is the
+/// saddle point at its default tuning, rescaled the same way.
 fn corner_pass(cfg: &PuzzleboardConfig) -> Result<CornerPass, DetectError> {
-    let mut pass = CornerPass::new(cfg.chess_corners)?;
+    let mut pass = CornerPass::new(crate::chess_options::with_default_refiner(
+        cfg.chess_corners,
+    ))?;
     if matches!(pass.finder.strategy, DetectionStrategy::Chess(_)) {
         pass.finder = pass
             .finder
@@ -759,8 +762,28 @@ mod tests {
             assert_eq!(sp.det_margin, 0.5 / f4);
             assert_eq!(sp.min_abs_det, 0.25 / f4);
         }
-        // Without a refiner the finder is the plain upscaled ChESS.
+        // Without a refiner the finder runs the saddle point at its default
+        // tuning, rescaled the same way.
         cfg.chess_corners = None;
+        let pass = corner_pass(&cfg).unwrap();
+        let Some(ImageRefiner::SaddlePoint(sp)) = pass.finder.refiner else {
+            panic!("{:?}", pass.finder.refiner);
+        };
+        assert_eq!(sp.radius, 2 * SaddlePointRefiner::DEFAULT_RADIUS as i32);
+        assert_eq!(sp.max_offset, 2.0 * SaddlePointRefiner::DEFAULT_MAX_OFFSET);
+        assert_eq!(sp.det_margin, SaddlePointRefiner::DEFAULT_DET_MARGIN / 16.0);
+        assert_eq!(
+            sp.min_abs_det,
+            SaddlePointRefiner::DEFAULT_MIN_ABS_DET / 16.0
+        );
+        assert_eq!(pass.finder.upscale, UpscaleConfig::fixed(DETECT_UPSCALE));
+        // ChESS's centre of mass is the plain upscaled ChESS.
+        cfg.chess_corners = Some(ChessCornersConfig {
+            refiner: Some(CornerRefiner::CenterOfMass(
+                crate::CenterOfMassRefiner::new(),
+            )),
+            ..ChessCornersConfig::default()
+        });
         let pass = corner_pass(&cfg).unwrap();
         assert_eq!(pass.finder.refiner, None);
         assert_eq!(pass.finder.upscale, UpscaleConfig::fixed(DETECT_UPSCALE));
@@ -790,7 +813,21 @@ mod tests {
         use crate::{CornerRefiner, CornerStrategy, RadonLocator, SaddlePointRefiner};
         let img = rendered();
         let base: PuzzleboardConfig = serde_json::from_value(board_config()).unwrap();
-        let plain = detect(&base, &img).unwrap();
+        let mut center_of_mass = base;
+        center_of_mass.chess_corners = Some(ChessCornersConfig {
+            refiner: Some(CornerRefiner::CenterOfMass(
+                crate::CenterOfMassRefiner::new(),
+            )),
+            ..ChessCornersConfig::default()
+        });
+        let plain = detect(&center_of_mass, &img).unwrap();
+        // The default is the saddle point at its default tuning.
+        let mut saddle = base;
+        saddle.chess_corners = Some(ChessCornersConfig {
+            refiner: Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())),
+            ..ChessCornersConfig::default()
+        });
+        assert_eq!(detect(&base, &img).unwrap(), detect(&saddle, &img).unwrap());
         let options = [
             ChessCornersConfig {
                 refiner: Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())),

@@ -3717,8 +3717,8 @@ export interface ChessCornersDetectorSpec {
   min_corner_strength?: number | null;
   /**
    * How each corner the strategy finds is placed to sub-pixel accuracy.
-   * `None` (the default) is, for a chessboard under the ChESS strategy,
-   * the saddle point at its default tuning; otherwise the strategy's own
+   * `None` (the default) is, for a chessboard or a PuzzleBoard under the
+   * ChESS strategy, the saddle point at its default tuning; otherwise the strategy's own
    * localizer (ChESS's centre of mass, Radon's peak fit).
    *
    * `{ saddle_point = {} }` fits a quadratic surface to the image around

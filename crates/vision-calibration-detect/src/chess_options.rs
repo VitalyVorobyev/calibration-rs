@@ -99,7 +99,8 @@ pub struct ChessCornersConfig {
     pub covariance: Option<CornerCovariance>,
 
     /// How each corner the strategy finds is placed to sub-pixel accuracy.
-    /// `None` (the default) is, for a chessboard under the ChESS strategy,
+    /// `None` (the default) is, for a chessboard or a PuzzleBoard under the
+    /// ChESS strategy,
     /// the saddle point at its default tuning
     /// ([`CornerRefiner::SaddlePoint`]); otherwise the strategy's own
     /// localizer: ChESS's centre of mass of its response, Radon's peak fit
@@ -175,9 +176,9 @@ pub enum CornerRefiner {
     /// ChArUco detector re-detects itself keep ChESS's position.
     RadonLocator(RadonLocator),
     /// ChESS's own localizer, the centre of mass of its response, with no
-    /// image refiner: what a ChArUco or PuzzleBoard detector does without a
-    /// refiner, and the chessboard detector's default before the saddle
-    /// point. The strategy must be ChESS.
+    /// image refiner: what a ChArUco detector does without a refiner, and
+    /// what the chessboard and PuzzleBoard detectors did by default before
+    /// the saddle point. The strategy must be ChESS.
     CenterOfMass(CenterOfMassRefiner),
 }
 
@@ -425,7 +426,7 @@ pub enum ImageNoise {
 /// or is negative, before any detection.
 /// A detector's corner stage with the default refiner: under the ChESS
 /// strategy an absent refiner is the saddle point at its default tuning
-/// (for the chessboard detector).
+/// (for the chessboard and PuzzleBoard detectors).
 pub(crate) fn with_default_refiner(
     override_cfg: Option<ChessCornersConfig>,
 ) -> Option<ChessCornersConfig> {

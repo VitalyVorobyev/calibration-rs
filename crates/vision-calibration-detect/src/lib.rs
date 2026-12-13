@@ -286,9 +286,10 @@ impl DetectorConfig {
             #[cfg(feature = "charuco")]
             Self::Charuco(_) => Some(1),
             // Corners come from the corner detector's upscale stage, in the
-            // image's own pixels (they were a quarter pixel right and down).
+            // image's own pixels (they were a quarter pixel right and down);
+            // an absent refiner places them with the saddle point.
             #[cfg(feature = "puzzleboard")]
-            Self::Puzzleboard(_) => Some(1),
+            Self::Puzzleboard(_) => Some(2),
             // Photometric centres carry their measured blur, and the
             // covariance on request.
             #[cfg(feature = "ringgrid")]
