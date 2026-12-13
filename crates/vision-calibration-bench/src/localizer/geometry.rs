@@ -96,7 +96,7 @@ const MAX_SQUARES: i64 = 7;
 
 /// For each camera pair, the held-out corners both see triangulated (the
 /// midpoint of the two rays, by the fold's calibration), and each distance
-/// between two of them on one board row or column, 1 to [`MAX_SQUARES`]
+/// between two of them on one board row or column, 1 to 7
 /// squares apart, against the board's declared size: the signed error in
 /// % of a square (positive: measured longer than printed), pushed to `out`.
 pub fn board_lengths(fold: &Fitted, present: &[(usize, &CorrespondenceView)], out: &mut Vec<f64>) {

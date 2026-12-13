@@ -14,7 +14,7 @@
 //!   split-half scatter of the intrinsics, the extrinsics and the hand-eye;
 //! * prediction: a robot dataset's held-out views placed by the robot pose
 //!   and the fold's hand-eye with no fit at all, compared per fold
-//!   ([`paired`]);
+//!   ([`paired`](mod@paired));
 //! * where the held-out residual grows: by radius, by the board's
 //!   obliquity to the ray, by the projected square size and by measured blur.
 //!
