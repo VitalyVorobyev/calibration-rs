@@ -584,6 +584,7 @@ mod tests {
             let (against_chess, moved) = offsets(&features, &chess, [0.0; 2]);
             let (against_truth, error) = offsets(&features, &exact, shift);
             assert!(moved > 0.01 && moved < 0.5, "{refiner:?}: moved {moved} px");
+            assert!(error < 0.1, "{refiner:?}: {error} px from the truth");
             for axis in 0..2 {
                 assert!(
                     against_truth[axis].abs() < 0.05,

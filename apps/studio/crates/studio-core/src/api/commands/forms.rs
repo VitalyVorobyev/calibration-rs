@@ -347,7 +347,8 @@ mod tests {
     };
 
     use super::{
-        DetectorDefaults, MIN_FEATURES_PER_VIEW, RadonLocator, SaddlePointRefiner, UnmatchedCornerSpec,
+        DetectorDefaults, MIN_FEATURES_PER_VIEW, RadonLocator, SaddlePointRefiner,
+        UnmatchedCornerSpec,
     };
     use crate::api::{Api, ErrorKind};
     use crate::scope::RootScope;
@@ -546,7 +547,10 @@ mod tests {
             corners.refiner = Some(refiner);
             let mut config = ChessboardConfig::new(6, 8, 0.02);
             config.chess_corners = Some(corners);
-            format!("{:?}", DetectorConfig::Chessboard(config).detect(image).unwrap())
+            format!(
+                "{:?}",
+                DetectorConfig::Chessboard(config).detect(image).unwrap()
+            )
         };
         let mut saddle = SaddlePointRefiner::new();
         let left_out = detect(CornerRefiner::SaddlePoint(saddle));
