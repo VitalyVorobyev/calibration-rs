@@ -79,18 +79,18 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   `saddles_land_at_the_rendered_corners` and the private PuzzleBoard
   entries. **Done when:** dropped (a result change) or kept with
   the measured reason in its rustdoc.
-- [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner becomes the
-  plain chessboard's default corner localizer. On the four public
-  chessboards it lowers the reprojection RMS by 9–36 %, with the same
-  corners on three and 4 % more on `opencv_stereo`; on etendue's rendered
-  chessboards (under ChESS) it is the most accurate localizer measured
-  (0.012 px RMS against the Radon strategy's 0.058 and ChESS's 0.135); no
-  real dataset here has a truth. A changed default changes every
-  chessboard result and the bench baselines. **Done when:** a real capture
-  with a truth (a measured rig, or held-out views scored against a
-  reference calibration) decides it, and the default is changed with
-  refrozen baselines or kept with the reason in the book. Evidence:
-  `notes/planar-intrinsics.md` § Corner localizer.
+- [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner is the right
+  default corner localizer of chess-corner targets. Studied without ground
+  truth on every bench dataset (`notes/corner-localizer-study.md`): at
+  radius 2 under ChESS it removes the centre of mass's pixel locking and
+  lowers the corner noise (refit −27 % chessboard, −12 % PuzzleBoard, −3 %
+  ChArUco), at ChESS's corners and cost; it does not lower the parameters'
+  split-half scatter on chessboards, and the robot-predicted views are
+  neutral to slightly worse (`kuka_1` 4 % worse in every fold, the
+  PuzzleBoards neutral). Nothing shows it more accurate. **Done when:** a
+  real capture with a truth (a measured rig, or held-out views scored
+  against a reference calibration) decides it, and the default is kept or
+  changed with refrozen baselines, the reason in the book.
 - [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
   decodes nothing (the fixed-board search admits only the declared
   board's origins) and says only that the decode failed. On a decode

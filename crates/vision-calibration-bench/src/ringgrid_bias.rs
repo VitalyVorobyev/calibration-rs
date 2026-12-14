@@ -417,7 +417,7 @@ mod tests {
         // Registry `data_root`s are workspace-root-relative; resolve them
         // against the workspace root explicitly rather than chdir'ing the
         // test process (mirrors `resolve_entry_data_root` in
-        // `src/bin/calib_bench.rs`).
+        // `src/bin/calib_bench/main.rs`).
         let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..");

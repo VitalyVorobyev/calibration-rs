@@ -32,7 +32,7 @@ schema = [
 
 [[bin]]
 name = "calib-bench"
-path = "src/bin/calib_bench.rs"
+path = "src/bin/calib_bench/main.rs"
 
 [dependencies]
 vision-calibration = { workspace = true, features = ["synthetic"] }

@@ -451,6 +451,51 @@ mod tests {
         }
     }
 
+    /// ChESS's centre of mass pulls corners toward the pixel grid; the
+    /// saddle point does not. A blurred board is moved by eighths of a pixel
+    /// along the diagonal: an unbiased localizer moves every corner with it,
+    /// one locked to the grid lags and leads by an amount that depends on
+    /// the corner's position within the pixel.
+    #[test]
+    fn the_centre_of_mass_locks_to_the_pixel_grid_and_the_saddle_point_does_not() {
+        use crate::corner_blur::known_blur::camera_image;
+        use crate::{CornerRefiner, SaddlePointRefiner};
+        let document = calib_targets::generate::chessboard_document(6, 8, 25.4);
+        let img = camera_image(document, 24, 250.0, 1.0, 0.0, 7);
+        let lag = |refiner: Option<CornerRefiner>| {
+            let mut cfg = ChessboardConfig::new(6, 8, 0.0254);
+            cfg.chess_corners = Some(ChessCornersConfig {
+                refiner,
+                ..ChessCornersConfig::default()
+            });
+            let at_rest = detect(&cfg, &img).unwrap();
+            assert_eq!(at_rest.len(), 48);
+            let mut sq = Vec::new();
+            for k in 1..8u8 {
+                let s = f32::from(k) / 8.0;
+                let moved =
+                    detect(&cfg, &crate::corner_pass::subpixel_shifted(&img, [s, s])).unwrap();
+                assert_eq!(moved.len(), 48, "{refiner:?} at {s}");
+                for f in &moved {
+                    let r = at_rest.iter().find(|r| r.world_xyz == f.world_xyz).unwrap();
+                    for a in 0..2 {
+                        let e = f.image_xy[a] - r.image_xy[a] + f64::from(s);
+                        sq.push(e * e);
+                    }
+                }
+            }
+            (sq.iter().sum::<f64>() / sq.len() as f64).sqrt()
+        };
+        let centre_of_mass = lag(None);
+        let saddle = lag(Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())));
+        // Measured: 0.025 px against 0.003 px (the resampling's own error).
+        assert!(centre_of_mass > 0.015, "{centre_of_mass}");
+        assert!(
+            saddle < 0.3 * centre_of_mass,
+            "{saddle} against {centre_of_mass}"
+        );
+    }
+
     #[test]
     fn measure_blur_round_trips_and_defaults_to_off() {
         let cfg: ChessboardConfig = serde_json::from_value(board_config()).unwrap();

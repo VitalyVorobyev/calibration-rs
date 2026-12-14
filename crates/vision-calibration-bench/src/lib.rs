@@ -1,6 +1,6 @@
 //! Benchmarking harness for `calibration-rs`: the dataset registry and
 //! acceptance gates, the public regression suite, metric records, and
-//! solver and convergence-basin studies.
+//! solver, convergence-basin and corner-localizer studies.
 
 pub mod baseline;
 pub mod basin;
@@ -8,6 +8,8 @@ pub mod dense;
 #[cfg(feature = "tier-b")]
 pub mod detect;
 pub mod floor;
+#[cfg(feature = "tier-b")]
+pub mod localizer;
 pub mod manifest;
 pub mod record;
 pub mod registry;
