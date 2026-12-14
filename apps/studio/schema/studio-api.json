@@ -1690,6 +1690,11 @@
       ],
       "type": "object"
     },
+    "CenterOfMassRefinerSpec": {
+      "additionalProperties": false,
+      "description": "[`CornerRefinerSpec::CenterOfMass`]'s settings: none today\n(`{ center_of_mass = {} }`).",
+      "type": "object"
+    },
     "CharucoDetail": {
       "description": "A ChArUco board's overlay data.",
       "properties": {
@@ -1837,7 +1842,7 @@
               "type": "null"
             }
           ],
-          "description": "How each corner the strategy finds is placed to sub-pixel accuracy.\n`None` (the default) keeps the strategy's own localizer (ChESS's\ncentre of mass, Radon's peak fit).\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner (with either strategy); `{ radon_locator = {} }` is ChESS\nlocated by Radon: ChESS finds the corners and each moves to the\nnearest corner of a whole-image Radon detection (with the ChESS\nstrategy only). See [`CornerRefinerSpec`]."
+          "description": "How each corner the strategy finds is placed to sub-pixel accuracy.\n`None` (the default) is, for a chessboard or a PuzzleBoard under the\nChESS strategy, the saddle point at its default tuning; otherwise the strategy's own\nlocalizer (ChESS's centre of mass, Radon's peak fit).\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner (with either strategy); `{ radon_locator = {} }` is ChESS\nlocated by Radon: ChESS finds the corners and each moves to the\nnearest corner of a whole-image Radon detection (with the ChESS\nstrategy only); `{ center_of_mass = {} }` is ChESS's own centre of\nmass, with no refiner (with the ChESS strategy only). See\n[`CornerRefinerSpec`]."
         },
         "strategy": {
           "anyOf": [
@@ -2237,7 +2242,7 @@
       "type": "object"
     },
     "CornerRefinerSpec": {
-      "description": "How a corner is placed to sub-pixel accuracy. The manifest's copy of the\ndetector's corner refiner (see [`DetectorSpec`]).\n\nIn JSON: `{\"saddle_point\": {}}` or `{\"radon_locator\": {}}`, each with its\noptional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A\nbare `refiner = \"saddle_point\"` is refused with an error that names that\nspelling.\n\nPixel quantities are in pixels of the input image for every target,\nalso for a PuzzleBoard, whose detector runs ChESS on the image upscaled\n2× and scales them itself.\n\nMeasured on rendered boards with exact ground truth, both place corners\ncloser to the truth than ChESS's own localizer, the saddle point most of\nall on a plain chessboard; rendered images do not show which is better\non a real camera's.",
+      "description": "How a corner is placed to sub-pixel accuracy. The manifest's copy of the\ndetector's corner refiner (see [`DetectorSpec`]).\n\nIn JSON: `{\"saddle_point\": {}}`, `{\"radon_locator\": {}}` or\n`{\"center_of_mass\": {}}`, each with its optional parameters inside; in\nTOML, `refiner = { saddle_point = {} }`. A\nbare `refiner = \"saddle_point\"` is refused with an error that names that\nspelling.\n\nPixel quantities are in pixels of the input image for every target,\nalso for a PuzzleBoard, whose detector runs ChESS on the image upscaled\n2× and scales them itself.\n\nMeasured on rendered boards with exact ground truth, both place corners\ncloser to the truth than ChESS's own localizer, the saddle point most of\nall on a plain chessboard; rendered images do not show which is better\non a real camera's.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -2262,6 +2267,19 @@
           },
           "required": [
             "radon_locator"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "ChESS's own localizer, the centre of mass of its response, with no\nimage refiner: a ChArUco detector's default, and the chessboard's and\nPuzzleBoard's before the saddle point became theirs. Needs the ChESS\nstrategy.",
+          "properties": {
+            "center_of_mass": {
+              "$ref": "#/definitions/CenterOfMassRefinerSpec"
+            }
+          },
+          "required": [
+            "center_of_mass"
           ],
           "type": "object"
         }

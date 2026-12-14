@@ -74,8 +74,8 @@ pub use pixel_mapper::PixelMapper;
 pub use charuco::{CharucoConfig, validate_charuco_layout, validate_dictionary};
 #[cfg(any(feature = "charuco", feature = "chessboard", feature = "puzzleboard"))]
 pub use chess_options::{
-    ChessCornersConfig, CornerCovariance, CornerRefiner, CornerStrategy, ImageNoise, RadonLocator,
-    SaddlePointRefiner, UnmatchedCorner,
+    CenterOfMassRefiner, ChessCornersConfig, CornerCovariance, CornerRefiner, CornerStrategy,
+    ImageNoise, RadonLocator, SaddlePointRefiner, UnmatchedCorner,
 };
 #[cfg(feature = "chessboard")]
 pub use chessboard::ChessboardConfig;
@@ -278,16 +278,18 @@ impl DetectorConfig {
     /// config between releases, so stale cache entries are not served.
     pub(crate) fn output_revision(&self) -> Option<u32> {
         match self {
-            // Labels are bounded by `cols` across and `rows` down.
+            // Labels are bounded by `cols` across and `rows` down; an absent
+            // refiner places corners with the saddle point.
             #[cfg(feature = "chessboard")]
-            Self::Chessboard(_) => Some(2),
+            Self::Chessboard(_) => Some(3),
             // Corner re-detection runs with the `chess_corners` override.
             #[cfg(feature = "charuco")]
             Self::Charuco(_) => Some(1),
             // Corners come from the corner detector's upscale stage, in the
-            // image's own pixels (they were a quarter pixel right and down).
+            // image's own pixels (they were a quarter pixel right and down);
+            // an absent refiner places them with the saddle point.
             #[cfg(feature = "puzzleboard")]
-            Self::Puzzleboard(_) => Some(1),
+            Self::Puzzleboard(_) => Some(2),
             // Photometric centres carry their measured blur, and the
             // covariance on request.
             #[cfg(feature = "ringgrid")]

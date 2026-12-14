@@ -590,8 +590,9 @@ export type ImageNoiseSpec =
  * How a corner is placed to sub-pixel accuracy. The manifest's copy of the
  * detector's corner refiner (see [`DetectorSpec`]).
  *
- * In JSON: `{"saddle_point": {}}` or `{"radon_locator": {}}`, each with its
- * optional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A
+ * In JSON: `{"saddle_point": {}}`, `{"radon_locator": {}}` or
+ * `{"center_of_mass": {}}`, each with its optional parameters inside; in
+ * TOML, `refiner = { saddle_point = {} }`. A
  * bare `refiner = "saddle_point"` is refused with an error that names that
  * spelling.
  *
@@ -610,6 +611,9 @@ export type CornerRefinerSpec =
     }
   | {
       radon_locator: RadonLocatorSpec;
+    }
+  | {
+      center_of_mass: CenterOfMassRefinerSpec;
     };
 /**
  * What the Radon locator does with a ChESS corner no Radon corner is left
@@ -1886,6 +1890,7 @@ export interface StudioApiTypes {
   CameraSummary?: CameraSummary;
   CancelJobArgs?: CancelJobArgs;
   CellStats?: CellStats;
+  CenterOfMassRefinerSpec?: CenterOfMassRefinerSpec;
   CharucoDetail?: CharucoDetail;
   CheckKind?: CheckKind;
   CheckStatus?: CheckStatus;
@@ -3712,14 +3717,17 @@ export interface ChessCornersDetectorSpec {
   min_corner_strength?: number | null;
   /**
    * How each corner the strategy finds is placed to sub-pixel accuracy.
-   * `None` (the default) keeps the strategy's own localizer (ChESS's
-   * centre of mass, Radon's peak fit).
+   * `None` (the default) is, for a chessboard or a PuzzleBoard under the
+   * ChESS strategy, the saddle point at its default tuning; otherwise the strategy's own
+   * localizer (ChESS's centre of mass, Radon's peak fit).
    *
    * `{ saddle_point = {} }` fits a quadratic surface to the image around
    * each corner (with either strategy); `{ radon_locator = {} }` is ChESS
    * located by Radon: ChESS finds the corners and each moves to the
    * nearest corner of a whole-image Radon detection (with the ChESS
-   * strategy only). See [`CornerRefinerSpec`].
+   * strategy only); `{ center_of_mass = {} }` is ChESS's own centre of
+   * mass, with no refiner (with the ChESS strategy only). See
+   * [`CornerRefinerSpec`].
    */
   refiner?: CornerRefinerSpec | null;
   /**
@@ -3804,6 +3812,11 @@ export interface RadonLocatorSpec {
    */
   threshold_value?: number | null;
 }
+/**
+ * [`CornerRefinerSpec::CenterOfMass`]'s settings: none today
+ * (`{ center_of_mass = {} }`).
+ */
+export interface CenterOfMassRefinerSpec {}
 /**
  * Ring-grid detector overrides (see [`DetectorSpec::ringgrid`]).
  */

@@ -76,11 +76,12 @@ use vision_calibration_dataset::{
 use lens::CameraLens;
 use vision_calibration_dataset::natural_cmp;
 use vision_calibration_detect::{
-    CacheError, CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig,
-    CornerCovariance, CornerRefiner, CornerStrategy, DetectionCache, DetectionDetail,
-    DetectionOutcome, DetectorConfig, Feature, GrayImageView, ImageNoise, PuzzleboardConfig,
-    RadonLocator, RinggridCenterMethod, RinggridCoding, RinggridConfig, RinggridCovariance,
-    RinggridLattice, SaddlePointRefiner, UnmatchedCorner, validate_charuco_layout,
+    CacheError, CacheKey, CachedFeatures, CenterOfMassRefiner, CharucoConfig, ChessCornersConfig,
+    ChessboardConfig, CornerCovariance, CornerRefiner, CornerStrategy, DetectionCache,
+    DetectionDetail, DetectionOutcome, DetectorConfig, Feature, GrayImageView, ImageNoise,
+    PuzzleboardConfig, RadonLocator, RinggridCenterMethod, RinggridCoding, RinggridConfig,
+    RinggridCovariance, RinggridLattice, SaddlePointRefiner, UnmatchedCorner,
+    validate_charuco_layout,
 };
 
 mod board_turn;
@@ -705,6 +706,9 @@ fn lower_chess_corners(spec: ChessCornersDetectorSpec) -> Result<ChessCornersCon
                     }
                 };
                 Ok(CornerRefiner::RadonLocator(radon))
+            }
+            CornerRefinerSpec::CenterOfMass(_) => {
+                Ok(CornerRefiner::CenterOfMass(CenterOfMassRefiner::new()))
             }
             other => Err(unsupported(
                 "detector.chess_corners.refiner",
@@ -1996,6 +2000,10 @@ mod tests {
             panic!("a Radon locator");
         };
         assert_eq!(radon.on_unmatched, Some(UnmatchedCorner::Drop));
+        assert!(matches!(
+            lower(r#"{"refiner": {"center_of_mass": {}}}"#),
+            Some(CornerRefiner::CenterOfMass(_))
+        ));
         assert_eq!(lower("{}"), None);
     }
 
@@ -2486,6 +2494,7 @@ mod tests {
         assert_eq!(
             schema_fields::<ChessCornersDetectorSpec>(),
             set(&[
+                "center_of_mass",
                 "covariance",
                 "det_margin",
                 "image_noise",
@@ -2542,6 +2551,7 @@ mod tests {
             schema_fields::<DetectorSpec>(),
             set(&[
                 "center_method",
+                "center_of_mass",
                 "chess_corners",
                 "covariance",
                 "det_margin",

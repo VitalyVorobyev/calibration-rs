@@ -53,13 +53,13 @@ pub use load::ManifestError;
 pub use sniff::natural_cmp;
 pub use sniff::{SniffAlternative, SniffError, SniffReport, sniff_folder, sniff_folder_report};
 pub use spec::{
-    CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, CornerRefinerSpec,
-    CornerStrategySpec, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImageNoiseSpec,
-    ImagePattern, LaserExtractionSpec, LaserScanAxis, PoseColumnMap, PoseConvention, PosePairing,
-    ProblemKind, RadonLocatorSpec, RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec,
-    RinggridDetectorSpec, RinggridDistortionAwareSpec, RinggridLatticeSpec, RobotPoseFormat,
-    RobotPoseSource, RotationFormat, SaddlePointRefinerSpec, TargetSpec, TransformConvention,
-    TranslationUnits, UnmatchedCornerSpec,
+    CameraSource, CenterOfMassRefinerSpec, ChessCornersDetectorSpec, CornerCovarianceSpec,
+    CornerRefinerSpec, CornerStrategySpec, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec,
+    ImageNoiseSpec, ImagePattern, LaserExtractionSpec, LaserScanAxis, PoseColumnMap,
+    PoseConvention, PosePairing, ProblemKind, RadonLocatorSpec, RinggridCenterSpec,
+    RinggridCodingSpec, RinggridCovarianceSpec, RinggridDetectorSpec, RinggridDistortionAwareSpec,
+    RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, SaddlePointRefinerSpec,
+    TargetSpec, TransformConvention, TranslationUnits, UnmatchedCornerSpec,
 };
 pub use spec::{CoverThickness, LaserScatter, TargetCoverSpec};
 #[doc(hidden)]

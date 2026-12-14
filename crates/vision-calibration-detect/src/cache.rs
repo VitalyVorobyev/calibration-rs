@@ -391,7 +391,7 @@ mod tests {
                     "config": { "detector": "chessboard", "rows": 17, "cols": 28, "square_size_m": 0.02 },
                     "release": release,
                     "backend": crate::backend::CALIB_TARGETS,
-                    "revision": 2,
+                    "revision": 3,
                 })
             )
         );
@@ -406,7 +406,7 @@ mod tests {
                     "config": { "detector": "puzzleboard", "rows": 10, "cols": 10, "cell_size_m": 0.01 },
                     "release": release,
                     "backend": crate::backend::CALIB_TARGETS,
-                    "revision": 1,
+                    "revision": 2,
                     "roi": [1, 2, 3, 4],
                 })
             )
