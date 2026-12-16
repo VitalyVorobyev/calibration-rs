@@ -135,6 +135,7 @@ impl CalibrationConfig {
         };
         let target = match &mut self {
             Self::PlanarIntrinsics(c) => &mut c.target,
+            Self::SingleCamHandeye(c) => &mut c.target,
             Self::LaserlineDevice(c) => &mut c.target,
             Self::RigExtrinsics(c) => &mut c.target,
             Self::RigHandeye(c) => &mut c.target,
@@ -1518,6 +1519,7 @@ mod tests {
             camera,
             handeye: SingleCamHandeyeSolution::new(HandeyeMode::EyeInHand, he, Iso3::identity()),
             cam_se3_target: Vec::new(),
+            target_cover: None,
             robot_refinement: None,
             mean_reproj_error: 0.1,
             per_cam_reproj_errors: vec![0.1],

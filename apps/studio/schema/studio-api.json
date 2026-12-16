@@ -2731,7 +2731,7 @@
               "type": "null"
             }
           ],
-          "description": "A transparent plane-parallel cover over the target's pattern (the\nfront glass of a display showing it, a protective plate), which\nrefracts every camera's view of the pattern; a laser line lies on its\ntop surface or on the pattern under it, as its `laser_scatter` says.\nAccepted by the `rig_extrinsics`, `rig_handeye` and\n`rig_handeye_laserline` topologies, and by `planar_intrinsics` and\n`laserline_device` with a stated thickness; rejected elsewhere (a\n`rig_laserline_device` takes the cover from its upstream\ncalibration). The laser topologies also need its `laser_scatter`."
+          "description": "A transparent plane-parallel cover over the target's pattern (the\nfront glass of a display showing it, a protective plate), which\nrefracts every camera's view of the pattern; a laser line lies on its\ntop surface or on the pattern under it, as its `laser_scatter` says.\nAccepted by the `rig_extrinsics`, `rig_handeye` and\n`rig_handeye_laserline` topologies, and by `planar_intrinsics`,\n`single_cam_handeye` and `laserline_device` with a stated thickness;\nrejected elsewhere (a\n`rig_laserline_device` takes the cover from its upstream\ncalibration). The laser topologies also need its `laser_scatter`."
         },
         "topology": {
           "allOf": [
@@ -13805,6 +13805,14 @@
             }
           ],
           "description": "Solver engine settings, for both non-linear stages."
+        },
+        "target": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TargetConfig"
+            }
+          ],
+          "description": "The target beyond its points: a transparent cover over the pattern\n(the front glass of a display showing it), of a stated thickness.\nBoth stages see the corners through it. One camera's views do not\ndetermine the thickness, so estimating it is an error; so is a blur\nshift, which this calibration does not model. Default: none."
         }
       },
       "required": [
@@ -13891,6 +13899,17 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "target_cover": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TargetCover"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The transparent cover over the target the calibration modelled (its\nstated thickness, held). Absent without a cover."
         },
         "uncertainty": {
           "allOf": [

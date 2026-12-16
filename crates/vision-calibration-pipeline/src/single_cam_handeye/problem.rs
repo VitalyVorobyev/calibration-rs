@@ -5,6 +5,7 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
+use vision_calibration_core::TargetCover;
 use vision_calibration_core::{
     CameraParams, Handeye, Iso3, RigView, RigViewObs, Uncertainty, View,
     compute_planar_target_residuals_views,
@@ -16,7 +17,7 @@ use vision_calibration_optim::{
 
 use crate::common::config::{
     CameraConfig, HandeyeInitConfig, IntrinsicsInitConfig, IntrinsicsOptimizeConfig,
-    RobotPoseConfig, SolverConfig,
+    RobotPoseConfig, SolverConfig, TargetConfig,
 };
 use crate::common::{
     ExportDiagnostics, ProblemKind, VersionedExport, one_camera_target_residuals,
@@ -117,6 +118,14 @@ pub struct SingleCamHandeyeConfig {
 
     /// Solver engine settings, for both non-linear stages.
     pub solver: SolverConfig,
+
+    /// The target beyond its points: a transparent cover over the pattern
+    /// (the front glass of a display showing it), of a stated thickness.
+    /// Both stages see the corners through it. One camera's views do not
+    /// determine the thickness, so estimating it is an error; so is a blur
+    /// shift, which this calibration does not model. Default: none.
+    #[serde(default, skip_serializing_if = "TargetConfig::is_default")]
+    pub target: TargetConfig,
 }
 
 /// The hand-eye bundle adjustment of a single-camera hand-eye calibration
@@ -271,6 +280,11 @@ pub struct SingleCamHandeyeExport {
         schemars(with = "Vec<vision_calibration_core::Iso3Schema>")
     )]
     pub cam_se3_target: Vec<Iso3>,
+
+    /// The transparent cover over the target the calibration modelled (its
+    /// stated thickness, held). Absent without a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_cover: Option<TargetCover>,
 
     /// The per-view robot-pose corrections and the pose error they were
     /// weighed with: the configured `handeye_optimize.robot_poses` prior, or its estimate with
@@ -436,6 +450,12 @@ impl HandeyeStages for SingleCamHandeyeProblem {
     fn cam_se3_rig(_state: &SingleCamHandeyeState) -> Result<Vec<Iso3>, Error> {
         Ok(vec![Iso3::identity()])
     }
+    fn target_cover(
+        config: &SingleCamHandeyeConfig,
+        _state: &SingleCamHandeyeState,
+    ) -> Option<TargetCover> {
+        config.target.initial_cover()
+    }
     fn handeye_dataset(
         input: &SingleCamHandeyeInput,
         mode: HandeyeMode,
@@ -506,6 +526,16 @@ impl ProblemType for SingleCamHandeyeProblem {
             config.handeye_optimize.reprojection_loss,
             "handeye_optimize.reprojection_loss",
         )?;
+        config.target.validate()?;
+        config
+            .target
+            .require_stated_thickness("single-camera hand-eye")?;
+        if config.target.blur_shift.is_some() {
+            return Err(Error::invalid_input(
+                "target.blur_shift: the single-camera hand-eye calibration does not model a \
+                 blur shift",
+            ));
+        }
         config.camera.validate_single_camera()
     }
 
@@ -550,8 +580,12 @@ impl ProblemType for SingleCamHandeyeProblem {
                 .as_ref()
                 .map(|r| r.deltas.as_slice()),
         );
-        let target =
-            compute_planar_target_residuals_views(&model, &input.views, &cam_se3_target, None)?;
+        let target = compute_planar_target_residuals_views(
+            &model,
+            &input.views,
+            &cam_se3_target,
+            output.params.target_cover.as_ref(),
+        )?;
         let per_feature_residuals = one_camera_target_residuals(target);
         Ok(SingleCamHandeyeExport {
             kind: ProblemKind::SingleCamHandeye,
@@ -559,6 +593,7 @@ impl ProblemType for SingleCamHandeyeProblem {
             camera,
             handeye: solution,
             cam_se3_target,
+            target_cover: output.params.target_cover,
             robot_refinement: output.robot_refinement.clone(),
             mean_reproj_error: output.mean_reproj_error,
             per_cam_reproj_errors: output.per_cam_reproj_errors.clone(),

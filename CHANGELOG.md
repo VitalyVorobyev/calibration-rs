@@ -30,6 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   210 µm beyond it. Python: `LaserScatter` accepts `"pattern"`, and the two
   configs carry the apexes. Configs and exports without `pattern` are
   unchanged, as are their results.
+- **A cover in the single-camera hand-eye calibration.**
+  `SingleCamHandeyeConfig` gains the `target` group with a stated cover
+  thickness, applied in the intrinsics stage and the hand-eye bundle
+  adjustment; the export carries `target_cover`, and the manifest accepts
+  `target_cover` on the `single_cam_handeye` topology. One camera cannot
+  estimate the thickness, so that is an error, as is a blur shift there.
+  With the robot poses tying the views together the cover is not absorbed
+  by the poses: on a synthetic camera with exact robot poses, leaving a
+  1.5 mm cover out puts the target 0.67 mm off along its normal. Python:
+  `SingleCamHandeyeConfig.target`, `SingleCamHandeyeExport.target_cover`.
+  Without a cover every result is unchanged.
 - **Book: a display is a stack of layers.** *A Target Behind Glass* now
   says why one cover with a stated index describes a stack of cover lens,
   light guide and adhesive (the fitted thickness is the total solid

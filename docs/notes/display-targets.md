@@ -655,15 +655,13 @@ target):
 | laserline device | stated; `laser_scatter` required; `laser_apex` with `pattern` | `target_cover`, `laser_scatter` | both |
 | rig laserline device | from its upstream calibration; `laser_apexes_cam` with `pattern` | the same; the upstream σ(t) enters the planes' covariance | both |
 | joint rig hand-eye laser | stated or estimated through `handeye.target` | the same, σ(t) joint | both |
-| single-camera hand-eye | **none**: no `target` group; the manifest refuses a cover | – | – |
+| single-camera hand-eye | stated (both stages) | `target_cover`, listed fixed | – |
 
 Gaps (listed, not closed by this change):
-- **Single-camera hand-eye takes no cover.** A stated cover fits the
-  mechanism (the shared hand-eye stage has the hook, `HandeyeParams`
-  carries the cover; a `target` group, the export field, the manifest
-  topology and the Python classes are missing). One camera cannot estimate
-  it. Its effect there is the part the per-view pose does not absorb when
-  the poses are tied to the robot.
+- Single-camera hand-eye took no cover before this change; it takes a
+  stated one now (synthetic, exact robot poses, 1.5 mm: target height
+  error −3 µm with, −666 µm without; reprojection 0.126 against 0.164 px;
+  `pipeline/tests/target_cover.rs`). One camera cannot estimate it.
 - **One cover per physical display is not a stored object.** A thickness
   estimated at the rig stage reaches the laser fits through the rig
   hand-eye export only; a project or device file does not carry it, so a

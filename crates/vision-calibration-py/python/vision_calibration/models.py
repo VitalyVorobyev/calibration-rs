@@ -1446,9 +1446,13 @@ class SingleCamHandeyeConfig:
         default_factory=SingleCamHandeyeOptimizeConfig
     )
     solver: SolverConfig = field(default_factory=SolverConfig)
+    #: A transparent cover over the target, of a stated thickness (see
+    #: :class:`TargetConfig`). One camera cannot estimate the thickness, and
+    #: this calibration models no blur shift.
+    target: TargetConfig = field(default_factory=TargetConfig)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload = {
             "camera": self.camera.to_payload(),
             "intrinsics_init": self.intrinsics_init.to_payload(),
             "intrinsics_optimize": self.intrinsics_optimize.to_payload(),
@@ -1456,6 +1460,9 @@ class SingleCamHandeyeConfig:
             "handeye_optimize": self.handeye_optimize.to_payload(),
             "solver": self.solver.to_payload(),
         }
+        if self.target.cover is not None or self.target.blur_shift is not None:
+            payload["target"] = self.target.to_payload()
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "SingleCamHandeyeConfig":
@@ -1487,6 +1494,8 @@ class SingleCamHandeyeConfig:
                     if isinstance(value, SolverConfig)
                     else SolverConfig.from_mapping(cast(Mapping[str, Any], value))
                 )
+            elif key == "target":
+                cfg.target = _target_config_from_value(value)
             elif key == "handeye_optimize":
                 cfg.handeye_optimize = (
                     value
@@ -3189,6 +3198,9 @@ class SingleCamHandeyeExport(_ExportResiduals):
     cam_se3_target: list[Pose] = field(default_factory=list)
     """Per-view camera-from-target poses through the hand-eye chain; empty
     in an export written without them."""
+    target_cover: TargetCover | None = None
+    """The transparent cover over the target the calibration modelled;
+    ``None`` without one."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -3212,6 +3224,9 @@ class SingleCamHandeyeExport(_ExportResiduals):
                 Pose.from_payload(cast(Mapping[str, Any], p))
                 for p in cast(list[Any], payload.get("cam_se3_target", []))
             ],
+            target_cover=TargetCover.from_payload(
+                cast(Mapping[str, Any] | None, payload.get("target_cover"))
+            ),
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),

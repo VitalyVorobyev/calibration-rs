@@ -177,7 +177,8 @@ pub fn step_intrinsics_optimize(
 
     // Build initial params
     let initial_params = PlanarIntrinsicsParams::new(initial_camera, initial_poses)
-        .map_err(|e| Error::numerical(format!("failed to build params: {e}")))?;
+        .map_err(|e| Error::numerical(format!("failed to build params: {e}")))?
+        .with_target_cover(config.target.initial_cover());
 
     // Convert to PlanarDataset
     let planar_dataset = planar_dataset_of(&input.views)?;

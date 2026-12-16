@@ -258,6 +258,13 @@ class TargetCoverSchemaTest(unittest.TestCase):
                 {"thickness": {"kind": "stated", "thickness_m": 0.001}, "laser_scatter": "glass"}
             )
 
+    def test_single_cam_handeye_cover_roundtrip(self) -> None:
+        self.assertNotIn("target", vc.SingleCamHandeyeConfig().to_payload())
+        cover = vc.TargetCoverSpec.stated(0.0015)
+        cfg = vc.SingleCamHandeyeConfig.from_mapping({"target": {"cover": cover.to_payload()}})
+        self.assertEqual(cfg.target.cover, cover)
+        self.assertEqual(cfg.to_payload()["target"]["cover"], cover.to_payload())
+
     def test_pattern_scatter_and_laser_apexes_roundtrip(self) -> None:
         spec = vc.TargetCoverSpec.stated(0.0015, laser_scatter="pattern")
         self.assertEqual(spec.to_payload()["laser_scatter"], "pattern")

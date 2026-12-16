@@ -17,6 +17,9 @@ use vision_calibration_pipeline::planar_intrinsics::{
 use vision_calibration_pipeline::rig_extrinsics::{RigExtrinsicsConfig, RigExtrinsicsProblem};
 use vision_calibration_pipeline::rig_handeye::{RigHandeyeConfig, RigHandeyeProblem};
 use vision_calibration_pipeline::session::CalibrationSession;
+use vision_calibration_pipeline::single_cam_handeye::{
+    SingleCamHandeyeConfig, SingleCamHandeyeInput, SingleCamHandeyeProblem, SingleCamHandeyeView,
+};
 
 const TRUTH_M: f64 = 0.0015;
 const INDEX: f64 = 1.5;
@@ -258,6 +261,84 @@ fn planar_intrinsics_takes_a_stated_cover_and_refuses_an_estimate() {
         "{}",
         export.mean_reproj_error
     );
+}
+
+/// A single-camera hand-eye calibration with exact robot poses applies a
+/// stated cover in both stages and exports it: the target comes out where
+/// the pattern is, and without the cover about the paraxial rise
+/// `t (1 − 1/n)` nearer the camera. It refuses to estimate the thickness.
+#[test]
+fn single_cam_handeye_takes_a_stated_cover_and_refuses_an_estimate() {
+    use vision_calibration_pipeline::common::config::RobotPoseConfig;
+
+    let (dataset, cam_se3_target) = scene(TRUTH_M, 14);
+    let gripper_se3_cam = Iso3::from_parts(
+        Translation3::new(0.02, -0.01, 0.15),
+        UnitQuaternion::from_euler_angles(0.1, -0.2, 0.3),
+    );
+    let base_se3_target = Iso3::from_parts(
+        Translation3::new(0.5, 0.1, 0.02),
+        UnitQuaternion::from_euler_angles(3.1, 0.05, -0.4),
+    );
+    let views: Vec<SingleCamHandeyeView> = dataset
+        .views
+        .iter()
+        .zip(&cam_se3_target)
+        .filter_map(|(v, cam_se3_target)| {
+            let base_se3_gripper =
+                base_se3_target * cam_se3_target.inverse() * gripper_se3_cam.inverse();
+            v.obs.cameras[0]
+                .clone()
+                .map(|obs| SingleCamHandeyeView::new(obs, RobotPoseMeta::new(base_se3_gripper)))
+        })
+        .collect();
+    let input = SingleCamHandeyeInput::new(views).unwrap();
+
+    let mut config = SingleCamHandeyeConfig::default();
+    config.handeye_init.handeye_mode = HandeyeMode::EyeInHand;
+    config.handeye_optimize.robot_poses = RobotPoseConfig::Exact;
+    let mut estimated = config.clone();
+    estimated.target.cover = Some(TargetCoverSpec::estimated(0.0));
+    let mut session = CalibrationSession::<SingleCamHandeyeProblem>::new();
+    let err = session.set_config(estimated).unwrap_err();
+    assert!(err.to_string().contains("cannot estimate"), "{err}");
+
+    // The target's height along its own normal, against the truth, in metres.
+    let run = |cover: Option<TargetCoverSpec>| {
+        let mut config = config.clone();
+        config.target.cover = cover;
+        let mut session = CalibrationSession::<SingleCamHandeyeProblem>::new();
+        session.set_config(config).unwrap();
+        session.set_input(input.clone()).unwrap();
+        vision_calibration_pipeline::single_cam_handeye::run_calibration(&mut session).unwrap();
+        let export = session.export().unwrap();
+        let estimate = export.handeye.target_pose();
+        let height = (base_se3_target.inverse() * estimate).translation.vector.z;
+        (export, height)
+    };
+    let (covered, height) = run(Some(TargetCoverSpec::stated(TRUTH_M)));
+    let (plain, plain_height) = run(None);
+    eprintln!(
+        "single-camera hand-eye: target height error {:.1} µm with the cover, {:.1} µm without; \
+         reprojection {:.4} / {:.4} px",
+        height * 1e6,
+        plain_height * 1e6,
+        covered.mean_reproj_error,
+        plain.mean_reproj_error
+    );
+    assert_eq!(
+        covered.target_cover,
+        Some(TargetCover::new(TRUTH_M, INDEX).unwrap())
+    );
+    assert_eq!(plain.target_cover, None);
+    assert!(height.abs() < 0.1e-3, "{height}");
+    // The uncovered fit moves the target along its normal by the paraxial
+    // rise t (1 − 1/n) = 0.5 mm and what else the exact robot poses leave it.
+    assert!(
+        (0.3e-3..0.9e-3).contains(&plain_height.abs()),
+        "{plain_height}"
+    );
+    assert!(covered.mean_reproj_error <= plain.mean_reproj_error + 1e-4);
 }
 
 /// Estimating the thickness where no view shows the target to two cameras

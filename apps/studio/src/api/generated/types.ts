@@ -2954,6 +2954,14 @@ export interface SingleCamHandeyeConfig {
    * Solver engine settings, for both non-linear stages.
    */
   solver: SolverConfig;
+  /**
+   * The target beyond its points: a transparent cover over the pattern
+   * (the front glass of a display showing it), of a stated thickness.
+   * Both stages see the corners through it. One camera's views do not
+   * determine the thickness, so estimating it is an error; so is a blur
+   * shift, which this calibration does not model. Default: none.
+   */
+  target?: TargetConfig;
 }
 /**
  * Hand-eye linear-initialization stage options.
@@ -3587,8 +3595,9 @@ export interface DatasetSpec {
    * refracts every camera's view of the pattern; a laser line lies on its
    * top surface or on the pattern under it, as its `laser_scatter` says.
    * Accepted by the `rig_extrinsics`, `rig_handeye` and
-   * `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
-   * `laserline_device` with a stated thickness; rejected elsewhere (a
+   * `rig_handeye_laserline` topologies, and by `planar_intrinsics`,
+   * `single_cam_handeye` and `laserline_device` with a stated thickness;
+   * rejected elsewhere (a
    * `rig_laserline_device` takes the cover from its upstream
    * calibration). The laser topologies also need its `laser_scatter`.
    */
@@ -8921,6 +8930,11 @@ export interface SingleCamHandeyeExport {
    * Reading an export of another version is an error.
    */
   schema_version: number;
+  /**
+   * The transparent cover over the target the calibration modelled (its
+   * stated thickness, held). Absent without a cover.
+   */
+  target_cover?: TargetCover | null;
   /**
    * Covariance of the calibrated parameters: `fx ± σ`, correlations, and
    * the noise level the residuals imply.
