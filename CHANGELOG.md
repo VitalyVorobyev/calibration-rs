@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.0] - 2026-12-16
+## [1.5.0] - 2026-12-17
 
 A laser line on a target behind clear glass, and a covered target in the
 single-camera hand-eye calibration. Everything here is opt-in: a config
@@ -29,13 +29,13 @@ without the new settings gives the same results, exports and files as
     1.5 mm cover, a line on the pattern fitted as `cover_top` puts every
     laser plane 0.20 mm short of the light, seen from the camera, and
     fitted with no cover 0.17 to 0.21 mm beyond it; with `pattern` the
-    planes are recovered to under 0.02 µm. On a six-camera capture of a display the planes move
-    by the same amounts (0.23 to 0.24 mm, and 0.15 to 0.17 mm the other
-    way), and the mean laser residual on light areas of the pattern falls
-    from 0.27 px without a cover to 0.14 px as `cover_top` and 0.12 px as
-    `pattern`. Nothing in a fit shows a wrong choice, so it is declared,
-    not tried: the book says how to tell the surfaces apart from the laser
-    images.
+    planes are recovered to under 0.02 µm. On a six-camera capture of a
+    display the planes move by the same amounts (0.23 to 0.24 mm, and 0.15
+    to 0.17 mm the other way), and the mean laser residual on light areas
+    of the pattern falls from 0.27 px without a cover to 0.14 px as
+    `cover_top` and 0.12 px as `pattern`. Nothing in a fit shows a wrong
+    choice, so it is declared, not tried: the book says how to tell the
+    surfaces apart from the laser images.
   - **New settings.** The pattern model traces each laser ray from the
     apex of its fan (the laser's exit window), so the laser workflows take
     the apexes, in each camera's frame, in metres:
