@@ -7,6 +7,16 @@ with the angle it looks at the target from. The calibration can model this
 layer: a plane-parallel **cover** of thickness $t$ and refractive index $n$
 over the pattern.
 
+No cover is the default: a config that declares none sees the pattern
+directly, and its export carries no cover. Declare one when the pattern lies
+under glass or plastic:
+
+| You calibrate | Declare | Where |
+|---|---|---|
+| One camera (planar intrinsics, single-camera hand-eye) | the cover with its thickness **stated** | [Declaring a cover](#declaring-a-cover) |
+| A rig (rig extrinsics, rig hand-eye) | the cover, its thickness stated or **estimated** | [Declaring a cover](#declaring-a-cover) |
+| A laser device or laser rig | the cover, **where the laser line scatters** (`cover_top` or `pattern`), and for `pattern` each laser's apex | [Laser lines on a covered target](#laser-lines-on-a-covered-target) |
+
 ## The model
 
 For a pattern point $P$ (on the plane $z = 0$ of the target frame) and a
@@ -96,9 +106,62 @@ config.target.cover = TargetCoverSpec.estimated(0.0)
 config.target.cover = TargetCoverSpec.stated(0.0011, refractive_index=1.52)
 ```
 
-A dataset manifest declares it as `target_cover`, with the same fields; a
-dataset run passes it to a config without one, and refuses a config that
-declares a different cover. The `rig_extrinsics`, `rig_handeye` and
+A configuration file for `vcal run -c` holds the same group, and a dataset
+manifest declares the cover as `target_cover`, with the same fields:
+
+```rust
+use vision_calibration::dataset::{DatasetSpec, ProblemKind, validate};
+use vision_calibration::dataset_runner::{CalibrationConfig, ConfigPatch};
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+
+// cover.toml, for `vcal run <dataset> -c cover.toml`.
+let patch = ConfigPatch::from_toml_str(
+    r#"
+    [target.cover]
+    thickness = { kind = "stated", thickness_m = 0.0011 }
+    refractive_index = 1.52
+    "#,
+)?;
+CalibrationConfig::patched(ProblemKind::SingleCamHandeye, &patch)?;
+
+// One camera cannot estimate the thickness: refused when the config is read.
+let estimated = ConfigPatch::from_toml_str(
+    r#"
+    [target.cover]
+    thickness = { kind = "estimate", initial_m = 0.0 }
+    "#,
+)?;
+assert!(CalibrationConfig::patched(ProblemKind::SingleCamHandeye, &estimated).is_err());
+CalibrationConfig::patched(ProblemKind::RigExtrinsics, &estimated)?;
+
+// The same cover in a dataset manifest (dataset.toml).
+let manifest: DatasetSpec = toml::from_str(
+    r#"
+    version = 1
+    topology = "planar_intrinsics"
+
+    [target]
+    kind = "chessboard"
+    rows = 7
+    cols = 10
+    square_size_m = 0.012
+
+    [target_cover]
+    thickness = { kind = "stated", thickness_m = 0.0011 }
+    refractive_index = 1.52
+
+    [[cameras]]
+    id = "cam0"
+    images = { kind = "glob", pattern = "*.png" }
+    "#,
+)?;
+validate(&manifest)?;
+# Ok(())
+# }
+```
+
+A dataset run passes the manifest's cover to a config without one, and
+refuses a config that declares a different cover. The `rig_extrinsics`, `rig_handeye` and
 `rig_handeye_laserline` topologies accept a cover, `planar_intrinsics`,
 `single_cam_handeye` and `laserline_device` a stated one; the others refuse
 it, before any image is read.
@@ -172,10 +235,24 @@ camera's own line of sight would enter exactly where the line is seen.
 **The apex.** A fan of rays does not stay a plane inside the cover (a ray
 along the line refracts more steeply than one across it), so the pattern
 model needs where the rays come from: one apex per laser, in its camera's
-frame, in metres. It is a property of the device, taken from its mechanical
-design, and has no default. Only its position within the laser plane matters
-(the calibration uses its foot on the fitted plane), and weakly: on the
-synthetic rig below, apexes 5 mm off at 0.2 m move the planes by 1 to 2 µm.
+frame, in metres. It is a property of the device and has no default.
+
+- **What it is.** The point the laser's rays spread from: for a line
+  generator (a Powell or cylindrical lens in front of a diode), the lens at
+  the laser's exit window, to within its own size.
+- **How to get it.** From the device's mechanical design: the position of
+  the laser's exit window relative to the camera, written in the camera
+  frame ($+x$ right and $+y$ down in the image, $+z$ along the viewing
+  direction, origin at the centre of projection, inside the lens). A
+  measurement with a ruler serves equally.
+- **How well.** Only its position within the laser plane matters (the
+  calibration uses its foot on the fitted plane), and weakly: on the
+  synthetic rig below, apexes 5 mm off at 0.2 m move the planes by 1 to
+  2 µm, and a 2 mm cover under a wide fan by about 5 µm. It is therefore
+  stated, never estimated.
+- **When it is read.** Only with `laser_scatter: pattern`. Without it such
+  a run is refused before any work; with `cover_top` or no cover a stated
+  apex is checked (finite, one per camera) and not used.
 
 - The **joint rig hand-eye laser calibration** takes the cover from its
   hand-eye stage, `handeye.target`, and the apexes from
@@ -213,6 +290,23 @@ joint.laserline.laser_apexes_cam = vec![[0.0, 0.05, 0.0], [0.0, -0.05, 0.0]];
 # let json = serde_json::to_value(&joint).unwrap();
 # assert_eq!(json["handeye"]["target"]["cover"]["laser_scatter"], "pattern");
 # assert_eq!(json["laserline"]["laser_apexes_cam"][1][1], -0.05);
+```
+
+In Python the surface is the cover's `laser_scatter` and the apexes are the
+same config fields:
+
+```python
+import vision_calibration as vc
+
+# One camera and its laser; the line scatters on the pattern under 1.5 mm.
+device = vc.LaserlineDeviceConfig()
+device.target.cover = vc.TargetCoverSpec.stated(0.0015, laser_scatter="pattern")
+device.laser_apex = (0.0, 0.05, 0.0)
+
+# A two-camera laser rig, the thickness estimated in the joint calibration.
+joint = vc.RigHandeyeLaserlineConfig()
+joint.handeye.target.cover = vc.TargetCoverSpec.estimated(0.0, laser_scatter="pattern")
+joint.laserline.laser_apexes_cam = [(0.0, 0.05, 0.0), (0.0, -0.05, 0.0)]
 ```
 
 **The surface matters.** On a synthetic three-camera rig with a laser plane
@@ -293,7 +387,49 @@ angle or its azimuth beyond 4 µm on the target (0.02 px), and the thickness
 agrees between the corners of six captures and the laser lines of two:
 about 1.55 mm from every one of them.
 
+## What it buys on real captures
+
+On the six-camera rig above, on two captures of the display (the first row
+is the rig stage of a rig hand-eye calibration, the others a rig laserline
+device on its result):
+
+| | No cover | Cover declared |
+|---|---|---|
+| RMS reprojection error of views held out of the fit | 0.242 and 0.176 px | 0.174 and 0.123 px (28 % and 30 % lower), stated or estimated alike |
+| Mean laser residual, line on light areas | 0.27 and 0.32 px | 0.14 and 0.15 px as `cover_top`, 0.12 and 0.14 px as `pattern` |
+| Laser planes, against `pattern` | 0.15 to 0.17 mm off | 0.23 to 0.24 mm off as `cover_top` |
+
+On the three-camera rig the held-out error falls by 9 to 17 %. The laser
+line of that display is on the pattern (its brightness follows
+the ink under it), and the plane shifts agree with the synthetic table
+above in size and direction. A lower residual is a closer fit, not by
+itself a closer plane: no capture here has an independent measurement of
+the planes.
+
 ## Limits
+
+The cover is one flat, plane-parallel slab of one index, and a laser line
+scatters on exactly one surface. Not modelled:
+
+- **A second return from the top face.** A clear cover still reflects a few
+  per cent of the laser at its top. Over dark areas of the pattern, where
+  the main line is dim, that return shows as a shoulder beside the line and
+  pulls an extracted centre toward it (0.15 to 0.23 px on our captures; the
+  shoulder is 3 to 4 % of the line's brightness over light areas). Extract
+  the line over light areas, or show a blank light screen for the laser
+  frames.
+- **The halo.** Light spreads in the cover and the pattern's top layers and
+  lights the pattern for a few millimetres either side of the line, at
+  under 1 % of the peak. An extraction threshold above that leaves it out.
+- **An air gap under a matte top.** A gap changes nothing for the corners
+  or for a line on the pattern, but it raises the top surface: with
+  `cover_top`, state the full height of the top above the pattern, gap
+  included, not the thickness of the solid layers.
+- **A line partly on each surface** (a lightly frosted cover), a cover that
+  is wedged or curved, and a different index for the laser's wavelength
+  than for the light the corners are seen in. None of these has a model,
+  and none has been measured.
+- **Several layers** are one cover ([above](#a-display-is-a-stack-of-layers)).
 
 The factrs solver cannot take a covered laser line together with per-view
 robot pose corrections (the residual would have seven parameter blocks);

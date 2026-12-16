@@ -154,7 +154,37 @@ plate) needs `target.cover`, and the cover must say where the laser line
 scatters: on its top surface, or on the pattern under it, which also needs
 `laser_apex`. The choice moves the fitted plane by more than a tenth of the
 cover's thickness; [A Target Behind Glass](target_cover.md#laser-lines-on-a-covered-target)
-has the model and how to tell the two apart.
+has the model and how to tell the two apart. One camera takes the thickness
+as stated:
+
+```rust
+use vision_calibration::dataset::{LaserScatter, TargetCoverSpec};
+use vision_calibration::laserline_device::LaserlineDeviceProblem;
+use vision_calibration::session::CalibrationSession;
+# fn main() -> anyhow::Result<()> {
+let mut session = CalibrationSession::<LaserlineDeviceProblem>::new();
+
+// A 1.5 mm clear front glass; the line scatters on the pattern under it.
+let cover = TargetCoverSpec::stated(0.0015).with_laser_scatter(LaserScatter::Pattern);
+
+// The pattern needs the apex of the laser's fan: refused without it.
+assert!(session
+    .update_config(|c| c.target.cover = Some(cover.clone()))
+    .is_err());
+
+session.update_config(|c| {
+    c.target.cover = Some(cover);
+    // The laser's exit window in the camera frame, metres (here 50 mm below
+    // the lens), from the device's mechanical design.
+    c.laser_apex = Some([0.0, 0.05, 0.0]);
+})?;
+# Ok(())
+# }
+```
+
+The export repeats the cover and the surface as `target_cover` and
+`laser_scatter`. Without `target.cover` the line is taken on the pattern
+itself, seen directly.
 
 The two robust losses are independent: `reprojection_loss` applies to the
 target corners, `laser_loss` to the laser residuals, each in its own unit. The

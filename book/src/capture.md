@@ -281,3 +281,11 @@ A display is a convenient target, but its pixels are part of the pattern:
   pixel.
 - **Measure the cell size on the display**, as on a print.
 - **Mind the surface**: a cover layer reflects light sources as glare.
+- **Declare the front glass.** The pattern lies under it, and every camera
+  sees it displaced by refraction: on a six-camera rig, a 1.5 mm front
+  glass left out of the model raised the reprojection error of held-out
+  views by about 40 %. State the cover in the
+  configuration or the manifest ([A Target Behind Glass](target_cover.md)).
+- **For a laser line on a display, show a blank light screen** in the laser
+  frames, and say where the line scatters
+  ([Laser lines on a covered target](target_cover.md#laser-lines-on-a-covered-target)).

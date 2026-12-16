@@ -46,6 +46,13 @@ detector interface with a content-addressed detection cache (re-running with
 unchanged images and unchanged detector parameters costs a filesystem read, not
 a re-detection).
 
+**Targets behind glass** — a pattern shown on a display or lying under a
+protective plate is seen through a refracting layer. Declare it as the
+target's cover and every workflow models the refraction; a rig can estimate
+its thickness, and the laser workflows are told where the laser line
+scatters, on the cover's top or on the pattern under it
+([A Target Behind Glass](https://vitalyvorobyev.github.io/calibration-rs/book/target_cover.html)).
+
 **Camera model** — cameras compose as `pixel = K(sensor(distortion(projection(dir))))`.
 A tilted (Scheimpflug) sensor is a value of the model, not a separate workflow:
 every workflow takes the model as config (`camera.model`) with any distortion

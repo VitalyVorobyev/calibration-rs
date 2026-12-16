@@ -265,6 +265,35 @@ class TargetCoverSchemaTest(unittest.TestCase):
         self.assertEqual(cfg.target.cover, cover)
         self.assertEqual(cfg.to_payload()["target"]["cover"], cover.to_payload())
 
+    def test_documented_cover_snippets(self) -> None:
+        """The cover snippets of the README and the book, as written there."""
+        handeye = vc.SingleCamHandeyeConfig()
+        handeye.target.cover = vc.TargetCoverSpec.stated(0.0015)
+        self.assertEqual(
+            handeye.to_payload()["target"]["cover"]["thickness"],
+            {"kind": "stated", "thickness_m": 0.0015},
+        )
+
+        rig = vc.RigExtrinsicsConfig()
+        rig.target.cover = vc.TargetCoverSpec.estimated(0.0)
+        self.assertEqual(rig.to_payload()["target"]["cover"]["thickness"]["kind"], "estimate")
+
+        device = vc.LaserlineDeviceConfig()
+        device.target.cover = vc.TargetCoverSpec.stated(0.0015, laser_scatter="pattern")
+        device.laser_apex = (0.0, 0.05, 0.0)
+        payload = device.to_payload()
+        self.assertEqual(payload["target"]["cover"]["laser_scatter"], "pattern")
+        self.assertEqual(payload["laser_apex"], [0.0, 0.05, 0.0])
+
+        joint = vc.RigHandeyeLaserlineConfig()
+        joint.handeye.target.cover = vc.TargetCoverSpec.estimated(0.0, laser_scatter="pattern")
+        joint.laserline.laser_apexes_cam = [(0.0, 0.05, 0.0), (0.0, -0.05, 0.0)]
+        payload = joint.to_payload()
+        self.assertEqual(payload["handeye"]["target"]["cover"]["laser_scatter"], "pattern")
+        self.assertEqual(
+            payload["laserline"]["laser_apexes_cam"], [[0.0, 0.05, 0.0], [0.0, -0.05, 0.0]]
+        )
+
     def test_pattern_scatter_and_laser_apexes_roundtrip(self) -> None:
         spec = vc.TargetCoverSpec.stated(0.0015, laser_scatter="pattern")
         self.assertEqual(spec.to_payload()["laser_scatter"], "pattern")

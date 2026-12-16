@@ -146,6 +146,16 @@ not have is an error, so a misspelt name never passes silently. The fields
 are those of [Configuring a Run](getting_started.md#configuring-a-run) and
 of each workflow's chapter.
 
+A pattern behind glass (a display, a protective plate) is declared the
+same way, or once in the dataset's manifest as `target_cover`
+([A Target Behind Glass](target_cover.md#declaring-a-cover)):
+
+```toml
+# cover.toml
+[target.cover]
+thickness = { kind = "stated", thickness_m = 0.0011 }
+```
+
 ## Starting from a previous calibration
 
 `--seed <file>` starts every stage of the calibration from a seed instead
