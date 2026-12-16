@@ -41,8 +41,9 @@ pub struct DatasetSpec {
     /// refracts every camera's view of the pattern; a laser line lies on its
     /// top surface or on the pattern under it, as its `laser_scatter` says.
     /// Accepted by the `rig_extrinsics`, `rig_handeye` and
-    /// `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
-    /// `laserline_device` with a stated thickness; rejected elsewhere (a
+    /// `rig_handeye_laserline` topologies, and by `planar_intrinsics`,
+    /// `single_cam_handeye` and `laserline_device` with a stated thickness;
+    /// rejected elsewhere (a
     /// `rig_laserline_device` takes the cover from its upstream
     /// calibration). The laser topologies also need its `laser_scatter`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

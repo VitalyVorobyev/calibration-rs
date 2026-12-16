@@ -24,8 +24,12 @@ indistinguishable from moving the target along its normal, which the target
 pose takes up. What remains grows with the incidence angle. Hence:
 
 - **One camera does not see the cover.** With its own pose per view, the
-  pose absorbs almost all of it. A planar calibration takes the thickness as
-  stated, and refuses to estimate it.
+  pose absorbs almost all of it. A planar calibration and a single-camera
+  hand-eye calibration take the thickness as stated, and refuse to estimate
+  it. In a hand-eye calibration the poses are tied to the robot, so the
+  cover is not absorbed: on a synthetic camera with exact robot poses, a
+  1.5 mm cover left out puts the target 0.67 mm off along its normal and
+  raises the reprojection error from 0.126 to 0.164 px.
 - **A rig does.** Cameras that see one target pose from different
   directions disagree about where the pattern is unless the cover is
   modelled; left out, it bends the rig's extrinsics. Rig extrinsics and rig
@@ -95,9 +99,9 @@ config.target.cover = TargetCoverSpec.stated(0.0011, refractive_index=1.52)
 A dataset manifest declares it as `target_cover`, with the same fields; a
 dataset run passes it to a config without one, and refuses a config that
 declares a different cover. The `rig_extrinsics`, `rig_handeye` and
-`rig_handeye_laserline` topologies accept a cover, `planar_intrinsics` and
-`laserline_device` a stated one; the others refuse it, before any image is
-read.
+`rig_handeye_laserline` topologies accept a cover, `planar_intrinsics`,
+`single_cam_handeye` and `laserline_device` a stated one; the others refuse
+it, before any image is read.
 
 ## What the stages do
 
@@ -294,5 +298,4 @@ about 1.55 mm from every one of them.
 The factrs solver cannot take a covered laser line together with per-view
 robot pose corrections (the residual would have seven parameter blocks);
 the joint laser calibration refuses that combination on factrs when the
-config is set, and runs it on the default solver. The single-camera hand-eye
-calibration refuses a cover.
+config is set, and runs it on the default solver.

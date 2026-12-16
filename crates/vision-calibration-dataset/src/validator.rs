@@ -304,7 +304,9 @@ fn validate_target_cover(spec: &DatasetSpec) -> Result<(), ValidationError> {
     match spec.topology {
         ProblemKind::RigExtrinsics | ProblemKind::RigHandeye | ProblemKind::RigHandeyeLaserline => {
         }
-        ProblemKind::PlanarIntrinsics | ProblemKind::LaserlineDevice => {
+        ProblemKind::PlanarIntrinsics
+        | ProblemKind::SingleCamHandeye
+        | ProblemKind::LaserlineDevice => {
             if cover.is_estimated() {
                 return Err(ValidationError::BadTarget(format!(
                     "target_cover.thickness: {:?} cannot estimate a cover's thickness (one \
