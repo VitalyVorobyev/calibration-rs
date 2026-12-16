@@ -49,6 +49,12 @@ first workflow's camera fixed in the second. The laser plane is in that
 camera's frame, and a hand-eye found with a re-estimated camera does not
 compose with it. `rig_handeye_laserline` with one camera avoids the question.
 
+A target shown on a display, or lying under a protective plate, is seen
+through glass. Every workflow takes that as a setting of the target, not as
+a workflow of its own: see [A Target Behind Glass](target_cover.md), and for
+a laser line on such a target its section on
+[laser lines](target_cover.md#laser-lines-on-a-covered-target).
+
 ## 3. Which camera model
 
 The camera model is a setting of every workflow, not a workflow of its own.

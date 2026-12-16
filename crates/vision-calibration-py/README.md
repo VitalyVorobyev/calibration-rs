@@ -66,6 +66,30 @@ to give individual cameras their own model and fix lists
 Results report each camera as a `CameraParams`: its intrinsics plus one model per
 slot (`projection`, `distortion`, `sensor`), as configured.
 
+A target behind glass (a display's front, a protective plate): declare the
+cover in the config's `target` group. One camera takes its thickness as
+stated, a rig can estimate it, and a laser workflow also needs where the
+laser line scatters and, for a line on the pattern, each laser's apex in its
+camera's frame (metres):
+
+```python
+import vision_calibration as vc
+
+handeye = vc.SingleCamHandeyeConfig()
+handeye.target.cover = vc.TargetCoverSpec.stated(0.0015)
+
+rig = vc.RigExtrinsicsConfig()
+rig.target.cover = vc.TargetCoverSpec.estimated(0.0)
+
+device = vc.LaserlineDeviceConfig()
+device.target.cover = vc.TargetCoverSpec.stated(0.0015, laser_scatter="pattern")
+device.laser_apex = (0.0, 0.05, 0.0)
+```
+
+Results carry the cover they modelled as `target_cover`. The book's
+[A Target Behind Glass](https://vitalyvorobyev.github.io/calibration-rs/book/target_cover.html)
+has the model and how to choose the surface.
+
 ## Sessions and steps
 
 A session runs a workflow step by step, with the Rust step names. Each step

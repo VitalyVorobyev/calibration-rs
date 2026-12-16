@@ -75,8 +75,18 @@ pub struct PlanarIntrinsicsConfig {
     // Solver engine.
     pub solver: SolverConfig,
     // { max_iters: usize = 120, verbosity: usize = 0, backend: SolverBackend }
+
+    // The target beyond its points. Default: the pattern seen directly.
+    pub target: TargetConfig,
+    // { cover: Option<TargetCoverSpec>,       // a transparent layer over the pattern
+    //   blur_shift: Option<BlurShiftConfig> } // feature centres that move with blur
 }
 ```
+
+`target` is for a pattern behind glass, such as a display's front
+([A Target Behind Glass](target_cover.md); one camera takes the thickness as
+stated), and for feature centres that move with blur
+([Feature Centres That Move With Blur](blur_shift.md)).
 
 `solver.max_iters` is sized for a tilted sensor's tilt valley; the solver stops
 at convergence, so the cap only bounds runs that do not converge.

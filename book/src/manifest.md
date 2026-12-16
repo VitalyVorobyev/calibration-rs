@@ -71,6 +71,8 @@ Each `[[cameras]]` entry has an `id` (unique; used in pairings and exports) and 
 
 `[target]` is tagged by `kind`: `chessboard`, `charuco`, `puzzleboard` or `ringgrid`, with the fields documented in [Calibration Targets and Detection](detection.md). It describes the board only, and an unknown key in it is an error. `[detector]` holds the optional detection settings: `min_features_per_view`, `measure_blur` (chessboard and PuzzleBoard), and the `[detector.chess_corners]` (chessboard and ChArUco) and `[detector.ringgrid]` (`center_method`, `min_confidence`, `covariance`) tables. A setting that would change anything for a target family that does not read it is an error. A detection setting written under `[target]` (`center_method`, `min_confidence`, `measure_blur`) is refused with a message naming its place under `[detector]`, such as `` `target.min_confidence` moved to `detector.ringgrid.min_confidence` ``.
 
+A pattern behind a transparent layer (a display's front glass, a protective plate) adds a top-level `[target_cover]` table: `thickness` (`{ kind = "stated", thickness_m = … }`, or `{ kind = "estimate", initial_m = … }` for a rig), `refractive_index` (default 1.5) and, for the laser topologies, `laser_scatter` (`"cover_top"` or `"pattern"`). A topology that cannot use it refuses it at validation. [A Target Behind Glass](target_cover.md#declaring-a-cover) has an example and the model.
+
 ## Robot Poses
 
 `[robot_poses]` points at the pose file; `[pose_convention]` says how to read it. **There are no defaults for the convention**: it is required whenever `robot_poses` is set, because a wrong guess (gripper in base or base in gripper, millimetres or metres) produces a plausible but wrong calibration.

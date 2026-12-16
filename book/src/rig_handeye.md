@@ -71,8 +71,14 @@ pub struct RigHandeyeConfig {
     pub handeye_init: HandeyeInitConfig,    // handeye_mode, method, min_motion_angle_deg
     pub handeye_optimize: HandeyeOptimizeConfig, // reprojection_loss, robot_poses, refine_intrinsics, refine_cam_se3_rig, refine_sensor
     pub solver: SolverConfig,               // max_iters, verbosity, backend
+    pub target: TargetConfig,               // cover (a transparent layer over the pattern), blur_shift
 }
 ```
+
+`target.cover` declares a pattern behind glass, its thickness stated or
+estimated; the rig stage estimates it and the hand-eye stage refines it. Its
+`laser_scatter` is carried to the export for the laser calibrations built on
+this one. See [A Target Behind Glass](target_cover.md).
 
 ```rust
 use vision_calibration::common::config::{RobotPoseConfig, RobotPosePrior};

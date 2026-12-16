@@ -63,6 +63,7 @@ Every problem's `*Config` embeds the same small structs by stage:
 | `IntrinsicsOptimizeConfig` | `reprojection_loss` | Per-camera intrinsics refinement in the single-camera hand-eye and rig configs |
 | `RobotPoseConfig` | `Exact` or `Refine(RobotPosePrior { rot_sigma, trans_sigma, estimate_sigma, discount_view_scatter })` | Robot-pose refinement in hand-eye bundle adjustment |
 | `HandeyeInitConfig` | `handeye_mode, min_motion_angle_deg` | Hand-eye linear initialization |
+| `TargetConfig` | `cover, blur_shift` | The target beyond its points: a transparent cover over the pattern (`TargetCoverSpec`: thickness stated or estimated, `refractive_index`, `laser_scatter`) and a blur shift; default neither |
 | `RigConfig` | `reference_camera_idx, refine_intrinsics, refine_sensor, reprojection_loss, pose_averaging` | Rig frame options, the rig bundle adjustment's scope and loss, and how the linear rig init averages poses (`PoseAveraging::Mean` by default, or `Robust(RobustMeanOptions)`) |
 
 ## Session Types

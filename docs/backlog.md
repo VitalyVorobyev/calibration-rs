@@ -307,22 +307,39 @@ Each model follows AGENTS.md §10 (a camera model).
   measured on `kuka_1`, `ds8`, `synth_handeye`, both backends. Evidence:
   `notes/lm-stopping.md` § Stopping on the distance to the minimum.
 - [ ] CAL-LASER-SCATTER - Where the laser scatters on a covered display
-  target (ADR 0036 § Laser stages): the cover's top or the pattern under
-  clear glass. (a) The exact `Pattern` model: the entry point
-  `exit_point(apex, P)` with each laser's apex stated in its camera frame
-  (the collimated-sheet approximation is rejected: its bow reaches 10–30 µm
-  for common fans). (b) Decide on a real laser capture of a display target
-  which surface it scatters on, by an independent reference (a stripe on an
-  object of known geometry, or the laser on an uncovered target), since the
-  fitted thickness does not reveal a wrong surface; then whether a default
-  is warranted. **Done when:** (a) recovers synthetic planes on both
-  backends with the no-gain and Monte-Carlo tests, and (b) is measured and
-  recorded in `notes/display-targets.md`.
-- [ ] CAL-TARGET-COVER-FOLLOWUPS - The target cover (ADR 0036) in (b) the
-  single-camera hand-eye, with a no-gain test under robot error; (c) the
-  planner and floor reports, if a capture needs it; and (d) explain the
-  nonzero estimate on the uncovered plate. **Done when:** (b), (d) are done
-  and (c) decided. Evidence: `notes/display-targets.md` § Target cover.
+  target (ADR 0036 § Laser stages). The exact `Pattern` model shipped in
+  1.5.0. Open: decide on a real laser capture of a display target which
+  surface it scatters on by an independent reference (a stripe on an object
+  of known geometry, the laser on an uncovered target, or a strip of matte
+  tape across the line), since the fitted thickness and the residual do not
+  reveal a wrong surface and the present evidence is photometric; place the
+  3–4 % top-face shoulder; then whether a default is warranted. **Done
+  when:** measured and recorded in `notes/display-targets.md` § Laser on
+  the pattern.
+- [ ] CAL-LASER-COVER-BENCH - The covered laser workflows on real data
+  through the bench: a joint rig hand-eye laser calibration of the tilted
+  display captures with `pattern` and the apexes as a registry entry (the
+  1.5.0 real-data numbers are a rig laserline device run outside the
+  bench), and the private fit baselines re-run with the 1.55 mm cover the
+  registry states since 2026-12-16 (fitted and held-out residuals do not
+  tell 1.5 from 1.55, so `accept` is expected to hold; not re-measured).
+  **Done when:** both are in the registry with baselines and
+  `notes/display-targets.md` carries the numbers.
+- [ ] CAL-COVER-STORED - One cover per physical display is not a stored
+  object: a thickness estimated at a rig stage reaches the laser fits only
+  through the rig hand-eye export, a project or device file carries neither
+  the cover nor `laser_scatter` nor the apexes (a later planar or laserline
+  run restates them in its config or manifest), and Calibration Studio
+  has no control of its own for them (its generated API types carry
+  them). Design first (where the cover belongs: the target, the
+  device, the project), additive. **Done when:** an ADR decides it and a
+  project run takes the cover and the apexes without restating them.
+- [ ] CAL-TARGET-COVER-FOLLOWUPS - The target cover (ADR 0036): (b) the
+  single-camera hand-eye takes a stated cover since 1.5.0; a no-gain test
+  under robot error remains; (c) the planner and floor reports, if a
+  capture needs it; and (d) explain the nonzero estimate on the uncovered
+  plate. **Done when:** (b), (d) are done and (c) decided. Evidence:
+  `notes/display-targets.md` § Target cover.
 - [ ] CAL-BLUR-SHIFT-FOLLOWUPS - The blur shift (ADR 0037): (a) a stated or
   transferred `c` (`BlurShiftConfig` grows a `stated` field), checked for its
   held-out gain on the tilted rigs; (b) the laser workflows and the

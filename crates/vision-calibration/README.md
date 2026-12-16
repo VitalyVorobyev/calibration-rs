@@ -68,6 +68,14 @@ Each problem type also provides a `run_calibration` convenience function that
 runs all steps. The per-module documentation lists the exact step names and
 options.
 
+A pattern behind glass (a display, a protective plate) is declared as the
+target's cover: the config's `target` group, or a manifest's `target_cover`.
+The planar, hand-eye and rig workflows model its refraction (a rig can
+estimate its thickness), and the laser workflows are also told where the
+laser line scatters, on the cover's top (`cover_top`) or on the pattern under
+it (`pattern`). See the book's
+[A Target Behind Glass](https://vitalyvorobyev.github.io/calibration-rs/book/target_cover.html).
+
 ## Module Organization
 
 | Module | Description |

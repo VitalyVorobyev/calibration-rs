@@ -165,8 +165,45 @@ pub struct SingleCamHandeyeConfig {
 
     // Solver engine, shared by both solve stages.
     pub solver: SolverConfig, // { max_iters, verbosity, backend }
+
+    // The target beyond its points: a transparent cover over the pattern,
+    // of a stated thickness. Default: none.
+    pub target: TargetConfig, // { cover: Option<TargetCoverSpec> }
 }
 ```
+
+### A Target Behind Glass
+
+A pattern shown on a display or lying under a protective plate is seen
+through a refracting layer. State it, and both stages see the corners
+through it:
+
+```rust
+use vision_calibration::dataset::TargetCoverSpec;
+use vision_calibration::single_cam_handeye::SingleCamHandeyeProblem;
+use vision_calibration::session::CalibrationSession;
+# fn main() -> anyhow::Result<()> {
+let mut session = CalibrationSession::<SingleCamHandeyeProblem>::new();
+
+// A 1.5 mm front glass of index 1.5 (the default index).
+session.update_config(|c| c.target.cover = Some(TargetCoverSpec::stated(0.0015)))?;
+
+// One camera cannot estimate the thickness: refused when the config is set.
+assert!(session
+    .update_config(|c| c.target.cover = Some(TargetCoverSpec::estimated(0.0)))
+    .is_err());
+# Ok(())
+# }
+```
+
+The robot ties the views together, so the target's poses cannot take the
+cover up as they do in a planar calibration: on a synthetic camera with
+exact robot poses, leaving a 1.5 mm cover out puts the target 0.67 mm off
+along its normal. The thickness is stated, not estimated (measure it, take
+it from the display's drawing, or estimate it once with a rig); the export
+repeats it as `target_cover`. A manifest states it as `target_cover`.
+The default is no cover. The model, the file forms and the limits
+are in [A Target Behind Glass](target_cover.md).
 
 ## Input Format
 

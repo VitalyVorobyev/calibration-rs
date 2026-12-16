@@ -140,6 +140,46 @@ result = vc.calibrate_dataset("data/my_laser_rig/dataset.toml", laser_extractor=
 
 An exception the extractor raises fails the run with a `RunError` of `kind == "laser_extraction"`.
 
+## A Target Behind Glass
+
+When the pattern lies under a transparent layer (a display, a protective plate), a `laserline_device` or `rig_handeye_laserline` manifest declares `[target_cover]` with its `laser_scatter`, `"cover_top"` for a matte top or `"pattern"` for a clear cover over the pattern; a `rig_laserline_device` takes both from its upstream calibration and declares none. With `"pattern"` the configuration also gives each laser's apex (`laser_apex`, or `laser_apexes_cam` for a rig). A laser manifest with a cover and no `laser_scatter` is refused at validation. See [Laser lines on a covered target](target_cover.md#laser-lines-on-a-covered-target).
+
+```rust
+use vision_calibration::dataset::{DatasetSpec, LaserScatter, validate};
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let text = r#"
+version = 1
+topology = "laserline_device"
+
+[target]
+kind = "chessboard"
+rows = 7
+cols = 10
+square_size_m = 0.012
+
+[target_cover]
+thickness = { kind = "stated", thickness_m = 0.0015 }
+laser_scatter = "pattern"        # or "cover_top"
+
+[pose_pairing]
+kind = "by_index"
+
+[[cameras]]
+id = "cam0"
+images = { kind = "glob", pattern = "target_*.png" }
+laser_images = { kind = "glob", pattern = "laser_*.png" }
+"#;
+let spec: DatasetSpec = toml::from_str(text)?;
+validate(&spec)?;
+assert_eq!(spec.target_cover.unwrap().laser_scatter, Some(LaserScatter::Pattern));
+
+// No default: a laser manifest with a cover must say where the line scatters.
+let silent: DatasetSpec = toml::from_str(&text.replace("laser_scatter", "# laser_scatter"))?;
+assert!(validate(&silent).is_err());
+# Ok(())
+# }
+```
+
 ## Variations
 
 - **Sparse laser coverage (rig)**: cameras may miss the laser in some views (`None` slots), but every camera needs at least one usable laser view; otherwise its plane is unconstrained and the runner fails fast.
