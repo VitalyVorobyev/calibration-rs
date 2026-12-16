@@ -42,6 +42,28 @@
 //! A negative `t` is the analytic continuation of the same formula: the
 //! surface on the far side and the lateral shift reversed. A fitted
 //! thickness can therefore cross zero smoothly.
+//!
+//! # A laser line under the cover
+//!
+//! Light that scatters on the pattern under a clear cover, such as a laser
+//! line, crosses the cover twice. A ray of the laser's fan leaves its apex
+//! `A`, enters the cover at `E` on the top surface, refracts, and lights the
+//! pattern point `P`; the camera sees `P` through the cover, at the point
+//! `X` of the top surface. Both crossings are the exit-point map above:
+//! `X = Q(P, C)` and, the path being reversible, `E = Q(P, A)`.
+//!
+//! A camera ray gives `X` and its direction `u` (unit, pointing at the
+//! target), so `P` follows in closed form
+//! ([`cover_refract_to_pattern`]): Snell's law keeps the tangential part of
+//! the direction up to the factor `1/n`, hence
+//!
+//! ```text
+//! P = X + t·u_∥ / √(n² − |u_∥|²) − t·ẑ·side
+//! ```
+//!
+//! with `u_∥` the part of `u` in the surface and `side` the camera's side.
+//! [`cover_laser_entry_point`] composes the two: `E` for a camera ray and a
+//! laser apex. A laser plane holds its apex and `E`, not `X` or `P`.
 
 use nalgebra::{RealField, Vector3};
 use serde::{Deserialize, Serialize};
@@ -149,6 +171,22 @@ impl TargetCover {
         self.exit_point(&centre, point)
     }
 
+    /// Where the laser light seen along a camera ray entered the cover, for
+    /// a line that scatters on the pattern under it: the ray meets the top
+    /// surface at `seen` with direction `view_direction` (toward the
+    /// target, any length), and the laser's fan starts at `apex`; all in
+    /// the target frame. The point lies on the top surface and, with the
+    /// apex, on the laser's plane ([`cover_laser_entry_point`]).
+    pub fn laser_entry_point(&self, seen: &Pt3, view_direction: &Vector3<f64>, apex: &Pt3) -> Pt3 {
+        Pt3::from(cover_laser_entry_point(
+            &seen.coords,
+            view_direction,
+            &apex.coords,
+            self.thickness_m,
+            self.refractive_index,
+        ))
+    }
+
     /// The cover's top surface as a target pose for the camera at
     /// `cam_se3_target` (target frame to camera frame): the target frame
     /// moved by the thickness along its normal toward the camera, so the
@@ -225,6 +263,70 @@ pub fn cover_exit_point<T: RealField>(
         point.y.clone() + lateral * d.y.clone(),
         point.z.clone() + side * thickness,
     )
+}
+
+/// The pattern point lit by a ray that enters the cover's top surface at
+/// `entry` with direction `direction` (any length, pointing into the
+/// cover), or, the path being reversible, the pattern point a camera sees
+/// along that ray. The surface's normal is the frame's `z` axis (the target
+/// frame, or the frame of the top surface); the pattern is `thickness`
+/// below `entry` along the ray's side. Generic over the scalar for
+/// automatic differentiation; closed form, linear in the thickness, so a
+/// negative one continues it (see the module documentation).
+///
+/// A ray in the surface (`direction.z = 0`) does not enter: the pattern
+/// point is then taken on the `−z` side.
+pub fn cover_refract_to_pattern<T: RealField>(
+    entry: &Vector3<T>,
+    direction: &Vector3<T>,
+    thickness: T,
+    refractive_index: f64,
+) -> Vector3<T> {
+    let n = T::from_f64(refractive_index).unwrap();
+    let norm2 = direction.x.clone() * direction.x.clone()
+        + direction.y.clone() * direction.y.clone()
+        + direction.z.clone() * direction.z.clone();
+    // sin² of the angle in air, and the lateral shift per unit of the
+    // tangential direction: t / √(n² − sin²θ) / |direction|.
+    let sin2 = (direction.x.clone() * direction.x.clone()
+        + direction.y.clone() * direction.y.clone())
+        / norm2.clone();
+    let scale = thickness.clone() / ((n.clone() * n - sin2) * norm2).sqrt();
+    let down = if direction.z > T::zero() {
+        thickness
+    } else {
+        -thickness
+    };
+    Vector3::new(
+        entry.x.clone() + scale.clone() * direction.x.clone(),
+        entry.y.clone() + scale * direction.y.clone(),
+        entry.z.clone() + down,
+    )
+}
+
+/// Where the laser light seen along a camera ray entered the cover, for a
+/// line that scatters on the pattern under it. The camera ray meets the top
+/// surface at `seen` with direction `view_direction` (any length, pointing
+/// at the target); it refracts to the pattern point
+/// ([`cover_refract_to_pattern`]), and the light that reached that point
+/// from the laser's fan apex `apex` entered the cover at the returned point
+/// ([`cover_exit_point`] with the apex in place of the camera centre). All
+/// in a frame whose `z` axis is the surface normal; generic over the scalar
+/// for automatic differentiation.
+///
+/// The returned point lies on the top surface when the apex is on the
+/// camera's side of the cover; the laser plane holds it and the apex. With
+/// a zero thickness it is `seen`.
+pub fn cover_laser_entry_point<T: RealField>(
+    seen: &Vector3<T>,
+    view_direction: &Vector3<T>,
+    apex: &Vector3<T>,
+    thickness: T,
+    refractive_index: f64,
+) -> Vector3<T> {
+    let pattern =
+        cover_refract_to_pattern(seen, view_direction, thickness.clone(), refractive_index);
+    cover_exit_point(&pattern, apex, thickness, refractive_index)
 }
 
 #[cfg(test)]
@@ -387,6 +489,152 @@ mod tests {
                     dual[k].eps,
                     fd[k]
                 );
+            }
+        }
+    }
+
+    /// Refracting a camera ray into the cover inverts the exit-point map:
+    /// the pattern point of the ray through `Q(P, C)` is `P`, from normal
+    /// to grazing incidence and on both sides.
+    #[test]
+    fn refraction_to_the_pattern_inverts_the_exit_point() {
+        for &(t, n) in &[(0.0015, 1.5), (0.001, 1.33), (0.005, 2.0), (-0.0004, 1.5)] {
+            for &angle_deg in &[0.0_f64, 5.0, 30.0, 60.0, 80.0] {
+                for side in [1.0, -1.0] {
+                    let p = Vector3::new(0.01, 0.02, 0.0);
+                    let lateral = 0.2 * angle_deg.to_radians().tan();
+                    let c = p + Vector3::new(0.6 * lateral, -0.8 * lateral, side * 0.2);
+                    let q = cover_exit_point(&p, &c, t, n);
+                    // Any length of the direction serves.
+                    let back = cover_refract_to_pattern(&q, &((q - c) * 3.7), t, n);
+                    assert!((back - p).norm() < 1e-15, "{t} {n} {angle_deg} {side}");
+                }
+            }
+        }
+    }
+
+    /// At normal incidence nothing shifts: the pattern point is straight
+    /// under the entry point, and a laser straight above enters where the
+    /// camera sees the line.
+    #[test]
+    fn normal_incidence_has_no_lateral_shift() {
+        let (t, n) = (0.0015, 1.5);
+        let seen = Vector3::new(0.01, -0.02, t);
+        let down = Vector3::new(0.0, 0.0, -1.0);
+        let pattern = cover_refract_to_pattern(&seen, &down, t, n);
+        assert_eq!(pattern, Vector3::new(0.01, -0.02, 0.0));
+        let apex = Vector3::new(0.01, -0.02, 0.3);
+        assert_eq!(cover_laser_entry_point(&seen, &down, &apex, t, n), seen);
+    }
+
+    /// A hand-computed oblique case. With `n = √2` a ray at 45° in air runs
+    /// at 30° in the cover, so it moves `t/√3` sideways across a cover `t`
+    /// thick. A camera looking along `(1, 0, −1)` at `X = (0, 0, t)` sees
+    /// the pattern point `P = (t/√3, 0, 0)`. A laser straight above `P`
+    /// entered at `(t/√3, 0, t)`; one on the camera's line of sight entered
+    /// at `X` itself (the two refractions cancel); one mirrored about the
+    /// normal entered at `(2t/√3, 0, t)`.
+    #[test]
+    fn oblique_laser_entry_matches_the_hand_computation() {
+        let (t, n) = (0.003, std::f64::consts::SQRT_2);
+        let shift = t / 3f64.sqrt();
+        let seen = Vector3::new(0.0, 0.0, t);
+        let view = Vector3::new(1.0, 0.0, -1.0);
+        let pattern = cover_refract_to_pattern(&seen, &view, t, n);
+        assert!((pattern - Vector3::new(shift, 0.0, 0.0)).norm() < 1e-17);
+        let entry = |apex: Vector3<f64>| cover_laser_entry_point(&seen, &view, &apex, t, n);
+        let above = entry(Vector3::new(shift, 0.0, 0.25));
+        assert!(
+            (above - Vector3::new(shift, 0.0, t)).norm() < 1e-16,
+            "{above}"
+        );
+        let along = entry(seen + Vector3::new(-0.2, 0.0, 0.2));
+        assert!((along - seen).norm() < 1e-16, "{along}");
+        let mirrored = entry(Vector3::new(2.0 * shift, 0.0, t) + Vector3::new(0.2, 0.0, 0.2));
+        assert!(
+            (mirrored - Vector3::new(2.0 * shift, 0.0, t)).norm() < 1e-16,
+            "{mirrored}"
+        );
+    }
+
+    /// The entry point's offset from the seen point is
+    /// `t·(tan θl′·ĥl − tan θc′·ĥc)` with the angles in the cover by Snell
+    /// and `ĥ` the horizontal directions toward the laser and the camera;
+    /// it vanishes with the thickness, so on a thin cover the pattern and
+    /// the top surface are one.
+    #[test]
+    fn entry_offset_is_the_difference_of_the_two_refractions() {
+        let n = 1.5;
+        let camera = Vector3::new(0.09, -0.04, 0.21);
+        let apex = Vector3::new(-0.03, 0.02, 0.24);
+        let in_cover = |from: Vector3<f64>, to: Vector3<f64>| {
+            // tan θ′ times the horizontal unit vector, of the ray `from → to`.
+            let d = to - from;
+            let h = Vector3::new(d.x, d.y, 0.0);
+            let sin = h.norm() / d.norm();
+            let tan = (sin / n) / (1.0 - (sin / n).powi(2)).sqrt();
+            h.normalize() * tan
+        };
+        let mut previous = f64::INFINITY;
+        for &t in &[1.5e-3_f64, 1.5e-4, 1.5e-5, 0.0] {
+            let seen = Vector3::new(0.004, 0.011, t);
+            let entry = cover_laser_entry_point(&seen, &(seen - camera), &apex, t, n);
+            assert!((entry.z - t).abs() < 1e-18);
+            let expected = (in_cover(entry, apex) - in_cover(seen, camera)) * t;
+            let offset = entry - seen;
+            assert!(
+                (offset - expected).norm() < 1e-15,
+                "{t}: {offset} {expected}"
+            );
+            assert!(offset.norm() < previous || t == 0.0);
+            assert!(offset.norm() <= 0.6 * t, "{t}: {}", offset.norm());
+            previous = offset.norm();
+        }
+    }
+
+    /// The forward-mode derivative of the entry point equals a central
+    /// finite difference, in the thickness and in the apex.
+    #[test]
+    fn entry_point_derivative_matches_finite_difference() {
+        use num_dual::Dual64;
+        let (t, n) = (0.0015, 1.5);
+        let seen = Vector3::new(0.004, 0.011, 0.0);
+        let view = Vector3::new(0.3, -0.2, -1.0);
+        let apex = Vector3::new(-0.03, 0.02, 0.24);
+        let h = 1e-7;
+        let dual = cover_laser_entry_point(
+            &seen.map(Dual64::from),
+            &view.map(Dual64::from),
+            &apex.map(Dual64::from),
+            Dual64::new(t, 1.0),
+            n,
+        );
+        let fd = (cover_laser_entry_point(&seen, &view, &apex, t + h, n)
+            - cover_laser_entry_point(&seen, &view, &apex, t - h, n))
+            / (2.0 * h);
+        // The top surface is this frame's z = 0 here, the pattern below it:
+        // the entry point stays on the surface as the thickness moves.
+        for k in 0..3 {
+            assert!((dual[k].eps - fd[k]).abs() < 1e-7, "∂E{k}/∂t");
+        }
+        assert!(dual[2].eps.abs() < 1e-15);
+        for axis in 0..3 {
+            let mut ad = apex.map(Dual64::from);
+            ad[axis] = Dual64::new(apex[axis], 1.0);
+            let dual = cover_laser_entry_point(
+                &seen.map(Dual64::from),
+                &view.map(Dual64::from),
+                &ad,
+                Dual64::from(t),
+                n,
+            );
+            let mut e = Vector3::zeros();
+            e[axis] = h;
+            let fd = (cover_laser_entry_point(&seen, &view, &(apex + e), t, n)
+                - cover_laser_entry_point(&seen, &view, &(apex - e), t, n))
+                / (2.0 * h);
+            for k in 0..3 {
+                assert!((dual[k].eps - fd[k]).abs() < 1e-9, "∂E{k}/∂A{axis}");
             }
         }
     }

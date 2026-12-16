@@ -327,7 +327,7 @@ fn validate_target_cover(spec: &DatasetSpec) -> Result<(), ValidationError> {
     {
         return Err(ValidationError::BadTarget(format!(
             "target_cover.laser_scatter: {:?} needs where the laser line scatters on the \
-             cover (`cover_top`); there is no default",
+             cover (`cover_top` or `pattern`); there is no default",
             spec.topology
         )));
     }

@@ -106,15 +106,28 @@ pub struct LaserlineDeviceConfig {
     #[serde(default)]
     pub camera: CameraConfig,
     /// The target beyond its points: a transparent cover over the pattern
-    /// of a stated thickness. The corners are then seen through the cover
-    /// and the laser line, which scatters on the cover's top surface, lies
-    /// on the plane the thickness above the pattern, toward the camera. One
+    /// of a stated thickness. The corners are then seen through the cover.
+    /// The laser line scatters where the cover's `laser_scatter` says: on
+    /// its top surface, the plane the thickness above the pattern toward
+    /// the camera, or on the pattern under it, seen through the cover
+    /// (which needs [`laser_apex`](Self::laser_apex)). One
     /// camera's views do not determine the thickness (each view's pose
     /// takes up almost all of the refraction), so an estimated thickness is
     /// an error here; estimate it with a rig. A blur shift is not supported
     /// in this workflow. Default: none.
     #[serde(default, skip_serializing_if = "TargetConfig::is_default")]
     pub target: TargetConfig,
+    /// The apex of the laser's fan (the point its rays spread from) in the
+    /// camera frame, metres. Required when the target's cover declares
+    /// `laser_scatter: pattern`, and used only then: the sheet refracts
+    /// entering the cover, and a fan does not stay a plane inside it, so
+    /// the fit traces each ray from the apex. Only the apex's position
+    /// within the laser plane matters (its foot on the fitted plane is
+    /// used), and weakly: an error of 5 mm at 0.2 m moves the plane by
+    /// about 5 µm, so a value from the mechanical design serves. No
+    /// default: the apex is a property of the device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_apex: Option<[f64; 3]>,
     /// Linear-initialization stage settings (`step_init`). The linear stage
     /// fits only the distortion terms the bundle adjustment estimates
     /// ([`Self::effective_fix`]). A Scheimpflug camera whose tilt is
@@ -171,6 +184,14 @@ impl Default for DeviceOptimizeConfig {
 }
 
 impl LaserlineDeviceConfig {
+    /// The apex the fit traces the laser's rays from: the stated one when
+    /// the line scatters on the pattern under the cover, else none.
+    pub(crate) fn pattern_laser_apex(&self) -> Option<[f64; 3]> {
+        self.laser_apex.filter(|_| {
+            self.target.laser_scatter() == Some(vision_calibration_dataset::LaserScatter::Pattern)
+        })
+    }
+
     /// Whether the device's Scheimpflug tilt is held, not estimated: the
     /// default for a laserline device, whose mount tilt is a hardware
     /// property measured separately and given through the manual-init
@@ -262,7 +283,7 @@ pub struct LaserlineDeviceExport {
     pub laser_plane: LaserPlane,
     /// The transparent cover over the target the calibration modelled (its
     /// stated thickness, held): the laser plane was fitted to the line on
-    /// its top surface. Absent without a cover.
+    /// it, where `laser_scatter` says. Absent without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
     /// Where the laser lines were taken to scatter on the cover
@@ -348,6 +369,12 @@ impl ProblemType for LaserlineDeviceProblem {
         config.target.require_stated_thickness("laserline device")?;
         config.target.refuse_blur_shift("laserline device")?;
         config.target.require_laser_scatter("target")?;
+        crate::common::config::pattern_laser_apexes(
+            config.target.laser_scatter(),
+            config.laser_apex.as_slice(),
+            Some(1),
+            "laser_apex",
+        )?;
         check_laser_residual(
             config.optimize.laser_residual_type,
             config.camera.model,

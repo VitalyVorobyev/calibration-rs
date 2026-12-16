@@ -188,8 +188,15 @@ pub struct RigLaserlineUpstream {
     pub uncertainty: Uncertainty,
     /// The transparent cover over the target the upstream calibration
     /// modelled, if any: its target poses are the pattern's under it, and
-    /// the laser lines lie on its top surface.
+    /// the laser lines lie on its top surface or, with
+    /// [`laser_apexes_cam`](Self::laser_apexes_cam), on the pattern under
+    /// it.
     pub target_cover: Option<TargetCover>,
+    /// Each camera's laser fan apex in that camera's frame, metres, for
+    /// lines that scatter on the pattern under the cover
+    /// ([`LaserlineParams::laser_apex`]); `None`: the lines scatter on the
+    /// cover's top surface. Requires a cover and one apex per camera.
+    pub laser_apexes_cam: Option<Vec<[f64; 3]>>,
 }
 
 /// Solve options for rig laserline calibration.
@@ -216,7 +223,8 @@ pub struct RigLaserlineSolveOptions {
 /// `cam_se3_target_per_view_cam[v][c]` is the camera-frame target pose for
 /// view `v`, camera `c`, derived by composing `cam_se3_rig[c] *
 /// rig_se3_target[v]`. With a `target_cover` the lines lie on its top
-/// surface.
+/// surface, or with `laser_apexes_cam` (one apex per camera, in its frame)
+/// on the pattern under it.
 ///
 /// # Errors
 ///
@@ -230,8 +238,10 @@ pub fn compute_rig_laserline_feature_residuals(
     rig_se3_target: &[Iso3],
     laser_planes_cam: &[LaserPlane],
     target_cover: Option<&TargetCover>,
+    laser_apexes_cam: Option<&[[f64; 3]]>,
 ) -> Result<LaserResidualRecords, Error> {
     let n = dataset.num_cameras;
+    check_apexes(laser_apexes_cam, target_cover, n)?;
     if cameras.len() != n || cam_se3_rig.len() != n || laser_planes_cam.len() != n {
         return Err(Error::invalid_input(format!(
             "per-camera slice length mismatch (expected {n})"
@@ -264,6 +274,7 @@ pub fn compute_rig_laserline_feature_residuals(
                 &laser_surface(
                     &(cam_se3_rig[cam_idx] * rig_se3_target[view_idx]),
                     target_cover,
+                    laser_apexes_cam.map(|apexes| &apexes[cam_idx]),
                 ),
                 &laser_planes_cam[cam_idx],
                 pixels,
@@ -273,6 +284,45 @@ pub fn compute_rig_laserline_feature_residuals(
         }
     }
     Ok(out)
+}
+
+/// Check a rig's laser apexes: with a cover, one finite apex per camera.
+///
+/// # Errors
+///
+/// [`Error::InvalidInput`] for apexes without a cover, a count other than
+/// `num_cameras`, or a value that is not finite.
+pub(crate) fn check_apexes(
+    laser_apexes_cam: Option<&[[f64; 3]]>,
+    target_cover: Option<&TargetCover>,
+    num_cameras: usize,
+) -> Result<(), Error> {
+    let Some(apexes) = laser_apexes_cam else {
+        return Ok(());
+    };
+    if target_cover.is_none() {
+        return Err(Error::invalid_input(
+            "laser apexes are given without a target cover: they describe lines that scatter \
+             on the pattern under a cover",
+        ));
+    }
+    if apexes.len() != num_cameras {
+        return Err(Error::invalid_input(format!(
+            "{} laser apexes for {num_cameras} cameras: lines on the pattern under a cover \
+             need one per camera",
+            apexes.len()
+        )));
+    }
+    if let Some((c, apex)) = apexes
+        .iter()
+        .enumerate()
+        .find(|(_, apex)| !apex.iter().all(|v| v.is_finite()))
+    {
+        return Err(Error::invalid_input(format!(
+            "camera {c}: a laser's apex must be finite, got {apex:?}"
+        )));
+    }
+    Ok(())
 }
 
 /// Result of rig-level laserline calibration.
@@ -353,6 +403,11 @@ pub fn optimize_rig_laserline(
                 .map_err(|e| Error::invalid_input(format!("camera {c}: {e}")))
         })
         .collect::<Result<Vec<_>, Error>>()?;
+    check_apexes(
+        upstream.laser_apexes_cam.as_deref(),
+        upstream.target_cover.as_ref(),
+        n,
+    )?;
     if upstream.rig_se3_target.len() != dataset.num_views() {
         return Err(Error::invalid_input(format!(
             "rig_se3_target has {} entries, expected {} (one per view)",
@@ -427,7 +482,13 @@ pub fn optimize_rig_laserline(
             poses_cam,
             initial_plane_cam.clone(),
         )?
-        .with_target_cover(upstream.target_cover);
+        .with_target_cover(upstream.target_cover)
+        .with_laser_apex(
+            upstream
+                .laser_apexes_cam
+                .as_ref()
+                .map(|apexes| apexes[cam_idx]),
+        );
 
         // A struct literal, not `LaserlineDataset::new`: the rig's per-camera
         // views keep the rig problem's own rules.
@@ -1108,6 +1169,7 @@ mod tests {
             rig_se3_target,
             uncertainty: Uncertainty::default(),
             target_cover: None,
+            laser_apexes_cam: None,
         };
 
         // Start planes slightly perturbed (in camera frame) from GT.
@@ -1239,6 +1301,7 @@ mod tests {
             rig_se3_target: board_poses,
             uncertainty: Uncertainty::default(),
             target_cover: None,
+            laser_apexes_cam: None,
         };
         (RigLaserlineDataset::new(views, 1).unwrap(), upstream, truth)
     }

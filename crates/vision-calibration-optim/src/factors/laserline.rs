@@ -19,9 +19,9 @@
 
 use crate::factors::camera_blocks::CameraBlocks;
 use crate::factors::reprojection_model::{se3_exp, se3_from_block};
-use crate::ir::{CameraModelSpec, HandeyeMode, LaserChain};
+use crate::ir::{CameraModelSpec, HandeyeMode, LaserChain, LaserSurface};
 use nalgebra::{DVector, DVectorView, Quaternion, RealField, SVector, UnitQuaternion, Vector3};
-use vision_calibration_core::cover_top_surface_z;
+use vision_calibration_core::{cover_laser_entry_point, cover_top_surface_z};
 
 /// Generic residual for laser plane constraint (point-to-plane distance).
 ///
@@ -447,19 +447,19 @@ fn resolve_laser_chain_pose<'a, T: RealField>(
 }
 
 /// The pose the laser residual intersects with: the chain's target pose, or
-/// for a line on a cover (`on_cover`) the cover's top surface, the target
-/// frame moved by the thickness (the last block of `blocks`, metres) along
-/// its normal toward the camera
+/// for a line on a cover the cover's top surface, the target frame moved by
+/// the thickness (the last block of `blocks`, metres) along its normal
+/// toward the camera
 /// ([`TargetCover::top_surface_in_view`](vision_calibration_core::TargetCover::top_surface_in_view)).
-/// Returns the pose, the plane-block indices and the chain blocks without
-/// the thickness.
+/// Returns the pose, the plane-block indices and, on a cover, its thickness.
 fn laser_surface_pose<'a, T: RealField>(
     chain: &LaserChain,
     blocks: &'a [DVector<T>],
-    on_cover: bool,
-) -> (ChainPose<'a, T>, usize, usize) {
-    if !on_cover {
-        return resolve_laser_chain_pose(chain, blocks);
+    surface: &LaserSurface,
+) -> (ChainPose<'a, T>, usize, usize, Option<T>) {
+    if !surface.on_cover() {
+        let (pose, n_idx, d_idx) = resolve_laser_chain_pose(chain, blocks);
+        return (pose, n_idx, d_idx, None);
     }
     let (thickness, chain_blocks) = blocks
         .split_last()
@@ -471,7 +471,12 @@ fn laser_surface_pose<'a, T: RealField>(
     let height = cover_top_surface_z(&centre, thickness[0].clone());
     let normal = rotation.transform_vector(&Vector3::z());
     let surface_t = translation + normal * height;
-    (se3_from_rot_trans(&rotation, &surface_t), n_idx, d_idx)
+    (
+        se3_from_rot_trans(&rotation, &surface_t),
+        n_idx,
+        d_idx,
+        Some(thickness[0].clone()),
+    )
 }
 
 /// `(rotation, translation)` of a 7D SE3 view `[qx, qy, qz, qw, tx, ty, tz]`.
@@ -486,25 +491,158 @@ fn se3_from_block_view<T: RealField>(pose: DVectorView<'_, T>) -> (UnitQuaternio
     (rotation, translation)
 }
 
+/// A laser line that scatters on the pattern under a cover: what the
+/// residual needs beside the pose of the cover's top surface.
+#[derive(Debug, Clone)]
+pub(crate) struct PatternScatter<T> {
+    /// The cover's thickness, metres.
+    pub thickness: T,
+    /// The cover's refractive index.
+    pub refractive_index: f64,
+    /// The apex of the laser's fan in the camera frame, metres.
+    pub apex: [f64; 3],
+}
+
+/// How far, along the laser plane's normal, the light seen at a pixel
+/// entered the cover from where the pixel's ray leaves it, for a line that
+/// scatters on the pattern under the cover: `n · (E − X)`.
+///
+/// `X` is the point of the cover's top surface on the pixel's ray
+/// (`surface_pose` is that surface's `cam_se3_surface`). The ray refracts to
+/// the pattern point `P`; the light reached `P` from the laser's apex
+/// through the entry point `E` on the top surface
+/// ([`cover_laser_entry_point`]). The apex is the stated one moved along
+/// the plane's normal onto the plane, so the ray from it to `E` lies in the
+/// plane exactly when `E` does. The laser plane holds `E`, hence
+/// `n · E + d = (n · X + d) + n · (E − X)`: the laser cores, which measure
+/// `X` against the plane, measure `E` against it when the plane's distance
+/// is moved by this offset.
+///
+/// `None` if the ray does not meet the surface in front of the camera or
+/// the apex is not on the camera's side of it.
+pub(crate) fn pattern_plane_offset<T: RealField>(
+    camera: &CameraBlocks<'_, T>,
+    surface_pose: DVectorView<'_, T>,
+    plane_normal: DVectorView<'_, T>,
+    plane_distance: DVectorView<'_, T>,
+    laser_pixel: [f64; 2],
+    scatter: &PatternScatter<T>,
+) -> Option<T> {
+    let (rotation, translation) = se3_from_block_view(surface_pose);
+    let ray = camera.pixel_ray(laser_pixel);
+    // The ray in the surface's frame, where the top surface is z = 0.
+    let direction = rotation.inverse_transform_vector(&ray.direction);
+    let origin = rotation.inverse_transform_vector(&(ray.origin - translation.clone()));
+    let eps = T::from_f64(1e-9).unwrap();
+    if direction.z.clone().abs() < eps {
+        return None;
+    }
+    let s = -origin.z.clone() / direction.z.clone();
+    if s < -eps {
+        return None;
+    }
+    let seen = origin.clone() + direction.clone() * s;
+
+    let normal = Vector3::new(
+        plane_normal[0].clone(),
+        plane_normal[1].clone(),
+        plane_normal[2].clone(),
+    );
+    let apex = Vector3::new(
+        T::from_f64(scatter.apex[0]).unwrap(),
+        T::from_f64(scatter.apex[1]).unwrap(),
+        T::from_f64(scatter.apex[2]).unwrap(),
+    );
+    // The apex's foot on the plane.
+    let off_plane = normal.dot(&apex) + plane_distance[0].clone();
+    let apex = apex - normal.clone() * off_plane;
+    let apex = rotation.inverse_transform_vector(&(apex - translation));
+    // The laser lights the face the camera sees.
+    if apex.z.clone() * origin.z.clone() <= T::zero() {
+        return None;
+    }
+    let entry = cover_laser_entry_point(
+        &seen,
+        &direction,
+        &apex,
+        scatter.thickness.clone(),
+        scatter.refractive_index,
+    );
+    Some(normal.dot(&rotation.transform_vector(&(entry - seen))))
+}
+
+/// The plane-distance block the laser cores take for `laser_pixel` on
+/// `surface`: the plane's own, or for a line on the pattern under a cover
+/// the distance moved by [`pattern_plane_offset`]. `None` where that is
+/// undefined.
+fn surface_plane_distance<T: RealField>(
+    camera: &CameraBlocks<'_, T>,
+    surface_pose: DVectorView<'_, T>,
+    plane_normal: DVectorView<'_, T>,
+    plane_distance: DVectorView<'_, T>,
+    laser_pixel: [f64; 2],
+    surface: &LaserSurface,
+    thickness: Option<T>,
+) -> Option<SVector<T, 1>> {
+    let distance = plane_distance[0].clone();
+    let LaserSurface::CoverPattern {
+        refractive_index,
+        apex,
+    } = surface
+    else {
+        return Some(SVector::<T, 1>::new(distance));
+    };
+    let scatter = PatternScatter {
+        thickness: thickness.expect("a line on a cover's pattern has the cover's thickness"),
+        refractive_index: *refractive_index,
+        apex: *apex,
+    };
+    let offset = pattern_plane_offset(
+        camera,
+        surface_pose,
+        plane_normal,
+        plane_distance,
+        laser_pixel,
+        &scatter,
+    )?;
+    Some(SVector::<T, 1>::new(distance + offset))
+}
+
+/// The residual where the laser geometry is undefined, as the cores return.
+fn undefined_residual<T: RealField>() -> SVector<T, 1> {
+    SVector::<T, 1>::new(T::from_f64(1e6).unwrap())
+}
+
 /// Point-to-plane laser residual of a camera model and chain.
 ///
 /// `params` is the full IR-ordered block list: the camera blocks of `model`
-/// followed by the chain blocks, then, `on_cover`, the cover's thickness.
+/// followed by the chain blocks, then, on a cover, the cover's thickness.
 pub(crate) fn laser_point_to_plane_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &LaserChain,
     params: &[DVector<T>],
     laser_pixel: [f64; 2],
     w: f64,
-    on_cover: bool,
+    surface: &LaserSurface,
 ) -> SVector<T, 1> {
     let (camera, blocks) = CameraBlocks::split(model, params);
-    let (pose, n_idx, d_idx) = laser_surface_pose(chain, blocks, on_cover);
-    laser_point_to_plane_core(
+    let (pose, n_idx, d_idx, thickness) = laser_surface_pose(chain, blocks, surface);
+    let Some(distance) = surface_plane_distance(
         &camera,
         pose.view(),
         blocks[n_idx].as_view(),
         blocks[d_idx].as_view(),
+        laser_pixel,
+        surface,
+        thickness,
+    ) else {
+        return undefined_residual();
+    };
+    laser_point_to_plane_core(
+        &camera,
+        pose.view(),
+        blocks[n_idx].as_view(),
+        DVectorView::from_slice(distance.as_slice(), 1),
         laser_pixel,
         w,
     )
@@ -513,22 +651,40 @@ pub(crate) fn laser_point_to_plane_residual<T: RealField>(
 /// Line-distance laser residual of a camera model and chain.
 ///
 /// `params` is the full IR-ordered block list: the camera blocks of `model`
-/// followed by the chain blocks, then, `on_cover`, the cover's thickness.
+/// followed by the chain blocks, then, on a cover, the cover's thickness.
+///
+/// For a line on the pattern under a cover the stripe is not a straight
+/// line of the image. The residual is the distance to the line the laser
+/// plane, moved by the pixel's own [`pattern_plane_offset`], draws on the
+/// cover's top surface: it is zero exactly on the refracted stripe, and off
+/// it its scale differs from a pixel distance by the offset's change across
+/// the residual, of the order of the thickness over the camera's distance.
 pub(crate) fn laser_line_distance_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &LaserChain,
     params: &[DVector<T>],
     laser_pixel: [f64; 2],
     w: f64,
-    on_cover: bool,
+    surface: &LaserSurface,
 ) -> SVector<T, 1> {
     let (camera, blocks) = CameraBlocks::split(model, params);
-    let (pose, n_idx, d_idx) = laser_surface_pose(chain, blocks, on_cover);
-    laser_line_dist_core(
+    let (pose, n_idx, d_idx, thickness) = laser_surface_pose(chain, blocks, surface);
+    let Some(distance) = surface_plane_distance(
         &camera,
         pose.view(),
         blocks[n_idx].as_view(),
         blocks[d_idx].as_view(),
+        laser_pixel,
+        surface,
+        thickness,
+    ) else {
+        return undefined_residual();
+    };
+    laser_line_dist_core(
+        &camera,
+        pose.view(),
+        blocks[n_idx].as_view(),
+        DVectorView::from_slice(distance.as_slice(), 1),
         laser_pixel,
         w,
     )
@@ -856,8 +1012,14 @@ mod tests {
                 laser_pixel,
                 w,
             );
-            let r_rig =
-                laser_point_to_plane_residual(SPEC, &chain, &chain_params, laser_pixel, w, false);
+            let r_rig = laser_point_to_plane_residual(
+                SPEC,
+                &chain,
+                &chain_params,
+                laser_pixel,
+                w,
+                &LaserSurface::Target,
+            );
             assert!(
                 (r_single[0] - r_rig[0]).abs() < 1e-10,
                 "PointToPlane mismatch mode={:?}: single={} rig={}",
@@ -881,8 +1043,14 @@ mod tests {
                 laser_pixel,
                 w,
             );
-            let r_rig_ln =
-                laser_line_distance_residual(SPEC, &chain, &chain_params, laser_pixel, w, false);
+            let r_rig_ln = laser_line_distance_residual(
+                SPEC,
+                &chain,
+                &chain_params,
+                laser_pixel,
+                w,
+                &LaserSurface::Target,
+            );
             assert!(
                 (r_single_ln[0] - r_rig_ln[0]).abs() < 1e-10,
                 "LineDistNormalized mismatch mode={:?}: single={} rig={}",
@@ -937,10 +1105,16 @@ mod tests {
             &single,
             laser_pixel,
             w,
-            false,
+            &LaserSurface::Target,
         );
-        let p2p_rig =
-            laser_point_to_plane_residual(SPEC, &LaserChain::Rig, &rig, laser_pixel, w, false);
+        let p2p_rig = laser_point_to_plane_residual(
+            SPEC,
+            &LaserChain::Rig,
+            &rig,
+            laser_pixel,
+            w,
+            &LaserSurface::Target,
+        );
         assert!(p2p_single[0].abs() > 1e-6, "a non-trivial residual");
         assert!((p2p_single[0] - p2p_rig[0]).abs() < 1e-12);
         let line_single = laser_line_distance_residual(
@@ -949,10 +1123,16 @@ mod tests {
             &single,
             laser_pixel,
             w,
-            false,
+            &LaserSurface::Target,
         );
-        let line_rig =
-            laser_line_distance_residual(SPEC, &LaserChain::Rig, &rig, laser_pixel, w, false);
+        let line_rig = laser_line_distance_residual(
+            SPEC,
+            &LaserChain::Rig,
+            &rig,
+            laser_pixel,
+            w,
+            &LaserSurface::Target,
+        );
         assert!((line_single[0] - line_rig[0]).abs() < 1e-9 * line_single[0].abs().max(1.0));
     }
 
@@ -1015,27 +1195,39 @@ mod tests {
         let mut delta_params = base_params.to_vec();
         delta_params.push(delta.clone());
 
-        let p2p_delta =
-            laser_point_to_plane_residual(SPEC, &chain_delta, &delta_params, laser_pixel, w, false);
+        let p2p_delta = laser_point_to_plane_residual(
+            SPEC,
+            &chain_delta,
+            &delta_params,
+            laser_pixel,
+            w,
+            &LaserSurface::Target,
+        );
         let p2p_corrected = laser_point_to_plane_residual(
             SPEC,
             &chain_corrected,
             &base_params,
             laser_pixel,
             w,
-            false,
+            &LaserSurface::Target,
         );
         assert!((p2p_delta[0] - p2p_corrected[0]).abs() < 1e-10);
 
-        let line_delta =
-            laser_line_distance_residual(SPEC, &chain_delta, &delta_params, laser_pixel, w, false);
+        let line_delta = laser_line_distance_residual(
+            SPEC,
+            &chain_delta,
+            &delta_params,
+            laser_pixel,
+            w,
+            &LaserSurface::Target,
+        );
         let line_corrected = laser_line_distance_residual(
             SPEC,
             &chain_corrected,
             &base_params,
             laser_pixel,
             w,
-            false,
+            &LaserSurface::Target,
         );
         assert!((line_delta[0] - line_corrected[0]).abs() < 1e-10);
     }

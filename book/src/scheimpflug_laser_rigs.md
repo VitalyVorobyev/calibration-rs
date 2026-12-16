@@ -105,6 +105,9 @@ Given a frozen rig calibration, `RigLaserlineDeviceProblem` fits one laser plane
 
 ```rust,ignore
 pub struct RigLaserlineDeviceConfig {
+    pub laser_apexes_cam: Vec<[f64; 3]>,            // each laser's fan apex in its camera's
+                                                    // frame, metres; only for lines on the
+                                                    // pattern under a cover (default: none)
     pub optimize: PlaneOptimizeConfig,              // laser_residual_type, laser_loss
     pub solver: SolverConfig,                       // max_iters defaults to 200
 }
@@ -115,6 +118,8 @@ pub struct RigLaserlineDeviceInput {
                                                     // rig_se3_target, uncertainty
 }
 ```
+
+When the upstream calibration modelled a transparent cover over the target, its `laser_scatter` says where the laser lines scatter: on the cover's top surface (`cover_top`), or on the pattern under it (`pattern`), which needs `laser_apexes_cam`. See [A Target Behind Glass](target_cover.md#laser-lines-on-a-covered-target).
 
 `RigUpstreamCalibration` holds one `CameraParams` per camera, and each camera's laser residuals are evaluated in its own model, so the rig laser workflows accept every distortion kind and untilted and Scheimpflug cameras alike (a general homography sensor, which no camera model describes, is a typed error). The usual source is a rig hand-eye export:
 
@@ -162,7 +167,8 @@ The steps `step_init` and `step_optimize` are available for finer control. `data
 ```rust,ignore
 pub struct RigHandeyeLaserlineConfig {
     pub handeye: RigHandeyeConfig,                  // warm-start stage (incl. `camera`)
-    pub laserline: RigLaserlineDeviceConfig,   // plane-initialization stage
+    pub laserline: RigLaserlineDeviceConfig,   // plane-initialization stage, and the
+                                               // lasers' apexes (`laser_apexes_cam`)
     pub joint_optimize: JointOptimizeConfig,        // reprojection_loss, laser_loss,
                                                     // reprojection_weight, laser_weight,
                                                     // laser_residual_type, fix,

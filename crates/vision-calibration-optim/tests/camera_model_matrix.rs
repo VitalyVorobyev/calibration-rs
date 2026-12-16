@@ -406,6 +406,7 @@ fn rig_laserline_solves_every_camera_model() {
                 rig_se3_target: scene.rig_se3_target.clone(),
                 uncertainty: Default::default(),
                 target_cover: None,
+                laser_apexes_cam: None,
             };
             let initial: Vec<_> = scene.planes_cam.iter().map(perturbed_plane).collect();
             // The cameras are held: a held tilt needs no distortion.

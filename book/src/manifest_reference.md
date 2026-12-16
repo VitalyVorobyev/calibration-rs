@@ -23,7 +23,7 @@ Top-level dataset manifest. Authoritative description of where the user's calibr
 | `pose_convention` | [PoseConvention](#poseconvention) | no | Frame conventions for robot poses. **No defaults** — every component is required when `robot_poses` is set. |
 | `pose_pairing` | [PosePairing](#posepairing) | no | How per-camera images are paired across views (and optionally with robot poses). `None` is permitted only where pairing is irrelevant: a single camera without robot poses. |
 | `robot_poses` | [RobotPoseSource](#robotposesource) | no | Robot-pose source for hand-eye topologies. `None` for pure-intrinsics calibrations. |
-| `target_cover` | [TargetCoverSpec](#targetcoverspec) | no | A transparent plane-parallel cover over the target's pattern (the front glass of a display showing it, a protective plate), which refracts every camera's view of the pattern; a laser line lies on its top surface. Accepted by the `rig_extrinsics`, `rig_handeye` and `rig_handeye_laserline` topologies, and by `planar_intrinsics` and `laserline_device` with a stated thickness; rejected elsewhere (a `rig_laserline_device` takes the cover from its upstream calibration). The laser topologies also need its `laser_scatter`. |
+| `target_cover` | [TargetCoverSpec](#targetcoverspec) | no | A transparent plane-parallel cover over the target's pattern (the front glass of a display showing it, a protective plate), which refracts every camera's view of the pattern; a laser line lies on its top surface or on the pattern under it, as its `laser_scatter` says. Accepted by the `rig_extrinsics`, `rig_handeye` and `rig_handeye_laserline` topologies, and by `planar_intrinsics` and `laserline_device` with a stated thickness; rejected elsewhere (a `rig_laserline_device` takes the cover from its upstream calibration). The laser topologies also need its `laser_scatter`. |
 | `upstream_calibration` | string | no | Path to a frozen upstream `RigHandeyeExport` JSON, relative to the manifest directory unless absolute. Required for `ProblemKind::RigLaserlineDevice`, rejected elsewhere. Joint hand-eye laserline calibration computes its own hand-eye warm start and does not use this field. |
 
 Unknown fields are rejected.
@@ -447,7 +447,7 @@ A camera sees each feature through the cover, displaced by refraction toward its
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `thickness` | [CoverThickness](#coverthickness) | yes | | The cover's thickness: stated (held fixed) or estimated from an initial value. |
-| `laser_scatter` | [LaserScatter](#laserscatter) | no | | Where a laser line projected on the target scatters: a property of the cover's surface, with no default. The laser workflows require it with a cover and refuse to guess; the other workflows ignore it. |
+| `laser_scatter` | [LaserScatter](#laserscatter) | no | | Where a laser line projected on the target scatters: a property of the cover's surface, with no default. The laser workflows require it with a cover and refuse to guess; the other workflows ignore it. A matte or anti-glare top scatters the line on the cover (`cover_top`); a clear cover lets it through to the pattern (`pattern`). The wrong choice moves the fitted laser planes by a few tenths of the cover's thickness. |
 | `refractive_index` | number | no | `1.5` | Refractive index of the cover (≥ 1). Default 1.5, a typical glass or acrylic. Not estimated: fits of the same data at 1.33 and 2.0 differ by under 0.001 px, so a datasheet value serves; a wrong index changes the fitted thickness (by up to about 16 % over that range), not the calibration. |
 
 Unknown fields are rejected.
@@ -481,3 +481,4 @@ Where a laser line projected on a covered target scatters, and so where the lase
 | Value | Description |
 |---|---|
 | `cover_top` | On the cover's top surface (a matte or anti-glare top): the line's points lie on the plane the cover's thickness above the pattern, on the camera's side, and the cameras see them directly, without refraction. |
+| `pattern` | On the pattern under the cover (a clear cover over a diffuse pattern, such as the pigment of an e-ink display): the laser's sheet refracts entering the cover, scatters on the pattern, and the cameras see the line through the cover, refracted again. The laser workflows then need where each laser's fan starts (its apex, in their own configuration), because a fan does not stay a plane inside the cover. |

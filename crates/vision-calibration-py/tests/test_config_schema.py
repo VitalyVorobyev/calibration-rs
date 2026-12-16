@@ -258,6 +258,37 @@ class TargetCoverSchemaTest(unittest.TestCase):
                 {"thickness": {"kind": "stated", "thickness_m": 0.001}, "laser_scatter": "glass"}
             )
 
+    def test_pattern_scatter_and_laser_apexes_roundtrip(self) -> None:
+        spec = vc.TargetCoverSpec.stated(0.0015, laser_scatter="pattern")
+        self.assertEqual(spec.to_payload()["laser_scatter"], "pattern")
+        self.assertEqual(vc.TargetCoverSpec.from_payload(spec.to_payload()), spec)
+        with self.assertRaises(ValueError):
+            vc.TargetCoverSpec.from_payload(
+                {"thickness": {"kind": "stated", "thickness_m": 0.001}, "laser_scatter": "glass"}
+            )
+
+        self.assertNotIn("laser_apex", vc.LaserlineDeviceConfig().to_payload())
+        device = vc.LaserlineDeviceConfig.from_mapping(
+            {"target": {"cover": spec.to_payload()}, "laser_apex": [0.01, -0.02, 0.003]}
+        )
+        self.assertEqual(device.laser_apex, (0.01, -0.02, 0.003))
+        self.assertEqual(device.to_payload()["laser_apex"], [0.01, -0.02, 0.003])
+        again = vc.LaserlineDeviceConfig.from_mapping(device.to_payload())
+        self.assertEqual(again.laser_apex, device.laser_apex)
+        with self.assertRaises(ValueError):
+            vc.LaserlineDeviceConfig.from_mapping({"laser_apex": [0.0, 1.0]})
+
+        self.assertNotIn("laser_apexes_cam", vc.RigLaserlineDeviceConfig().to_payload())
+        apexes = [[0.0, 0.01, 0.02], [0.03, 0.0, -0.01]]
+        rig = vc.RigLaserlineDeviceConfig.from_mapping({"laser_apexes_cam": apexes})
+        self.assertEqual(rig.laser_apexes_cam, [tuple(a) for a in apexes])
+        self.assertEqual(rig.to_payload()["laser_apexes_cam"], apexes)
+        joint = vc.RigHandeyeLaserlineConfig.from_mapping({"laserline": {"laser_apexes_cam": apexes}})
+        self.assertEqual(joint.laserline.laser_apexes_cam, [tuple(a) for a in apexes])
+        self.assertEqual(joint.to_payload()["laserline"]["laser_apexes_cam"], apexes)
+        with self.assertRaises(ValueError):
+            vc.RigLaserlineDeviceConfig.from_mapping({"laser_apexes_cam": [[1.0, 2.0]]})
+
     def test_unknown_cover_fields_are_rejected(self) -> None:
         with self.assertRaises(ValueError):
             vc.TargetConfig.from_mapping({"covers": None})

@@ -948,6 +948,55 @@ pub(crate) fn default_true() -> bool {
     true
 }
 
+/// Check the laser apexes a workflow was given against where its laser
+/// lines scatter, and return the ones the fit uses: `Some` for a line on
+/// the pattern under a cover ([`LaserScatter::Pattern`]), which needs one
+/// apex per camera; `None` on any other surface, where stated apexes are
+/// not used. `field` names the config field in errors; `num_cameras` is
+/// checked when known.
+///
+/// # Errors
+///
+/// [`crate::Error::InvalidInput`] for an apex that is not finite, a count
+/// other than `num_cameras`, and a pattern scatter without apexes.
+pub(crate) fn pattern_laser_apexes(
+    laser_scatter: Option<LaserScatter>,
+    apexes: &[[f64; 3]],
+    num_cameras: Option<usize>,
+    field: &str,
+) -> Result<Option<Vec<[f64; 3]>>, crate::Error> {
+    if let Some((i, apex)) = apexes
+        .iter()
+        .enumerate()
+        .find(|(_, apex)| !apex.iter().all(|v| v.is_finite()))
+    {
+        return Err(crate::Error::invalid_input(format!(
+            "{field}: apex {i} must be finite, got {apex:?}"
+        )));
+    }
+    if let Some(n) = num_cameras
+        && !apexes.is_empty()
+        && apexes.len() != n
+    {
+        return Err(crate::Error::invalid_input(format!(
+            "{field}: {} apexes for {n} cameras; give one per camera, in its frame",
+            apexes.len()
+        )));
+    }
+    if laser_scatter != Some(LaserScatter::Pattern) {
+        return Ok(None);
+    }
+    if apexes.is_empty() {
+        return Err(crate::Error::invalid_input(format!(
+            "{field}: a laser line that scatters on the pattern under a cover \
+             (`laser_scatter: pattern`) needs the apex of each laser's fan, in its camera's \
+             frame in metres: the sheet refracts entering the cover and a fan does not stay \
+             a plane there. A few millimetres are enough; there is no default"
+        )));
+    }
+    Ok(Some(apexes.to_vec()))
+}
+
 /// The calibration target beyond its nominal points: what the cameras see
 /// of it. Default: the pattern seen directly, each feature observed where
 /// its point projects.
@@ -1070,7 +1119,8 @@ impl TargetConfig {
         if self.cover.is_some() && self.laser_scatter().is_none() {
             return Err(crate::Error::invalid_input(format!(
                 "{field}.cover.laser_scatter: a laser line on a covered target needs where it \
-                 scatters (`cover_top`, on the cover's top surface); there is no default"
+                 scatters (`cover_top`, on the cover's top surface, or `pattern`, on the \
+                 pattern under it); there is no default"
             )));
         }
         Ok(())

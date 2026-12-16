@@ -149,7 +149,10 @@ pub struct DeviceOptimizeResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// The closed-form plane through the laser pixels' points on the target at
-/// `poses`, or on the top surface of `cover` (the line scatters there).
+/// `poses`, or on the top surface of `cover`. A line that scatters on the
+/// pattern under the cover starts there too: the refraction of the sheet
+/// and of the view move the plane by a fraction of the thickness, which the
+/// refinement resolves.
 fn linear_plane_init(
     input: &[vision_calibration_optim::LaserlineView],
     camera: &CameraModel,
@@ -290,7 +293,8 @@ pub fn step_init_with_seed(
     };
 
     let initial_params = LaserlineParams::new(camera.clone(), poses.clone(), plane.clone())?
-        .with_target_cover(cover);
+        .with_target_cover(cover)
+        .with_laser_apex(session.config.pattern_laser_apex());
 
     session.state.initial_params = Some(initial_params);
     session.state.initial_plane_rmse = plane_rmse;
@@ -352,6 +356,7 @@ pub fn step_optimize(
         .ok_or_else(|| Error::not_available("initial params (call step_init first)"))?;
     // The config decides the cover, so one set after `step_init` applies.
     initial.target_cover = session.config.target.initial_cover();
+    initial.laser_apex = session.config.pattern_laser_apex();
     check_camera_model(&initial.camera, session.config.camera.model, "step_init")?;
 
     let opts = opts.unwrap_or_default();

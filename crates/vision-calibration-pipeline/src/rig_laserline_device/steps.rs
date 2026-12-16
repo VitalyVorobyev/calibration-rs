@@ -221,7 +221,9 @@ fn linear_plane_init(
             continue;
         };
         let cam_se3_target = rig_to_cam * input.upstream.rig_se3_target[view_idx];
-        // The lines lie on the cover's top surface when there is one.
+        // The lines start on the cover's top surface when there is one; a
+        // line on the pattern under it is a fraction of the thickness off,
+        // which the refinement resolves.
         views.push(PlaneFitView {
             laser_pixels,
             cam_se3_target: input
@@ -267,12 +269,19 @@ pub fn step_optimize(
     let opts = opts.unwrap_or_default();
     let cfg = &session.config;
 
+    let laser_apexes_cam = crate::common::config::pattern_laser_apexes(
+        input.upstream.laser_scatter,
+        &cfg.laser_apexes_cam,
+        Some(input.dataset.num_cameras),
+        "laser_apexes_cam",
+    )?;
     let upstream = RigLaserlineUpstream {
         cameras: input.upstream.cameras,
         rig_se3_cam: inverse_poses(&input.upstream.cam_se3_rig),
         rig_se3_target: input.upstream.rig_se3_target,
         uncertainty: input.upstream.uncertainty,
         target_cover: input.upstream.target_cover,
+        laser_apexes_cam,
     };
 
     let solve_opts = RigLaserlineSolveOptions {

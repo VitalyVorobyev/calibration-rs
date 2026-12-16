@@ -387,7 +387,7 @@ export type SolverBackend = "tiny_solver" | "factrs";
  * Where a laser line projected on a covered target scatters, and so where
  * the laser workflows put its points.
  */
-export type LaserScatter = "cover_top";
+export type LaserScatter = "cover_top" | "pattern";
 /**
  * How a cover's thickness enters the calibration:
  * `{"kind": "stated", "thickness_m": …}` or
@@ -2889,7 +2889,11 @@ export interface TargetCoverSpec {
   /**
    * Where a laser line projected on the target scatters: a property of
    * the cover's surface, with no default. The laser workflows require it
-   * with a cover and refuse to guess; the other workflows ignore it.
+   * with a cover and refuse to guess; the other workflows ignore it. A
+   * matte or anti-glare top scatters the line on the cover
+   * (`cover_top`); a clear cover lets it through to the pattern
+   * (`pattern`). The wrong choice moves the fitted laser planes by a
+   * few tenths of the cover's thickness.
    */
   laser_scatter?: LaserScatter | null;
   /**
@@ -3042,6 +3046,21 @@ export interface LaserlineDeviceConfig {
    */
   intrinsics_init: IntrinsicsInitConfig;
   /**
+   * The apex of the laser's fan (the point its rays spread from) in the
+   * camera frame, metres. Required when the target's cover declares
+   * `laser_scatter: pattern`, and used only then: the sheet refracts
+   * entering the cover, and a fan does not stay a plane inside it, so
+   * the fit traces each ray from the apex. Only the apex's position
+   * within the laser plane matters (its foot on the fitted plane is
+   * used), and weakly: an error of 5 mm at 0.2 m moves the plane by
+   * about 5 µm, so a value from the mechanical design serves. No
+   * default: the apex is a property of the device.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  laser_apex?: [number, number, number] | null;
+  /**
    * Bundle-adjustment stage settings (`step_optimize`).
    */
   optimize: DeviceOptimizeConfig;
@@ -3051,9 +3070,11 @@ export interface LaserlineDeviceConfig {
   solver: SolverConfig;
   /**
    * The target beyond its points: a transparent cover over the pattern
-   * of a stated thickness. The corners are then seen through the cover
-   * and the laser line, which scatters on the cover's top surface, lies
-   * on the plane the thickness above the pattern, toward the camera. One
+   * of a stated thickness. The corners are then seen through the cover.
+   * The laser line scatters where the cover's `laser_scatter` says: on
+   * its top surface, the plane the thickness above the pattern toward
+   * the camera, or on the pattern under it, seen through the cover
+   * (which needs [`laser_apex`](Self::laser_apex)). One
    * camera's views do not determine the thickness (each view's pose
    * takes up almost all of the refraction), so an estimated thickness is
    * an error here; estimate it with a rig. A blur shift is not supported
@@ -3359,6 +3380,19 @@ export interface HandeyeOptimizeConfig {
  */
 export interface RigLaserlineDeviceConfig {
   /**
+   * The apex of each camera's laser fan (the point its rays spread from)
+   * in that camera's frame, metres; one per camera, in camera order.
+   * Required when the laser lines scatter on the pattern under the
+   * target's cover (`laser_scatter: pattern`), and used only then: a
+   * sheet refracts entering the cover, and a fan does not stay a plane
+   * inside it, so the fit traces each ray from the apex. Only an apex's
+   * position within its laser plane matters (its foot on the fitted
+   * plane is used), and weakly: an error of 5 mm at 0.2 m moves the
+   * plane by about 5 µm, so values from the mechanical design serve.
+   * Default: none; the apexes are properties of the device.
+   */
+  laser_apexes_cam?: [number, number, number][];
+  /**
    * Laser-plane refinement stage settings (`step_optimize`).
    */
   optimize: PlaneOptimizeConfig;
@@ -3551,7 +3585,8 @@ export interface DatasetSpec {
    * A transparent plane-parallel cover over the target's pattern (the
    * front glass of a display showing it, a protective plate), which
    * refracts every camera's view of the pattern; a laser line lies on its
-   * top surface. Accepted by the `rig_extrinsics`, `rig_handeye` and
+   * top surface or on the pattern under it, as its `laser_scatter` says.
+   * Accepted by the `rig_extrinsics`, `rig_handeye` and
    * `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
    * `laserline_device` with a stated thickness; rejected elsewhere (a
    * `rig_laserline_device` takes the cover from its upstream
@@ -7247,7 +7282,7 @@ export interface LaserlineDeviceExport {
   /**
    * The transparent cover over the target the calibration modelled (its
    * stated thickness, held): the laser plane was fitted to the line on
-   * its top surface. Absent without a cover.
+   * it, where `laser_scatter` says. Absent without a cover.
    */
   target_cover?: TargetCover | null;
   /**
@@ -8371,7 +8406,8 @@ export interface RigHandeyeLaserlineExport {
    * thickness as the joint stage left it (estimated when the config says
    * so; its standard deviation is `target.cover_thickness` in
    * `uncertainty`): the corners are seen through it and the laser planes
-   * were fitted to the lines on its top surface. Absent without a cover.
+   * were fitted to the lines on it, where `laser_scatter` says. Absent
+   * without a cover.
    */
   target_cover?: TargetCover | null;
   /**
@@ -8505,7 +8541,8 @@ export interface RigLaserlineDeviceExport {
   schema_version: number;
   /**
    * The upstream calibration's cover over the target: the planes were
-   * fitted to the lines on its top surface. Absent without a cover.
+   * fitted to the lines on it, where `laser_scatter` says. Absent
+   * without a cover.
    */
   target_cover?: TargetCover | null;
   /**

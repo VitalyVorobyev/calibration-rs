@@ -636,7 +636,7 @@ mod tests {
     use super::*;
     use crate::backend::lm;
     use crate::ir::{DistortionKind, SensorKind};
-    use crate::ir::{HandeyeMode, LaserChain, ReprojChain, ReprojSqrtInfo};
+    use crate::ir::{HandeyeMode, LaserChain, LaserSurface, ReprojChain, ReprojSqrtInfo};
     use faer_ext::IntoNalgebra;
     use nalgebra::RealField;
 
@@ -894,14 +894,14 @@ mod tests {
             chain,
             laser_pixel,
             w,
-            on_cover: false,
+            surface: LaserSurface::Target,
         };
         let line = |chain| FactorKind::LaserLineDistance {
             model: d5s2,
             chain,
             laser_pixel,
             w,
-            on_cover: false,
+            surface: LaserSurface::Target,
         };
 
         let cases: Vec<(FactorKind, Vec<f64>)> = vec![

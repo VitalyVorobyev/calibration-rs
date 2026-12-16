@@ -7,7 +7,7 @@
 //! linearization point; a one-residual IR lays out the columns in slot order
 //! in both.
 
-use crate::ir::{DistortionKind, SensorKind};
+use crate::ir::{DistortionKind, LaserSurface, SensorKind};
 use std::collections::HashMap;
 
 use nalgebra::{DVector, UnitQuaternion, Vector3};
@@ -164,22 +164,23 @@ fn all_factors() -> Vec<FactorKind> {
                 chain,
                 laser_pixel,
                 w,
-                on_cover: false,
+                surface: LaserSurface::Target,
             });
             out.push(FactorKind::LaserLineDistance {
                 model,
                 chain,
                 laser_pixel,
                 w,
-                on_cover: false,
+                surface: LaserSurface::Target,
             });
         }
     }
     out
 }
 
-/// Every laser factor on a cover's top surface, but the one factrs cannot
-/// take (a robot-pose correction: seven variables).
+/// Every laser factor on a cover, with the line on its top surface and on
+/// the pattern under it, but the one factrs cannot take (a robot-pose
+/// correction: seven variables).
 fn covered_laser_factors() -> Vec<FactorKind> {
     let robot = [0.0, 0.0, 0.0, 1.0, 0.08, -0.04, 0.06];
     let mut out = Vec::new();
@@ -192,21 +193,29 @@ fn covered_laser_factors() -> Vec<FactorKind> {
                 mode: HandeyeMode::EyeToHand,
             },
         ] {
-            let (laser_pixel, w) = ([702.0, 391.0], 1.3);
-            out.push(FactorKind::LaserPointToPlane {
-                model,
-                chain,
-                laser_pixel,
-                w,
-                on_cover: true,
-            });
-            out.push(FactorKind::LaserLineDistance {
-                model,
-                chain,
-                laser_pixel,
-                w,
-                on_cover: true,
-            });
+            for surface in [
+                LaserSurface::CoverTop,
+                LaserSurface::CoverPattern {
+                    refractive_index: 1.5,
+                    apex: [0.04, -0.02, 0.01],
+                },
+            ] {
+                let (laser_pixel, w) = ([702.0, 391.0], 1.3);
+                out.push(FactorKind::LaserPointToPlane {
+                    model,
+                    chain,
+                    laser_pixel,
+                    w,
+                    surface,
+                });
+                out.push(FactorKind::LaserLineDistance {
+                    model,
+                    chain,
+                    laser_pixel,
+                    w,
+                    surface,
+                });
+            }
         }
     }
     out
@@ -227,7 +236,9 @@ fn covered_laser_factors_linearize_identically_in_both_backends() {
             (&jt - &jf).amax() <= 1e-9 * j_scale,
             "{factor:?}: Jacobians differ"
         );
-        // The thickness reaches the residual (its column is the last).
+        // The geometry is defined here, and the thickness reaches the
+        // residual (its column is the last).
+        assert!(rt[0].abs() < 1e5, "{factor:?}: residual {rt}");
         let last = jt.ncols() - 1;
         assert!(jt[(0, last)].abs() > 0.0, "{factor:?}: no thickness column");
     }
@@ -243,7 +254,7 @@ fn a_covered_laser_factor_with_a_robot_delta_is_refused_by_factrs_only() {
         },
         laser_pixel: [702.0, 391.0],
         w: 1.0,
-        on_cover: true,
+        surface: LaserSurface::CoverTop,
     };
     let (ir, init) = one_residual_ir(factor, RobustLoss::None);
     let (rt, _, _) = tiny_solver_backend::linearize_at(&ir, &init);

@@ -419,9 +419,9 @@ mode and are removed. Measured in a downstream study on the same captures
   only for a target that has one.
 
 **Laser** (ADR 0036 § Laser stages): where the line scatters is declared
-on the cover (`laser_scatter`, no default). On the top (`cover_top`, the
-one surface modelled) the laser points lie on the plane `z = ±t` of the
-target frame, unrefracted. Code: `TargetCover::top_surface_in_view`,
+on the cover (`laser_scatter`, no default). On the top (`cover_top`) the
+laser points lie on the plane `z = ±t` of the target frame, unrefracted; on
+the pattern (`pattern`) see § Laser on the pattern below. Code: `TargetCover::top_surface_in_view`,
 `optim::factors::laserline` (`laser_surface_pose`, `on_cover`), the three
 laser problems. Tests: `pipeline/tests/laser_target_cover.rs`, the backend
 parity test over every camera model, `optim/tests/rig_laserline_consider.rs`
@@ -453,6 +453,227 @@ an uncovered bias of 31, 216, 263 µm against σ 35, 42, 30 µm. The archived
 `rig_consistency` figure (32 µm against 50 µm plane-fit RMS on real data)
 was not re-measured. Whether one camera's laser lines over many plane
 orientations determine `t` is open (hypothesis, ADR 0036 open questions).
+
+### Laser on the pattern
+
+**Physics.** A clear cover passes the laser's sheet: it refracts entering,
+scatters on the pattern (the e-ink pigment), and the camera sees the line
+through the cover, refracted again. With the angles inside the cover and
+`ĥ` the horizontal directions toward the laser and the camera, the entry
+point `E` and the point `X` where the camera's ray meets the top are
+`E − X = t (tan θ′_l ĥ_l − tan θ′_c ĥ_c)`: the two refractions partly
+cancel, and a laser on the camera's line of sight would enter where the
+line is seen. The laser plane holds `E`, so the residual is `n·E + d`
+(ADR 0036, amendment of 2026-12-16; `core::cover_refract_to_pattern`,
+`core::cover_laser_entry_point`, `optim::factors::laserline`
+`pattern_plane_offset`). A fan is not a plane inside the cover, so the
+model takes each laser's apex (config, no default).
+
+**Evidence that the line is on the pattern** (the laser frames of
+`tilted_coded_*` and `tilted_plain_*`, 405 nm lasers, 240 tiles; a study
+outside this repository, aggregates):
+
+| observation | measured | top-surface scatter would give |
+|---|---|---|
+| line flux against the pattern's brightness at the same pixels | correlation 0.68 (coded), 0.77 (plain), median per tile | none |
+| line on black ink / on white ink | 0.19–0.26 | 1 |
+| pattern lit beside the line | visible to about ±3 mm at 0.3–0.7 % of the peak | absent |
+| mixing fraction between the two surfaces fitted to the stripes (0 top, 1 pattern) | 1.01 ± 0.06 (coded, own calibration) | 0 |
+| second line from the top surface | none; a shoulder of 3–4 % of the white-ink return over black ink | the only line |
+| line centre over black ink | moves 0.15 ± 0.07 px (coded), 0.23 ± 0.04 px (plain) toward the top-surface return | no change |
+
+**Synthetic** (measured; `pipeline/tests/laser_target_cover.rs`, the rig of
+the table above, exact ray-traced scatter on the pattern, 1.5 mm, `n` 1.5):
+
+| test | result |
+|---|---|
+| rig laserline device, truth upstream, noise-free, `pattern` | plane RMS at the stripe 0.009–0.012 µm (point-to-plane), 0.0001 µm (line distance) |
+| the same, apexes 5 mm off | 1.3–2.1 µm RMS |
+| the same data fitted as `cover_top` / with no cover | −204, −199, −204 µm / +170, +214, +188 µm (positive: the plane beyond the light, seen from the camera) |
+| laserline device (one camera), stated cover, noise-free | `pattern` 0.003 µm RMS; `cover_top` −246 µm |
+| joint, noise-free, `t` estimated from 0 | 1.500000 mm; planes 0.009–0.012 µm |
+| joint, 0.1 px | `t` 1.4922 ± 0.0126 mm; plane means −166, 21, −4 µm against σ 70, 81, 58; cameras within 2.03 σ |
+| backend parity, `CoverPattern` | tiny-solver and factrs residuals and Jacobians agree (`backend/parity_tests.rs`) |
+
+| Monte-Carlo, joint, `pattern`, 300 trials (`pattern_sigma_matches_noise_redraws`, registered in `scripts/uncertainty_gates.py`) | RMS z: thickness 0.979, plane normal 0.994, plane d 1.000, plane at the stripe 0.987 |
+
+**Real data** (measured 2026-12-16, not in the bench; rig laserline device
+on the laser frames of the two tilted captures, six cameras, default line
+residual, the 1.5 mm cover stated, apexes from the device's mechanical
+design, stripe centres by a thresholded centre of mass; aggregates over the
+six cameras):
+
+| | no cover | `cover_top` | `pattern` |
+|---|---|---|---|
+| mean laser residual, white-ink unsaturated columns, coded / plain (px) | 0.270 / 0.321 | 0.144 / 0.153 | 0.122 / 0.135 |
+| the same, all columns (px) | 0.305 / 0.329 | 0.226 / 0.242 | 0.212 / 0.232 |
+| plane shift against `pattern` at the stripes (µm, magnitude) | 154–167 | 226–238 | — |
+| planes of the two captures, each on its own hand-eye calibration: mean distance at the stripes (µm, magnitude; min / median / max) | 105 / 206 / 316 | 107 / 206 / 321 | 106 / 204 / 321 |
+| planes of the two captures on one calibration (the coded one's, same robot poses): the same | 1 / 3 / 7 | 3 / 9 / 11 | 1 / 6 / 8 |
+
+Reading:
+- `pattern` fits best on both captures (12–15 % under `cover_top` on white
+  ink, half the uncovered residual), and the choice moves every plane by
+  0.16–0.24 mm, as the synthetic rows predict.
+- **It does not improve the agreement between the two captures.** That
+  disagreement, 0.1–0.3 mm, is the same under all three models: with one
+  upstream calibration for both captures the planes agree within 11 µm
+  under any of them. It comes from the two hand-eye calibrations (their
+  cameras, extrinsics and target poses differ), not from the laser model;
+  its sign follows the planes' orientation, as a common shift of the
+  target along its normal would. Not resolved here.
+- So between-capture agreement cannot tell the surfaces apart; the
+  evidence for `pattern` is the photometry above and the residual.
+
+**Choosing** (the book's wording): a clear cover over a diffuse pattern,
+`pattern`; a matte or anti-glare top, `cover_top`. Extract the line on
+light areas, or show a blank light screen for the laser frames.
+
+### Thickness from the laser lines alone
+
+Measured 2026-12-16: the rig laserline device as above, the corners'
+calibration held (its poses are those of the stated 1.5 mm cover), and
+only the laser path's thickness scanned, 0.3 to 2.7 mm in 0.3 mm steps,
+no robust loss; the minimum of a parabola through the summed squared
+residual, pooled and per laser. The ± is the standard error of the six
+lasers' mean.
+
+| capture, columns | `pattern`: pooled; per laser min / median / max; mean ± | `cover_top`: pooled; mean ± |
+|---|---|---|
+| coded, white ink | 1.522; 1.41 / 1.54 / 1.57; 1.518 ± 0.024 mm | 1.346; 1.339 ± 0.022 mm |
+| plain, white ink | 1.538; 1.42 / 1.52 / 1.63; 1.530 ± 0.029 mm | 1.455; 1.457 ± 0.038 mm |
+| coded, all columns | 1.518; 1.523 ± 0.022 mm | 1.342; 1.342 ± 0.015 mm |
+| plain, all columns | 1.563; 1.567 ± 0.026 mm | 1.453; 1.454 ± 0.029 mm |
+
+The laser RMS at the stated 1.5 mm is 0.147 / 0.163 px (coded / plain,
+white ink) against 0.265 / 0.313 px at 0.3 mm. Under `pattern` the lasers
+give the corners' thickness on both captures, and the two captures agree
+(0.012 mm apart, 0.3 σ). Under `cover_top` they give 0.18–0.20 mm less than
+the corners and differ between the captures by 0.12 mm (2.7 σ). The laser
+values are conditional on the corners' poses, so they are a consistency
+check of the path, not an independent measurement of the pose's depth.
+
+### One thickness for the display
+
+| evidence | `t` mm |
+|---|---|
+| corners, `tilted_coded_he_eih` | 1.534 ± 0.027 |
+| corners, `tilted_plain_he_eih` | 1.636 ± 0.036 |
+| corners, `rtv3s_rg_small_pfree`, `rtv3s_rg_large_pfree`, `rtv3s_pb_a_pfree`, `rtv3s_rg_small16_pfree` | 1.61 ± 0.16, 1.74 ± 0.16, 1.49 ± 0.14, 1.62 ± 0.10 |
+| laser lines (`pattern`), coded / plain | 1.518 ± 0.024 / 1.530 ± 0.029 |
+| pooled, stated σ | 1.546 ± 0.014, χ² 10.5 on 7 dof |
+| pooled, with the 0.035 mm model floor of the uncovered plate | 1.555 ± 0.022, χ² 5.9 on 7 dof |
+
+One cover of about 1.55 mm explains the corners of six captures on two
+devices and the laser lines of two; the largest pull is the plain capture's
+corners (+2.5 σ of its stated σ, which the jackknife above found short by
+about 1.5×). The stated 1.5 mm is 2.5 σ under the pooled value with the
+floor; fitted and held-out residuals do not tell 1.5 from 1.55 (above).
+The private registry states 1.55 mm for these captures from 2026-12-16;
+every table in this note was measured with 1.5 mm stated.
+
+### Is one layer enough?
+
+The display is a stack (cover lens and touch layer, a front-light guide,
+adhesive, perhaps an air gap, the e-ink film's protective sheet).
+
+**Theory.** Through parallel layers a ray at `u = tan θ` runs sideways by
+`D(u) = Σ tᵢ tan θᵢ`, `tan θᵢ = u/√(nᵢ² + (nᵢ² − 1)u²)`, independent of the
+order. A corner appears shifted on the pattern plane by `S(u) = H·u − D(u)`
+(`H = Σ tᵢ`). Expanding,
+`S = u·Σ tᵢ(1 − 1/nᵢ) + u³·Σ tᵢ(nᵢ² − 1)/(2nᵢ³) + O(u⁵)`.
+- The `u` term is the paraxial rise; it is a shift of the target along its
+  normal, an exact gauge with the pose (§ Observability). So
+  `Σ tᵢ(1 − 1/nᵢ)` is never observed.
+- The first observable is the `u³` coefficient. `(n² − 1)/(2n³)` is 0.1827,
+  0.1844, 0.1852, 0.1866, 0.1904 at `n` = 1.47, 1.49, 1.50, 1.52, 1.60: the
+  fitted `t` at `n` = 1.5 is the total solid thickness within 3 %.
+- The index enters at `u⁵` only: a 1.5 mm, `n` 1.5 slab refitted at `n`
+  1.33 / 1.45 / 1.6 / 2.0 leaves at most 2.6 / 0.6 / 1.1 / 3.6 µm over
+  0–50° (`t` 1.555 / 1.502 / 1.514 / 1.686), against 115 µm of observable
+  signal. Hence `n` is stated.
+- An air gap (`n` = 1) contributes `t·u` to both `H·u` and `D`: nothing to
+  `S`, exactly. For a line on the pattern the laser's and the camera's rays
+  both cross the gap straight, and since the order of layers is free the
+  gap can be moved above the stack, where it is air: also exactly nothing.
+  The gap matters only for what lies on the top face (a matte-top line, the
+  top-face return), which sits `H`, not the solid thickness, above the
+  pattern.
+
+Worst error of the best single slab (`n` 1.5; `t` and the gauge free)
+against a stack, on the pattern (computed, not from data):
+
+| stack (mm / index) | fitted `t` | max error 0–40° / 0–50° / 0–60° |
+|---|---|---|
+| 0.7 / 1.52 + 0.5 / 1.49 + 0.2 / 1.47 (solid 1.40) | 1.400 | 0.006 / 0.019 / 0.049 µm |
+| the same with a 0.1 or 0.3 mm air gap | 1.400 | the same |
+| 1.1 / 1.52 + 0.3 / 1.60 (solid 1.40) | 1.396 | 0.11 / 0.38 / 1.08 µm |
+| 1.0 / 1.59 + 0.5 / 1.49 (solid 1.50) | 1.492 | 0.18 / 0.60 / 1.68 µm |
+
+At 6 px/mm that is under 0.004 px at 50° and 0.01 px at 60°. No
+multi-layer parameter is identifiable from corners or pattern-scattered
+lines on these rigs.
+
+**Data** (measured 2026-12-16 on the per-feature residuals of the two
+six-camera hand-eye calibrations with the stated 1.5 mm cover and refined
+robot poses; incidence 8° / 25° / 42° / 54° and 7° / 23° / 40° / 52° at the
+5th / 50th / 95th percentile / maximum; the residual resolved along the
+image of the in-plane direction toward the camera's foot, in µm on the
+target):
+
+| | coded | plain |
+|---|---|---|
+| radial mean per incidence bin (8 bins, 0–60°), range | −3.7 … +1.9 µm | −2.4 … +2.1 µm |
+| largest bin mean against its standard error over views | 1.9 | 1.5 |
+| radial mean per 60° azimuth sector, range | −0.9 … +1.0 µm | −0.1 … +0.8 µm |
+| tangential mean per sector, largest | 0.007 px | 0.007 px |
+| a further slab fitted to the residual (jackknife over views) | −0.03 ± 0.07 mm | −0.01 ± 0.04 mm |
+| a second, index-like term beside it | opposite signs on the two captures; condition number 5000–6000 | |
+
+- No radial signature beyond 4 µm (0.02 px) at any angle; the pixel RMS
+  there is 0.12–0.17 px. A mis-modelled stack of the sizes above would
+  leave under 1 µm, far below this.
+- **Single slab sufficient**: to about 2 µm by theory for any plausible
+  stack, and with no residual trend above 4 µm / 0.02 px in the data. No
+  extension is implemented, because none could be identified.
+- The 3–4 % secondary laser return (a shoulder beside the main line over
+  black ink, on the side of the top face) is not resolved as a peak, so its
+  depth is not measured: the top face lies 0.9–3.4 px from the main line at
+  these poses, an intermediate layer proportionally less, and the line is
+  1.5–2.9 px wide. Open; a laser frame through a strip of matte tape would place the
+  top face, and a narrower line or a steeper camera the shoulder.
+- What one slab does not explain is the second rig-only term (§ Second
+  device) and the difference between the two hand-eye calibrations'
+  target depths; neither has the cover's angular form.
+
+### Where the cover is modelled (audit, 2026-12-16)
+
+| workflow | cover in the config | export | laser surface |
+|---|---|---|---|
+| planar intrinsics (any sensor) | stated | `target_cover`, listed fixed | – |
+| rig extrinsics, rig hand-eye | stated or estimated (≥ 2 cameras per view) | `target_cover`; σ under `target.cover_thickness` | rig hand-eye carries `laser_scatter` for its laser fits |
+| laserline device | stated; `laser_scatter` required; `laser_apex` with `pattern` | `target_cover`, `laser_scatter` | both |
+| rig laserline device | from its upstream calibration; `laser_apexes_cam` with `pattern` | the same; the upstream σ(t) enters the planes' covariance | both |
+| joint rig hand-eye laser | stated or estimated through `handeye.target` | the same, σ(t) joint | both |
+| single-camera hand-eye | **none**: no `target` group; the manifest refuses a cover | – | – |
+
+Gaps (listed, not closed by this change):
+- **Single-camera hand-eye takes no cover.** A stated cover fits the
+  mechanism (the shared hand-eye stage has the hook, `HandeyeParams`
+  carries the cover; a `target` group, the export field, the manifest
+  topology and the Python classes are missing). One camera cannot estimate
+  it. Its effect there is the part the per-view pose does not absorb when
+  the poses are tied to the robot.
+- **One cover per physical display is not a stored object.** A thickness
+  estimated at the rig stage reaches the laser fits through the rig
+  hand-eye export only; a project or device file does not carry it, so a
+  later planar or laserline run restates it by hand.
+- The studio shows no cover (the generated API types have it); the CLI
+  takes it from the manifest or the config file only.
+- Defaults: none changes here. Candidates for a later release, each a
+  results-moving default: nothing for the cover itself (a target without
+  one must not get one); for the rig stages of a declared display target,
+  estimating rather than stating would be the default worth a study.
 
 ## Blur shift
 

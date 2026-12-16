@@ -26,5 +26,7 @@ pub use observation::*;
 pub use residual::*;
 pub use target_cover::TargetCover;
 #[doc(hidden)]
-pub use target_cover::{cover_exit_point, cover_top_surface_z};
+pub use target_cover::{
+    cover_exit_point, cover_laser_entry_point, cover_refract_to_pattern, cover_top_surface_z,
+};
 pub use uncertainty::*;

@@ -157,6 +157,19 @@
   "additionalProperties": false,
   "description": "Configuration for rig laserline calibration.\n\nGrouped by stage. `solver.max_iters` defaults to 200: this stage\nrefines only per-camera laser-plane parameters against an already-frozen\nrig geometry (three parameters per camera), so iterations are nearly\nfree.",
   "properties": {
+    "laser_apexes_cam": {
+      "description": "The apex of each camera's laser fan (the point its rays spread from)\nin that camera's frame, metres; one per camera, in camera order.\nRequired when the laser lines scatter on the pattern under the\ntarget's cover (`laser_scatter: pattern`), and used only then: a\nsheet refracts entering the cover, and a fan does not stay a plane\ninside it, so the fit traces each ray from the apex. Only an apex's\nposition within its laser plane matters (its foot on the fitted\nplane is used), and weakly: an error of 5 mm at 0.2 m moves the\nplane by about 5 µm, so values from the mechanical design serve.\nDefault: none; the apexes are properties of the device.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 3,
+        "minItems": 3,
+        "type": "array"
+      },
+      "type": "array"
+    },
     "optimize": {
       "$ref": "#/$defs/PlaneOptimizeConfig",
       "description": "Laser-plane refinement stage settings (`step_optimize`)."

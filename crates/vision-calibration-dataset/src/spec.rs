@@ -39,7 +39,8 @@ pub struct DatasetSpec {
     /// A transparent plane-parallel cover over the target's pattern (the
     /// front glass of a display showing it, a protective plate), which
     /// refracts every camera's view of the pattern; a laser line lies on its
-    /// top surface. Accepted by the `rig_extrinsics`, `rig_handeye` and
+    /// top surface or on the pattern under it, as its `laser_scatter` says.
+    /// Accepted by the `rig_extrinsics`, `rig_handeye` and
     /// `rig_handeye_laserline` topologies, and by `planar_intrinsics` and
     /// `laserline_device` with a stated thickness; rejected elsewhere (a
     /// `rig_laserline_device` takes the cover from its upstream
@@ -158,7 +159,11 @@ pub struct TargetCoverSpec {
     pub refractive_index: f64,
     /// Where a laser line projected on the target scatters: a property of
     /// the cover's surface, with no default. The laser workflows require it
-    /// with a cover and refuse to guess; the other workflows ignore it.
+    /// with a cover and refuse to guess; the other workflows ignore it. A
+    /// matte or anti-glare top scatters the line on the cover
+    /// (`cover_top`); a clear cover lets it through to the pattern
+    /// (`pattern`). The wrong choice moves the fitted laser planes by a
+    /// few tenths of the cover's thickness.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laser_scatter: Option<LaserScatter>,
 }
@@ -175,6 +180,14 @@ pub enum LaserScatter {
     /// the camera's side, and the cameras see them directly, without
     /// refraction.
     CoverTop,
+    /// On the pattern under the cover (a clear cover over a diffuse
+    /// pattern, such as the pigment of an e-ink display): the laser's sheet
+    /// refracts entering the cover, scatters on the pattern, and the
+    /// cameras see the line through the cover, refracted again. The laser
+    /// workflows then need where each laser's fan starts (its apex, in
+    /// their own configuration), because a fan does not stay a plane
+    /// inside the cover.
+    Pattern,
 }
 
 /// Serde default of a cover's refractive index.

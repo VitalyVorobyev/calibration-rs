@@ -111,8 +111,8 @@ laserline device's `target`, the joint calibration's `handeye.target`), at
 and in the manifest validator; the other workflows ignore it. A rig
 hand-eye export echoes the declaration (`laser_scatter`) so that
 `to_upstream_calibration` carries it to a downstream laser fit, and the
-laser exports record it. `LaserScatter` has one variant, `CoverTop`;
-`Pattern` is not shipped (below), and lands as an additive variant.
+laser exports record it. `LaserScatter` has two variants, `CoverTop` and
+`Pattern` (amendment of 2026-12-16, below).
 
 **Physics (`CoverTop`).** The corners are seen through the cover, as above.
 The laser line scatters on the cover's top surface and is seen directly,
@@ -163,7 +163,46 @@ plane per camera, 12 views, 0.1 px on corners and laser pixels;
 `pipeline/tests/laser_target_cover.rs`): see
 `docs/notes/display-targets.md` § Target cover.
 
-**`Pattern`: designed, measured, not shipped.** On the pattern the line
+**`Pattern` (amendment, 2026-12-16): shipped with the exact apex model.**
+A study of the laser frames of the two display captures showed the line
+scatters on the pattern there (`docs/notes/display-targets.md` § Laser on
+the pattern), so the variant that was held back is needed. It is the exact
+model the paragraph below ends on, not the collimated sheet:
+
+- *Forward model.* A pixel's ray meets the top surface at `X` (the surface
+  pose is `CoverTop`'s) with direction `u`; it refracts to the pattern
+  point `P = X + t·u_∥/√(n² − |u_∥|²) − t·ẑ·side` (closed form,
+  `core::cover_refract_to_pattern`, the inverse of the exit-point map). The
+  light reached `P` from the laser's apex `A` through the entry point
+  `E = exit_point(P, A)` on the top surface
+  (`core::cover_laser_entry_point`). The laser plane holds `A` and `E`.
+- *Residual.* `n·E + d`. Written as `(n·X + d) + n·(E − X)`, it is the
+  `CoverTop` residual with the plane's distance moved per pixel by
+  `n·(E − X)` (`optim::factors::laserline::pattern_plane_offset`), so both
+  laser cores are reused: point-to-plane is exact; the line distance is the
+  distance to the line the moved plane draws on the top surface, zero
+  exactly on the refracted stripe and off it scaled within `O(t/h)` of a
+  pixel distance. Jacobians are the autodiff of the same generic code, the
+  thickness block last as for `CoverTop`; factrs takes the same variable
+  layouts and refuses the same seven-variable combination.
+- *The apex* is data, per laser, in its camera's frame; the residual uses
+  its foot on the current plane, so the ray `A → E` is in the plane exactly
+  when the residual is zero and the stated apex's distance from the plane
+  does not enter. It is required with `Pattern` and has no default:
+  `LaserlineDeviceConfig.laser_apex`,
+  `RigLaserlineDeviceConfig.laser_apexes_cam` (the joint calibration's
+  `laserline` group). It is a config field, not part of `LaserScatter`,
+  because the scatter surface is a property of the target and the apex one
+  of the device; stated apexes are not used on another surface.
+- *IR.* `on_cover: bool` became `surface: LaserSurface` (`Target`,
+  `CoverTop`, `CoverPattern { refractive_index, apex }`).
+- *Initial planes* come from the linear fit on the top surface, a fraction
+  of the thickness off; the refinement resolves it.
+- *Not done:* estimating the apex (weakly observable, below); a mixed
+  return (a top-surface shoulder of a few per cent beside the pattern
+  line); the single-camera hand-eye calibration still refuses a cover.
+
+**`Pattern` by a collimated sheet: designed, measured, rejected.** On the pattern the line
 lies on `z = 0` and is seen through the cover, as a corner is: the
 observed pixel's ray refracted at the top surface and continued to `z = 0`
 (the back-projection of the laser residual, which has no model point to

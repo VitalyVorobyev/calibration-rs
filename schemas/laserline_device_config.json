@@ -258,6 +258,11 @@
           "const": "cover_top",
           "description": "On the cover's top surface (a matte or anti-glare top): the line's\npoints lie on the plane the cover's thickness above the pattern, on\nthe camera's side, and the cameras see them directly, without\nrefraction.",
           "type": "string"
+        },
+        {
+          "const": "pattern",
+          "description": "On the pattern under the cover (a clear cover over a diffuse\npattern, such as the pigment of an e-ink display): the laser's sheet\nrefracts entering the cover, scatters on the pattern, and the\ncameras see the line through the cover, refracted again. The laser\nworkflows then need where each laser's fan starts (its apex, in\ntheir own configuration), because a fan does not stay a plane\ninside the cover.",
+          "type": "string"
         }
       ]
     },
@@ -466,7 +471,7 @@
               "type": "null"
             }
           ],
-          "description": "Where a laser line projected on the target scatters: a property of\nthe cover's surface, with no default. The laser workflows require it\nwith a cover and refuse to guess; the other workflows ignore it."
+          "description": "Where a laser line projected on the target scatters: a property of\nthe cover's surface, with no default. The laser workflows require it\nwith a cover and refuse to guess; the other workflows ignore it. A\nmatte or anti-glare top scatters the line on the cover\n(`cover_top`); a clear cover lets it through to the pattern\n(`pattern`). The wrong choice moves the fitted laser planes by a\nfew tenths of the cover's thickness."
         },
         "refractive_index": {
           "default": 1.5,
@@ -505,6 +510,19 @@
       "$ref": "#/$defs/IntrinsicsInitConfig",
       "description": "Linear-initialization stage settings (`step_init`). The linear stage\nfits only the distortion terms the bundle adjustment estimates\n([`Self::effective_fix`]). A Scheimpflug camera whose tilt is\nestimated and not seeded is solved alone by the staged tilt\nmulti-start before the plane fit, in plain least squares."
     },
+    "laser_apex": {
+      "description": "The apex of the laser's fan (the point its rays spread from) in the\ncamera frame, metres. Required when the target's cover declares\n`laser_scatter: pattern`, and used only then: the sheet refracts\nentering the cover, and a fan does not stay a plane inside it, so\nthe fit traces each ray from the apex. Only the apex's position\nwithin the laser plane matters (its foot on the fitted plane is\nused), and weakly: an error of 5 mm at 0.2 m moves the plane by\nabout 5 µm, so a value from the mechanical design serves. No\ndefault: the apex is a property of the device.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "optimize": {
       "$ref": "#/$defs/DeviceOptimizeConfig",
       "description": "Bundle-adjustment stage settings (`step_optimize`)."
@@ -515,7 +533,7 @@
     },
     "target": {
       "$ref": "#/$defs/TargetConfig",
-      "description": "The target beyond its points: a transparent cover over the pattern\nof a stated thickness. The corners are then seen through the cover\nand the laser line, which scatters on the cover's top surface, lies\non the plane the thickness above the pattern, toward the camera. One\ncamera's views do not determine the thickness (each view's pose\ntakes up almost all of the refraction), so an estimated thickness is\nan error here; estimate it with a rig. A blur shift is not supported\nin this workflow. Default: none."
+      "description": "The target beyond its points: a transparent cover over the pattern\nof a stated thickness. The corners are then seen through the cover.\nThe laser line scatters where the cover's `laser_scatter` says: on\nits top surface, the plane the thickness above the pattern toward\nthe camera, or on the pattern under it, seen through the cover\n(which needs [`laser_apex`](Self::laser_apex)). One\ncamera's views do not determine the thickness (each view's pose\ntakes up almost all of the refraction), so an estimated thickness is\nan error here; estimate it with a rig. A blur shift is not supported\nin this workflow. Default: none."
     }
   },
   "required": [
