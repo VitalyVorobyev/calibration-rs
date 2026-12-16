@@ -10,7 +10,7 @@ use crate::Error;
 use crate::LaserlineResidualType;
 use crate::factors::camera_blocks::CameraBlocks;
 use crate::factors::laserline::{laser_line_distance_residual, laser_point_to_plane_residual};
-use crate::ir::{FactorKind, FixedMask, LaserChain, RobustLoss};
+use crate::ir::{FactorKind, FixedMask, LaserChain, LaserSurface, RobustLoss};
 use crate::params::laser_plane::plane_from_split_dvec;
 use crate::uncertainty::BlockLabels;
 
@@ -269,22 +269,27 @@ impl Problem {
                 chain: ir_chain,
                 laser_pixel: uv,
                 w,
-                on_cover: false,
+                surface: LaserSurface::Target,
             },
             LaserlineResidualType::LineDistNormalized => FactorKind::LaserLineDistance {
                 model: spec,
                 chain: ir_chain,
                 laser_pixel: uv,
                 w,
-                on_cover: false,
+                surface: LaserSurface::Target,
             },
         };
         let at_initial = match residual {
-            LaserlineResidualType::PointToPlane => {
-                laser_point_to_plane_residual(spec, &ir_chain, &values, uv, w, false)
-            }
+            LaserlineResidualType::PointToPlane => laser_point_to_plane_residual(
+                spec,
+                &ir_chain,
+                &values,
+                uv,
+                w,
+                &LaserSurface::Target,
+            ),
             LaserlineResidualType::LineDistNormalized => {
-                laser_line_distance_residual(spec, &ir_chain, &values, uv, w, false)
+                laser_line_distance_residual(spec, &ir_chain, &values, uv, w, &LaserSurface::Target)
             }
         };
         if !at_initial[0].is_finite() {

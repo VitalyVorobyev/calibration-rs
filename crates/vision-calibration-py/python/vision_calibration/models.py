@@ -607,9 +607,11 @@ class TargetCoverSpec:
     value is a manifest's ``target_cover``.
 
     ``laser_scatter`` says where a laser line projected on the target
-    scatters (``"cover_top"``: on the cover's top surface). It has no
-    default: the laser workflows require it with a cover, the others ignore
-    it.
+    scatters: ``"cover_top"`` on the cover's top surface (a matte or
+    anti-glare top, seen directly), or ``"pattern"`` on the pattern under a
+    clear cover (the sheet refracts entering the cover and the scattered
+    light is seen through it). It has no default: the laser workflows
+    require it with a cover, the others ignore it.
     """
 
     thickness: CoverThickness
@@ -651,7 +653,7 @@ class TargetCoverSpec:
         if unknown:
             raise ValueError(f"unknown TargetCoverSpec fields: {sorted(unknown)}")
         scatter = payload.get("laser_scatter")
-        if scatter is not None and scatter != "cover_top":
+        if scatter is not None and scatter not in ("cover_top", "pattern"):
             raise ValueError(f"unknown laser_scatter: {scatter!r}")
         return cls(
             thickness=_cover_thickness_from_payload(
@@ -1748,6 +1750,18 @@ class DeviceOptimizeConfig:
         return cfg
 
 
+def _apex_from_value(value: Any, name: str) -> tuple[float, float, float]:
+    """A laser apex as three floats (x, y, z), metres."""
+    if isinstance(value, (str, bytes)) or not hasattr(value, "__len__") or len(value) != 3:
+        raise ValueError(f"{name} must be three numbers [x, y, z]")
+    x, y, z = (float(v) for v in value)
+    return (x, y, z)
+
+
+def _apex_payload(value: Any, name: str) -> list[float]:
+    return list(_apex_from_value(value, name))
+
+
 @dataclass(slots=True)
 class LaserlineDeviceConfig:
     """Configuration for laserline-device calibration.
@@ -1762,8 +1776,10 @@ class LaserlineDeviceConfig:
 
     ``target`` (a :class:`TargetConfig`) declares a transparent cover over
     the target, with a stated thickness only: the corners are seen through
-    it and the laser line lies on its top surface. One camera's views do not
-    determine the thickness, and a blur shift is not modelled here.
+    it and the laser line scatters where the cover's ``laser_scatter`` says
+    (on its top surface, or on the pattern under it, which needs
+    ``laser_apex``). One camera's views do not determine the thickness, and
+    a blur shift is not modelled here.
     """
 
     intrinsics_init: IntrinsicsInitConfig = field(default_factory=IntrinsicsInitConfig)
@@ -1773,6 +1789,15 @@ class LaserlineDeviceConfig:
     #: A transparent cover over the target, stated thickness only (see
     #: :class:`TargetConfig`).
     target: TargetConfig = field(default_factory=TargetConfig)
+    #: The apex of the laser's fan (the point its rays spread from) in the
+    #: camera frame, metres. Required when the target's cover declares
+    #: ``laser_scatter="pattern"``, and used only then: the sheet refracts
+    #: entering the cover and a fan does not stay a plane inside it, so the
+    #: fit traces each ray from the apex. Only the apex's position within the
+    #: laser plane matters, and weakly (5 mm of error at 0.2 m moves the
+    #: plane by about 5 µm), so a value from the mechanical design serves.
+    #: ``None`` by default: the apex is a property of the device.
+    laser_apex: tuple[float, float, float] | None = None
 
     def to_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -1783,6 +1808,8 @@ class LaserlineDeviceConfig:
         }
         if self.target.cover is not None or self.target.blur_shift is not None:
             payload["target"] = self.target.to_payload()
+        if self.laser_apex is not None:
+            payload["laser_apex"] = _apex_payload(self.laser_apex, "laser_apex")
         return payload
 
     @classmethod
@@ -1811,6 +1838,8 @@ class LaserlineDeviceConfig:
                 )
             elif key == "target":
                 cfg.target = _target_config_from_value(value)
+            elif key == "laser_apex":
+                cfg.laser_apex = None if value is None else _apex_from_value(value, "laser_apex")
             else:
                 raise ValueError(f"unknown LaserlineDeviceConfig field: {key}")
         return cfg
@@ -3250,8 +3279,8 @@ class RigHandeyeExport(_ExportResiduals):
     """The cover over the target the calibration modelled; ``None``
     without one."""
     laser_scatter: LaserScatter | None = None
-    """Where a laser line on the cover scatters (``"cover_top"``), as the
-    cover declares it; ``None`` when not declared."""
+    """Where a laser line on the cover scatters (``"cover_top"`` or
+    ``"pattern"``), as the cover declares it; ``None`` when not declared."""
     blur_shifts: list[BlurShift] | None = None
     """Each camera's blur shift when the config modelled one; ``None``
     otherwise."""
@@ -3358,10 +3387,11 @@ class LaserlineDeviceExport(_ExportResiduals):
     ``"line_dist_normalized"``. ``None`` for an export written without it."""
     target_cover: TargetCover | None = None
     """The cover over the target the calibration modelled (the corners seen
-    through it, the laser line on its top surface); ``None`` without one."""
+    through it, the laser line on the scatter surface ``laser_scatter``
+    names); ``None`` without one."""
     laser_scatter: LaserScatter | None = None
-    """Where a laser line on the cover scatters (``"cover_top"``), as the
-    cover declares it; ``None`` when not declared."""
+    """Where a laser line on the cover scatters (``"cover_top"`` or
+    ``"pattern"``), as the cover declares it; ``None`` when not declared."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -3424,7 +3454,8 @@ class RigUpstreamCalibration:
 
     ``target_cover`` is the cover over the target the upstream calibration
     modelled, and ``laser_scatter`` where the laser lines scatter on it
-    (required with a cover): on its top surface. An estimated
+    (required with a cover): on its top surface (``"cover_top"``) or on the
+    pattern under it (``"pattern"``). An estimated
     thickness's σ (``target.cover_thickness`` in ``uncertainty``) enters the
     planes' covariance with the other upstream parameters.
     """
@@ -3435,8 +3466,8 @@ class RigUpstreamCalibration:
     uncertainty: dict[str, Any] | None = None
     target_cover: TargetCover | None = None
     laser_scatter: LaserScatter | None = None
-    """Where a laser line on the cover scatters (``"cover_top"``), as the
-    cover declares it; ``None`` when not declared."""
+    """Where a laser line on the cover scatters (``"cover_top"`` or
+    ``"pattern"``), as the cover declares it; ``None`` when not declared."""
 
     def to_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -3544,12 +3575,27 @@ class RigLaserlineDeviceConfig:
 
     optimize: PlaneOptimizeConfig = field(default_factory=PlaneOptimizeConfig)
     solver: SolverConfig = field(default_factory=lambda: SolverConfig(max_iters=200))
+    #: One apex per camera, in camera order: the point each camera's laser
+    #: fan spreads from, in that camera's frame, metres. Required when the
+    #: lines scatter on the pattern under the cover
+    #: (``laser_scatter="pattern"``), and used only then: the sheet refracts
+    #: entering the cover and a fan does not stay a plane inside it, so the
+    #: fit traces each ray from the apex. Only an apex's position within its
+    #: laser plane matters, and weakly (5 mm of error at 0.2 m moves the
+    #: plane by about 5 µm), so values from the mechanical design serve.
+    #: Empty by default.
+    laser_apexes_cam: list[tuple[float, float, float]] = field(default_factory=list)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "optimize": self.optimize.to_payload(),
             "solver": self.solver.to_payload(),
         }
+        if self.laser_apexes_cam:
+            payload["laser_apexes_cam"] = [
+                _apex_payload(a, "laser_apexes_cam[]") for a in self.laser_apexes_cam
+            ]
+        return payload
 
     @classmethod
     def from_mapping(
@@ -3569,6 +3615,8 @@ class RigLaserlineDeviceConfig:
                     if isinstance(value, PlaneOptimizeConfig)
                     else PlaneOptimizeConfig.from_mapping(cast(Mapping[str, Any], value))
                 )
+            elif key == "laser_apexes_cam":
+                cfg.laser_apexes_cam = [_apex_from_value(a, "laser_apexes_cam[]") for a in value]
             else:
                 raise ValueError(f"unknown RigLaserlineDeviceConfig field: {key}")
         return cfg
@@ -3590,11 +3638,12 @@ class RigLaserlineDeviceExport(_ExportResiduals):
     ``"point_to_plane"``, pixels for ``"line_dist_normalized"``. ``None`` for
     an export written without it."""
     target_cover: TargetCover | None = None
-    """The upstream calibration's cover over the target, on whose top
-    surface the laser lines were fitted; ``None`` without one."""
+    """The upstream calibration's cover over the target, on whose scatter
+    surface (``laser_scatter``) the laser lines were fitted; ``None``
+    without one."""
     laser_scatter: LaserScatter | None = None
-    """Where a laser line on the cover scatters (``"cover_top"``), as the
-    cover declares it; ``None`` when not declared."""
+    """Where a laser line on the cover scatters (``"cover_top"`` or
+    ``"pattern"``), as the cover declares it; ``None`` when not declared."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -3871,8 +3920,8 @@ class RigHandeyeLaserlineExport(_ExportResiduals):
     ``handeye.target``); an estimated thickness has its σ under
     ``target.cover_thickness``. ``None`` without one."""
     laser_scatter: LaserScatter | None = None
-    """Where a laser line on the cover scatters (``"cover_top"``), as the
-    cover declares it; ``None`` when not declared."""
+    """Where a laser line on the cover scatters (``"cover_top"`` or
+    ``"pattern"``), as the cover declares it; ``None`` when not declared."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )

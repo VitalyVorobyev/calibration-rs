@@ -553,6 +553,39 @@ pub(crate) struct CoverRefraction {
     pub refractive_index: f64,
 }
 
+/// The surface a laser line is modelled on.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) enum LaserSurface {
+    /// The target's own plane, `z = 0` of the target frame.
+    #[default]
+    Target,
+    /// The top surface of a transparent cover over the pattern, where the
+    /// light scatters: the pixel's ray meets the plane `z = ±t` on the
+    /// camera's side, seen directly.
+    CoverTop,
+    /// The pattern under a transparent cover: the laser's fan refracts
+    /// entering the cover, scatters on the pattern, and is seen through
+    /// the cover. The pixel's ray is refracted to the pattern and the light
+    /// traced back to where it entered the cover
+    /// ([`vision_calibration_core::cover_laser_entry_point`]); that point
+    /// is the one constrained to the laser plane.
+    CoverPattern {
+        /// Refractive index of the cover, finite and at least 1.
+        refractive_index: f64,
+        /// The apex of the laser's fan in the camera frame, metres. The
+        /// residual uses its foot on the current plane, so only its
+        /// position within the plane matters.
+        apex: [f64; 3],
+    },
+}
+
+impl LaserSurface {
+    /// Whether the factor ends with the cover's thickness block.
+    pub fn on_cover(&self) -> bool {
+        !matches!(self, Self::Target)
+    }
+}
+
 /// A feature whose observed centre is shifted by its blur: the
 /// reprojection predicts `π(…) + σ·c`, with `σ` the feature's blur width
 /// (data) and `c` the camera's blur shift (a 2-D Euclidean block placed
@@ -636,7 +669,7 @@ pub(crate) enum FactorKind {
     ///
     /// Parameters: the camera blocks implied by `model`, then the chain
     /// blocks implied by `chain` (which include the laser-plane blocks),
-    /// then, `on_cover`, the cover's thickness.
+    /// then, on a cover, the cover's thickness.
     ///
     /// Residual: 1D signed distance in meters, scaled by `√w`.
     LaserPointToPlane {
@@ -648,12 +681,11 @@ pub(crate) enum FactorKind {
         laser_pixel: [f64; 2],
         /// Residual weight.
         w: f64,
-        /// The line lies on the top surface of a transparent cover over the
-        /// pattern (where the light scatters), not on the pattern: the ray
-        /// meets the plane `z = ±t` on the camera's side, seen directly. The
-        /// cover's thickness `t` is the factor's last parameter block, the
-        /// 1-D block the covered reprojections share.
-        on_cover: bool,
+        /// The surface the line lies on. On a cover
+        /// ([`LaserSurface::on_cover`]) the cover's thickness `t` is the
+        /// factor's last parameter block, the 1-D block the covered
+        /// reprojections share.
+        surface: LaserSurface,
     },
     /// Line-distance laser residual generic over camera model and chain.
     ///
@@ -673,9 +705,9 @@ pub(crate) enum FactorKind {
         laser_pixel: [f64; 2],
         /// Residual weight.
         w: f64,
-        /// The line lies on a cover's top surface, as
-        /// [`LaserPointToPlane`](Self::LaserPointToPlane)'s `on_cover`.
-        on_cover: bool,
+        /// The surface the line lies on, as
+        /// [`LaserPointToPlane`](Self::LaserPointToPlane)'s `surface`.
+        surface: LaserSurface,
     },
     /// Zero-mean prior on a 6D se(3) tangent vector: the residual
     /// `sqrt_info ⊙ δ`.
@@ -765,18 +797,18 @@ impl FactorKind {
             FactorKind::LaserPointToPlane {
                 model,
                 chain,
-                on_cover,
+                surface,
                 ..
             }
             | FactorKind::LaserLineDistance {
                 model,
                 chain,
-                on_cover,
+                surface,
                 ..
             } => {
                 let mut slots = model.param_slots();
                 slots.extend(chain.param_slots());
-                if *on_cover {
+                if surface.on_cover() {
                     slots.push(ParamSlotSpec {
                         dim: 1,
                         manifold: ManifoldKind::Euclidean,
@@ -1029,6 +1061,35 @@ impl ProblemIR {
                      1, got {}",
                     cover.refractive_index
                 )));
+            }
+            if let FactorKind::LaserPointToPlane {
+                surface:
+                    LaserSurface::CoverPattern {
+                        refractive_index,
+                        apex,
+                    },
+                ..
+            }
+            | FactorKind::LaserLineDistance {
+                surface:
+                    LaserSurface::CoverPattern {
+                        refractive_index,
+                        apex,
+                    },
+                ..
+            } = &residual.factor
+            {
+                if !(refractive_index.is_finite() && *refractive_index >= 1.0) {
+                    return Err(Error::invalid_input(format!(
+                        "residual {r_idx}: a cover's refractive index must be finite and at \
+                         least 1, got {refractive_index}"
+                    )));
+                }
+                if !apex.iter().all(|v| v.is_finite()) {
+                    return Err(Error::invalid_input(format!(
+                        "residual {r_idx}: a laser's apex must be finite, got {apex:?}"
+                    )));
+                }
             }
             if let FactorKind::ReprojPoint {
                 blur: Some(blur), ..
@@ -1314,7 +1375,7 @@ mod tests {
                     chain,
                     laser_pixel: [0.0; 2],
                     w: 1.0,
-                    on_cover: false,
+                    surface: LaserSurface::Target,
                 };
                 let layout = factor.param_layout();
                 let roles: Vec<_> = layout.iter().map(|s| s.role).collect();
@@ -1364,14 +1425,14 @@ mod tests {
                         chain,
                         laser_pixel: [100.0, 200.0],
                         w: 1.0,
-                        on_cover: false,
+                        surface: LaserSurface::Target,
                     },
                     FactorKind::LaserLineDistance {
                         model,
                         chain,
                         laser_pixel: [100.0, 200.0],
                         w: 1.0,
-                        on_cover: false,
+                        surface: LaserSurface::Target,
                     },
                 ] {
                     let mut ir = ProblemIR::new();
@@ -1497,7 +1558,7 @@ mod tests {
             chain: LaserChain::SinglePose,
             laser_pixel: [0.0; 2],
             w: 1.0,
-            on_cover: false,
+            surface: LaserSurface::Target,
         };
         let mut ir = ProblemIR::new();
         let layout = factor.param_layout();

@@ -124,6 +124,15 @@ pub struct LaserlineDeviceConfig {
 
     // Bundle-adjustment options.
     pub optimize: DeviceOptimizeConfig,
+
+    // The target beyond its points: a transparent cover of a stated thickness
+    // over the pattern, with where the laser line scatters on it
+    // (`cover.laser_scatter`: `cover_top` or `pattern`). Default: none.
+    pub target: TargetConfig,
+
+    // The apex of the laser's fan in the camera frame, metres. Required for a
+    // line that scatters on the pattern under a cover, unused otherwise.
+    pub laser_apex: Option<[f64; 3]>,
 }
 
 pub struct DeviceOptimizeConfig {
@@ -139,6 +148,13 @@ pub struct DeviceOptimizeConfig {
 
 The line-distance residual needs a projection that keeps lines straight
 (the pinhole); the configuration is checked before the solve.
+
+A target behind a transparent cover (a display's front glass, a protective
+plate) needs `target.cover`, and the cover must say where the laser line
+scatters: on its top surface, or on the pattern under it, which also needs
+`laser_apex`. The choice moves the fitted plane by more than a tenth of the
+cover's thickness; [A Target Behind Glass](target_cover.md#laser-lines-on-a-covered-target)
+has the model and how to tell the two apart.
 
 The two robust losses are independent: `reprojection_loss` applies to the
 target corners, `laser_loss` to the laser residuals, each in its own unit. The

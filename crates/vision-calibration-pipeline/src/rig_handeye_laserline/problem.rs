@@ -220,7 +220,8 @@ pub struct RigHandeyeLaserlineExport {
     /// thickness as the joint stage left it (estimated when the config says
     /// so; its standard deviation is `target.cover_thickness` in
     /// `uncertainty`): the corners are seen through it and the laser planes
-    /// were fitted to the lines on its top surface. Absent without a cover.
+    /// were fitted to the lines on it, where `laser_scatter` says. Absent
+    /// without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
     /// Where the laser lines were taken to scatter on the cover
@@ -342,6 +343,12 @@ impl ProblemType for RigHandeyeLaserlineProblem {
             .handeye
             .target
             .require_laser_scatter("handeye.target")?;
+        crate::common::config::pattern_laser_apexes(
+            config.handeye.target.laser_scatter(),
+            &config.laserline.laser_apexes_cam,
+            None,
+            "laserline.laser_apexes_cam",
+        )?;
         if config.handeye.target.cover.is_some()
             && config.joint_optimize.robot_poses.prior().is_some()
             && config.solver.backend == SolverBackend::Factrs
@@ -380,6 +387,12 @@ impl ProblemType for RigHandeyeLaserlineProblem {
         crate::rig_handeye::RigHandeyeProblem::validate_input_config(
             &input.handeye_dataset()?,
             &config.handeye,
+        )?;
+        crate::common::config::pattern_laser_apexes(
+            config.handeye.target.laser_scatter(),
+            &config.laserline.laser_apexes_cam,
+            Some(input.num_cameras),
+            "laserline.laser_apexes_cam",
         )?;
         let models: Vec<CameraModelSpec> = (0..input.num_cameras)
             .map(|i| config.handeye.camera_for(i).model)
@@ -452,6 +465,7 @@ pub(crate) fn export_joint(
         &rig_se3_target,
         &params.laser_planes_cam,
         params.target_cover.as_ref(),
+        params.laser_apexes_cam.as_deref(),
     )?;
     add_rig_laser_residuals(&mut per_feature_residuals, input.num_cameras, laser);
 

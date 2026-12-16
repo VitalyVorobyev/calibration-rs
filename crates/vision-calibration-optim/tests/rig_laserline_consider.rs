@@ -139,6 +139,7 @@ fn covered_scene(
         rig_se3_target,
         uncertainty: Uncertainty::default(),
         target_cover: cover,
+        laser_apexes_cam: None,
     };
     (
         RigLaserlineDataset::new(views, CAMERAS).unwrap(),

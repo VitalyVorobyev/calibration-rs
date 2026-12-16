@@ -64,8 +64,9 @@ pub struct RigUpstreamCalibration {
     pub uncertainty: Uncertainty,
     /// The transparent cover over the target the calibration modelled, if
     /// any: its target poses are the pattern's under the cover, and the
-    /// laser lines, which scatter on the cover's top surface, lie on the
-    /// plane its thickness above the pattern.
+    /// laser lines scatter where `laser_scatter` says, on the cover's top
+    /// surface (the plane its thickness above the pattern) or on the
+    /// pattern under it.
     /// [`RigHandeyeExport::to_upstream_calibration`] fills it from the
     /// hand-eye calibration's. Absent for an uncovered target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,6 +194,18 @@ impl RigLaserlineDeviceInput {
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 pub struct RigLaserlineDeviceConfig {
+    /// The apex of each camera's laser fan (the point its rays spread from)
+    /// in that camera's frame, metres; one per camera, in camera order.
+    /// Required when the laser lines scatter on the pattern under the
+    /// target's cover (`laser_scatter: pattern`), and used only then: a
+    /// sheet refracts entering the cover, and a fan does not stay a plane
+    /// inside it, so the fit traces each ray from the apex. Only an apex's
+    /// position within its laser plane matters (its foot on the fitted
+    /// plane is used), and weakly: an error of 5 mm at 0.2 m moves the
+    /// plane by about 5 µm, so values from the mechanical design serve.
+    /// Default: none; the apexes are properties of the device.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub laser_apexes_cam: Vec<[f64; 3]>,
     /// Laser-plane refinement stage settings (`step_optimize`).
     pub optimize: PlaneOptimizeConfig,
     /// Solver engine settings.
@@ -202,6 +215,7 @@ pub struct RigLaserlineDeviceConfig {
 impl Default for RigLaserlineDeviceConfig {
     fn default() -> Self {
         Self {
+            laser_apexes_cam: Vec::new(),
             optimize: PlaneOptimizeConfig::default(),
             solver: SolverConfig {
                 max_iters: 200,
@@ -258,7 +272,8 @@ pub struct RigLaserlineDeviceExport {
     /// Per-camera laser planes in their own camera frames.
     pub laser_planes_cam: Vec<LaserPlane>,
     /// The upstream calibration's cover over the target: the planes were
-    /// fitted to the lines on its top surface. Absent without a cover.
+    /// fitted to the lines on it, where `laser_scatter` says. Absent
+    /// without a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
     /// Where the laser lines were taken to scatter on the cover
@@ -365,7 +380,8 @@ impl ProblemType for RigLaserlineDeviceProblem {
             (Some(_), None) => {
                 return Err(Error::invalid_input(
                     "upstream.laser_scatter: a laser line on a covered target needs where it \
-                     scatters (`cover_top`, on the cover's top surface); there is no default. \
+                     scatters (`cover_top`, on the cover's top surface, or `pattern`, on the \
+                     pattern under it); there is no default. \
                      Declare it on the upstream calibration's cover \
                      (`target.cover.laser_scatter`) or set it on the upstream",
                 ));
@@ -430,6 +446,12 @@ impl ProblemType for RigLaserlineDeviceProblem {
     }
 
     fn validate_input_config(input: &Self::Input, config: &Self::Config) -> Result<(), Error> {
+        crate::common::config::pattern_laser_apexes(
+            input.upstream.laser_scatter,
+            &config.laser_apexes_cam,
+            Some(input.dataset.num_cameras),
+            "laser_apexes_cam",
+        )?;
         for (i, camera) in input.upstream.cameras.iter().enumerate() {
             if let Some(model) = camera.spec() {
                 check_laser_residual(
@@ -477,6 +499,13 @@ impl ProblemType for RigLaserlineDeviceProblem {
             &upstream.rig_se3_target,
             &output.laser_planes_cam,
             upstream.target_cover.as_ref(),
+            crate::common::config::pattern_laser_apexes(
+                upstream.laser_scatter,
+                &config.laser_apexes_cam,
+                Some(n),
+                "laser_apexes_cam",
+            )?
+            .as_deref(),
         )?;
         add_rig_laser_residuals(&mut per_feature_residuals, n, laser);
 

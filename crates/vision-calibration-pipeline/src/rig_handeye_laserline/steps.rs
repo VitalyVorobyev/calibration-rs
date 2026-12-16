@@ -166,8 +166,16 @@ pub(crate) fn run_seeded(
 
     session.begin_step("joint_optimize")?;
     let joint_dataset = input.joint_dataset(mode)?;
-    let joint_initial =
-        joint_initial_from_exports(&rig_export, &laser_export)?.with_target_cover(target_cover);
+    let joint_initial = joint_initial_from_exports(&rig_export, &laser_export)?
+        .with_target_cover(target_cover)
+        .with_laser_apexes(
+            target_cover.and(crate::common::config::pattern_laser_apexes(
+                config.handeye.target.laser_scatter(),
+                &config.laserline.laser_apexes_cam,
+                Some(input.num_cameras),
+                "laserline.laser_apexes_cam",
+            )?),
+        );
     let initial_robot_deltas = rig_export
         .robot_refinement
         .as_ref()

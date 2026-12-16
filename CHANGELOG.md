@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A laser line that scatters on the pattern under a cover.**
+  `LaserScatter` gains `Pattern` (`"pattern"` in JSON) beside `CoverTop`:
+  the laser's sheet refracts entering a clear cover, scatters on the pattern
+  (an e-ink pigment under a display's front glass), and the cameras see the
+  line through the cover. The three laser workflows model both refractions
+  exactly, in either laser residual and on both solvers, and an estimated
+  thickness is informed by the laser lines as before. The model traces each
+  laser ray from the apex of its fan, so the workflows take the apexes, in
+  each camera's frame in metres: `LaserlineDeviceConfig::laser_apex` and
+  `RigLaserlineDeviceConfig::laser_apexes_cam` (`laserline.laser_apexes_cam`
+  in the joint rig hand-eye laser calibration). They are required with
+  `pattern` (there is no default; values from the mechanical design serve,
+  5 mm at 0.2 m moving a plane by 1 to 2 µm) and unused otherwise.
+  `LaserlineParams::laser_apex` and
+  `RigHandeyeLaserlineParams::laser_apexes_cam` carry them in the optimizer's
+  parameters. Declaring the wrong surface biases the planes: on a synthetic
+  rig with a 1.5 mm cover, a line on the pattern fitted as `cover_top` puts
+  the planes 200 µm short of the light, and fitted with no cover 170 to
+  210 µm beyond it. Python: `LaserScatter` accepts `"pattern"`, and the two
+  configs carry the apexes. Configs and exports without `pattern` are
+  unchanged, as are their results.
+- **Book: a display is a stack of layers.** *A Target Behind Glass* now
+  says why one cover with a stated index describes a stack of cover lens,
+  light guide and adhesive (the fitted thickness is the total solid
+  thickness; an air gap changes neither the corners nor a line on the
+  pattern), and how to tell where a laser line scatters.
+
 ## [1.4.0] - 2026-12-14
 
 ### Changed defaults (results move)

@@ -89,16 +89,10 @@ impl Kernel {
                 chain,
                 laser_pixel,
                 w,
-                on_cover,
+                surface,
             } => {
-                let r = laser_point_to_plane_residual(
-                    *model,
-                    chain,
-                    params,
-                    *laser_pixel,
-                    *w,
-                    *on_cover,
-                );
+                let r =
+                    laser_point_to_plane_residual(*model, chain, params, *laser_pixel, *w, surface);
                 DVector::from_column_slice(r.as_slice())
             }
             FactorKind::LaserLineDistance {
@@ -106,16 +100,10 @@ impl Kernel {
                 chain,
                 laser_pixel,
                 w,
-                on_cover,
+                surface,
             } => {
-                let r = laser_line_distance_residual(
-                    *model,
-                    chain,
-                    params,
-                    *laser_pixel,
-                    *w,
-                    *on_cover,
-                );
+                let r =
+                    laser_line_distance_residual(*model, chain, params, *laser_pixel, *w, surface);
                 DVector::from_column_slice(r.as_slice())
             }
             FactorKind::Se3TangentPrior { sqrt_info, .. } => {

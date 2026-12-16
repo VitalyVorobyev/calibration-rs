@@ -211,16 +211,16 @@ pub(super) fn compile(
     }
     if ir.residuals.iter().any(|r| {
         matches!(
-            r.factor,
+            &r.factor,
             FactorKind::LaserPointToPlane {
                 chain: LaserChain::RigHandeyeRobotDelta { .. },
-                on_cover: true,
+                surface,
                 ..
             } | FactorKind::LaserLineDistance {
                 chain: LaserChain::RigHandeyeRobotDelta { .. },
-                on_cover: true,
+                surface,
                 ..
-            }
+            } if surface.on_cover()
         )
     }) {
         return Err(Error::invalid_input(

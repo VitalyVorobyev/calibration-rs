@@ -12,13 +12,14 @@ use crate::Error;
 use crate::backend::SolverBackend;
 use crate::backend::{self, BackendSolveOptions, SolveReport};
 use crate::factors::camera_blocks::CameraBlocks;
+use crate::factors::laserline::{PatternScatter, pattern_plane_offset};
 use crate::factors::laserline::{
     laser_line_dist_core, laser_line_distance, laser_point_to_plane_core,
 };
 use crate::ir::ReprojSqrtInfo;
 use crate::ir::{
-    FactorKind, FixedMask, LaserChain, ManifoldKind, ProblemIR, ReprojChain, ResidualBlock,
-    RobustLoss,
+    FactorKind, FixedMask, LaserChain, LaserSurface, ManifoldKind, ProblemIR, ReprojChain,
+    ResidualBlock, RobustLoss,
 };
 use crate::params::camera::{
     CameraBlockInput, add_camera_blocks, camera_block_values, camera_spec, unpack_camera,
@@ -187,10 +188,20 @@ pub struct LaserlineParams {
     /// Laser plane parameters in camera frame.
     pub laser_plane: LaserPlane,
     /// The transparent cover over the target, if any, held at its value: the
-    /// corners are seen through it and the laser line lies on its top
-    /// surface. Absent for an uncovered target.
+    /// corners are seen through it, and the laser line lies on its top
+    /// surface or, with a [`laser_apex`](Self::laser_apex), on the pattern
+    /// under it. Absent for an uncovered target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_cover: Option<TargetCover>,
+    /// The apex of the laser's fan in the camera frame, metres, for a line
+    /// that scatters on the pattern under the cover and is seen through it
+    /// (a clear cover): the sheet refracts entering the cover, so the fit
+    /// needs where its rays come from. Only the apex's position within the
+    /// laser plane matters (its foot on the current plane is used), and
+    /// that weakly: a few millimetres are enough. Absent: the line
+    /// scatters on the cover's top surface. Requires a cover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser_apex: Option<[f64; 3]>,
 }
 
 impl LaserlineParams {
@@ -212,6 +223,7 @@ impl LaserlineParams {
             cam_se3_target,
             laser_plane,
             target_cover: None,
+            laser_apex: None,
         })
     }
 
@@ -222,19 +234,87 @@ impl LaserlineParams {
         self
     }
 
-    /// The pose of the surface view `view`'s laser line lies on: the
-    /// target's, or its cover's top surface.
-    fn laser_surface(&self, view: usize) -> Iso3 {
-        laser_surface(&self.cam_se3_target[view], self.target_cover.as_ref())
+    /// These parameters with the laser line scattering on the pattern
+    /// under the cover, its fan starting at `apex` (camera frame, metres);
+    /// `None`: on the cover's top surface (see
+    /// [`laser_apex`](Self::laser_apex)).
+    pub fn with_laser_apex(mut self, apex: Option<[f64; 3]>) -> Self {
+        self.laser_apex = apex;
+        self
+    }
+
+    /// The surface view `view`'s laser line is modelled on.
+    fn laser_surface(&self, view: usize) -> LaserLineSurface {
+        laser_surface(
+            &self.cam_se3_target[view],
+            self.target_cover.as_ref(),
+            self.laser_apex.as_ref(),
+        )
     }
 }
 
-/// The pose of the surface a laser line on the target at `cam_se3_target`
-/// lies on: the pattern's, or the top surface of `cover`.
-pub(crate) fn laser_surface(cam_se3_target: &Iso3, cover: Option<&TargetCover>) -> Iso3 {
+/// The surface a view's laser line is modelled on, for the statistics and
+/// records computed outside a solve.
+#[derive(Debug, Clone)]
+pub(crate) struct LaserLineSurface {
+    /// The pose of the plane a laser pixel's ray is intersected with: the
+    /// target's, or its cover's top surface.
+    pub pose: Iso3,
+    /// Set for a line that scatters on the pattern under the cover.
+    pub pattern: Option<PatternScatter<f64>>,
+}
+
+/// The surface a laser line on the target at `cam_se3_target` is modelled
+/// on: the pattern's plane, the top surface of `cover`, or with an `apex`
+/// the pattern under `cover`.
+pub(crate) fn laser_surface(
+    cam_se3_target: &Iso3,
+    cover: Option<&TargetCover>,
+    apex: Option<&[f64; 3]>,
+) -> LaserLineSurface {
     match cover {
-        Some(cover) => cover.top_surface_in_view(cam_se3_target),
-        None => *cam_se3_target,
+        Some(cover) => LaserLineSurface {
+            pose: cover.top_surface_in_view(cam_se3_target),
+            pattern: apex.map(|apex| PatternScatter {
+                thickness: cover.thickness_m(),
+                refractive_index: cover.refractive_index(),
+                apex: *apex,
+            }),
+        },
+        None => LaserLineSurface {
+            pose: *cam_se3_target,
+            pattern: None,
+        },
+    }
+}
+
+/// The IR surface of a laser factor: the target's plane, the top surface of
+/// `cover`, or with an `apex` the pattern under `cover`.
+///
+/// # Errors
+///
+/// [`Error::InvalidInput`] for an apex without a cover, or one that is not
+/// finite.
+pub(crate) fn ir_laser_surface(
+    cover: Option<&TargetCover>,
+    apex: Option<&[f64; 3]>,
+) -> Result<LaserSurface, Error> {
+    match (cover, apex) {
+        (None, None) => Ok(LaserSurface::Target),
+        (Some(_), None) => Ok(LaserSurface::CoverTop),
+        (Some(cover), Some(apex)) if apex.iter().all(|v| v.is_finite()) => {
+            Ok(LaserSurface::CoverPattern {
+                refractive_index: cover.refractive_index(),
+                apex: *apex,
+            })
+        }
+        (Some(_), Some(apex)) => Err(Error::invalid_input(format!(
+            "a laser's apex must be finite, got {apex:?}"
+        ))),
+        (None, Some(_)) => Err(Error::invalid_input(
+            "a laser apex is given without a target cover: it describes a line that scatters \
+             on the pattern under a cover",
+        )),
     }
 }
 
@@ -403,7 +483,8 @@ pub fn compute_laserline_stats(
 
     for (view_idx, view) in dataset.views.iter().enumerate() {
         let pose = &params.cam_se3_target[view_idx];
-        let pose_vec = iso3_to_se3_dvec(&params.laser_surface(view_idx));
+        let surface = params.laser_surface(view_idx);
+        let pose_vec = iso3_to_se3_dvec(&surface.pose);
 
         let mut view_reproj_sum = 0.0;
         let mut view_reproj_count = 0usize;
@@ -432,23 +513,39 @@ pub fn compute_laserline_stats(
         let mut view_laser_sum = 0.0;
         let mut view_laser_count = 0usize;
         for laser_pixel in &view.meta.laser_pixels {
-            let residual = match residual_type {
-                LaserlineResidualType::PointToPlane => laser_point_to_plane_core(
-                    &camera.blocks(),
-                    pose_vec.as_view(),
-                    plane_normal.as_view(),
-                    plane_distance.as_view(),
-                    [laser_pixel.x, laser_pixel.y],
-                    1.0,
-                )[0],
-                LaserlineResidualType::LineDistNormalized => laser_line_dist_core(
-                    &camera.blocks(),
-                    pose_vec.as_view(),
-                    plane_normal.as_view(),
-                    plane_distance.as_view(),
-                    [laser_pixel.x, laser_pixel.y],
-                    1.0,
-                )[0],
+            let pixel = [laser_pixel.x, laser_pixel.y];
+            // A line on the pattern under a cover moves the plane's
+            // distance per pixel; undefined, it scores as the cores do.
+            let offset = camera.pattern_offset(
+                &surface,
+                pose_vec.as_view(),
+                plane_normal.as_view(),
+                plane_distance.as_view(),
+                pixel,
+            );
+            let residual = match offset {
+                None => 1.0e6,
+                Some(offset) => {
+                    let distance = DVector::from_element(1, plane_distance[0] + offset);
+                    match residual_type {
+                        LaserlineResidualType::PointToPlane => laser_point_to_plane_core(
+                            &camera.blocks(),
+                            pose_vec.as_view(),
+                            plane_normal.as_view(),
+                            distance.as_view(),
+                            pixel,
+                            1.0,
+                        )[0],
+                        LaserlineResidualType::LineDistNormalized => laser_line_dist_core(
+                            &camera.blocks(),
+                            pose_vec.as_view(),
+                            plane_normal.as_view(),
+                            distance.as_view(),
+                            pixel,
+                            1.0,
+                        )[0],
+                    }
+                }
             };
             view_laser_sum += residual.abs();
             view_laser_count += 1;
@@ -493,11 +590,14 @@ pub struct LaserResidualRecords {
 /// Compute per-pixel laser residual records for every laser observation in the
 /// dataset, indexed view-major, and each view's projected laser line.
 ///
-/// The laser line lies on the cover's top surface when `params` has a
-/// cover. For each `(view, laser_pixel)` in the dataset the record carries:
+/// With a cover in `params` the laser line lies on its top surface, or with
+/// a laser apex on the pattern under it. For each `(view, laser_pixel)` in
+/// the dataset the record carries:
 /// - `residual_m`: signed point-to-plane distance in meters between the
 ///   back-projected ray's target-plane point and the laser plane (`None`
-///   when the ray does not meet the target plane).
+///   when the ray does not meet the target plane); for a line on the
+///   pattern under a cover, of the point where the light seen at the pixel
+///   entered the cover.
 /// - `residual_px`: the line-distance residual the laser solve minimizes
 ///   (`None` when the laser and target planes have no line in common).
 ///
@@ -569,43 +669,94 @@ impl LaserCameraModel {
         CameraBlocks::split(self.spec, &self.blocks).0
     }
 
+    /// How far along the plane's normal the light seen at `pixel` entered
+    /// the cover from where the pixel's ray leaves it
+    /// ([`pattern_plane_offset`]): zero unless the line scatters on the
+    /// pattern under a cover, `None` where that is undefined.
+    fn pattern_offset(
+        &self,
+        surface: &LaserLineSurface,
+        surface_pose: nalgebra::DVectorView<'_, f64>,
+        normal: nalgebra::DVectorView<'_, f64>,
+        distance: nalgebra::DVectorView<'_, f64>,
+        pixel: [f64; 2],
+    ) -> Option<f64> {
+        match &surface.pattern {
+            None => Some(0.0),
+            Some(scatter) => pattern_plane_offset(
+                &self.blocks(),
+                surface_pose,
+                normal,
+                distance,
+                pixel,
+                scatter,
+            ),
+        }
+    }
+
     /// Append the records of one view's laser pixels and its projected laser
-    /// line; `slot` is `(view, camera)`. `cam_se3_target` is the pose of the
-    /// surface the line lies on (the target's, or its cover's top surface).
+    /// line; `slot` is `(view, camera)`. `surface` is the surface the line
+    /// is modelled on (the target's, its cover's top surface, or the pattern
+    /// under the cover).
     pub(crate) fn view_residuals(
         &self,
-        cam_se3_target: &Iso3,
+        surface: &LaserLineSurface,
         plane: &LaserPlane,
         pixels: &[Pt2],
         slot: (usize, usize),
         out: &mut LaserResidualRecords,
     ) {
         let (pose, camera) = slot;
+        let cam_se3_target = &surface.pose;
         let pose_vec = iso3_to_se3_dvec(cam_se3_target);
         let normal = normal_to_dvec(plane);
         let distance = distance_to_dvec(plane);
         let mut points = Vec::with_capacity(pixels.len());
+        let mut offsets = Vec::new();
         for (feature, px) in pixels.iter().enumerate() {
             let point = target_plane_point(&self.camera, cam_se3_target, px);
+            let offset = self.pattern_offset(
+                surface,
+                pose_vec.as_view(),
+                normal.as_view(),
+                distance.as_view(),
+                [px.x, px.y],
+            );
             let mut residual = vision_calibration_core::LaserFeatureResidual::default();
             residual.view = pose;
             residual.camera = camera;
             residual.feature = feature;
             residual.observed_px = [px.x, px.y];
-            residual.residual_m = point.map(|p| plane.point_distance(&p));
+            residual.residual_m = point
+                .zip(offset)
+                .map(|(p, offset)| plane.point_distance(&p) + offset);
             // The solver's residual is signed (smooth through zero); the
             // exported record is its magnitude.
-            residual.residual_px = laser_line_distance(
-                &self.blocks(),
-                pose_vec.as_view(),
-                normal.as_view(),
-                distance.as_view(),
-                [px.x, px.y],
-            )
-            .map(f64::abs);
+            residual.residual_px = offset.and_then(|offset| {
+                let distance = DVector::from_element(1, distance[0] + offset);
+                laser_line_distance(
+                    &self.blocks(),
+                    pose_vec.as_view(),
+                    normal.as_view(),
+                    distance.as_view(),
+                    [px.x, px.y],
+                )
+                .map(f64::abs)
+            });
             out.features.push(residual);
             points.extend(point);
+            offsets.extend(offset);
         }
+        // The traced line: the plane's on the surface. Under a cover the
+        // stripe is seen where the plane, moved by the view's mean offset,
+        // meets the top surface (the offset varies little along a stripe).
+        let seen_plane = (!offsets.is_empty())
+            .then(|| offsets.iter().sum::<f64>() / offsets.len() as f64)
+            .filter(|mean| *mean != 0.0)
+            .and_then(|mean| {
+                LaserPlane::new(plane.normal().into_inner(), plane.distance() + mean).ok()
+            });
+        let plane = seen_plane.as_ref().unwrap_or(plane);
         if let Some(points_px) = self.laser_line_px(cam_se3_target, plane, &points) {
             let mut line = vision_calibration_core::LaserLineTrace::default();
             line.view = pose;
@@ -722,6 +873,7 @@ fn extract_solution(
     spec: CameraModelSpec,
     num_poses: usize,
     target_cover: Option<TargetCover>,
+    laser_apex: Option<[f64; 3]>,
 ) -> Result<LaserlineEstimate, Error> {
     let camera = unpack_camera(&solution.params, spec, None)?;
 
@@ -754,7 +906,9 @@ fn extract_solution(
         .map(|block| uncertainty::planar_block_labels(block, spec))
         .collect();
     Ok(LaserlineEstimate {
-        params: LaserlineParams::new(camera, poses, plane)?.with_target_cover(target_cover),
+        params: LaserlineParams::new(camera, poses, plane)?
+            .with_target_cover(target_cover)
+            .with_laser_apex(laser_apex),
         uncertainty: uncertainty::labelled(ir, &solution.uncertainty, &solution.noise, &labels),
         report: solution.solve_report,
     })
@@ -806,6 +960,7 @@ pub fn optimize_laserline(
         spec,
         dataset.num_views(),
         initial.target_cover,
+        initial.laser_apex,
     )
 }
 
@@ -992,6 +1147,7 @@ fn build_laserline_ir(
         .target_cover
         .as_ref()
         .map(|cover| add_cover_block(&mut ir, &mut initial_map, cover, false));
+    let surface = ir_laser_surface(initial.target_cover.as_ref(), initial.laser_apex.as_ref())?;
 
     // Add residual blocks
     for (view_idx, view) in dataset.views.iter().enumerate() {
@@ -1036,14 +1192,14 @@ fn build_laserline_ir(
                     chain: LaserChain::SinglePose,
                     laser_pixel: [laser_pixel.x, laser_pixel.y],
                     w,
-                    on_cover: cover.is_some(),
+                    surface,
                 },
                 LaserlineResidualType::LineDistNormalized => FactorKind::LaserLineDistance {
                     model: spec,
                     chain: LaserChain::SinglePose,
                     laser_pixel: [laser_pixel.x, laser_pixel.y],
                     w,
-                    on_cover: cover.is_some(),
+                    surface,
                 },
             };
 

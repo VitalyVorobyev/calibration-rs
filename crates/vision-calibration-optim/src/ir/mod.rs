@@ -6,8 +6,8 @@ mod types;
 pub(crate) use custom::{CustomFactor, CustomNoise, CustomResidual};
 
 pub(crate) use types::{
-    BlurCoupling, Bound, CoverRefraction, FactorKind, LaserChain, ManifoldKind, ProblemIR,
-    ReprojChain, ReprojSqrtInfo, ResidualBlock,
+    BlurCoupling, Bound, CoverRefraction, FactorKind, LaserChain, LaserSurface, ManifoldKind,
+    ProblemIR, ReprojChain, ReprojSqrtInfo, ResidualBlock,
 };
 pub use types::{CameraModelSpec, DistortionKind, FixedMask, HandeyeMode, RobustLoss, SensorKind};
 
