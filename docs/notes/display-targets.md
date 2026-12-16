@@ -569,6 +569,8 @@ devices and the laser lines of two; the largest pull is the plain capture's
 corners (+2.5 σ of its stated σ, which the jackknife above found short by
 about 1.5×). The stated 1.5 mm is 2.5 σ under the pooled value with the
 floor; fitted and held-out residuals do not tell 1.5 from 1.55 (above).
+The private registry states 1.55 mm for these captures from 2026-12-16;
+every table in this note was measured with 1.5 mm stated.
 
 ### Is one layer enough?
 
