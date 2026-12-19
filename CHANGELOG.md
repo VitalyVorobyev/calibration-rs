@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-19
+
 ### Changed
 
 - **Ring-grid detector.** `ringgrid` 0.20. On the same image the ring-grid
@@ -18,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A distortion-aware calibration moves by less than 0.0001 px in focal
   length. Configs, manifests, exports and detection details keep their
   JSON; the detection cache is rebuilt on the next run.
+- **Grid labelling.** `projective-grid` 0.15.1 (lock file only): its
+  `GridDimensions` bound on a square lattice accepts a labelling in either
+  axis order, where sub-pixel noise could make it refuse a correct
+  non-square one. Of the detectors here only `ringgrid` sets that bound,
+  and `ringgrid` 0.20 already retried with the axes swapped, so a ring
+  grid gets the same labels in one call instead of two.
 
 ## [1.5.0] - 2026-12-17
 
@@ -112,62 +120,11 @@ without the new settings gives the same results, exports and files as
 - **Rust API.** Additive. `LaserScatter` is `#[non_exhaustive]`, so a
   `match` on it already has a wildcard arm.
 
-## [1.4.0] - 2026-12-14
-
-### Changed defaults (results move)
-
-This minor release changes calibration results. By the maintainer's
-decision it ships in 1.x, as an exception to this project's rule that a
-default which moves numbers waits for a major release. No API, schema or
-file format breaks.
-
-- **Chessboards and PuzzleBoards place their corners with the
-  saddle-point refiner by default.** Under the ChESS strategy, an omitted
-  `detector.chess_corners.refiner` now means `{ saddle_point = {} }` at
-  its default tuning (a 5 × 5 px patch; for a PuzzleBoard, scaled for the
-  detector's 2× upscaled copy as an explicit one is). Before, it meant
-  ChESS's centre of mass.
-- **Why.** The centre of mass pulls each corner toward the pixel grid by
-  an amount that depends on where the corner sits within its pixel, a
-  systematic error that shows on real captures without a ground truth
-  and that the saddle fit removes. The saddle point also scatters the
-  corners less, costs about the same time, and kept every board the
-  centre of mass found.
-- **What is not shown.** That calibrated parameters come out more
-  accurate: a lower reprojection error is a closer fit, not a closer
-  estimate, and no capture compared has a ground truth. A robot's
-  prediction of views left out of the calibration, the one external
-  check, was unchanged on one robot chessboard, 4 % worse on another, and
-  unchanged on three robot PuzzleBoards.
-- **What moves.** Corner positions move by about 0.1 px. On the regression
-  suite's chessboards the reprojection error falls by 8–42 % and the
-  intrinsics move by up to 4.9 px, each within 1.4 standard deviations of
-  the earlier estimate. A view can gain a board it had none for, because
-  the board is assembled from the refined positions (a suite dataset gains
-  one view of 54 corners). On the bench's PuzzleBoards the reprojection
-  error falls on every camera but one (by up to 24 %; one is 0.7 %
-  higher), the intrinsics move within 1.8 standard deviations, and up to
-  1.3 % of the corners are lost, all at the edge of the visible board.
-- **Getting the old numbers back:** `refiner = { center_of_mass = {} }`
-  under `[detector.chess_corners]` (JSON `{"center_of_mass": {}}`, Rust
-  `CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())`).
-- **Caches re-key themselves.** The chessboard and PuzzleBoard
-  detectors' output revisions are part of every detection-cache key, so
-  nothing they cached in an earlier release is reused.
-- ChArUco boards, the Radon strategy and ring grids are unchanged.
-
-### Added
-
-- `refiner = { center_of_mass = {} }` (`CornerRefinerSpec::CenterOfMass`,
-  `CornerRefiner::CenterOfMass`, with the empty settings types
-  `CenterOfMassRefinerSpec` and `CenterOfMassRefiner`): ChESS's own centre
-  of mass with no refiner, the corner placement of ChESS when `refiner` is
-  left out, named. It needs the ChESS strategy.
-
 ## Older releases
 
 Earlier releases are archived verbatim in the [repository](https://github.com/VitalyVorobyev/calibration-rs/tree/main/docs/changelog), one file per version:
 
+- [`1.4.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.4.0.md) - 2026-12-14
 - [`1.3.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.3.0.md) - 2026-12-13
 - [`1.2.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.2.0.md) - 2026-12-12
 - [`1.1.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.1.0.md) - 2026-12-10
