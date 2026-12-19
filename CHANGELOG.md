@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Ring-grid detector.** `ringgrid` 0.20. On the same image the ring-grid
+  features are unchanged, with one exception: a plain (uncoded) ring grid
+  on a non-square rectangular lattice, seen frontally and axis-aligned, is
+  now labelled where it could be refused before, so such views keep more
+  markers (on a synthetic 6 × 7 plain board, all 42 markers instead of 35
+  with markers about 24 px across, and instead of none at about 140 px).
+  A distortion-aware calibration moves by less than 0.0001 px in focal
+  length. Configs, manifests, exports and detection details keep their
+  JSON; the detection cache is rebuilt on the next run.
+
 ## [1.5.0] - 2026-12-17
 
 A laser line on a target behind clear glass, and a covered target in the

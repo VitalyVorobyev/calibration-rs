@@ -65,14 +65,15 @@ fn board_json() -> serde_json::Value {
 /// frame's origin.
 fn render_board() -> (image::GrayImage, f64, [f64; 2]) {
     let layout = ringgrid::TargetLayout::coded_hex(20.0, 5, 5, 6.0, 3.0, 1.0).expect("layout");
-    let options = ringgrid::TargetRenderOptions {
-        png_dpi: DPI,
-        ..ringgrid::TargetRenderOptions::default()
-    };
+    // No scale bar: its strip below the board would move the markers off
+    // the page centre, which the board origin below assumes.
+    let options = ringgrid::TargetRenderOptions::default()
+        .with_png_dpi(DPI)
+        .with_scale_bar(false);
     let image = layout.render_target_png(&options).expect("render");
     // The render centres the markers' extent on its page and samples pixel
     // `i` at `i`.
-    let (min, max) = layout.marker_bounds_mm().expect("bounds");
+    let (min, max) = layout.marker_bounds_mm();
     let px_per_mm = f64::from(DPI) / 25.4;
     let origin = std::array::from_fn(|axis| {
         0.5 * f64::from(image.dimensions().0) - 0.5 * f64::from(min[axis] + max[axis]) * px_per_mm

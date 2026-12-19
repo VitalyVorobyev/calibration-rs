@@ -601,11 +601,9 @@ mod tests {
         assert!(!ChessboardConfig::new(6, 8, 0.02).measure_blur);
         assert!(!PuzzleboardConfig::new(12, 12, 0.015).measure_blur);
 
-        let options = ringgrid::TargetRenderOptions {
-            include_scale_bar: false,
-            png_dpi: 200.0,
-            ..Default::default()
-        };
+        let options = ringgrid::TargetRenderOptions::default()
+            .with_scale_bar(false)
+            .with_png_dpi(200.0);
         let board = layout.render_target_png(&options).unwrap();
         let image = GrayImageView::new(board.width(), board.height(), board.as_raw()).unwrap();
         let mut stated = left_out;
