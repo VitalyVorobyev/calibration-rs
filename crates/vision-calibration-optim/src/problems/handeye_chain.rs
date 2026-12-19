@@ -273,14 +273,22 @@ where
 impl ChainSolution {
     /// The per-view robot-pose corrections and the error they were weighed
     /// with; `None` without robot-pose refinement.
+    ///
+    /// `base_se3_gripper` holds the measured robot pose of every view, in
+    /// view order; the refinement carries each corrected by its delta.
     pub(crate) fn robot_refinement(
         &self,
-        num_views: usize,
+        base_se3_gripper: &[Iso3],
     ) -> Result<Option<RobotRefinement>, Error> {
         self.robot_pose_sigma
             .map(|(sigma, unresolved)| {
+                let deltas = robot_poses::solved_deltas(&self.params, base_se3_gripper.len())?;
                 Ok(RobotRefinement {
-                    deltas: robot_poses::solved_deltas(&self.params, num_views)?,
+                    corrected_base_se3_gripper: Some(robot_poses::corrected_poses(
+                        base_se3_gripper,
+                        &deltas,
+                    )),
+                    deltas,
                     sigma,
                     unresolved,
                 })

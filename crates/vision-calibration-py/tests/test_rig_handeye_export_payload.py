@@ -38,6 +38,24 @@ class ReadExportTest(unittest.TestCase):
         export = vc.RigHandeyeExport.from_payload(golden)
         self.assertEqual(export.to_payload(), golden)
 
+    def test_the_corrected_robot_poses_are_read_as_poses(self) -> None:
+        golden = golden_export()
+        refinement = vc.RigHandeyeExport.from_payload(golden).robot_refinement
+        assert refinement is not None
+        poses = refinement.corrected_base_se3_gripper
+        assert poses is not None
+        self.assertEqual(len(poses), len(refinement.deltas))
+        self.assertIsInstance(poses[0], vc.Pose)
+        self.assertEqual(
+            [p.to_payload() for p in poses],
+            golden["robot_refinement"]["corrected_base_se3_gripper"],
+        )
+        # A result written before the field existed reads without it.
+        del golden["robot_refinement"]["corrected_base_se3_gripper"]
+        older = vc.RigHandeyeExport.from_payload(golden).robot_refinement
+        assert older is not None
+        self.assertIsNone(older.corrected_base_se3_gripper)
+
     def test_the_payload_is_a_copy(self) -> None:
         export = vc.RigHandeyeExport.from_payload(golden_export())
         payload = export.to_payload()

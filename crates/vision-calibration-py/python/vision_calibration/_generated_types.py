@@ -6640,6 +6640,16 @@ class RobotRefinement(_RobotRefinementRequired, total=False):
     Absent from a result when the robot poses were taken as exact.
     """
 
+    corrected_base_se3_gripper: list[Iso3] | None
+    """Each view's corrected robot pose `base_se3_gripper · exp(δ)` (T_B_G),
+    in view order: the measured gripper pose with its correction
+    applied, the pose the solved hand-eye chain goes through. Every
+    hand-eye solve that refines robot poses fills it. Absent from
+    results written before it existed and from a value built with
+    `RobotRefinement::new`; `apply_robot_delta` computes it from a
+    measured pose and its delta.
+    """
+
     unresolved: RobotSigmaParts | None
     """The parts of an estimated `sigma` that are upper bounds rather than
     estimates: the corrections could not separate the robot's error

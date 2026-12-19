@@ -24,7 +24,7 @@ use vision_calibration_core::{
 use vision_calibration_optim::{
     BackendSolveOptions, HandeyeDataset, HandeyeEstimate, HandeyeMode, HandeyeParams,
     HandeyeSolution, HandeyeSolveOptions, RobotPoseMeta, RobotSigmaParts, apply_robot_delta,
-    optimize_handeye,
+    handeye_observer_se3_target, optimize_handeye,
 };
 
 /// SplitMix64 with Box–Muller Gaussians.
@@ -306,6 +306,90 @@ impl Cell {
             self.robot_sigma[1] / self.runs * 1e3,
         )
     }
+}
+
+/// The corrected robot poses a refining solve reports are the measured
+/// ones with the solved deltas applied by `apply_robot_delta`, so the
+/// hand-eye chain through them, uncorrected, is the chain through the
+/// measured poses and the deltas. On robot poses off by 0.1° and 1 mm per
+/// axis and view (0.3 px corner noise, the robot error estimated), they are
+/// closer to the true poses than the measured ones: over
+/// seeds 1–8 the RMS rotation error fell to 0.15–0.33 of the measured
+/// poses' and the translation error to 0.34–0.50 (the rest is the hand-eye
+/// estimate's error, which the corrected poses carry by construction: the
+/// chain through them is consistent with the estimated hand-eye).
+#[test]
+fn corrected_robot_poses_are_the_chains_and_closer_to_the_truth() {
+    let deg = std::f64::consts::PI / 180.0;
+    let scene = Scene::new();
+    let dataset = scene.dataset(1, 0.3, (0.1 * deg, 1e-3), false);
+    let measured: Vec<Iso3> = dataset
+        .data
+        .views
+        .iter()
+        .map(|v| v.meta.base_se3_gripper)
+        .collect();
+    let rms = |poses: &[Iso3]| {
+        let (mut rot, mut trans) = (0.0, 0.0);
+        for (truth, pose) in scene.base_se3_gripper.iter().zip(poses) {
+            let e = pose_error(truth, pose);
+            rot += e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
+            trans += e[3] * e[3] + e[4] * e[4] + e[5] * e[5];
+        }
+        let n = poses.len() as f64;
+        ((rot / n).sqrt(), (trans / n).sqrt())
+    };
+    let (rot_measured, trans_measured) = rms(&measured);
+    // TinySolver; Factrs gives the same corrected poses to the printed
+    // digits (0.0426°, 0.788 mm) at about 15 times the time. The corrected
+    // poses are computed after the solve, from its deltas, whichever
+    // backend ran it.
+    let est = optimize_handeye(
+        dataset,
+        scene.initial(),
+        HandeyeSolveOptions {
+            fix_extrinsics: vec![true],
+            refine_robot_poses: true,
+            estimate_robot_sigma: true,
+            ..Default::default()
+        },
+        BackendSolveOptions::default(),
+    )
+    .unwrap();
+    let refinement = est.robot_refinement.as_ref().unwrap();
+    let corrected = refinement.corrected_base_se3_gripper.as_ref().unwrap();
+    assert_eq!(corrected.len(), measured.len());
+    for ((pose, delta), c) in measured.iter().zip(&refinement.deltas).zip(corrected) {
+        assert_eq!(*c, apply_robot_delta(pose, delta));
+    }
+    let handeye = &est.params.handeye;
+    let chain = |poses: &[Iso3], deltas: Option<&[[f64; 6]]>| {
+        handeye_observer_se3_target(
+            handeye.mode(),
+            handeye.handeye_pose(),
+            handeye.target_pose(),
+            poses,
+            deltas,
+        )
+    };
+    assert_eq!(
+        chain(&measured, Some(&refinement.deltas)),
+        chain(corrected, None)
+    );
+
+    let (rot, trans) = rms(corrected);
+    eprintln!(
+        "robot pose RMS error: measured {:.4}° {:.3} mm, corrected {:.4}° {:.3} mm",
+        rot_measured.to_degrees(),
+        trans_measured * 1e3,
+        rot.to_degrees(),
+        trans * 1e3
+    );
+    assert!(rot < 0.4 * rot_measured, "rotation {rot} vs {rot_measured}");
+    assert!(
+        trans < 0.6 * trans_measured,
+        "translation {trans} vs {trans_measured}"
+    );
 }
 
 #[test]

@@ -479,7 +479,13 @@ pub fn optimize_handeye(
         handeye,
     } = handeye_chain::unpack(&solution.params, &specs)?;
     let target = solved_pose(&solution.params, "target")?;
-    let robot_refinement = solution.robot_refinement(dataset.num_views())?;
+    let robot_poses: Vec<Iso3> = dataset
+        .data
+        .views
+        .iter()
+        .map(|v| v.meta.base_se3_gripper)
+        .collect();
+    let robot_refinement = solution.robot_refinement(&robot_poses)?;
     let target_cover = initial
         .target_cover
         .as_ref()

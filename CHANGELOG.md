@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The corrected robot poses in hand-eye results.** A hand-eye
+  calibration that refines robot poses (single-camera hand-eye, rig
+  hand-eye and rig hand-eye laserline) now reports each view's corrected
+  pose, `robot_refinement.corrected_base_se3_gripper` (the measured
+  `base_se3_gripper · exp(δ)`, the pose the solved hand-eye chain goes
+  through), beside the per-view corrections `deltas`. It is an optional
+  field: exports written before it still read, with the field absent, and
+  the export schema versions are unchanged. In Python,
+  `RobotRefinement.corrected_base_se3_gripper` is a list of `Pose`.
+
 ### Changed
 
 - **Ring-grid detector.** `ringgrid` 0.20. On the same image the ring-grid

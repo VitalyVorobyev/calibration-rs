@@ -303,7 +303,7 @@ match export.handeye {
 
 In Python, `result.handeye` is a `CameraEyeInHand` or a `CameraEyeToHand`, and `result.handeye.mode` names the mode.
 
-`export.camera` is the calibrated camera (`CameraParams`) in the configured model, `export.robot_refinement` the per-view robot-pose corrections (`deltas`) and the robot error they were weighed with (`sigma`, with `unresolved` naming any part of an estimate that is an upper bound under `discount_view_scatter`) when refinement is on, and `export.diagnostics.per_feature_residuals` the per-corner reprojection records (see [Per-Feature Residuals](per_feature_residuals.md)).
+`export.camera` is the calibrated camera (`CameraParams`) in the configured model, `export.robot_refinement` the per-view robot-pose corrections (`deltas`), the corrected robot poses themselves (`corrected_base_se3_gripper`, each view's `base_se3_gripper · exp(δ)`: the poses the solved hand-eye chain goes through, ready to use without applying the corrections) and the robot error they were weighed with (`sigma`, with `unresolved` naming any part of an estimate that is an upper bound under `discount_view_scatter`) when refinement is on, and `export.diagnostics.per_feature_residuals` the per-corner reprojection records (see [Per-Feature Residuals](per_feature_residuals.md)).
 
 The `SingleCamHandeyeInput::new` constructor rejects an empty set of views and any view with fewer than 4 correspondences (the minimum for a homography). Each stage has a `*_with_seed` sibling and a typed step result (`IntrinsicsInitResult`, `HandeyeOptimizeResult`, ...); see [Seeding with Prior Knowledge](manual_init.md).
 

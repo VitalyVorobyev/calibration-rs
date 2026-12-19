@@ -365,11 +365,18 @@ class RobotRefinement:
     estimates (``"rotation"``, ``"translation"`` or ``"both"``): the
     corrections could not separate the robot's error there from corner noise
     correlated within views. ``None`` otherwise.
+
+    ``corrected_base_se3_gripper`` holds each view's corrected robot pose
+    ``base_se3_gripper · exp(delta)``, in view order: the measured gripper
+    pose in the robot base frame with its correction applied, the pose the
+    solved hand-eye chain goes through. ``None`` for a result written before
+    the field existed.
     """
 
     deltas: list[list[float]]
     sigma: RobotPoseSigma
     unresolved: RobotSigmaParts | None = None
+    corrected_base_se3_gripper: list[Pose] | None = None
 
     def to_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -378,6 +385,10 @@ class RobotRefinement:
         }
         if self.unresolved is not None:
             payload["unresolved"] = self.unresolved
+        if self.corrected_base_se3_gripper is not None:
+            payload["corrected_base_se3_gripper"] = [
+                p.to_payload() for p in self.corrected_base_se3_gripper
+            ]
         return payload
 
     @classmethod
@@ -390,6 +401,14 @@ class RobotRefinement:
             deltas=[[float(v) for v in d] for d in cast(list[Any], payload["deltas"])],
             sigma=sigma,
             unresolved=cast("RobotSigmaParts | None", payload.get("unresolved")),
+            corrected_base_se3_gripper=(
+                None
+                if payload.get("corrected_base_se3_gripper") is None
+                else [
+                    Pose.from_payload(cast(Mapping[str, Any], p))
+                    for p in cast(list[Any], payload["corrected_base_se3_gripper"])
+                ]
+            ),
         )
 
 
