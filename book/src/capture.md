@@ -270,7 +270,9 @@ detected again through the calibrated lens
 
 ### A target shown on a display
 
-A display is a convenient target, but its pixels are part of the pattern:
+A display is a convenient target, but its pixels are part of the pattern
+([An E-Ink Reader as the Target](display_target.md) goes through a whole
+calibration on one):
 
 - **Make one cell a whole number of display pixels.** Otherwise each corner
   or marker lands on the pixel grid with its own rounding offset, a fixed

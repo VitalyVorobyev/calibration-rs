@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A book chapter on calibrating with an e-ink reader as the target**,
+  for ordinary cameras and tilted-sensor laser triangulation sensors: how
+  to draw the pattern, which detector and model settings answer which
+  effect (display pixels, the front glass, defocus, a tilted sensor, a
+  laser line on the screen), how to judge the result, and what remains
+  unmodelled.
+
 - **The corrected robot poses in hand-eye results.** A hand-eye
   calibration that refines robot poses (single-camera hand-eye, rig
   hand-eye and rig hand-eye laserline) now reports each view's corrected
