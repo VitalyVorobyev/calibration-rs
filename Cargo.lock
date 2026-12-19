@@ -2459,9 +2459,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "radsym"
-version = "0.4.4"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3aed54a13a23356e6af8962bf5818300ecfeb7620872402563388e3459f0329"
+checksum = "78e9eff8c1fe35cf9ff64981b8b99f7ec2a1c252fb951533f98e0ac485159853"
 dependencies = [
  "box-image-pyramid",
  "nalgebra 0.34.2",
@@ -2701,9 +2701,9 @@ dependencies = [
 
 [[package]]
 name = "ringgrid"
-version = "0.19.3"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c31e0f4805b276e598687cf7fab81e2f51ef654a3ab86d50ffe3f8b62d8bbae"
+checksum = "0dc93fb8753078a4baf16c4bdb50e36e586cb568e1cff2b8185c4b0b6b610423"
 dependencies = [
  "image",
  "nalgebra 0.35.0",

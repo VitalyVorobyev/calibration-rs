@@ -10,13 +10,14 @@
 //! maps to a board position, with metric target coordinates in the board's
 //! own frame.
 //!
-//! Detection runs in adaptive-scale mode (`Detector::detect_adaptive`): the
+//! Detection runs in adaptive-scale mode (`ScaleMode::Adaptive`): the
 //! marker pixel size is unknown for an arbitrary dataset image, and adaptive
 //! mode auto-selects scale tiers rather than relying on a hand-tuned prior.
 
 use ringgrid::{
-    BlurEstimate, BoardFrame, CenterSource, CircleRefinementMethod, DetectedMarker,
-    Detector as RinggridDetectorImpl, Ellipse, MarkerScalePrior, OriginDots, TargetLayout,
+    BlurEstimate, BoardFrameKind, CenterSource, CircleRefinementMethod, DetectConfig,
+    DetectedMarker, Detector as RinggridDetectorImpl, Ellipse, MarkerScalePrior, OriginDots,
+    ScaleMode, TargetLayout,
 };
 use serde::{Deserialize, Serialize};
 
@@ -357,26 +358,26 @@ pub(crate) fn detect_detailed(
     luma: &image::GrayImage,
 ) -> Result<DetectionDetail, DetectError> {
     let (detector, dots_mm, wants_covariance) = configured_detector(cfg, None)?;
-    let result = detector.detect_adaptive(luma).map_err(backend_error)?;
+    let result = detector.detect(luma).map_err(backend_error)?;
     Ok(collect(cfg, &result, &dots_mm, wants_covariance, None))
 }
 
 fn backend_error(e: ringgrid::DetectError) -> DetectError {
     // No `ringgrid::DetectError` means "no board in this frame" — an empty
-    // frame yields `Ok` with zero markers. `IncompleteBoard` can only fire
-    // under `require_complete_board`, which this wrapper never sets. An
-    // error is a real failure and must not be flattened into an empty
-    // feature list, which would surface much later as an unexplained
-    // initialisation failure.
+    // frame yields `Ok` with zero markers. `UnsupportedMode` and
+    // `ConflictingLensModels` cannot fire: a mapped detection runs at a fixed
+    // scale and this wrapper never sets `self_undistort`. An error is a real
+    // failure and must not be flattened into an empty feature list, which
+    // would surface much later as an unexplained initialisation failure.
     DetectError::Backend {
         detector: "ringgrid",
         message: e.to_string(),
     }
 }
 
-/// The `ringgrid` detector `cfg` describes, at the marker-scale `prior`
-/// when given (else the detector's default), with where the board prints
-/// its origin dots (none on a coded board; for the overlay) and whether
+/// The `ringgrid` detector `cfg` describes, at the fixed marker-scale
+/// `prior` when given (else in adaptive-scale mode), with where the board
+/// prints its origin dots (none on a coded board; for the overlay) and whether
 /// the config asks for the centres' covariance. The config is checked
 /// before any detection.
 fn configured_detector(
@@ -387,17 +388,24 @@ fn configured_detector(
     let floor = cfg.confidence_floor()?;
     let wants_covariance = cfg.wants_covariance()?;
     let dots_mm: Vec<[f32; 2]> = board.fiducial_dots_mm().to_vec();
-    let mut detector = match prior {
-        Some(prior) => RinggridDetectorImpl::with_marker_scale(board, prior),
-        None => RinggridDetectorImpl::new(board),
+    let scale = match prior {
+        Some(prior) => ScaleMode::Fixed(prior),
+        None => ScaleMode::Adaptive {
+            hint_diameter_px: None,
+        },
     };
+    let mut config = DetectConfig::from_target(board).with_scale(scale);
     if cfg.center_method == RinggridCenterMethod::Photometric {
-        detector.config_mut().circle_refinement = CircleRefinementMethod::Photometric;
+        config.circle_refinement = CircleRefinementMethod::Photometric;
     }
     if let Some(floor) = floor {
-        detector.config_mut().min_confidence = floor;
+        config.min_confidence = floor;
     }
-    Ok((detector, dots_mm, wants_covariance))
+    Ok((
+        RinggridDetectorImpl::with_config(config),
+        dots_mm,
+        wants_covariance,
+    ))
 }
 
 /// The features and detail of a `ringgrid` result. With a `mapper`, the
@@ -432,8 +440,7 @@ fn collect(
             .center_error_cov()
             .map(|[[xx, xy], [_, yy]]| [xx, xy, yy]);
         let reason = if cfg.center_method == RinggridCenterMethod::Photometric
-            && (marker.center_source != CenterSource::Photometric
-                || (wants_covariance && cov_px.is_none()))
+            && (marker.photometric().is_none() || (wants_covariance && cov_px.is_none()))
         {
             Some(PointRejection::UncorrectedCenter { confidence })
         } else if world_xyz.is_none() {
@@ -445,7 +452,7 @@ fn collect(
         match (reason, world_xyz) {
             (None, Some(world_xyz)) => {
                 let feature = Feature::new(marker.center, world_xyz)
-                    .with_blur(marker.blur.as_ref().and_then(feature_blur))
+                    .with_blur(marker.photometric().and_then(|p| feature_blur(&p.blur)))
                     .with_cov_px(cov_px.filter(|_| wants_covariance));
                 features.push(feature);
                 let mut ring = ring_detail(marker);
@@ -458,12 +465,14 @@ fn collect(
                 image_xy: marker.center,
                 reason: reason.unwrap_or(PointRejection::Unanchored { confidence }),
                 world_xyz,
-                grid: marker.grid_coord,
+                grid: marker.grid_coord.map(<[i32; 2]>::from),
                 id,
             }),
         }
     }
-    let anchored = result.board_frame == Some(BoardFrame::Absolute);
+    let anchored = result
+        .board_frame
+        .is_some_and(|f| f.kind == BoardFrameKind::Absolute);
     let origin_dots_px = match (anchored, result.homography) {
         (true, Some(h)) => dots_mm
             .iter()
@@ -475,7 +484,7 @@ fn collect(
             .collect(),
         _ => Vec::new(),
     };
-    let board_complete = result.board_complete;
+    let board_complete = result.board_frame.map(|f| f.complete);
     let not_found = result
         .detected_markers
         .is_empty()
@@ -532,18 +541,21 @@ fn ring_detail(marker: &DetectedMarker) -> RingDetail {
     };
     RingDetail {
         id: marker.id.and_then(|id| u32::try_from(id).ok()),
-        grid: marker.grid_coord,
+        grid: marker.grid_coord.map(<[i32; 2]>::from),
         confidence: f64::from(marker.confidence),
         outer: marker.ellipse_outer.as_ref().map(ellipse),
         inner: marker.ellipse_inner.as_ref().map(ellipse),
         center: match marker.center_source {
             CenterSource::ProjectiveCenter => RingCenter::Projective,
-            CenterSource::Photometric => RingCenter::Photometric,
+            CenterSource::Photometric(_) => RingCenter::Photometric,
             // `OuterEllipse`, and any estimator a later `ringgrid` adds: the
             // pinned release has exactly these three.
             _ => RingCenter::OuterEllipse,
         },
-        center_cov_px: marker.center_cov.map(|[[xx, xy], [_, yy]]| [xx, xy, yy]),
+        center_cov_px: marker
+            .photometric()
+            .map(|p| p.cov)
+            .map(|[[xx, xy], [_, yy]]| [xx, xy, yy]),
     }
 }
 
@@ -597,7 +609,7 @@ mod tests {
         let cfg: RinggridConfig = serde_json::from_value(board_config()).unwrap();
         let board = cfg.board_layout().unwrap();
         let gray = board
-            .render_target_png(&TargetRenderOptions::default())
+            .render_target_png(&TargetRenderOptions::default().with_scale_bar(false))
             .expect("render ring-grid PNG");
         image::DynamicImage::ImageLuma8(gray)
     }
@@ -808,14 +820,19 @@ mod tests {
         let img = render(&cfg, 100.0, 1.5).0;
 
         // The detector's own confidences, without a floor of ours.
-        let mut detector = RinggridDetectorImpl::new(cfg.board_layout().unwrap());
-        detector.config_mut().circle_refinement = CircleRefinementMethod::Photometric;
+        let config = DetectConfig::from_target(cfg.board_layout().unwrap()).with_scale(
+            ScaleMode::Adaptive {
+                hint_diameter_px: None,
+            },
+        );
+        let mut detector = RinggridDetectorImpl::with_config(config);
+        detector.update_config(|c| c.circle_refinement = CircleRefinementMethod::Photometric);
         let confidence: Vec<([i64; 3], f64)> = detector
-            .detect_adaptive(&img)
+            .detect(&img)
             .unwrap()
             .detected_markers
             .iter()
-            .filter(|m| m.center_source == CenterSource::Photometric)
+            .filter(|m| m.photometric().is_some())
             .filter_map(|m| {
                 let b = m.board_xy_mm?;
                 let c = [(b[0] * 1e3).round() as i64, (b[1] * 1e3).round() as i64, 0];
@@ -979,10 +996,11 @@ mod tests {
     /// A frontal render of the board `cfg` describes at `dpi`, blurred by a
     /// Gaussian of `blur_px` (0 = sharp), with its scale in pixels per metre.
     fn render(cfg: &RinggridConfig, dpi: f32, blur_px: f32) -> (image::GrayImage, f64) {
-        let options = TargetRenderOptions {
-            png_dpi: dpi,
-            ..TargetRenderOptions::default()
-        };
+        // No scale bar: its strip below the board would move the markers
+        // off the page centre, which `rendered_px` assumes.
+        let options = TargetRenderOptions::default()
+            .with_png_dpi(dpi)
+            .with_scale_bar(false);
         let gray = cfg
             .board_layout()
             .unwrap()
@@ -1008,7 +1026,7 @@ mod tests {
         crop: [u32; 2],
         xy_m: [f64; 2],
     ) -> [f64; 2] {
-        let (min, max) = cfg.board_layout().unwrap().marker_bounds_mm().unwrap();
+        let (min, max) = cfg.board_layout().unwrap().marker_bounds_mm();
         std::array::from_fn(|axis| {
             let centre_m = 0.5e-3 * f64::from(min[axis] + max[axis]);
             0.5 * f64::from(width_px) + (xy_m[axis] - centre_m) * px_per_m - f64::from(crop[axis])

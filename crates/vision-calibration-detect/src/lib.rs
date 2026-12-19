@@ -101,7 +101,7 @@ pub(crate) mod backend {
     #[cfg(any(feature = "chessboard", feature = "charuco", feature = "puzzleboard"))]
     pub const CALIB_TARGETS: &str = "calib-targets 0.18.0 / chess-corners 2.1.1";
     #[cfg(feature = "ringgrid")]
-    pub const RINGGRID: &str = "ringgrid 0.19.3";
+    pub const RINGGRID: &str = "ringgrid 0.20.0";
 }
 
 /// A calibration target and the detector that finds it. The set is closed:

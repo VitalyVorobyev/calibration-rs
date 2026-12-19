@@ -22,7 +22,7 @@ pub(crate) fn detect_detailed_with_mapper(
     mapper: &dyn PixelMapper,
 ) -> Result<DetectionDetail, DetectError> {
     let (detector, dots_mm, wants_covariance) = configured_detector(cfg, None)?;
-    let probe = detector.detect_adaptive(luma).map_err(backend_error)?;
+    let probe = detector.detect(luma).map_err(backend_error)?;
     let priors = mapped_scale_priors(&probe, mapper, luma, cfg)?;
     if priors.is_empty() {
         // No marker to measure the scale from: the plain detection is the
