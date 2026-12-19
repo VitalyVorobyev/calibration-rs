@@ -68,7 +68,7 @@ use std::collections::HashMap;
 
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
-use vision_calibration_core::ResidualKind;
+use vision_calibration_core::{Iso3, ResidualKind};
 
 use crate::Error;
 use crate::backend::covariance::{Coordinate, ParamUncertainty};
@@ -159,16 +159,43 @@ pub struct RobotRefinement {
     /// resolved, without that option, and when `sigma` was configured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unresolved: Option<RobotSigmaParts>,
+    /// Each view's corrected robot pose `base_se3_gripper · exp(δ)` (T_B_G),
+    /// in view order: the measured gripper pose with its correction
+    /// applied, the pose the solved hand-eye chain goes through. Every
+    /// hand-eye solve that refines robot poses fills it. Absent from
+    /// results written before it existed and from a value built with
+    /// `RobotRefinement::new`; `apply_robot_delta` computes it from a
+    /// measured pose and its delta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "schemars",
+        schemars(with = "Option<Vec<vision_calibration_core::Iso3Schema>>")
+    )]
+    pub corrected_base_se3_gripper: Option<Vec<Iso3>>,
 }
 impl RobotRefinement {
-    /// A [`RobotRefinement`] with the given fields, every part resolved.
+    /// A [`RobotRefinement`] with the given fields, every part resolved and
+    /// no corrected poses.
     pub fn new(deltas: Vec<[f64; 6]>, sigma: RobotPoseSigma) -> Self {
         Self {
             deltas,
             sigma,
             unresolved: None,
+            corrected_base_se3_gripper: None,
         }
     }
+}
+
+/// Each measured pose `base_se3_gripper[i]` corrected by `deltas[i]` through
+/// [`apply_robot_delta`](crate::apply_robot_delta), the one function every
+/// consumer of the corrections applies them with.
+pub(crate) fn corrected_poses(base_se3_gripper: &[Iso3], deltas: &[[f64; 6]]) -> Vec<Iso3> {
+    debug_assert_eq!(base_se3_gripper.len(), deltas.len());
+    base_se3_gripper
+        .iter()
+        .zip(deltas)
+        .map(|(pose, delta)| crate::problems::handeye::apply_robot_delta(pose, delta))
+        .collect()
 }
 
 /// Parts of a [`RobotPoseSigma`]: its rotation, its translation or both.
@@ -652,5 +679,37 @@ mod tests {
         assert!(json.contains("\"unresolved\":\"translation\""));
         let back: RobotRefinement = serde_json::from_str(&json).unwrap();
         assert_eq!(back, refinement);
+        // Corrected poses: a key when present, read back exactly.
+        assert!(!json.contains("corrected_base_se3_gripper"));
+        let measured = [
+            Iso3::identity(),
+            Iso3::translation(0.1, -0.2, 0.9)
+                * Iso3::rotation(nalgebra::Vector3::new(0.3, 0.0, 0.1)),
+        ];
+        refinement.corrected_base_se3_gripper =
+            Some(corrected_poses(&measured, &refinement.deltas));
+        let json = serde_json::to_string(&refinement).unwrap();
+        assert!(json.contains("\"corrected_base_se3_gripper\""));
+        let back: RobotRefinement = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, refinement);
+    }
+
+    /// The corrected pose is the measured one with its delta applied through
+    /// `apply_robot_delta`: unchanged for a zero delta, right-multiplied by
+    /// the delta's exponential otherwise.
+    #[test]
+    fn corrected_poses_apply_each_delta_to_its_view() {
+        let measured = [
+            Iso3::translation(0.4, 0.0, 0.2),
+            Iso3::translation(0.1, -0.2, 0.9)
+                * Iso3::rotation(nalgebra::Vector3::new(0.3, 0.0, 0.1)),
+        ];
+        let deltas = [[0.0; 6], [0.0, 0.0, 0.0, 0.0, 0.0, 1e-3]];
+        let corrected = corrected_poses(&measured, &deltas);
+        assert_eq!(corrected[0], measured[0]);
+        // A pure translation along the gripper's z axis.
+        let expected = measured[1] * Iso3::translation(0.0, 0.0, 1e-3);
+        assert!((corrected[1].translation.vector - expected.translation.vector).norm() < 1e-15);
+        assert!(corrected[1].rotation.angle_to(&measured[1].rotation) < 1e-15);
     }
 }

@@ -411,7 +411,12 @@ pub fn optimize_rig_handeye_laserline(
         initial.target_cover.as_ref(),
         initial.laser_apexes_cam.as_ref(),
     )?;
-    let robot_refinement = solution.robot_refinement(dataset.num_views())?;
+    let robot_poses: Vec<Iso3> = dataset
+        .views
+        .iter()
+        .map(|v| v.meta.base_se3_gripper)
+        .collect();
+    let robot_refinement = solution.robot_refinement(&robot_poses)?;
 
     let laser_planes_rig: Vec<LaserPlane> = params
         .laser_planes_cam

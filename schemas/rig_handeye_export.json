@@ -1084,6 +1084,16 @@
     "RobotRefinement": {
       "description": "The robot-pose correction a hand-eye solve estimated with\n`refine_robot_poses`.\n\nAbsent from a result when the robot poses were taken as exact.",
       "properties": {
+        "corrected_base_se3_gripper": {
+          "description": "Each view's corrected robot pose `base_se3_gripper · exp(δ)` (T_B_G),\nin view order: the measured gripper pose with its correction\napplied, the pose the solved hand-eye chain goes through. Every\nhand-eye solve that refines robot poses fills it. Absent from\nresults written before it existed and from a value built with\n`RobotRefinement::new`; `apply_robot_delta` computes it from a\nmeasured pose and its delta.",
+          "items": {
+            "$ref": "#/$defs/Iso3Schema"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "deltas": {
           "description": "Per-view robot-pose corrections, one se(3) tangent\n`[rx, ry, rz, tx, ty, tz]` per view, in the gripper frame: the view's\ncorrected pose is `base_se3_gripper · exp(δ)`.",
           "items": {

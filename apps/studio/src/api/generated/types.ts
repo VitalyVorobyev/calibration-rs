@@ -8310,6 +8310,16 @@ export interface RigHandeyeExport {
  */
 export interface RobotRefinement {
   /**
+   * Each view's corrected robot pose `base_se3_gripper · exp(δ)` (T_B_G),
+   * in view order: the measured gripper pose with its correction
+   * applied, the pose the solved hand-eye chain goes through. Every
+   * hand-eye solve that refines robot poses fills it. Absent from
+   * results written before it existed and from a value built with
+   * `RobotRefinement::new`; `apply_robot_delta` computes it from a
+   * measured pose and its delta.
+   */
+  corrected_base_se3_gripper?: Iso3Schema[] | null;
+  /**
    * Per-view robot-pose corrections, one se(3) tangent
    * `[rx, ry, rz, tx, ty, tz]` per view, in the gripper frame: the view's
    * corrected pose is `base_se3_gripper · exp(δ)`.
