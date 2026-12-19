@@ -1252,8 +1252,12 @@ mod tests {
         // floor, and the fit declines a few more.
         let frame = (img.width(), px_per_m, [0, 0]);
         assert_board_frame(&cfg, &photo, frame, 27, RMS_PX);
+        // On this clean render (no scale bar) the photometric centres beat the
+        // ellipse centres by about 1.5× (0.037 vs 0.056 px), and ringgrid 0.19.3
+        // gives the same two numbers. The former 2× margin held only while the
+        // 0.19 scale bar, drawn over the board, degraded the ellipse fit.
         let (rb, rp) = (affine_fit(&base).1, affine_fit(&photo).1);
-        assert!(rp < 0.5 * rb, "photometric {rp} px vs default {rb} px");
+        assert!(rp < 0.75 * rb, "photometric {rp} px vs default {rb} px");
     }
 
     // ── Detail ───────────────────────────────────────────────────────────────
