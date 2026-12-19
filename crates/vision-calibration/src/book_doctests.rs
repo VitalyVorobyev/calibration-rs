@@ -36,6 +36,9 @@ struct Detection;
 #[doc = include_str!("../../../book/src/diagnostic_maps.md")]
 struct DiagnosticMaps;
 
+#[doc = include_str!("../../../book/src/display_target.md")]
+struct DisplayTarget;
+
 #[doc = include_str!("../../../book/src/distortion.md")]
 struct Distortion;
 

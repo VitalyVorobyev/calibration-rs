@@ -29,6 +29,7 @@
 - [Multi-Camera Rig Hand-Eye](rig_handeye.md)
 - [A Target Behind Glass](target_cover.md)
 - [Feature Centres That Move With Blur](blur_shift.md)
+- [An E-Ink Reader as the Target](display_target.md)
 - [Laserline Device Calibration](laserline.md)
 - [Scheimpflug and Laser Rigs](scheimpflug_laser_rigs.md)
 - [Seeding with Prior Knowledge](manual_init.md)
