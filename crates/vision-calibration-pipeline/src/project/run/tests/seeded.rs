@@ -329,7 +329,7 @@ fn the_seed_of_a_run() {
     assert!(matches!(err, ProjectError::SeedUnresolved { .. }), "{err}");
     let err = export_run(
         &old,
-        InterchangeFormat::OpencvYaml,
+        InterchangeFormat::RosCameraInfo,
         &InterchangeExportOptions::new(),
     )
     .unwrap_err();

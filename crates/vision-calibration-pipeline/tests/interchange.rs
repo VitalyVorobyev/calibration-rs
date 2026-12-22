@@ -1,9 +1,10 @@
-//! Calibrations written as OpenCV files and read back.
+//! Calibrations written as OpenCV, ROS and Kalibr files and read back.
 //!
 //! `fixtures/interchange/opencv` was written by OpenCV with the pixels of
-//! its `projectPoints` (`tools/compare/opencv/interchange.py write`). `ours`
-//! is what this library writes, compared byte for byte here and read back
-//! through OpenCV by the same script's `check`.
+//! its `projectPoints` (`tools/compare/opencv/interchange.py write`); `ros`
+//! and `kalibr` are in the layouts those tools write. `ours` is what this
+//! library writes, compared byte for byte here and read back through OpenCV
+//! and PyYAML by the same script's `check`.
 
 use std::path::PathBuf;
 
@@ -21,7 +22,7 @@ use vision_calibration_pipeline::interchange::{
     import_seed,
 };
 
-use InterchangeFormat::OpencvYaml;
+use InterchangeFormat::{KalibrCamchain, OpencvYaml, RosCameraInfo};
 
 // ── building calibrations ────────────────────────────────────────────────────
 
@@ -285,9 +286,11 @@ fn expected(
         (_, P::Equidistant, D::KannalaBrandt4) => Ok(()),
         (_, P::Equidistant, D::BrownConrady5 | D::ThinPrism9) => Err("p1"),
         (_, P::Equidistant, D::Rational8) => Err("k4"),
-        (OpencvYaml, P::Pinhole, D::BrownConrady5 | D::Rational8) => Ok(()),
+        (KalibrCamchain, P::Pinhole, _) => Err("k3"),
+        (OpencvYaml | RosCameraInfo, P::Pinhole, D::BrownConrady5 | D::Rational8) => Ok(()),
         (OpencvYaml, P::Pinhole, D::ThinPrism9) => Ok(()),
-        (OpencvYaml, P::Pinhole, D::KannalaBrandt4) => Err("k4"),
+        (RosCameraInfo, P::Pinhole, D::ThinPrism9) => Err("s1"),
+        (OpencvYaml | RosCameraInfo, P::Pinhole, D::KannalaBrandt4) => Err("k4"),
         other => panic!("undecided: {other:?}"),
     };
     let sensor = match (format, projection, sensor) {
@@ -339,13 +342,20 @@ fn every_model_round_trips_or_is_refused() {
             }
         }
     }
-    assert_eq!(written, 10);
+    // OpenCV 8 + 2, ROS 3 + 2, Kalibr 1 + 2.
+    assert_eq!(written, 18);
 }
 
 fn check_round_trip(what: &str, ours: &CameraParams, import: &ImportedSeed) {
     let back = lens(import, 0);
     let bits = |v: Vec<f64>| v.into_iter().map(f64::to_bits).collect::<Vec<_>>();
-    assert_eq!(import.seed.cameras[0].id, "left", "{what}");
+    // Kalibr numbers its cameras; the id is a comment there.
+    let id = if what.starts_with("Kalibr") {
+        "cam0"
+    } else {
+        "left"
+    };
+    assert_eq!(import.seed.cameras[0].id, id, "{what}");
     assert_eq!(import.seed.cameras[0].image_size, [1280, 960], "{what}");
     assert!(import.omitted.is_empty(), "{what}: {:?}", import.omitted);
     assert!(import.seed.cameras[0].cam_se3_rig.is_none(), "{what}");
@@ -395,6 +405,27 @@ fn a_model_is_written_when_the_terms_without_a_place_are_zero() {
             fish(D::KannalaBrandt4, Scheimpflug),
             &["tilt_x", "tilt_y"],
         ),
+        (
+            RosCameraInfo,
+            pinhole(D::ThinPrism9, Identity),
+            &["s1", "s2", "s3", "s4"],
+        ),
+        (
+            RosCameraInfo,
+            pinhole(D::Rational8, Scheimpflug),
+            &["tilt_x", "tilt_y"],
+        ),
+        (KalibrCamchain, pinhole(D::BrownConrady5, Identity), &["k3"]),
+        (
+            KalibrCamchain,
+            pinhole(D::Rational8, Identity),
+            &["k3", "k4", "k5", "k6"],
+        ),
+        (
+            KalibrCamchain,
+            pinhole(D::KannalaBrandt4, Scheimpflug),
+            &["k3", "k4", "tilt_x", "tilt_y"],
+        ),
     ] {
         let ours = zeroed(&ours, zero);
         let what = format!("{format}: {:?}", ours.spec());
@@ -412,14 +443,6 @@ fn a_model_is_written_when_the_terms_without_a_place_are_zero() {
             "{what}"
         );
     }
-}
-
-fn camera_like_division() -> CameraParams {
-    camera(
-        ProjectionKind::Pinhole,
-        DistortionKind::Division1,
-        SensorKind::Identity,
-    )
 }
 
 /// The fully used camera of `camera`'s model.
@@ -523,6 +546,122 @@ fn a_stereo_pair_of_opencv_has_its_poses() {
     assert!(alone.seed.cameras[0].cam_se3_rig.is_none());
 }
 
+// ── files written by ROS and Kalibr ─────────────────────────────────────────
+
+#[test]
+fn ros_files_are_read() {
+    let import = read(
+        &[
+            fixture("ros/parsers_plumb_bob.yaml"),
+            fixture("ros/calibrator_rational.yaml"),
+            fixture("ros/equidistant.yaml"),
+        ],
+        RosCameraInfo,
+    );
+    let cameras = &import.seed.cameras;
+    assert_eq!(
+        cameras.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        ["left", "head_camera", "fish"]
+    );
+    assert_eq!(cameras[1].image_size, [1280, 720]);
+    assert!(cameras.iter().all(|c| c.cam_se3_rig.is_none()));
+    assert_eq!(
+        import.omitted,
+        [
+            "left.binning_x",
+            "left.binning_y",
+            "left.roi",
+            // P of the calibrator's undistorted view, not [K | 0].
+            "head_camera.projection_matrix",
+        ]
+    );
+    // By name, k3 the fifth value and k4 to k6 the last three.
+    let DistortionParams::BrownConrady5 { params: d } = &lens(&import, 0).distortion else {
+        panic!("not Brown-Conrady");
+    };
+    assert_eq!(
+        [d.k1, d.k2, d.p1, d.p2, d.k3],
+        [-0.290874, 0.104967, 0.001175, -2.2e-5, 0.0125]
+    );
+    let DistortionParams::Rational { params: d } = &lens(&import, 1).distortion else {
+        panic!("not rational");
+    };
+    assert_eq!(
+        [d.k1, d.k2, d.p1, d.p2, d.k3, d.k4, d.k5, d.k6],
+        [
+            0.41231, -0.0712, 0.0011, -0.0007, 0.0125, 0.731, 0.022, 0.0013
+        ]
+    );
+    let k = lens(&import, 1).intrinsics;
+    assert_eq!(
+        [k.fx, k.fy, k.cx, k.cy],
+        [923.67185, 921.90412, 639.54119, 358.12077]
+    );
+    let camera = lens(&import, 2);
+    assert_eq!(camera.projection.kind(), ProjectionKind::Equidistant);
+    assert_eq!(camera.distortion.values(), [0.021, -0.013, 0.0042, -0.0011]);
+
+    // No model is ROS's own way to say plumb_bob.
+    let file = fixture("ros/parsers_plumb_bob.yaml");
+    let unnamed = file.text.replace("distortion_model: plumb_bob\n", "");
+    let import = read(&[InterchangeFile::new("x.yaml", unnamed)], RosCameraInfo);
+    assert_eq!(
+        lens(&import, 0).distortion.kind(),
+        DistortionKind::BrownConrady5
+    );
+    // Without a name the file's is the id.
+    let unnamed = file.text.replace("camera_name: left\n", "");
+    let import = read(&[InterchangeFile::new("x.yaml", unnamed)], RosCameraInfo);
+    assert_eq!(import.seed.cameras[0].id, "x");
+}
+
+#[test]
+fn a_kalibr_chain_is_read_in_flow_and_block_style() {
+    for file in ["kalibr/camchain.yaml", "kalibr/camchain_block.yaml"] {
+        let import = read(&[fixture(file)], KalibrCamchain);
+        let cameras = &import.seed.cameras;
+        assert_eq!(
+            cameras.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["cam0", "cam1", "cam2"]
+        );
+        assert_eq!(cameras[0].image_size, [752, 480]);
+        assert_eq!(
+            import.omitted,
+            [
+                "cam0.T_cam_imu",
+                "cam0.cam_overlaps",
+                "cam0.rostopic",
+                "cam0.timeshift_cam_imu",
+                "cam1.cam_overlaps",
+                "cam1.rostopic",
+                "cam2.cam_overlaps",
+                "cam2.rostopic",
+            ]
+        );
+        let DistortionParams::BrownConrady5 { params: d } = &lens(&import, 0).distortion else {
+            panic!("radtan is Brown-Conrady");
+        };
+        assert_eq!(
+            [d.k1, d.k2, d.k3, d.p1, d.p2],
+            [-0.29, 0.075, 0.0, 0.0011, -0.0007]
+        );
+        assert_eq!(
+            lens(&import, 1).projection.kind(),
+            ProjectionKind::Equidistant
+        );
+        assert_eq!(lens(&import, 2).distortion.kind(), DistortionKind::None);
+        // By hand: a quarter turn about z and (−0.11, 0.002, 1e−7), then a
+        // half turn about y and (0.05, −0.07, 0.9).
+        let p = Point3::new(0.3, 0.2, 1.0);
+        let cam1 = Point3::new(-0.2 - 0.11, 0.3 + 0.002, 1.0 + 1e-7);
+        let cam2 = Point3::new(-cam1.x + 0.05, cam1.y - 0.07, -cam1.z + 0.9);
+        for (camera, expected) in cameras.iter().zip([p, cam1, cam2]) {
+            let got = camera.cam_se3_rig.unwrap() * p;
+            assert!((got - expected).norm() < 1e-12, "{}: {got}", camera.id);
+        }
+    }
+}
+
 // ── the rig ─────────────────────────────────────────────────────────────────
 
 /// A point through the text's own `R`, `T` and `T_cn_cnm1` lands where the
@@ -560,7 +699,31 @@ fn a_rig_s_poses_have_the_formats_directions() {
         );
     }
 
-    for (files, format) in [(&opencv, OpencvYaml)] {
+    let kalibr = write(export.as_ref(), &names, KalibrCamchain).unwrap();
+    let [chain] = &kalibr.files[..] else {
+        panic!("one file");
+    };
+    assert_eq!(chain.file_name, "camchain.yaml");
+    let mut at = seen[0];
+    for index in [1, 2] {
+        let camera = &chain.text[chain
+            .text
+            .find(&format!("cam{index}: # {}", names[index]))
+            .unwrap()..];
+        let rows = &camera[camera.find("T_cn_cnm1:").unwrap()..];
+        let m: Vec<Vec<f64>> = rows
+            .lines()
+            .skip(1)
+            .take(4)
+            .map(|line| list_after(line, "- "))
+            .collect();
+        let r = [&m[0][..3], &m[1][..3], &m[2][..3]].concat();
+        at = moved(&r, &[m[0][3], m[1][3], m[2][3]], &at);
+        assert!((at - seen[index]).norm() < 1e-12, "camera {index}: {at}");
+        assert_eq!(m[3], [0.0, 0.0, 0.0, 1.0]);
+    }
+
+    for (files, format) in [(&opencv, OpencvYaml), (&kalibr, KalibrCamchain)] {
         let import = read(&files.files, format);
         for (camera, mount) in import.seed.cameras.iter().zip(&mounts) {
             let expected = mount * mounts[0].inverse();
@@ -574,6 +737,11 @@ fn a_rig_s_poses_have_the_formats_directions() {
         assert_eq!(files.omitted, ["left.cam_se3_rig"], "{format}");
         assert!(import.omitted.is_empty());
     }
+    let ros = write(export.as_ref(), &names, RosCameraInfo).unwrap();
+    assert_eq!(
+        ros.omitted,
+        ["left.cam_se3_rig", "mid.cam_se3_rig", "right.cam_se3_rig"]
+    );
 }
 
 /// Half turns about each axis, where a rotation matrix's trace is −1.
@@ -589,7 +757,7 @@ fn a_half_turn_survives() {
     };
     let mounts = [Iso3::identity(), half(0), half(1), half(2)];
     let cameras = vec![plain(); 4];
-    for format in [OpencvYaml] {
+    for format in [OpencvYaml, KalibrCamchain] {
         let files = write(
             rig(&cameras, &mounts).as_ref(),
             &["a", "b", "c", "d"],
@@ -621,19 +789,39 @@ fn ours() -> Vec<Written> {
     use DistortionKind as D;
     use SensorKind::{Identity, Scheimpflug};
     let pinhole = |d, s| camera(ProjectionKind::Pinhole, d, s);
-    vec![(
-        "opencv",
-        OpencvYaml,
-        vec![
-            ("undistorted", pinhole(D::None, Identity)),
-            ("brown", brown()),
-            ("rational", pinhole(D::Rational8, Identity)),
-            ("prism", pinhole(D::ThinPrism9, Identity)),
-            ("tilted", pinhole(D::BrownConrady5, Scheimpflug)),
-            ("tilted_rational", pinhole(D::Rational8, Scheimpflug)),
-            ("fisheye", fisheye()),
-        ],
-    )]
+    vec![
+        (
+            "opencv",
+            OpencvYaml,
+            vec![
+                ("undistorted", pinhole(D::None, Identity)),
+                ("brown", brown()),
+                ("rational", pinhole(D::Rational8, Identity)),
+                ("prism", pinhole(D::ThinPrism9, Identity)),
+                ("tilted", pinhole(D::BrownConrady5, Scheimpflug)),
+                ("tilted_rational", pinhole(D::Rational8, Scheimpflug)),
+                ("fisheye", fisheye()),
+            ],
+        ),
+        (
+            "ros",
+            RosCameraInfo,
+            vec![
+                ("brown", brown()),
+                ("rational", pinhole(D::Rational8, Identity)),
+                ("fisheye", fisheye()),
+            ],
+        ),
+        (
+            "kalibr",
+            KalibrCamchain,
+            vec![
+                ("left", plain()),
+                ("fisheye", fisheye()),
+                ("right", plain()),
+            ],
+        ),
+    ]
 }
 
 /// The committed files are what the library writes, so that `check` of the
@@ -675,8 +863,15 @@ fn the_files_are_the_committed_ones() {
             assert_eq!(file.text, committed, "{}", path.display());
         }
         for (index, (name, params)) in names.iter().zip(&params).enumerate() {
-            let seen: Vec<_> = points.iter().map(|p| mounts[index] * p).collect();
-            let key = format!("{folder}/{name}");
+            // ROS holds no poses: its cameras are seen from their own frames.
+            let seen: Vec<_> = match format {
+                RosCameraInfo => points.clone(),
+                _ => points.iter().map(|p| mounts[index] * p).collect(),
+            };
+            let key = match format {
+                KalibrCamchain => format!("kalibr/camchain/cam{index}"),
+                _ => format!("{folder}/{name}"),
+            };
             // Only the pixels: a point behind a turned camera has none.
             let model = params.build().unwrap();
             let px: Vec<[f64; 2]> = seen
@@ -817,6 +1012,9 @@ fn what_a_file_does_not_hold_is_listed() {
             let per_camera = |what: &str| matches!(what, "blur_shift" | "laser_plane");
             let mut expected = Vec::new();
             for id in ["a", "b"] {
+                if format == RosCameraInfo {
+                    expected.push(format!("{id}.cam_se3_rig"));
+                }
                 expected.extend(
                     omitted
                         .iter()
@@ -858,10 +1056,14 @@ fn an_export_that_is_not_the_formats_is_refused() {
         );
     }
 
-    let error = export(&camera_like_division(), &["a"]).unwrap_err();
+    // The default model's one term Kalibr lacks: the message has the fix.
+    let error = write(single(&brown()).as_ref(), &["a"], KalibrCamchain).unwrap_err();
+    let text = error.to_string();
     assert!(
-        error.to_string().contains("camera `a`") && error.to_string().contains("lambda = -1.2e-1"),
-        "{error}"
+        text.contains("camera `a`")
+            && text.contains("k3 = 1.25e-2")
+            && text.contains("camera.fix.distortion: [\"k3\"]"),
+        "{text}"
     );
 
     for id in [
@@ -901,7 +1103,8 @@ fn an_export_that_is_not_the_formats_is_refused() {
         for format in InterchangeFormat::ALL {
             let files = write(single(&plain()).as_ref(), &[id], format).unwrap();
             let import = read(&files.files, format);
-            assert_eq!(import.seed.cameras[0].id, id);
+            let expected = if format == KalibrCamchain { "cam0" } else { id };
+            assert_eq!(import.seed.cameras[0].id, expected);
         }
     }
     // One file on macOS and Windows.
@@ -1265,18 +1468,165 @@ fn ids_and_sizes_are_the_options_or_the_files() {
     assert!(matches!(error, InterchangeError::Io { .. }), "{error}");
 }
 
+#[test]
+fn what_a_ros_file_cannot_say_is_refused() {
+    let file = fixture("ros/parsers_plumb_bob.yaml");
+    let error = changed(&file, "plumb_bob", "thin_prism", RosCameraInfo);
+    assert!(
+        matches!(&error, InterchangeError::UnsupportedModel { model, .. } if model == "thin_prism"),
+        "{error}"
+    );
+    // plumb_bob has five values; the fisheye model's four are not its.
+    let error = changed(&file, "plumb_bob", "rational_polynomial", RosCameraInfo);
+    assert!(
+        matches!(&error, InterchangeError::InvalidValue { key, message, .. }
+            if key == "distortion_coefficients" && message.contains("8 or 12 or 14")),
+        "{error}"
+    );
+    let error = changed(&file, "plumb_bob", "equidistant", RosCameraInfo);
+    assert!(
+        matches!(error, InterchangeError::InvalidValue { .. }),
+        "{error}"
+    );
+    // How ROS writes a camera that was never calibrated.
+    let error = changed(
+        &file,
+        "[533.516, 0, 341.945, 0, 533.601, 233.769, 0, 0, 1]",
+        "[0, 0, 0, 0, 0, 0, 0, 0, 0]",
+        RosCameraInfo,
+    );
+    assert!(
+        matches!(error, InterchangeError::Uncalibrated { .. }),
+        "{error}"
+    );
+    let error = changed(
+        &file,
+        "533.516, 0, 341.945",
+        "533.516, 0.5, 341.945",
+        RosCameraInfo,
+    );
+    assert!(error.to_string().contains("skew"), "{error}");
+    let error = changed(&file, "image_width: 640\n", "", RosCameraInfo);
+    assert!(
+        matches!(error, InterchangeError::MissingKey { .. }),
+        "{error}"
+    );
+
+    // A stereo pair's rectification is not a lens: it is listed.
+    let stereo = file
+        .text
+        .replace(
+            "data: [1, 0, 0, 0, 1, 0, 0, 0, 1]",
+            "data: [0, -1, 0, 1, 0, 0, 0, 0, 1]",
+        )
+        .replace("341.945, 0, 0, 533.601", "341.945, -64.0, 0, 533.601");
+    let import = read(&[InterchangeFile::new("left.yaml", stereo)], RosCameraInfo);
+    assert_eq!(
+        import.omitted[..2],
+        ["left.rectification_matrix", "left.projection_matrix"]
+    );
+    let options = InterchangeImportOptions::new().with_projection(ProjectionKind::Equidistant);
+    let error = import_seed(&[file], RosCameraInfo, &options).unwrap_err();
+    assert!(
+        matches!(error, InterchangeError::Contradiction { .. }),
+        "{error}"
+    );
+}
+
+#[test]
+fn what_a_kalibr_chain_cannot_say_is_refused() {
+    let file = fixture("kalibr/camchain.yaml");
+    for model in ["omni", "ds", "eucm"] {
+        let error = changed(
+            &file,
+            "camera_model: pinhole",
+            &format!("camera_model: {model}"),
+            KalibrCamchain,
+        );
+        assert!(
+            matches!(&error, InterchangeError::UnsupportedModel { key, model: of, .. }
+                if key == "cam0.camera_model" && of == model),
+            "{error}"
+        );
+    }
+    let error = changed(&file, "radtan", "fov", KalibrCamchain);
+    assert!(
+        matches!(&error, InterchangeError::UnsupportedModel { model, .. } if model == "fov"),
+        "{error}"
+    );
+    let invalid = |from: &str, to: &str, of: &str| {
+        let error = changed(&file, from, to, KalibrCamchain);
+        assert!(
+            matches!(&error, InterchangeError::InvalidValue { key, .. } if key == of),
+            "{from:?} -> {to:?}: {error}"
+        );
+    };
+    invalid("[461.629, 460.152,", "[460.152,", "cam0.intrinsics");
+    invalid("[-0.29, 0.075,", "[0.075,", "cam0.distortion_coeffs");
+    invalid("[752, 480]", "[752]", "cam0.resolution");
+    invalid(
+        "[0.0, -1.0, 0.0, -0.11]",
+        "[0.0, 1.0, 0.0, -0.11]",
+        "cam1.T_cn_cnm1",
+    );
+    invalid(
+        "[0.0, -1.0, 0.0, -0.11]",
+        "[0.0, -1.0, 0.0]",
+        "cam1.T_cn_cnm1",
+    );
+    invalid("T_cam_imu", "T_cn_cnm1", "cam0.T_cn_cnm1");
+    let last_row = "[0.0, 0.0, 1.0, 1.0e-07]\n  - [0.0, 0.0, 0.0, 1.0]";
+    invalid(
+        last_row,
+        "[0.0, 0.0, 1.0, 1.0e-07]\n  - [0.0, 0.0, 0.1, 1.0]",
+        "cam1.T_cn_cnm1",
+    );
+    // A chain with a gap, and a camera without its pose.
+    let error = changed(&file, "cam1:", "cam7:", KalibrCamchain);
+    assert!(
+        matches!(&error, InterchangeError::MissingKey { key, .. } if key == "cam1"),
+        "{error}"
+    );
+    let error = changed(&file, "T_cn_cnm1", "T_other", KalibrCamchain);
+    assert!(
+        matches!(&error, InterchangeError::MissingKey { key, .. } if key == "cam1.T_cn_cnm1"),
+        "{error}"
+    );
+    // `equi` is the wiki's name of the same model.
+    let equi = file.text.replace("equidistant", "equi") + "note: x\n";
+    let import = read(&[InterchangeFile::new("c.yaml", equi)], KalibrCamchain);
+    assert_eq!(
+        lens(&import, 1).projection.kind(),
+        ProjectionKind::Equidistant
+    );
+    assert_eq!(import.omitted.last().unwrap(), "note");
+
+    let new = InterchangeImportOptions::new;
+    let error = import_seed(&[file.clone(), file.clone()], KalibrCamchain, &new()).unwrap_err();
+    assert!(
+        matches!(error, InterchangeError::OneFile { given: 2 }),
+        "{error}"
+    );
+    let mm = new().with_translation_unit(TranslationUnit::Millimetre);
+    let error = import_seed(&[file], KalibrCamchain, &mm).unwrap_err();
+    assert!(
+        matches!(error, InterchangeError::Contradiction { .. }),
+        "{error}"
+    );
+}
+
 // ── JSON ────────────────────────────────────────────────────────────────────
 
 #[test]
 fn the_types_round_trip_in_json() {
-    let files = write(single(&plain()).as_ref(), &["left"], OpencvYaml).unwrap();
+    let files = write(single(&plain()).as_ref(), &["left"], RosCameraInfo).unwrap();
     let text = serde_json::to_string(&files).unwrap();
     assert_eq!(
         serde_json::from_str::<InterchangeFiles>(&text).unwrap(),
         files
     );
 
-    let import = read(&files.files, OpencvYaml);
+    let import = read(&files.files, RosCameraInfo);
     let value = serde_json::to_value(&import).unwrap();
     let back: ImportedSeed = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(&back).unwrap(), value);
@@ -1307,7 +1657,7 @@ fn the_types_round_trip_in_json() {
     assert!(serde_json::from_str::<InterchangeImportOptions>(r#"{"unit": "mm"}"#).is_err());
     assert_eq!(
         serde_json::to_value(InterchangeFormat::ALL).unwrap(),
-        json!(["opencv"])
+        json!(["opencv", "ros", "kalibr"])
     );
     assert_eq!(
         serde_json::to_value(InterchangeExportOptions::new()).unwrap(),

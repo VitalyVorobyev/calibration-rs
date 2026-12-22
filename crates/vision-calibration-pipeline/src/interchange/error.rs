@@ -182,6 +182,13 @@ pub enum InterchangeError {
         cameras: usize,
     },
 
+    /// A Kalibr camera chain is one file.
+    #[error("a Kalibr camera chain is one file; {given} were given")]
+    OneFile {
+        /// The number of files given.
+        given: usize,
+    },
+
     /// The file's camera matrix is zero: how ROS writes a camera that was
     /// never calibrated.
     #[error("{file}: the camera matrix is zero: the camera is not calibrated")]

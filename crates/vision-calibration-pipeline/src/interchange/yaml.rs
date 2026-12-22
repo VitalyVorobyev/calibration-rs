@@ -161,6 +161,10 @@ impl<'a> Keys<'a> {
         }
     }
 
+    pub(super) fn names(&self) -> &[String] {
+        &self.names
+    }
+
     pub(super) fn has(&self, key: &str) -> bool {
         self.names.iter().any(|name| name == key)
     }
@@ -253,6 +257,32 @@ impl<'a> Keys<'a> {
         self.as_numbers(key, &node)
     }
 
+    /// `[width, height]`, a list of two whole numbers.
+    pub(super) fn size(&mut self, key: &str) -> Result<[u32; 2], InterchangeError> {
+        let node = self.require(key)?;
+        match &node {
+            Node::Sequence(items) if items.len() == 2 => Ok([
+                self.as_count(key, &items[0])?,
+                self.as_count(key, &items[1])?,
+            ]),
+            _ => Err(self.invalid(key, "is not a width and a height")),
+        }
+    }
+
+    /// Four rows of four numbers.
+    pub(super) fn transform(&mut self, key: &str) -> Result<[[f64; 4]; 4], InterchangeError> {
+        let node = self.require(key)?;
+        let shape = || self.invalid(key, "is not four rows of four numbers");
+        let Node::Sequence(rows) = &node else {
+            return Err(shape());
+        };
+        let rows = rows
+            .iter()
+            .map(|row| <[f64; 4]>::try_from(self.as_numbers(key, row)?).map_err(|_| shape()))
+            .collect::<Result<Vec<_>, _>>()?;
+        <[[f64; 4]; 4]>::try_from(rows).map_err(|_| shape())
+    }
+
     /// A matrix of `rows`, `cols` and `data` (and OpenCV's `dt`).
     fn matrix(&mut self, key: &str) -> Result<Matrix, InterchangeError> {
         let mut fields = self.mapping(key)?;
@@ -309,7 +339,7 @@ impl<'a> Keys<'a> {
 
 /// `value` as the shortest text that reads back to the same `f64`, with a
 /// decimal point and a signed exponent of at least two digits
-/// (`1.0e-07`): PyYAML takes `1e-7` and `1.0e16`
+/// (`1.0e-07`): PyYAML, which Kalibr reads with, takes `1e-7` and `1.0e16`
 /// as strings.
 pub(super) fn number(value: f64) -> String {
     let text = format!("{value:?}");

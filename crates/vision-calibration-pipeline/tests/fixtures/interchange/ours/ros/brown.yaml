@@ -1,0 +1,21 @@
+# The parameters' uncertainty is not in this file but in the calibration's own export.
+image_width: 1280
+image_height: 960
+camera_name: "brown"
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [901.2345678901233, 0.0, 641.5, 0.0, 899.75, 479.0000000000001, 0.0, 0.0, 1.0]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [-0.21, 0.083, 0.0011, -0.0007, 0.0125]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [901.2345678901233, 0.0, 641.5, 0.0, 0.0, 899.75, 479.0000000000001, 0.0, 0.0, 0.0, 1.0, 0.0]

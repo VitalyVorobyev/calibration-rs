@@ -1,4 +1,5 @@
-//! Calibrations as the files of other tools: OpenCV's `FileStorage` YAML.
+//! Calibrations as the files of other tools: OpenCV's `FileStorage` YAML,
+//! ROS `camera_info` and Kalibr's `camchain.yaml`.
 //!
 //! [`export_calibration`] writes a calibration export's cameras and
 //! [`export_run`] a project run's; [`import_seed`] reads files of the same
@@ -14,13 +15,13 @@
 //! uncertainty, a laser plane, a hand-eye) is listed in
 //! [`InterchangeFiles::omitted`].
 //!
-//! | Camera | OpenCV |
-//! |---|---|
-//! | pinhole, Brown-Conrady | 5 coefficients |
-//! | pinhole, rational | 8 coefficients |
-//! | pinhole, thin prism | 12 coefficients |
-//! | pinhole, tilted sensor | 14 coefficients |
-//! | fisheye (equidistant, Kannala-Brandt) | `fisheye_model: 1` |
+//! | Camera | OpenCV | ROS | Kalibr |
+//! |---|---|---|---|
+//! | pinhole, Brown-Conrady | 5 coefficients | `plumb_bob` | `radtan`, `k3` must be 0 |
+//! | pinhole, rational | 8 coefficients | `rational_polynomial` | no |
+//! | pinhole, thin prism | 12 coefficients | no | no |
+//! | pinhole, tilted sensor | 14 coefficients | no | no |
+//! | fisheye (equidistant, Kannala-Brandt) | `fisheye_model: 1` | `equidistant` | `equidistant` |
 //!
 //! # Example
 //!
@@ -30,16 +31,18 @@
 //! };
 //!
 //! let file = InterchangeFile::new(
-//!     "left.yml",
+//!     "left.yaml",
 //!     "image_width: 640
 //! image_height: 480
+//! camera_name: left
 //! camera_matrix: {rows: 3, cols: 3, data: [533.5, 0, 341.9, 0, 533.6, 233.8, 0, 0, 1]}
+//! distortion_model: plumb_bob
 //! distortion_coefficients: {rows: 1, cols: 5, data: [-0.29, 0.10, 0.001, -0.0002, 0]}
 //! ",
 //! );
 //! let import = import_seed(
 //!     &[file],
-//!     InterchangeFormat::OpencvYaml,
+//!     InterchangeFormat::RosCameraInfo,
 //!     &InterchangeImportOptions::new(),
 //! )?;
 //! assert_eq!(import.seed.cameras[0].id, "left");
@@ -59,8 +62,10 @@ use crate::device_seed::{DeviceSeed, DeviceSeedError, SeedCamera, SeedLens};
 use crate::project::recorded_calibration;
 
 mod error;
+mod kalibr;
 mod model;
 mod opencv;
+mod ros;
 mod yaml;
 
 pub use error::InterchangeError;
@@ -71,7 +76,8 @@ const UNCERTAINTY_NOTE: &str =
 
 /// A file format of another tool.
 ///
-/// It is always named, never detected.
+/// It is always named, never detected: an OpenCV and a ROS file have the
+/// keys `camera_matrix` and `distortion_coefficients` in common.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
@@ -80,17 +86,31 @@ pub enum InterchangeFormat {
     /// tutorial: `<id>.yml` per camera. In JSON: `"opencv"`.
     #[serde(rename = "opencv")]
     OpencvYaml,
+    /// ROS `camera_info`, as `camera_calibration_parsers` reads it:
+    /// `<id>.yaml` per camera, without the poses of a rig. In JSON:
+    /// `"ros"`.
+    #[serde(rename = "ros")]
+    RosCameraInfo,
+    /// Kalibr's camera chain: one `camchain.yaml`. In JSON: `"kalibr"`.
+    #[serde(rename = "kalibr")]
+    KalibrCamchain,
 }
 
 impl InterchangeFormat {
     /// Every format.
-    pub const ALL: [InterchangeFormat; 1] = [InterchangeFormat::OpencvYaml];
+    pub const ALL: [InterchangeFormat; 3] = [
+        InterchangeFormat::OpencvYaml,
+        InterchangeFormat::RosCameraInfo,
+        InterchangeFormat::KalibrCamchain,
+    ];
 }
 
 impl std::fmt::Display for InterchangeFormat {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::OpencvYaml => "OpenCV YAML",
+            Self::RosCameraInfo => "ROS camera_info",
+            Self::KalibrCamchain => "Kalibr camchain",
         })
     }
 }
@@ -159,7 +179,8 @@ pub struct ImportedSeed {
     /// The cameras, whole, and their mounts; the first camera's frame is
     /// the rig frame.
     pub seed: DeviceSeed,
-    /// The keys of the files that were not read, as `<camera>.<key>`.
+    /// The keys of the files that were not read, as `<camera>.<key>`, and a
+    /// ROS rectification that is not the monocular form.
     pub omitted: Vec<String>,
 }
 
@@ -185,7 +206,8 @@ impl InterchangeExportOptions {
 #[non_exhaustive]
 pub struct InterchangeImportOptions {
     /// The cameras' ids, in camera order: the ids of the dataset the seed
-    /// is for. Without it an id is the file's name without its extension.
+    /// is for. Without it an id is the file's name without its extension
+    /// (OpenCV), its `camera_name` (ROS) or `cam0`, `cam1`, … (Kalibr).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub camera_ids: Option<Vec<String>>,
     /// The cameras' image sizes, `[width, height]` in pixels, in camera
@@ -330,6 +352,11 @@ struct ReadCamera {
 ///   rig each camera after the first also has `reference_camera` (the first
 ///   camera's id), `R` and `T` with `x_i = R·x_ref + T` as
 ///   `stereoCalibrate` returns them, and `translation_unit: "m"`.
+/// - **ROS**: `<id>.yaml` per camera in the monocular form, the
+///   rectification the identity and the projection matrix `[K | 0]`. The
+///   poses of a rig are left out.
+/// - **Kalibr**: one `camchain.yaml` with `cam0`, `cam1`, … in camera order,
+///   the ids in comments, and `T_cn_cnm1` in metres.
 ///
 /// In a rig the first camera's frame is the file's rig frame. When the
 /// calibration's is another one, `<first camera>.cam_se3_rig` is in
@@ -393,13 +420,21 @@ pub fn export_calibration<E: CalibratedCameras + ?Sized>(
             .iter()
             .map(|camera| opencv::write(camera, cameras[0].id))
             .collect::<Result<_, _>>()?,
+        InterchangeFormat::RosCameraInfo => {
+            cameras.iter().map(ros::write).collect::<Result<_, _>>()?
+        }
+        InterchangeFormat::KalibrCamchain => vec![kalibr::write(&cameras)?],
     };
 
     let (cover, blur_shifts) = export.target_terms();
     let mut omitted = Vec::new();
     for (index, camera) in seed.cameras.iter().enumerate() {
+        let mount_left_out = match format {
+            InterchangeFormat::RosCameraInfo => camera.cam_se3_rig.is_some(),
+            _ => index == 0 && moved.is_some(),
+        };
         for (left_out, what) in [
-            (index == 0 && moved.is_some(), "cam_se3_rig"),
+            (mount_left_out, "cam_se3_rig"),
             (camera.laser_plane.is_some(), "laser_plane"),
             (blur_shifts.get(index).is_some(), "blur_shift"),
         ] {
@@ -451,9 +486,10 @@ pub fn export_run(
 /// The seed of the cameras in `files`: a starting point for a calibration,
 /// not a calibration. It holds no uncertainty and nothing of the capture.
 ///
-/// The files are one per camera, in camera order. The first camera's frame
-/// is the seed's rig frame; a seed of cameras without poses has no mounts.
-/// The keys that were not read are in [`omitted`](ImportedSeed::omitted).
+/// OpenCV and ROS files are one per camera, in camera order, and a Kalibr
+/// chain is one file. The first camera's frame is the seed's rig frame; a
+/// seed of cameras without poses (every ROS one) has no mounts. The keys
+/// that were not read are in [`omitted`](ImportedSeed::omitted).
 ///
 /// The model of a camera follows from its file. OpenCV's 4 or 5
 /// coefficients are Brown-Conrady ones; for 8, 12 or 14 the length does not
@@ -466,13 +502,14 @@ pub fn export_run(
 ///
 /// [`InterchangeError::Yaml`], [`InterchangeError::MissingKey`],
 /// [`InterchangeError::InvalidValue`] (a skew and a matrix that is not a
-/// rotation within `1e-3` included) and [`InterchangeError::Uncalibrated`] for what a file holds;
+/// rotation within `1e-3` included), [`InterchangeError::UnsupportedModel`]
+/// and [`InterchangeError::Uncalibrated`] for what a file holds;
 /// [`InterchangeError::AmbiguousProjection`],
 /// [`InterchangeError::TranslationUnitMissing`] and
 /// [`InterchangeError::ImageSizeMissing`] for what it leaves open and
 /// `options` do not state; [`InterchangeError::Contradiction`] when both
-/// state it and differ; [`InterchangeError::OptionCount`]
-/// for a list of the wrong length;
+/// state it and differ; [`InterchangeError::OptionCount`] and
+/// [`InterchangeError::OneFile`] for lists of the wrong length;
 /// [`InterchangeError::Seed`] when the cameras do not make a seed (no file,
 /// a repeated id, poses in some files only).
 pub fn import_seed(
@@ -483,18 +520,32 @@ pub fn import_seed(
     let Some(first) = files.first() else {
         return Err(DeviceSeedError::NoCameras.into());
     };
-    let cameras = match format {
+    let (cameras, mut omitted_of_file) = match format {
         InterchangeFormat::OpencvYaml => {
             let stem = file_stem(&first.file_name);
             let given = options.camera_ids.iter().flatten().next();
             let first: Vec<&str> = std::iter::once(stem.as_str())
                 .chain(given.map(String::as_str).filter(|id| *id != stem))
                 .collect();
-            files
+            let cameras = files
                 .iter()
                 .enumerate()
                 .map(|(index, file)| opencv::read(file, index, files.len(), &first, options))
-                .collect::<Result<Vec<_>, _>>()?
+                .collect::<Result<Vec<_>, _>>()?;
+            (cameras, Vec::new())
+        }
+        InterchangeFormat::RosCameraInfo => {
+            let cameras = files
+                .iter()
+                .map(|file| ros::read(file, options))
+                .collect::<Result<Vec<_>, _>>()?;
+            (cameras, Vec::new())
+        }
+        InterchangeFormat::KalibrCamchain => {
+            if files.len() != 1 {
+                return Err(InterchangeError::OneFile { given: files.len() });
+            }
+            kalibr::read(first, options)?
         }
     };
 
@@ -539,6 +590,7 @@ pub fn import_seed(
         };
         seed_cameras.push(seed);
     }
+    omitted.append(&mut omitted_of_file);
     let mut seed = DeviceSeed::new(seed_cameras);
     let names: Vec<&str> = files.iter().map(|f| f.file_name.as_str()).collect();
     seed.description = Some(format!("imported from {format}: {}", names.join(", ")));
