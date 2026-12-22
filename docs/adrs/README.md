@@ -6,8 +6,8 @@ detail belongs in rustdoc, algorithms and evidence in
 [`docs/notes/`](../notes/README.md), rules in `AGENTS.md`, and work in
 [`docs/backlog.md`](../backlog.md).
 
-Every ADR listed here is in force except two: 0031 is *proposed* (a design
-agreed for a backlog task and not yet implemented) and 0030 is *on hold* (a
+Every ADR listed here is in force except three: 0031 and 0039 are *proposed*
+(a design agreed and not yet implemented) and 0030 is *on hold* (a
 design whose premise the evidence has not borne out; its status says what
 would reopen it). When a decision changes, edit its ADR to state the new
 decision; do not append history. Numbers are stable
@@ -52,3 +52,4 @@ them; layouts, commands and component wiring go to rustdoc or
 - [0016 — Dataset ingestion](0016-dataset-ingestion.md)
 - [0033 — Projects and runs belong to the library](0033-projects-and-runs.md)
 - [0038 — Distortion-aware ring detection is a second pass of the run](0038-distortion-aware-ring-detection.md)
+- [0039 — Calibrations are exchanged as OpenCV, ROS and Kalibr files](0039-interchange-formats.md) (proposed)
