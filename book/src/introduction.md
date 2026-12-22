@@ -2,7 +2,9 @@
 
 **calibration-rs** is a Rust library for camera calibration — the process of estimating the internal parameters (intrinsics, lens distortion) and external parameters (pose, rig geometry, hand-eye transforms) of camera systems from observed correspondences between known 3D points and their 2D projections.
 
-[API reference](https://vitalyvorobyev.github.io/calibration-rs/api/vision_calibration/index.html)
+![Images, detect, initialize, refine, uncertainty, verdict](img/pipeline.svg)
+
+[API reference](https://vitalyvorobyev.github.io/calibration-rs/api/vision_calibration/index.html) · [Live demo of the desktop app](https://vitalyvorobyev.github.io/calibration-rs/demo/) on a finished calibration
 
 ## Three Ways In
 
@@ -38,18 +40,20 @@ calibration-rs is a layered Rust workspace: the `vision-calibration` facade re-e
 
 ## Relation to OpenCV
 
-Readers familiar with OpenCV's calibration module will find analogous functionality throughout:
+Readers familiar with OpenCV's calibration module will find analogous functionality throughout. The paths are modules of the `vision_calibration` crate:
 
 | OpenCV | calibration-rs |
 |--------|---------------|
-| `cv::calibrateCamera` | Planar intrinsics pipeline (Zhang init + bundle adjustment) |
-| `cv::solvePnP` | `pnp::p3p()`, `pnp::dlt()` |
-| `cv::findHomography` | `dlt_homography()`, `estimate_homography()` |
-| `cv::findFundamentalMat` | `fundamental_8point()` |
-| `cv::findEssentialMat` | `essential_5point()` |
-| `cv::stereoCalibrate` | Rig extrinsics pipeline |
+| `cv::calibrateCamera` | `planar_intrinsics::run_calibration` |
+| `cv::fisheye::calibrate`, `cv::CALIB_TILTED_MODEL` | the same workflow with another [camera model](choose_workflow.md) |
+| `cv::stereoCalibrate`, `cv::calibrateMultiview` (OpenCV 5) | `rig_extrinsics::run_calibration`, for two or more cameras |
+| `cv::calibrateHandEye`, `cv::calibrateRobotWorldHandEye` | `init::estimate_eye_in_hand`, `init::estimate_eye_to_hand`; `single_cam_handeye::run_calibration` adds the joint refinement |
+| `cv::solvePnP`, `cv::solvePnPRansac` | `init::pnp::p3p`, `init::pnp::epnp`, `init::pnp::dlt`; `init::pnp::dlt_ransac` |
+| `cv::findHomography` | `mvg::solvers::dlt_homography`; robust: `mvg::robust::estimate_homography` |
+| `cv::findFundamentalMat` | `mvg::solvers::fundamental_8point`, `mvg::solvers::fundamental_7point`; robust: `mvg::solvers::fundamental_8point_ransac` |
+| `cv::findEssentialMat` | `mvg::solvers::essential_5point`; robust: `mvg::robust::estimate_essential` |
 
-calibration-rs differs from OpenCV in several ways: it is written in pure Rust, uses a composable camera model with generic type parameters, provides a backend-agnostic optimization IR, and offers a session framework with JSON checkpointing for production workflows.
+OpenCV reports standard deviations for a single camera's parameters (`calibrateCameraExtended`). calibration-rs reports the full covariance for every workflow ([Parameter Uncertainty](uncertainty.md)) and a verdict on the result ([Judging a Result](quality.md)), refines a hand-eye calibration on the image points, calibrates laser planes, and keeps each workflow in a session that saves to JSON and resumes. It is written in Rust and needs no OpenCV installation.
 
 ## Book Organization
 

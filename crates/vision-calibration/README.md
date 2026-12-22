@@ -4,6 +4,11 @@ Camera calibration in Rust: one camera or a multi-camera rig, on a robot arm
 or not, with a laser plane or not, for every supported camera model, with the
 uncertainty of each estimate.
 
+![Images, detect, initialize, refine, uncertainty, verdict](https://raw.githubusercontent.com/VitalyVorobyev/calibration-rs/main/book/src/img/pipeline.svg)
+
+A finished calibration to look at: the
+[live demo](https://vitalyvorobyev.github.io/calibration-rs/demo/).
+
 ## Which crate do I want?
 
 This one. `vision-calibration` re-exports the whole toolbox under one module
@@ -29,6 +34,7 @@ From Python, install the `vision-calibration` package from PyPI instead.
 ```toml
 [dependencies]
 vision-calibration = { version = "1", features = ["fetch"] }
+anyhow = "1"
 ```
 
 A dataset manifest names the images, the target and the workflow;

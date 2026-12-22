@@ -6,6 +6,10 @@ elsewhere, no script, font or stylesheet, so it opens offline in any
 browser, and the same result always gives the same page. It follows the
 reader's light or dark theme.
 
+![Histogram of the reprojection errors, mean error of each view, and the projection uncertainty over the image](img/studio-report.png)
+
+*Three of the figures for one camera, OpenCV's stereo sample (Apache-2.0).*
+
 ## What the page holds
 
 - **The verdict** of [Judging a Result](quality.md), pass, warn or fail, with

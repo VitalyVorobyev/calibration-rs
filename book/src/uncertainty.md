@@ -13,6 +13,10 @@ a focal length that is off by a percent, with the principal point
 traded off against it. The covariance shows that directly: a large `σ` of `fx`,
 and a strong `fx`–`cx` correlation. On the real images of `data/kuka_1`, the `planar_real` example reports `fx = 2057.8 ± 0.8 px`.
 
+![Histogram of the reprojection errors, mean error of each view, and the projection uncertainty over the image](img/studio-report.png)
+
+*The left camera of OpenCV's stereo sample (Apache-2.0), from its calibration report. The errors on the left are small everywhere; the map on the right shows that the views still leave the corners of the image uncertain by several pixels.*
+
 ## What a σ means
 
 The covariance is first order at the solution: it describes how the estimate

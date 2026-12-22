@@ -1,0 +1,16 @@
+name: Feature request
+description: Something the library, the command line or the app should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: The system you calibrate (cameras, robot, laser, target) and where the library stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would solve it
+      description: An idea of the feature, or how another tool does it. Optional.

@@ -2,6 +2,8 @@
 
 Laserline calibration jointly estimates camera parameters and a laser plane from observations of both a calibration board and laser line projections on the board. This is used in laser triangulation systems where a camera and laser are rigidly mounted together.
 
+![The frames of a camera and a laser: cam_se3_target maps the target into the camera frame, and the laser plane is given in the camera frame](img/frames-laser.svg)
+
 ## Problem Formulation
 
 ### Parameters
@@ -10,7 +12,7 @@ Laserline calibration jointly estimates camera parameters and a laser plane from
 - Distortion: the coefficients of the configured model, e.g.
   $\mathbf{d} = (k_1, k_2, k_3, p_1, p_2)$ for Brown-Conrady
 - Sensor tilt: $(\tau_x, \tau_y)$ (Scheimpflug cameras only)
-- Per-view poses: $\{T_v\}$ (camera-to-target SE(3))
+- Per-view poses: $\{T_v\}$ (target-to-camera SE(3))
 - Laser plane: normal $\hat{\mathbf{n}} \in S^2$, distance $d \in \mathbb{R}$
 
 ### Observations
@@ -47,7 +49,7 @@ Two approaches are implemented for the laser residual, selectable via configurat
 3. Intersect the ray with the target plane (at $Z_{\text{target}} = 0$, transformed by pose $T_v$) to get a 3D point $\mathbf{P}_c$
 4. Compute signed distance from $\mathbf{P}_c$ to the laser plane:
 
-$$r = \sqrt{w} \cdot (\hat{\mathbf{n}}^T \mathbf{P}_c - d)$$
+$$r = \sqrt{w} \cdot (\hat{\mathbf{n}}^T \mathbf{P}_c + d)$$
 
 **Residual dimension**: 1 (meters)
 
@@ -80,11 +82,11 @@ Both approaches yield similar accuracy in practice (<6% intrinsics error, <5° p
 
 ### Plane-Plane Intersection Line
 
-The laser plane $\hat{\mathbf{n}}^T \mathbf{P} = d$ and the target plane (normal $\hat{\mathbf{m}}$, distance $e$ from camera, derived from pose $T_v$) intersect in a 3D line with:
+The laser plane $\hat{\mathbf{n}}^T \mathbf{P} + d = 0$ and the target plane $\hat{\mathbf{m}}^T \mathbf{P} = e$ (derived from pose $T_v$) intersect in a 3D line with:
 
 $$\text{direction: } \hat{\mathbf{l}} = \hat{\mathbf{n}} \times \hat{\mathbf{m}}$$
 
-$$\text{origin: solved from } \begin{bmatrix} \hat{\mathbf{n}}^T \\ \hat{\mathbf{m}}^T \end{bmatrix} \mathbf{P}_0 = \begin{bmatrix} d \\ e \end{bmatrix}$$
+$$\text{origin: solved from } \begin{bmatrix} \hat{\mathbf{n}}^T \\ \hat{\mathbf{m}}^T \end{bmatrix} \mathbf{P}_0 = \begin{bmatrix} -d \\ e \end{bmatrix}$$
 
 ### Projection onto Normalized Plane
 

@@ -25,3 +25,7 @@ apps/studio/demo-data/r/blob/** -text
 # small images stay as normal git blobs.
 .github/pages/**/*.jpg -filter -diff -merge -text
 .github/pages/**/*.png -filter -diff -merge -text
+# The book's figures, which the READMEs on crates.io and PyPI load by raw URL
+# (a raw URL of an LFS file serves its pointer) and the Pages build copies
+# without fetching LFS.
+book/src/img/*.png -filter -diff -merge -text

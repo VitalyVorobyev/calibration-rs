@@ -960,4 +960,8 @@ pub mod analysis {
 struct ReadmeDoctests;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct RepositoryReadmeDoctests;
+
+#[cfg(doctest)]
 mod book_doctests;

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" role="img" aria-labelledby="t d">
+  <title id="t">Coordinate frames of a hand-eye calibration</title>
+  <desc id="d">Eye-in-hand: the robot reports base_se3_gripper; the calibration estimates gripper_se3_cam and base_se3_target. Eye-to-hand: it estimates cam_se3_base and gripper_se3_target.</desc>
+  <!-- Opaque light panel: readable on a light and on a dark page. -->
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; fill: #1f2328; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 13px; }
+    .title { font-size: 16px; font-weight: 600; }
+    .frame { font-weight: 600; }
+    .note { font-size: 13px; fill: #57606a; }
+    .mid { text-anchor: middle; }
+    .end { text-anchor: end; }
+    .panel { fill: #f6f8fa; stroke: #d0d7de; }
+    .body { fill: #d8dee4; stroke: #8c959f; stroke-width: 1.5; }
+    .arm { fill: none; stroke: #c4ccd4; stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; }
+    .board { fill: #ffffff; stroke: #57606a; stroke-width: 1.5; }
+    .cell { fill: #57606a; }
+    .x { stroke: #cf222e; } .y { stroke: #1a7f37; } .z { stroke: #6639ba; } .axis { stroke-width: 2.5; fill: none; }
+    .ax { font-size: 12px; font-weight: 600; paint-order: stroke; stroke: #f6f8fa; stroke-width: 3px; }
+    .origin { fill: #1f2328; }
+    .est { stroke: #0b6bcb; marker-end: url(#est); } .t-est { fill: #0b6bcb; }
+    .known { stroke: #8a4b00; marker-end: url(#known); } .t-known { fill: #8a4b00; }
+    .seen { stroke: #57606a; stroke-dasharray: 5 4; marker-end: url(#seen); } .t-seen { fill: #57606a; }
+    .pose { stroke-width: 2; fill: none; }
+  </style>
+  <defs>
+    <marker id="est" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0b6bcb"/></marker>
+    <marker id="known" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#8a4b00"/></marker>
+    <marker id="seen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#57606a"/></marker>
+  </defs>
+  <rect class="panel" x="0.5" y="0.5" width="1099" height="479" rx="10"/>
+  <text x="24" y="34" class="title">Eye-in-hand</text>
+  <text x="24" y="54" class="note">the camera rides on the gripper, the target stands still</text>
+  <path class="arm" d="M80 372V262L138 142H208"/>
+  <path class="body" d="M46 392h68l-10 -22h-48z"/>
+  <g transform="translate(400 142) rotate(0)"><rect class="body" x="-17" y="-34" width="34" height="24" rx="3"/><path class="body" d="M-8 -10h16l5 10h-26z"/></g>
+  <path class="arm" d="M208 142h30" stroke-width="8"/>
+  <path d="M238 124H383" stroke="#c4ccd4" stroke-width="6"/>
+  <g transform="translate(400 352) rotate(0) skewX(-30)"><rect class="board" x="-42" y="-28" width="84" height="56"/><rect class="cell" x="-42" y="-28" width="14" height="14"/><rect class="cell" x="-14" y="-28" width="14" height="14"/><rect class="cell" x="14" y="-28" width="14" height="14"/><rect class="cell" x="-28" y="-14" width="14" height="14"/><rect class="cell" x="0" y="-14" width="14" height="14"/><rect class="cell" x="28" y="-14" width="14" height="14"/><rect class="cell" x="-42" y="0" width="14" height="14"/><rect class="cell" x="-14" y="0" width="14" height="14"/><rect class="cell" x="14" y="0" width="14" height="14"/><rect class="cell" x="-28" y="14" width="14" height="14"/><rect class="cell" x="0" y="14" width="14" height="14"/><rect class="cell" x="28" y="14" width="14" height="14"/></g>
+  <path class="axis x" d="M80 372h22"/><path class="axis z" d="M80 372l0 -22"/><circle class="origin" cx="80" cy="372" r="3.5"/><text class="ax" x="105" y="376">x</text><text class="ax" x="67" y="356">z</text>
+  <path class="axis x" d="M218 142h22"/><path class="axis z" d="M218 142l0 22"/><circle class="origin" cx="218" cy="142" r="3.5"/><text class="ax" x="243" y="146">x</text><text class="ax" x="223" y="166">z</text>
+  <path class="axis x" d="M400 142h22"/><path class="axis z" d="M400 142l0 22"/><circle class="origin" cx="400" cy="142" r="3.5"/><text class="ax" x="425" y="146">x</text><text class="ax" x="405" y="166">z</text>
+  <path class="axis x" d="M400 352h22"/><path class="axis y" d="M400 352l-12 20"/><circle class="origin" cx="400" cy="352" r="3.5"/><text class="ax" x="425" y="356">x</text><text class="ax" x="376" y="376">y</text>
+  <text x="80" y="416" class="frame mid">base</text>
+  <text x="190" y="112" class="frame mid">gripper</text>
+  <text x="426" y="128" class="frame">camera</text>
+  <text x="400" y="408" class="frame mid">target</text>
+  <path class="pose known" d="M212 154Q196 300 98 358"/>
+  <text x="194" y="272" class="mono t-known">base_se3_gripper</text>
+  <path class="pose est" d="M388 152Q316 186 238 158"/>
+  <text x="312" y="196" class="mono t-est mid">gripper_se3_cam</text>
+  <path class="pose est" d="M368 366Q240 392 98 386"/>
+  <text x="240" y="408" class="mono t-est mid">base_se3_target</text>
+  <path class="pose seen" d="M402 338V176"/>
+  <text x="412" y="256" class="mono t-seen">cam_se3_target</text>
+  <path d="M550 20V424" stroke="#d0d7de"/>
+  <text x="574" y="34" class="title">Eye-to-hand</text>
+  <text x="574" y="54" class="note">the camera stands still, the gripper carries the target</text>
+  <path class="arm" d="M630 372V262L688 142H758"/>
+  <path class="body" d="M596 392h68l-10 -22h-48z"/>
+  <g transform="translate(950 352) rotate(180)"><rect class="body" x="-17" y="-34" width="34" height="24" rx="3"/><path class="body" d="M-8 -10h16l5 10h-26z"/></g>
+  <g transform="translate(950 142) rotate(0) skewX(-30)"><rect class="board" x="-42" y="-28" width="84" height="56"/><rect class="cell" x="-42" y="-28" width="14" height="14"/><rect class="cell" x="-14" y="-28" width="14" height="14"/><rect class="cell" x="14" y="-28" width="14" height="14"/><rect class="cell" x="-28" y="-14" width="14" height="14"/><rect class="cell" x="0" y="-14" width="14" height="14"/><rect class="cell" x="28" y="-14" width="14" height="14"/><rect class="cell" x="-42" y="0" width="14" height="14"/><rect class="cell" x="-14" y="0" width="14" height="14"/><rect class="cell" x="14" y="0" width="14" height="14"/><rect class="cell" x="-28" y="14" width="14" height="14"/><rect class="cell" x="0" y="14" width="14" height="14"/><rect class="cell" x="28" y="14" width="14" height="14"/></g>
+  <path d="M778 142h108" stroke="#c4ccd4" stroke-width="6"/>
+  <path class="axis x" d="M630 372h22"/><path class="axis z" d="M630 372l0 -22"/><circle class="origin" cx="630" cy="372" r="3.5"/><text class="ax" x="655" y="376">x</text><text class="ax" x="617" y="356">z</text>
+  <path class="axis x" d="M768 142h22"/><path class="axis z" d="M768 142l0 22"/><circle class="origin" cx="768" cy="142" r="3.5"/><text class="ax" x="793" y="146">x</text><text class="ax" x="773" y="166">z</text>
+  <path class="axis x" d="M950 142h22"/><path class="axis y" d="M950 142l-12 20"/><circle class="origin" cx="950" cy="142" r="3.5"/><text class="ax" x="975" y="146">x</text><text class="ax" x="926" y="166">y</text>
+  <path class="axis x" d="M950 352h22"/><path class="axis z" d="M950 352l0 -22"/><circle class="origin" cx="950" cy="352" r="3.5"/><text class="ax" x="975" y="356">x</text><text class="ax" x="937" y="336">z</text>
+  <text x="630" y="416" class="frame mid">base</text>
+  <text x="740" y="112" class="frame mid">gripper</text>
+  <text x="950" y="102" class="frame mid">target</text>
+  <text x="974" y="382" class="frame">camera</text>
+  <path class="pose known" d="M762 154Q746 300 648 358"/>
+  <text x="744" y="272" class="mono t-known">base_se3_gripper</text>
+  <path class="pose est" d="M922 150Q860 180 788 158"/>
+  <text x="854" y="194" class="mono t-est mid">gripper_se3_target</text>
+  <path class="pose est" d="M648 386Q790 392 934 360"/>
+  <text x="790" y="408" class="mono t-est mid">cam_se3_base</text>
+  <path class="pose seen" d="M952 160V318"/>
+  <text x="962" y="256" class="mono t-seen">cam_se3_target</text>
+  <path d="M20 432H1080" stroke="#d0d7de"/>
+  <path class="pose est" d="M24 456h34"/>
+  <text x="66" y="461" class="note">estimated</text>
+  <path class="pose known" d="M150 456h34"/>
+  <text x="192" y="461" class="note">from the robot</text>
+  <path class="pose seen" d="M306 456h34"/>
+  <text x="348" y="461" class="note">seen in each image</text>
+  <text x="1076" y="461" class="note end">a_se3_b: the arrow runs from b to a and maps coordinates of b into a</text>
+</svg>

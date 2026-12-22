@@ -1,0 +1,37 @@
+name: Problem or wrong result
+description: An error, a crash, or a calibration that looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected and what you got, with the whole error message or output.
+    validations:
+      required: true
+  - type: dropdown
+    id: interface
+    attributes:
+      label: How you run it
+      options:
+        - Python
+        - Rust
+        - Command line (vcal)
+        - Calibration Studio
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      placeholder: vision-calibration 1.6.0, Python 3.12, Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: >-
+        A short program, or the manifest (dataset.toml), the configuration and
+        quality.json. An image or two helps when detection is involved. Issues
+        are public, so share only what you may publish.

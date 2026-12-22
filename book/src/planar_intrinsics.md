@@ -2,6 +2,10 @@
 
 This is the most common calibration workflow: estimate camera intrinsics and lens distortion from multiple views of a planar calibration board. It combines Zhang's linear initialization with Levenberg-Marquardt bundle adjustment.
 
+![Calibration Studio showing a chessboard image with an arrow at every corner: the reprojection error of the calibrated camera](img/studio-residuals.png)
+
+*The reprojection errors a calibration minimizes, on one view of OpenCV's stereo sample (Apache-2.0): each arrow points from the observed corner, along observed − projected, magnified.*
+
 ## Problem Formulation
 
 **Parameters**:

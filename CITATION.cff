@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software in your work, please cite it as below."
+type: software
+title: "vision-calibration: camera calibration in Rust"
+abstract: >-
+  Camera calibration from images: intrinsics, distortion, multi-camera rigs,
+  hand-eye transforms and laser planes, with the covariance of what is
+  estimated. A Rust library, a Python package, a command-line program and a
+  desktop app.
+authors:
+  - family-names: Vorobyev
+    given-names: Vitaly
+license: MIT
+repository-code: "https://github.com/VitalyVorobyev/calibration-rs"
+url: "https://vitalyvorobyev.github.io/calibration-rs/"
+keywords:
+  - camera calibration
+  - hand-eye calibration
+  - laser triangulation
+  - computer vision
+  - robotics
+  - rust

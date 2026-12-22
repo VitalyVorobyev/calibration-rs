@@ -2,6 +2,10 @@
 
 This is the most complex calibration workflow: a multi-camera rig mounted on a robot arm. It combines per-camera intrinsics calibration, rig extrinsics estimation, and hand-eye calibration in a 6-step pipeline.
 
+The frames are those of the [single-camera hand-eye](handeye_workflow.md), with
+the rig in the place of the camera, and each camera's pose in the rig as in
+[Rig Extrinsics](rig_extrinsics.md).
+
 ## Problem Formulation
 
 ### Transformation Chain
