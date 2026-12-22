@@ -17,6 +17,37 @@ env:
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
+  # A pull request that changes only these files runs the user-facing docs check (in
+  # `lint`) and nothing else. Any other path counts as code, the READMEs and the book
+  # among them: their examples are doctests. A push to main runs everything.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      # A pull request is checked out as its merge commit: HEAD^1 is the base.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Is there more than documentation
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          DOCS: '^(docs/|\.claude/|\.github/ISSUE_TEMPLATE/|(AGENTS|CHANGELOG|CONTRIBUTING)\.md$)'
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            if [ -n "$files" ] && ! grep -qvE "$DOCS" <<<"$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   # Pull requests run Linux only; Windows and macOS run in the Full CI
   # workflow (`ci-full.yml`): on every push to main, before a release, and
   # on a pull request labelled `full-ci`.
@@ -24,6 +55,8 @@ jobs:
   # The tests are CPU-bound (about 37 CPU-min on one 4-core runner), so one
   # job builds them once into a nextest archive and three run a third each.
   build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Build the tests (Linux)
     runs-on: ubuntu-latest
     # The CI budget, AGENTS.md §3: an overrun fails instead of stretching the run.
@@ -111,6 +144,7 @@ jobs:
 
   # Formatting, lints, doctests, generated files and docs.
   lint:
+    needs: changes
     name: Lints, doctests and docs
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -130,12 +164,15 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Cargo fmt
+        if: needs.changes.outputs.code == 'true'
         run: cargo fmt --all --check
 
       - name: Cargo clippy
+        if: needs.changes.outputs.code == 'true'
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Doctests
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --workspace --all-features --doc
 
       # The config, manifest, input and export schemas in `schemas/` and the
@@ -144,6 +181,7 @@ jobs:
       # published schema or a Python type loses (or keeps) a field.
       # Counterpart of the `app-src-tauri` job's wire-type schema check.
       - name: Check generated schemas and Python types are up to date
+        if: needs.changes.outputs.code == 'true'
         run: cargo run -p xtask -- emit-schemas --check
 
       # User-facing docs (READMEs, book, CHANGELOG, published
@@ -154,14 +192,18 @@ jobs:
       # A public type that can grow is #[non_exhaustive]; the exhaustive ones
       # are listed with their reason in xtask/api_exhaustive.toml.
       - name: Check public types are growable
+        if: needs.changes.outputs.code == 'true'
         run: cargo run -p xtask -- check-api
 
       - name: Cargo doc
+        if: needs.changes.outputs.code == 'true'
         env:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --no-deps --workspace --all-features
 
   msrv:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: MSRV (1.93)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -196,12 +238,15 @@ jobs:
   # already has the break. docs/RELEASE-RUNBOOK.md §1.3.
   #
   # On a push to main the job compares main with itself: it checks nothing
-  # and keeps the cache warm for the pull requests that branch from it.
+  # and only fills the cache for the pull requests that branch from it, so
+  # there the check runs only when that cache is missing.
   semver-rc:
     name: Semver check against the base branch
+    needs: changes
     if: >-
-      github.event_name != 'pull_request'
-      || !contains(github.event.pull_request.labels.*.name, 'semver-break-accepted')
+      needs.changes.outputs.code == 'true'
+      && (github.event_name != 'pull_request'
+      || !contains(github.event.pull_request.labels.*.name, 'semver-break-accepted'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -214,6 +259,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+        id: cache
         with:
           prefix-key: v1-rust-semver
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -226,6 +272,7 @@ jobs:
       # The same excludes as the release check (docs/RELEASE-RUNBOOK.md §1.3):
       # these crates are not on crates.io or expose no Rust API.
       - name: Semver check
+        if: github.event_name == 'pull_request' || steps.cache.outputs.cache-hit != 'true'
         run: >-
           cargo semver-checks --workspace
           --baseline-rev "${{ github.event.pull_request.base.sha || github.sha }}"
@@ -234,6 +281,8 @@ jobs:
           --exclude vision-calibration-py
 
   wasm32:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: wasm32 build (core + dataset)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -255,6 +304,8 @@ jobs:
   # calibrated from its checksummed observations and compared with its
   # reference result. Image-free, so no LFS.
   regression-suite:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Regression suite
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -297,6 +348,8 @@ jobs:
   # platforms. Entries that need a manual download (the Kaggle stereo
   # samples) print their source and are skipped.
   suite-images-checksums:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Suite images (checksums)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -341,6 +394,8 @@ jobs:
   # main the push is compared with the previous tip, so every library change
   # runs them there.
   uncertainty-gates:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Uncertainty gates (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -378,6 +433,8 @@ jobs:
   # from a copy outside the checkout; `vcal` is installed and run from an
   # empty directory.
   install-smoke:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Install smoke (wheel + vcal)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -423,6 +480,8 @@ jobs:
           "$RUNNER_TEMP/vcal/bin/vcal" sample list
 
   python-runtime:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Python Runtime Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -477,6 +536,8 @@ jobs:
         run: python -m unittest discover -s crates/vision-calibration-py/tests -p "test_*.py"
 
   app-frontend:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: App frontend (lint/format/typecheck/test)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -550,6 +611,8 @@ jobs:
   # contributors to build it locally. (The job id stays `app-src-tauri` so
   # branch protection keeps matching it.)
   app-src-tauri:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: App src-tauri (fmt/clippy/test)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -601,6 +664,8 @@ jobs:
   # (`apps/studio/scripts/e2e-server.mjs`): login, the path picker, a project
   # and its run, a calibration job over SSE, refused paths.
   studio-e2e:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Studio e2e (Playwright on calibration-studio-server)
     runs-on: ubuntu-latest
     timeout-minutes: 20
