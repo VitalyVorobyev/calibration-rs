@@ -77,7 +77,9 @@ test("rig in 3D", async ({ page }) => {
   await page.mouse.move(0, 0);
   // The orbit has inertia: let it settle.
   await page.waitForTimeout(1_500);
-  await shoot(page, "scene", page.getByRole("tablist").first(), canvas);
+  // The canvas alone: the panels beside it name lengths in millimetres, and
+  // the sample's board is declared with squares of 1.
+  await shoot(page, "scene", canvas, canvas);
 });
 
 test("report figures", async ({ page }) => {

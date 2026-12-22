@@ -598,6 +598,11 @@ developer guide: `apps/studio/DEVELOPING.md`.
 - [ ] INTAKE-DATA-STATE - A project whose images are absent shown as such in
   the Library (`ProjectEntry.data`), and a `[device]` on the sample
   projects. **Done when:** both ship.
+- [ ] APP-UNKNOWN-UNIT - A target declared with squares of 1 because its
+  size is unknown (OpenCV's stereo sample, the demo) has its distances shown
+  as millimetres and metres. A manifest cannot say that the unit is unknown.
+  **Done when:** the app, and the demo with it, show such lengths in board
+  squares, or the sample states a measured size.
 - [ ] APP-RUN-LENS-STALE - The app's detections of a distortion-aware ring
   grid go through the lenses of the latest calibrated run even after the
   manifest or the detector settings changed since that run: compare the

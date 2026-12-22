@@ -17,7 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Studio on OpenCV's stereo sample.
 - **A contributing guide, issue templates and a citation file**
   (`CONTRIBUTING.md`, `CITATION.cff`).
-
 - **A book chapter on calibrating with an e-ink reader as the target**,
   for ordinary cameras and tilted-sensor laser triangulation sensors: how
   to draw the pattern, which detector and model settings answer which
