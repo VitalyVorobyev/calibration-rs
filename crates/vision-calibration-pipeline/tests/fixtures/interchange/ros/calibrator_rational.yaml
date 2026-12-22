@@ -1,0 +1,26 @@
+image_width: 1280
+image_height: 720
+camera_name: head_camera
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [923.67185,   0.     , 639.54119,
+           0.     , 921.90412, 358.12077,
+           0.     ,   0.     ,   1.     ]
+distortion_model: rational_polynomial
+distortion_coefficients:
+  rows: 1
+  cols: 8
+  data: [0.412310, -0.071200, 0.001100, -0.000700, 0.012500, 0.731000, 0.022000, 0.001300]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1., 0., 0.,
+         0., 1., 0.,
+         0., 0., 1.]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [899.12034,   0.     , 641.00213,   0.     ,
+           0.     , 903.44751, 357.0021 ,   0.     ,
+           0.     ,   0.     ,   1.     ,   0.     ]

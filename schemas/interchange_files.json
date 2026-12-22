@@ -1,0 +1,47 @@
+{
+  "$defs": {
+    "InterchangeFile": {
+      "additionalProperties": false,
+      "description": "A file by its name and its text.",
+      "properties": {
+        "file_name": {
+          "description": "The file's name, without a folder.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Its text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_name",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A calibration written in another tool's format: the files, and what they\ndo not hold.",
+  "properties": {
+    "files": {
+      "description": "The files, in camera order.",
+      "items": {
+        "$ref": "#/$defs/InterchangeFile"
+      },
+      "type": "array"
+    },
+    "omitted": {
+      "description": "What the calibration has and the format does not hold:\n`<camera>.cam_se3_rig`, `<camera>.laser_plane`,\n`<camera>.blur_shift`, `handeye`, `target_cover`, `uncertainty`. The\ncameras in the files do not depend on any of it.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "files",
+    "omitted"
+  ],
+  "title": "InterchangeFiles",
+  "type": "object"
+}

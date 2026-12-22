@@ -168,6 +168,10 @@ maps hardware to a workflow and says what to capture.
 - **Targets**: chessboard, ChArUco, PuzzleBoard and ring grid. A target
   [behind glass](https://vitalyvorobyev.github.io/calibration-rs/book/target_cover.html),
   such as a display, is modelled with its refraction.
+- **Other tools**: `vcal export` writes the result as OpenCV, ROS
+  `camera_info` or Kalibr
+  [files](https://vitalyvorobyev.github.io/calibration-rs/book/interchange.html),
+  and such files can start a calibration.
 
 ## How it works
 

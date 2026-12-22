@@ -66,6 +66,9 @@ image = { version = "0.25" }
 glob = "0.3"
 regex = "1"
 toml = "1"
+# Reads the calibration files of OpenCV, ROS and Kalibr. Private to
+# `vision-calibration-pipeline`: no type of it is in a signature.
+saphyr-parser = "0.4.1"
 sha2 = "0.11"
 tempfile = "3"
 # Default features off: `sys_rng`/`thread_rng` pull `getrandom`, which does not

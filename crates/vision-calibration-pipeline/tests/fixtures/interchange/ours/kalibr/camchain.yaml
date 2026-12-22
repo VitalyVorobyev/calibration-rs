@@ -1,0 +1,29 @@
+# The parameters' uncertainty is not in this file but in the calibration's own export.
+cam0: # left
+  camera_model: pinhole
+  intrinsics: [901.2345678901233, 899.75, 641.5, 479.0000000000001]
+  distortion_model: radtan
+  distortion_coeffs: [-0.21, 0.083, 0.0011, -0.0007]
+  resolution: [1280, 960]
+cam1: # fisheye
+  camera_model: pinhole
+  intrinsics: [901.2345678901233, 899.75, 641.5, 479.0000000000001]
+  distortion_model: equidistant
+  distortion_coeffs: [-0.21, 0.083, 0.0125, 0.031]
+  resolution: [1280, 960]
+  T_cn_cnm1:
+  - [0.8432, 0.0, 0.5376000000000001, -0.12]
+  - [0.0, 1.0, 0.0, 0.004]
+  - [-0.5376000000000001, 0.0, 0.8432, 0.05]
+  - [0.0, 0.0, 0.0, 1.0]
+cam2: # right
+  camera_model: pinhole
+  intrinsics: [901.2345678901233, 899.75, 641.5, 479.0000000000001]
+  distortion_model: radtan
+  distortion_coeffs: [-0.21, 0.083, 0.0011, -0.0007]
+  resolution: [1280, 960]
+  T_cn_cnm1:
+  - [-0.23609600000000008, -0.96, 0.15052800000000005, -0.27201792]
+  - [0.809472, -0.28, -0.516096, 0.13206144000000003]
+  - [0.5376000000000001, 0.0, 0.8432, 0.12235200000000002]
+  - [0.0, 0.0, 0.0, 1.0]

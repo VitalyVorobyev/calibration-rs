@@ -10,7 +10,7 @@ use vision_calibration_dataset::ProblemKind;
 
 use super::run::{read_run, recorded_sizes};
 use super::{EXPORT_FILE, ProjectError, RunSource, RunState};
-use crate::common::calibrated_cameras;
+use crate::common::{CalibratedCameras, calibrated_cameras};
 use crate::device_seed::{DeviceSeed, DeviceSpec};
 
 /// Where the seed a project's runs start from comes from: the project
@@ -97,66 +97,95 @@ impl DeviceSeed {
     /// readable, or the export does not make a seed
     /// ([`from_calibration`](Self::from_calibration)'s errors).
     pub fn from_run(run: impl AsRef<Path>) -> Result<Self, ProjectError> {
-        let path = lexical_absolute(run.as_ref());
-        let unresolved = |message: String| ProjectError::SeedUnresolved {
-            path: path.clone(),
-            message,
-        };
-        let dir = if path.is_file() {
-            path.parent().map(Path::to_path_buf).unwrap_or_default()
-        } else {
-            path.clone()
-        };
-        let id = dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let info = read_run(&dir, id.clone()).ok_or_else(|| {
-            unresolved("not a run: the folder holds neither run.json nor export.json".into())
+        let recorded = recorded_calibration(run.as_ref())
+            .map_err(|(path, message)| ProjectError::SeedUnresolved { path, message })?;
+        let mut seed = Self::from_calibration(
+            recorded.export.as_ref(),
+            &recorded.camera_ids,
+            &recorded.image_sizes,
+        )
+        .map_err(|e| ProjectError::SeedUnresolved {
+            path: recorded.path,
+            message: e.to_string(),
         })?;
-        let record = match &info.state {
-            RunState::Recorded(record) => record,
-            RunState::Unrecorded(_) => {
-                return Err(unresolved(
-                    "the run has no record (run.json) naming its cameras; make the seed from \
-                     its export with the cameras' ids and image sizes"
-                        .into(),
-                ));
-            }
-            RunState::Unreadable { message } => {
-                return Err(unresolved(format!("its record cannot be read: {message}")));
-            }
-        };
-        let export_path = dir.join(EXPORT_FILE);
-        let text = std::fs::read_to_string(&export_path)
-            .map_err(|e| unresolved(format!("{}: {e}", export_path.display())))?;
-        let export =
-            calibrated_cameras(&text).map_err(|e| unresolved(format!("its export: {e}")))?;
-        let count = export.camera_params().len();
-        let cameras = &record.summary.cameras;
-        if cameras.len() != count {
-            return Err(unresolved(format!(
-                "its record names {} cameras and its export has {count}",
-                cameras.len()
-            )));
-        }
-        let ids: Vec<String> = cameras.iter().map(|c| c.id.clone()).collect();
-        let image_sizes = recorded_sizes(cameras, export.as_ref(), &dir).ok_or_else(|| {
-            unresolved(
-                "its record does not state the cameras' image sizes and its images cannot be \
-                 read"
-                    .into(),
-            )
-        })?;
-        let mut seed = Self::from_calibration(export.as_ref(), &ids, &image_sizes)
-            .map_err(|e| unresolved(e.to_string()))?;
-        let how = match &record.source {
-            RunSource::Calibrated(_) => "calibrated",
-            _ => "imported",
-        };
-        seed.description = Some(format!("the {how} run {id}"));
+        seed.description = Some(recorded.description);
         Ok(seed)
     }
+}
+
+/// A project's run read back: its export with what the record says of its
+/// cameras.
+pub(crate) struct RecordedCalibration {
+    /// The run, as an absolute path.
+    path: PathBuf,
+    pub(crate) export: Box<dyn CalibratedCameras>,
+    pub(crate) camera_ids: Vec<String>,
+    pub(crate) image_sizes: Vec<[u32; 2]>,
+    /// `the calibrated run run-003`.
+    description: String,
+}
+
+/// The calibration of the run `run`, its folder or the `export.json` in it;
+/// or the run's path and why it cannot be read.
+pub(crate) fn recorded_calibration(run: &Path) -> Result<RecordedCalibration, (PathBuf, String)> {
+    let path = lexical_absolute(run);
+    let unresolved = |message: String| (path.clone(), message);
+    let dir = if path.is_file() {
+        path.parent().map(Path::to_path_buf).unwrap_or_default()
+    } else {
+        path.clone()
+    };
+    let id = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let info = read_run(&dir, id.clone()).ok_or_else(|| {
+        unresolved("not a run: the folder holds neither run.json nor export.json".into())
+    })?;
+    let record = match &info.state {
+        RunState::Recorded(record) => record,
+        RunState::Unrecorded(_) => {
+            return Err(unresolved(
+                "the run has no record (run.json) naming its cameras; give its export \
+                 with the cameras' ids and image sizes instead"
+                    .into(),
+            ));
+        }
+        RunState::Unreadable { message } => {
+            return Err(unresolved(format!("its record cannot be read: {message}")));
+        }
+    };
+    let export_path = dir.join(EXPORT_FILE);
+    let text = std::fs::read_to_string(&export_path)
+        .map_err(|e| unresolved(format!("{}: {e}", export_path.display())))?;
+    let export = calibrated_cameras(&text).map_err(|e| unresolved(format!("its export: {e}")))?;
+    let count = export.camera_params().len();
+    let cameras = &record.summary.cameras;
+    if cameras.len() != count {
+        return Err(unresolved(format!(
+            "its record names {} cameras and its export has {count}",
+            cameras.len()
+        )));
+    }
+    let camera_ids: Vec<String> = cameras.iter().map(|c| c.id.clone()).collect();
+    let image_sizes = recorded_sizes(cameras, export.as_ref(), &dir).ok_or_else(|| {
+        unresolved(
+            "its record does not state the cameras' image sizes and its images cannot be \
+             read"
+                .into(),
+        )
+    })?;
+    let how = match &record.source {
+        RunSource::Calibrated(_) => "calibrated",
+        _ => "imported",
+    };
+    Ok(RecordedCalibration {
+        description: format!("the {how} run {id}"),
+        path,
+        export,
+        camera_ids,
+        image_sizes,
+    })
 }
 
 /// The seed `source` names, its relative path resolved against the

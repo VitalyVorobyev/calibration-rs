@@ -12,6 +12,7 @@ mod dataset;
 mod detect;
 mod device_seed;
 mod errors;
+mod interchange;
 mod mvg;
 mod project;
 mod session;
@@ -1176,6 +1177,7 @@ fn _vision_calibration(m: &Bound<'_, PyModule>) -> PyResult<()> {
     dataset::register(m)?;
     detect::register(m)?;
     device_seed::register(m)?;
+    interchange::register(m)?;
     mvg::register(m)?;
     project::register(m)?;
     Ok(())

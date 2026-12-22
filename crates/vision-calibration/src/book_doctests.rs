@@ -81,6 +81,9 @@ struct HandeyeWorkflow;
 #[doc = include_str!("../../../book/src/homography.md")]
 struct Homography;
 
+#[doc = include_str!("../../../book/src/interchange.md")]
+struct Interchange;
+
 #[doc = include_str!("../../../book/src/intrinsics.md")]
 struct Intrinsics;
 

@@ -26,6 +26,8 @@ The Rust crate and the Python package install the same program.
 | `vcal project scan <folder>...` | lists the projects under folders, each device's runs together |
 | `vcal seed from-runs <run>...` | writes the seed of a calibrated run, or of a device type from several units' runs |
 | `vcal seed from-spec <spec.json>` | writes the datasheet seed of a device spec |
+| `vcal seed from-files <file>...` | writes the seed of the cameras in OpenCV, ROS or Kalibr files |
+| `vcal export <run>` | writes a calibration as [OpenCV, ROS or Kalibr files](interchange.md) |
 | `vcal sample list` | lists the sample datasets |
 | `vcal sample fetch <id>` | downloads a sample dataset and prints its manifest's path |
 
@@ -192,6 +194,7 @@ other and are for a manifest's run; a project names its seed in its
 vcal seed from-runs unit_0007/runs/run-003 -o unit_0007/seed.json
 vcal seed from-runs unit_0001/runs/run-002 unit_0002/runs/run-001 unit_0003/runs/run-004 -o type.json
 vcal seed from-spec spec.json -o datasheet.json
+vcal seed from-files left.yml right.yml --format opencv -o opencv.json
 ```
 
 `from-runs` takes project run folders, whose records name the cameras and
@@ -205,6 +208,20 @@ calibration of any unit
 export file outside a project (or a `vcal run -o` folder) needs its cameras'
 ids and image sizes: `--camera-ids cam0,cam1 --image-sizes
 1920x1200,1920x1200`.
+
+`from-files` reads the calibration files of OpenCV, ROS or Kalibr
+([Reading](interchange.md#reading) lists what a file can leave open).
+
+## Files for other tools
+
+```bash
+vcal export unit_0007/runs/run-003 --format kalibr -o for_kalibr
+```
+
+`--format` is `opencv`, `ros` or `kalibr`. A camera the format cannot hold
+exactly is an error, and what else it does not hold is printed
+([OpenCV, ROS and Kalibr Files](interchange.md)). An export file takes
+`--camera-ids` and `--image-sizes` as above.
 
 ## Projects
 

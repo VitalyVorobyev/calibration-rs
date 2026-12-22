@@ -208,6 +208,28 @@ res = result.per_feature_residuals
 print(res.target.error_px.max(), res.target.observed_px.shape)
 ```
 
+## Files for other tools
+
+`interchange` writes a result as OpenCV, ROS `camera_info` or Kalibr files,
+and reads such files as a `DeviceSeed`, a starting point for a calibration:
+
+```python
+from vision_calibration import interchange
+
+out = interchange.export_calibration(result, ["left"], [(1280, 720)], "opencv")
+print(out.files[0].file_name, "without", out.omitted)
+seed = interchange.import_seed(out.files, "opencv").seed
+```
+
+```text
+left.yml without ['uncertainty']
+```
+
+The file's camera is exactly the calibration's: a coefficient the format has
+no place for is a `ValueError`. The book's
+[OpenCV, ROS and Kalibr Files](https://vitalyvorobyev.github.io/calibration-rs/book/interchange.html)
+has the models of each format.
+
 ## Uncertainty
 
 Every result reports how well the data determines its parameters:

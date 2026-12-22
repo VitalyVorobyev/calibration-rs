@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vision_calibration_core::{
-    CameraParams, FrameKind, FrameRef, ImageManifest, Iso3, LaserPlane, PixelRect, RunControl,
-    Uncertainty, data_relative_path,
+    BlurShift, CameraParams, FrameKind, FrameRef, ImageManifest, Iso3, LaserPlane, PixelRect,
+    RunControl, TargetCover, Uncertainty, data_relative_path,
 };
 use vision_calibration_dataset::{DatasetSpec, ManifestError, ProblemKind};
 use vision_calibration_detect::{DetectionCache, FsDetectionCache};
@@ -258,6 +258,10 @@ impl CalibratedCameras for CalibrationExport {
 
     fn handeye(&self) -> Option<vision_calibration_core::Handeye> {
         self.cameras().handeye()
+    }
+
+    fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
+        self.cameras().target_terms()
     }
 
     fn parameter_uncertainty(&self) -> &Uncertainty {

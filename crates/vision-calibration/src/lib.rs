@@ -74,6 +74,8 @@
 //! - [`project`] - Calibration projects: a dataset, its configuration changes,
 //!   exclusions and run history, and the library of projects
 //! - [`detect`] - Calibration-target detection
+//! - [`interchange`] - Calibrations as OpenCV, ROS and Kalibr files, written
+//!   and read
 //! - [`mvg`] - Two-view solvers and N-view MVG (bundle adjustment,
 //!   rectification, dense stereo)
 //!
@@ -272,6 +274,43 @@ pub mod device_seed {
         rig_intrinsics_seed,
         rig_layout_seed,
         scheimpflug_seed,
+    };
+}
+
+/// Calibrations as the files of other tools: OpenCV's `FileStorage` YAML,
+/// ROS `camera_info` and Kalibr's `camchain.yaml`.
+///
+/// [`export_calibration`](interchange::export_calibration) writes a
+/// calibration export's cameras and
+/// [`export_run`](interchange::export_run) a project run's;
+/// [`import_seed`](interchange::import_seed) reads files of the same formats
+/// as a [`DeviceSeed`](device_seed::DeviceSeed). The file's camera is exactly
+/// ours: a coefficient the format has no place for is a typed error, and what
+/// else it does not hold is listed.
+///
+/// # Example
+///
+/// ```no_run
+/// use vision_calibration::interchange::{
+///     InterchangeExportOptions, InterchangeFormat, export_run,
+/// };
+///
+/// let files = export_run(
+///     "stereo/runs/run-003",
+///     InterchangeFormat::OpencvYaml,
+///     &InterchangeExportOptions::new(),
+/// )?;
+/// for file in &files.files {
+///     std::fs::write(&file.file_name, &file.text)?;
+/// }
+/// println!("not in the files: {}", files.omitted.join(", "));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub mod interchange {
+    pub use vision_calibration_pipeline::interchange::{
+        ImportedSeed, InterchangeError, InterchangeExportOptions, InterchangeFile,
+        InterchangeFiles, InterchangeFormat, InterchangeImportOptions, TranslationUnit,
+        export_calibration, export_run, import_seed,
     };
 }
 

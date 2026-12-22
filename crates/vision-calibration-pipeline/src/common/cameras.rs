@@ -5,7 +5,8 @@ use serde::de::DeserializeOwned;
 
 use nalgebra::Matrix2;
 use vision_calibration_core::{
-    CalibratedRig, CameraParams, Handeye, Iso3, LaserPlane, ParameterCovariance, Uncertainty,
+    BlurShift, CalibratedRig, CameraParams, Handeye, Iso3, LaserPlane, ParameterCovariance,
+    TargetCover, Uncertainty,
 };
 use vision_calibration_optim::{
     ProjectionUncertainty, camera_parameters, projection_covariance_at, projection_uncertainty,
@@ -55,6 +56,14 @@ pub trait CalibratedCameras: super::sealed::Sealed + Send + Sync {
     /// the others.
     fn handeye(&self) -> Option<Handeye> {
         None
+    }
+
+    /// What the export holds of the target's observation beside the cameras:
+    /// the cover its features were seen through, and each camera's blur
+    /// shift, in camera order (empty when none was estimated).
+    #[doc(hidden)]
+    fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
+        (None, Vec::new())
     }
 
     /// The calibration as a value a measurement takes: the cameras, their
@@ -225,6 +234,10 @@ impl CalibratedCameras for PlanarIntrinsicsExport {
         vec![Iso3::identity()]
     }
 
+    fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
+        (self.target_cover, self.blur_shift.into_iter().collect())
+    }
+
     fn parameter_uncertainty(&self) -> &Uncertainty {
         &self.uncertainty
     }
@@ -251,6 +264,10 @@ impl CalibratedCameras for SingleCamHandeyeExport {
 
     fn cam_se3_rig(&self) -> Vec<Iso3> {
         vec![Iso3::identity()]
+    }
+
+    fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
+        (self.target_cover, Vec::new())
     }
 
     fn parameter_uncertainty(&self) -> &Uncertainty {
@@ -281,6 +298,10 @@ impl CalibratedCameras for LaserlineDeviceExport {
         vec![Iso3::identity()]
     }
 
+    fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
+        (self.target_cover, Vec::new())
+    }
+
     fn parameter_uncertainty(&self) -> &Uncertainty {
         &self.uncertainty
     }
@@ -303,6 +324,13 @@ impl CalibratedCameras for RigExtrinsicsExport {
 
     fn cam_se3_rig(&self) -> Vec<Iso3> {
         self.cam_se3_rig.clone()
+    }
+
+    fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
+        (
+            self.target_cover,
+            self.blur_shifts.clone().unwrap_or_default(),
+        )
     }
 
     fn parameter_uncertainty(&self) -> &Uncertainty {
@@ -333,6 +361,13 @@ impl CalibratedCameras for RigHandeyeExport {
         self.cam_se3_rig.clone()
     }
 
+    fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
+        (
+            self.target_cover,
+            self.blur_shifts.clone().unwrap_or_default(),
+        )
+    }
+
     fn parameter_uncertainty(&self) -> &Uncertainty {
         &self.uncertainty
     }
@@ -359,6 +394,10 @@ impl CalibratedCameras for RigLaserlineDeviceExport {
 
     fn cam_se3_rig(&self) -> Vec<Iso3> {
         self.cam_se3_rig.clone()
+    }
+
+    fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
+        (self.target_cover, Vec::new())
     }
 
     fn parameter_uncertainty(&self) -> &Uncertainty {
@@ -391,6 +430,10 @@ impl CalibratedCameras for RigHandeyeLaserlineExport {
 
     fn cam_se3_rig(&self) -> Vec<Iso3> {
         self.cam_se3_rig.clone()
+    }
+
+    fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
+        (self.target_cover, Vec::new())
     }
 
     fn parameter_uncertainty(&self) -> &Uncertainty {

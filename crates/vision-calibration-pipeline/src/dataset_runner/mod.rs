@@ -120,6 +120,7 @@ pub use laser::{
 pub use pairing::{PairedViews, PoseRow, UnpairedLaserFrame, ViewLaserFrames, ViewPoses};
 pub(crate) use pairing::{list_laser_frames, list_view_poses, pair_dataset_views};
 pub use planar::{PlanarRunResult, build_planar_input};
+pub(crate) use poses::unit_quaternion_of_matrix;
 pub use rig::{RigRunResult, build_rig_extrinsics_input, build_rig_handeye_input};
 pub(crate) use seed::check_seed;
 pub use view_filter::{RejectReason, RejectedDetection};

@@ -532,6 +532,21 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
 Design: ADR 0014 (the app), ADR 0033 (projects), ADR 0035 (comparison);
 developer guide: `apps/studio/DEVELOPING.md`.
 
+- [ ] INTERCHANGE-ROS-STEREO - A ROS stereo pair (ADR 0039, *ROS stereo
+  waits for rectification*): `InterchangeExportOptions` gains each camera's
+  R and P, which the caller takes from `mvg::rectify`; `vcal export --format
+  ros` rectifies a two-camera rig, and the pair's `cam_se3_rig` leaves
+  `omitted`. **Done when:** the baseline of an exported pair, read from its P,
+  is the rig's, and R, P agree with `cv2.stereoRectify` for the same
+  geometry.
+- [ ] INTERCHANGE-CONTAINERS - Run a Kalibr tool on our `camchain.yaml`
+  (`tests/fixtures/interchange/ours` of the pipeline crate): its reader
+  accepts the file, but no tool built from it was run. **Done when:** the run
+  is recorded in ADR 0039's Evidence.
+- [ ] APP-INTERCHANGE-EXPORT - An export button in Calibration Studio beside
+  the run's JSON: format, folder, and what was left out
+  (`interchange::export_run`). **Done when:** a run is written in each format
+  from both shells, and a refusal shows its message.
 - [ ] APP-WIRE-TYPES - The generated wire types instead of the stricter
   hand-written mirrors in `types.ts` (`FrameRef`, `ImageManifest`,
   `PerFeatureResiduals`, `ExportDiagnostics`) and `AnyExport`, handling the
