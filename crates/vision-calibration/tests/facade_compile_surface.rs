@@ -376,6 +376,45 @@ fn diagnostic_maps_surface_compiles() {
 }
 
 #[test]
+fn interchange_surface_compiles() {
+    use interchange::{
+        ImportedSeed, InterchangeError, InterchangeExportOptions, InterchangeFile,
+        InterchangeFiles, InterchangeFormat, InterchangeImportOptions, TranslationUnit,
+    };
+
+    type Written = Result<InterchangeFiles, InterchangeError>;
+    let _export = |export: Box<dyn common::CalibratedCameras>,
+                   camera_ids: &[String],
+                   image_sizes: &[[u32; 2]]|
+     -> Written {
+        interchange::export_calibration(
+            export.as_ref(),
+            camera_ids,
+            image_sizes,
+            InterchangeFormat::RosCameraInfo,
+            &InterchangeExportOptions::new(),
+        )
+    };
+    let _export_run = |run: &std::path::Path| -> Written {
+        interchange::export_run(
+            run,
+            InterchangeFormat::KalibrCamchain,
+            &InterchangeExportOptions::new(),
+        )
+    };
+    let _import: fn(
+        &[InterchangeFile],
+        InterchangeFormat,
+        &InterchangeImportOptions,
+    ) -> Result<ImportedSeed, InterchangeError> = interchange::import_seed;
+    let _parts = |i: &ImportedSeed| (i.seed.cameras.len(), i.omitted.len());
+    let options =
+        InterchangeImportOptions::new().with_translation_unit(TranslationUnit::Millimetre);
+    assert_eq!(options.translation_unit, Some(TranslationUnit::Millimetre));
+    assert_eq!(InterchangeFormat::ALL.len(), 3);
+}
+
+#[test]
 fn device_history_and_project_seed_surface_compiles() {
     use device_seed::{DeviceSeed, DeviceSeedError, SeedAggregate, SeedSpread};
     use project::{DeviceHistory, DeviceRun, ProjectError, RunSeed, SeedSource};

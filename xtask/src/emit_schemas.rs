@@ -45,6 +45,7 @@ use vision_calibration_pipeline::analysis::{
     QualityThresholds, RankedCandidate, RankedRobotPose, RunComparison,
 };
 use vision_calibration_pipeline::device_seed::{DeviceSeed, SeedAggregate};
+use vision_calibration_pipeline::interchange::{ImportedSeed, InterchangeFiles};
 use vision_calibration_pipeline::laserline_device::{
     LaserlineDeviceConfig, LaserlineDeviceExport, LaserlineDeviceInput,
 };
@@ -230,6 +231,8 @@ pub fn run(workspace_root: &Path, check: bool) -> Result<()> {
         plain("device_spec", schema_value::<DeviceSpec>()),
         reads::<DeviceSeed>("device_seed", "DeviceSeed", &[]),
         writes::<SeedAggregate>("seed_aggregate", "SeedAggregate"),
+        writes::<InterchangeFiles>("interchange_files", "InterchangeFiles"),
+        writes::<ImportedSeed>("imported_seed", "ImportedSeed"),
     ];
     let suite = vec![
         plain("observation_set", schema_value::<ObservationSet>()),

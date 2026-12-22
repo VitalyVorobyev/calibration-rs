@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import vision_calibration as vc
-from vision_calibration import dataset_runner
+from vision_calibration import dataset_runner, interchange
 from vision_calibration.project import (
     PROJECT_FILE,
     PROJECT_VERSION,
@@ -288,6 +288,9 @@ class ProjectRunTest(unittest.TestCase):
             seed = vc.DeviceSeed.from_run(run["dir"])
             self.assertEqual(seed.camera_ids, ["cam0"])
             self.assertEqual(seed.payload["description"], "the calibrated run run-001")
+            files = interchange.export_run(run["dir"], "ros")
+            self.assertEqual([f.file_name for f in files.files], ["cam0.yaml"])
+            self.assertEqual(files.omitted, ["uncertainty"])
 
             # The next unit's project starts every run from the first's run.
             spec = first.spec

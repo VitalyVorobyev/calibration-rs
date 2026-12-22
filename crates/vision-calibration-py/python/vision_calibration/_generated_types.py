@@ -3013,6 +3013,22 @@ ImagePattern: TypeAlias = ImagePattern_Glob | ImagePattern_List
 """How image paths for a camera are listed."""
 
 
+class ImportedSeed(TypedDict):
+    """The starting point read from another tool's files, and what of the files
+    it does not hold.
+    """
+
+    omitted: list[str]
+    """The keys of the files that were not read, as `<camera>.<key>`, and a
+    ROS rectification that is not the monocular form.
+    """
+
+    seed: DeviceSeed
+    """The cameras, whole, and their mounts; the first camera's frame is
+    the rig frame.
+    """
+
+
 class _InputDigestRequired(TypedDict):
     """The keys of `InputDigest` that every payload has."""
 
@@ -3058,6 +3074,32 @@ class InputDigest(_InputDigestRequired, total=False):
     seed: str | None
     """The seed's values (`RunSeed::value`), when the run started from
     one; where they were read from is not part of it.
+    """
+
+
+class InterchangeFile(TypedDict):
+    """A file by its name and its text."""
+
+    file_name: str
+    """The file's name, without a folder."""
+
+    text: str
+    """Its text."""
+
+
+class InterchangeFiles(TypedDict):
+    """A calibration written in another tool's format: the files, and what they
+    do not hold.
+    """
+
+    files: list[InterchangeFile]
+    """The files, in camera order."""
+
+    omitted: list[str]
+    """What the calibration has and the format does not hold:
+    `<camera>.cam_se3_rig`, `<camera>.laser_plane`,
+    `<camera>.blur_shift`, `handeye`, `target_cover`, `uncertainty`. The
+    cameras in the files do not depend on any of it.
     """
 
 
@@ -8610,7 +8652,10 @@ __all__ = [
     "ImagePattern",
     "ImagePattern_Glob",
     "ImagePattern_List",
+    "ImportedSeed",
     "InputDigest",
+    "InterchangeFile",
+    "InterchangeFiles",
     "IntrinsicsInitConfig",
     "IntrinsicsOptimizeConfig",
     "Iso3",

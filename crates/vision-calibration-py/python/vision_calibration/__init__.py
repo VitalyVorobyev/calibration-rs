@@ -8,7 +8,8 @@ Raw serde payload access is available only via low-level helpers in
 Each problem type's module (:mod:`~vision_calibration.planar_intrinsics`,
 :mod:`~vision_calibration.rig_handeye`, ...) holds its session class, the
 manual-init seeds and the step results; :mod:`~vision_calibration.dataset_runner`
-runs dataset manifests; :mod:`~vision_calibration.project` keeps a dataset with
+runs dataset manifests; :mod:`~vision_calibration.interchange` writes and reads
+OpenCV, ROS and Kalibr calibration files; :mod:`~vision_calibration.project` keeps a dataset with
 its runs in a project folder; :class:`CameraModel` projects with a calibrated camera.
 """
 
@@ -23,6 +24,7 @@ from . import (
     detect,
     device_seed,
     focus,
+    interchange,
     laserline_device,
     maps,
     mvg,

@@ -115,6 +115,7 @@ from . import dataset_runner as dataset_runner
 from . import detect as detect
 from . import device_seed as device_seed
 from . import focus as focus
+from . import interchange as interchange
 from . import laserline_device as laserline_device
 from . import maps as maps
 from . import mvg as mvg
