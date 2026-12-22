@@ -6,7 +6,7 @@ READMEs and the CHANGELOG. The book is the one user guide.
 
 | Path | Holds |
 |---|---|
-| [`ROADMAP.md`](ROADMAP.md) | the goal, the phases and their gates, v1.0 exit criteria, what is out of scope |
+| [`ROADMAP.md`](ROADMAP.md) | the goal, users and targets, the phases and their gates, the landscape, what is out of scope |
 | [`backlog.md`](backlog.md) | every open and parked task, and nothing else |
 | [`adrs/`](adrs/README.md) | the binding design decisions and their reasons |
 | [`notes/`](notes/README.md) | proof packs: the math, identifiability and evidence for each algorithm family |

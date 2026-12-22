@@ -3,14 +3,66 @@
 Open (`[ ]`) and parked (`[~]`) tasks only. Finishing a task deletes its entry
 (AGENTS.md §11); the CHANGELOG and git history record what landed. Each
 heading is a track of the [ROADMAP](ROADMAP.md), which gives its goal, gate
-and phase; the last heading is the release. A parked entry says what reopens
-it. Dependencies are named as `Needs: <ID>`.
+and phase. A parked entry says what reopens it. Dependencies are named as `Needs: <ID>`.
 
 An entry says what to do or decide, **Done when:** (open) or **Reopen
 when:** (parked), and where its evidence is. Measurements, hypotheses and
 references live in the notes (`notes/`), not here.
 
-## Parameter uncertainty (Phase 2)
+## Adoption (phase 1)
+
+- [ ] BOOK-RESULTS - The OpenCV comparison on the Performance page
+  (`suite pages-perf`), not pasted into the book. **Done when:** `pages-perf`
+  reads `results/<id>/opencv.json` and the book links to it.
+- [ ] BOOK-PERF-REFRESH - The Performance page's data
+  (`.github/pages/performance/data.json`) is from 1.0.0-rc.2. **Done when:**
+  regenerated from the current release on a quiet machine, the version
+  stated on the page.
+- [ ] BOOK-WASM - A `vision-calibration-wasm` crate (wasm-bindgen over the
+  facade, `publish = false` at first) built by `publish-docs.yml` and loaded
+  through mdBook `additional-js`; the app can reuse it. **Done when:** the
+  published book loads it and a page calls into it.
+- [ ] BOOK-DEMOS - Interactive pages: triangulation σ against baseline,
+  planar calibration with a noise slider and covariance ellipses, a
+  distortion and camera-model explorer; then view placement, DLT
+  normalization, epipolar geometry, Scheimpflug tilt, hand-eye rotation
+  diversity, robust losses. Needs: BOOK-WASM. **Done when:** the first three
+  run in the published book.
+- [ ] DETECT-APRILGRID - AprilGrid, the target of Kalibr, as a manifest
+  target. calib-targets has no detector for it, so it starts there
+  (cross-repo). **Done when:** an AprilGrid image set calibrates from `vcal`
+  and Python, and the book's target chapter lists it.
+- [ ] APP-INTERCHANGE-EXPORT - An export button in Calibration Studio beside
+  the run's JSON: format, folder, and what was left out
+  (`interchange::export_run`). **Done when:** a run is written in each format
+  from both shells, and a refusal shows its message.
+- [ ] APP-UNKNOWN-UNIT - A target declared with squares of 1 because its
+  size is unknown (OpenCV's stereo sample, the demo) has its distances shown
+  as millimetres and metres. A manifest cannot say that the unit is unknown.
+  **Done when:** the app, and the demo with it, show such lengths in board
+  squares, or the sample states a measured size.
+
+## Interoperability (phase 2)
+
+Design: ADR 0039; a camera model follows AGENTS.md §10.
+
+- [ ] INTERCHANGE-ROS-STEREO - A ROS stereo pair (ADR 0039, *ROS stereo
+  waits for rectification*): `InterchangeExportOptions` gains each camera's
+  R and P, which the caller takes from `mvg::rectify`; `vcal export --format
+  ros` rectifies a two-camera rig, and the pair's `cam_se3_rig` leaves
+  `omitted`. **Done when:** the baseline of an exported pair, read from its P,
+  is the rig's, and R, P agree with `cv2.stereoRectify` for the same
+  geometry.
+- [ ] INTERCHANGE-CONTAINERS - Run a Kalibr tool on our `camchain.yaml`
+  (`tests/fixtures/interchange/ours` of the pipeline crate): its reader
+  accepts the file, but no tool built from it was run. **Done when:** the run
+  is recorded in ADR 0039's Evidence.
+- [ ] CAM-EUCM-DS - EUCM and double-sphere projections, closed-form
+  unprojection and validity regions. **Done when:** both are
+  `ProjectionKind` variants with all §10 lists, the matrix test passing in
+  every problem type.
+
+## Parameter uncertainty (phase 3)
 
 Design: ADR 0026; evidence: `notes/uncertainty.md`.
 
@@ -54,235 +106,10 @@ Design: ADR 0026; evidence: `notes/uncertainty.md`.
   shift (the mrcal method). **Done when:** results carry the intrinsics–pose
   cross-covariance and that σ agrees with Monte-Carlo.
 
-## Datasets and the regression suite (alongside)
-
-A versioned public suite for regression and for comparison with other
-libraries. Image-free observations live in the repository and gate every PR.
-Real-image entries are fetched from their publishers, not archived by us:
-`kuka_1` (RWHE-Calib), `stereo` (Kaggle) and the OpenCV fisheye set
-(`opencv_extra`) state no licence; DS8 is U.S. public domain. Synthetic
-entries need no images. Comparison tools must run on Linux, macOS and
-Windows. `stereo_charuco` stays local-only, as do the private sets.
-
-- [~] DATA-LICENCE-KUKA - The `kuka_1` images (no licence) are in LFS,
-  pending the maintainer's licence request to the RWHE-Calib authors.
-  **Reopen when:** they answer; without redistribution rights, drop the
-  images (`suite fetch --only kuka_1` fetches them; the `planar_real` and
-  `handeye_session` examples and the LFS-image tests then name it).
-- [ ] DATA-MORE - RWHE-Calib `kuka_2`, `kuka_3` and Tabb's DS1–DS7 (U.S.
-  public domain, as DS8), each after a licence check. **Done when:** each
-  is a suite entry fetched from its publisher with checksums, or is listed
-  here as failing the check.
-- [ ] DETECT-PB-UPSCALE - Whether the PuzzleBoard corner pass still needs
-  the 2× upscale (`DETECT_UPSCALE`) with calib-targets 0.17 (one render: 49
-  saddles native, 36 upscaled): saddle counts, RMS and render error on
-  `saddles_land_at_the_rendered_corners` and the private PuzzleBoard
-  entries. **Done when:** dropped (a result change) or kept with
-  the measured reason in its rustdoc.
-- [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner is the right
-  default corner localizer of chess-corner targets. Studied without ground
-  truth on every bench dataset (`notes/corner-localizer-study.md`): at
-  radius 2 under ChESS it removes the centre of mass's pixel locking and
-  lowers the corner noise (refit −27 % chessboard, −12 % PuzzleBoard, −3 %
-  ChArUco), at ChESS's corners and cost; it does not lower the parameters'
-  split-half scatter on chessboards, and the robot-predicted views are
-  neutral to slightly worse (`kuka_1` 4 % worse in every fold, the
-  PuzzleBoards neutral). Nothing shows it more accurate. **Done when:** a
-  real capture with a truth (a measured rig, or held-out views scored
-  against a reference calibration) decides it, and the default is kept or
-  changed with refrozen baselines, the reason in the book. The default was
-  changed for chessboards and PuzzleBoards in 1.4.0 by the owner's decision
-  before this was met; the item stays open.
-- [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
-  decodes nothing (the fixed-board search admits only the declared
-  board's origins) and says only that the decode failed. On a decode
-  failure under the fixed-board search, run one full-pattern search on the
-  same corners and, when it decodes, report the master rows and columns
-  the visible corners decode to beside the declared board's, as a typed
-  field of the not-found detail (a view shows part of a board, so it
-  bounds the origin rather than naming it). Deferred from the refiner
-  change: it adds a detail type to the v1 contract and a second decode on
-  every failed view. **Done when:** a board rendered at one origin and
-  declared at another reports where it decodes, tested, and a correct
-  declaration costs nothing extra.
-- [ ] DETECT-CHARUCO-PROVENANCE - Per-corner provenance for ChArUco under
-  the Radon locator: the corners the board is assembled from are placed
-  by Radon, the corners the detector re-detects around decoded markers by
-  ChESS, so one detection mixes two localizers' biases, and an `unlocated`
-  rejection can come back as a ChESS-placed feature. Record each corner's
-  localizer in `CornerDetail` (and so in the app's overlay), or re-locate
-  the re-detected corners too. **Done when:** a ChArUco detail under the
-  locator says which localizer placed each corner, tested on a synthetic
-  board.
-- [ ] DETECT-CACHE-BACKEND-PIN - Pre-existing: the detection-cache key
-  carries a hard-coded `"calib-targets 0.18.0 / chess-corners 2.1.1"`
-  (`backend::CALIB_TARGETS`), checked against this workspace's lockfile,
-  while the published requirements are carets: a downstream build that
-  resolves a later patch release reuses cached detections the new release
-  would move. Either pin the detection crates exactly (`=0.18.0`,
-  `=2.1.1`) or key on the resolved versions (a build script reading the
-  lockfile, or hashing the lowered detector config with the crates'
-  `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved
-  patch release of a detection crate changes the cache key, tested.
-- [ ] DETECT-BLUR-PATTERN-INDEPENDENT - `Feature::blur` is not yet a
-  measurement of the PSF's second moment that holds across target kinds
-  and blur levels. Downstream evidence (etendue gate G25.3: synthetic
-  images whose blur is known exactly, sensor tilt 0–15°, both sides of
-  focus): the ratio of the reported per-feature width `√(tr Σ / 2)` to
-  the true PSF σ (pixel aperture removed) goes, as σ goes 0.5 → 4 px,
-  from 1.046 to 1.121 on chessboards, 1.058 to 1.191 on PuzzleBoards,
-  1.069 to 1.239 on plain ring grids (not monotonic, highest near
-  σ = 2 px) and 1.066 to 1.366 on coded ring grids; a Gaussian part of
-  0.6 px in the PSF lowers the small-σ ratio by about 0.02. It depends on
-  the target kind and on the blur itself because each detector fits a
-  Gaussian edge model, which matches a defocus PSF's second moment only
-  for a Gaussian PSF. Used by: focus and pupil fits from a calibration
-  run's per-feature blur (downstream), and `target.blur_shift`, whose
-  regressor is the measured σ (a target-dependent scale changes the
-  fitted coefficient; a blur-dependent ratio makes the shift nonlinear in
-  the true blur). Goal: a blur estimate that reads the PSF's σ within a
-  stated tolerance (to be set with the measurement, e.g. 2 %) for every
-  target kind over σ 0.5–4 px, under defocus PSFs with and without a
-  Gaussian part. **Done when:** synthetic images with known blur, per
-  target kind (chessboard, PuzzleBoard, plain and coded ring grids; the
-  downstream harness exists), show the ratio within the stated tolerance
-  over that range, and the rustdoc and book state the tolerance in place
-  of the current ratios. Evidence: the ratios above; the book's blur
-  section.
-- [ ] DETECT-MARKER-BOARD - A `marker_board` target: calib-targets'
-  checkerboard with three circle markers (`MarkerBoardSpec`: `rows`,
-  `cols` inner corners, `cell_size`, `circles: [MarkerCircleSpec; 3]` each a
-  cell and a polarity, `circle_diameter_rel`, default 0.5), detected with
-  `detect_marker_board_with_corners` over a `CornerPass`, so the
-  `chess_corners` options (refiner included) apply as for the other
-  chessboard-like targets. The circles fix the labels, so a partial view is
-  labelled in the board frame (unlike a plain chessboard, no whole-board
-  rule). Sketch: `TargetSpec::MarkerBoard { rows, cols, square_size_m,
-  circles: [{ cell: [i, j], polarity: "white" | "black" }; 3],
-  circle_diameter_rel }` (`deny_unknown_fields`), `MarkerBoardConfig` and a
-  `DetectorConfig::MarkerBoard` variant behind a `marker` feature, a
-  `MarkerBoardDetail` overlay (corners plus the three circles), schemas,
-  bindings, app seed and form, a synthetic-board test and the manifest
-  reference. **Done when:** a manifest with the target calibrates the
-  pipeline's synthetic planar test and partial views keep their labels.
-- [ ] DETECT-PUZZLEPOLE - A `puzzlepole` target (the PuzzleBoard pattern
-  wrapped round a cylinder; `PuzzlePoleSpec`: `circumference_squares`,
-  `start_row`, `axial_start_col`, `axial_squares`, `cell_size_mm`).
-  Its object points are 3-D, so it needs a non-planar target first: every
-  planar workflow initialises from a homography (`world_xyz.z == 0`).
-  Sketch: the detector part is small (`PuzzlePoleConfig` → `PuzzlePoleParams`
-  over a `CornerPass`, `Feature::world_xyz` from the detection's
-  correspondences in metres); the calibration part is a DLT/PnP
-  initialisation for non-coplanar points in the planar workflows, or a
-  refusal of the target outside single-pose PnP. **Done when:** decided
-  which, and the chosen part lands with a rendered-pole test.
-- [ ] DETECT-TARGET-LAYOUT - One accessor for a target's printed layout,
-  for an application that draws or checks a board without detecting it:
-  `dataset_runner::target_layout(&TargetSpec) -> Result<TargetLayout,
-  RunError>`, lowered exactly as detection is. `TargetLayout` is
-  `#[non_exhaustive]` with `points: Vec<LayoutPoint { id: Option<u32>,
-  world_xyz: [f64; 3] }>` (chessboard corners, ChArUco corners with their
-  ids, PuzzleBoard corners with their master ids at the declared origin)
-  and, for a ring grid, `rings: Vec<LayoutRing { id: Option<u32>,
-  codeword: Option<u16>, centre_xyz, outer_radius_m, inner_radius_m }>`
-  from ringgrid's `BoardLayout`. Ids and points equal what the detectors
-  report for the same board, tested per kind. This replaces re-exporting
-  calib-targets' print model (`calib_targets::printable`), which would put
-  calib-targets' own semver inside the v1 contract. **Done when:** the
-  accessor, its schema, its Python binding and a per-kind test against a
-  detection land.
-- [ ] DETECT-RING-MAPPED-PHOTOMETRIC - Upstream in `ringgrid`: a
-  photometric centre fit that models the marker in the mapper's working
-  frame (each sample through `working_to_image`), not through one
-  projective local map. Through the true lens at `k1 = −0.38` the mapped
-  photometric centres keep a −0.08 px radial pull against a 0.06 px RMS
-  floor without distortion (ADR 0038). **Done when:** a `ringgrid` release
-  fits photometric centres through the mapper and the synthetic test's
-  mapped radial error is at the floor, or this is parked with the measured
-  reason. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
-- [ ] DETECT-RING-LOCALMAP-DOC - Upstream in `ringgrid`: the rustdoc of
-  `DetectedMarker` and `PixelMapper` says a mapped detection works in the
-  working frame; say that photometric centres are fitted in image pixels
-  through a projective local map. **Done when:** the `ringgrid` docs say
-  it.
-- [ ] DETECT-RING-DISTORTION-REAL - Whether
-  `detector.ringgrid.distortion_aware` improves calibrations from real
-  images. The rendered-image part is done: on the replay's Blender renders
-  (real poses and lenses, rendered pixels with ground truth; a three-camera
-  rig with two ring sizes and a six-camera tilted rig) it brings the
-  detections, the intrinsics and the hand-eye translation closer to the
-  truth, while the hand-eye rotation, limited by the reference camera's
-  principal point, got worse on two of the three runs. On real captures an
-  earlier revision moved features by 0.02–0.07 px radially, with the
-  common-feature RMS changing by −9 % to +3 %. **Done when:** a real
-  capture with a truth (a measured rig) shows it or not; the book says
-  which. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion,
-  § Ground-truth validation.
-- [ ] DETECT-RING-PROBE-CACHE - The distortion-aware pass's probe (the
-  plain adaptive detection that measures the markers before the mapped
-  detections) detects again an image whose plain detection the first pass
-  cached, and a camera that falls back is detected twice in a run without
-  a cache. **Done when:** the probe reads the first pass's cached (or
-  in-memory) plain detection, and a fallback camera's images are detected
-  once per run. Evidence: ADR 0038 § Consequences.
-- [ ] DETECT-RING-DISTORTION-BINDING-TESTS - Python tests of
-  `detection_detail(lens=…)` / `cached_detection(lens=…)` and studio-core
-  tests of `run_lenses` (a fallback camera, a failed second pass, a run of
-  another dataset). **Done when:** both test suites cover them.
-- [ ] UQ-RINGGRID-WEIGHT-DEFAULT - Decide whether
-  `detector.ringgrid.covariance` becomes the default; not while the stated
-  centre σ is short on sharp markers. **Done when:** a covariance honest per
-  blur bin, or a second tilted capture family (a printed target), decides
-  it; a default change waits for a major after 1.0.0. Evidence:
-  `notes/display-targets.md` § Tilted captures.
-
-## Bindings and internals (alongside)
-
-- [ ] PY-MODELS-GEN - Generate the Python config, seed and export dataclasses
-  and their payload converters in `xtask/src/py_types.rs` (hand-written
-  today beside `_generated_types.py`, 68 names twice), keeping a thin
-  hand-written layer (`Pose`, the distortion classes). **Done when:** no
-  hand-written class remains for a schema type; the Python suite and the
-  parity check pass unchanged.
-- [ ] PY-MVG-SCHEMA - `JsonSchema` on the MVG result payloads, schemas
-  published, Python MVG types generated. Needs: PY-MODELS-GEN. **Done
-  when:** they are under `emit-schemas --check` and `mvg.py` uses them.
-- [ ] OPTIM-BUILDER-GAPS - What a study of a new camera or target term
-  cannot say through `optim::problem`: `add_reprojection` carries neither the
-  cover nor the blur shift, a user residual cannot reference a camera added
-  with `add_camera`, and custom residuals run on tiny-solver only. **Done
-  when:** each is possible, additively, or recorded as a limit in the builder's
-  rustdoc. Evidence: `notes/display-targets.md` § Terms studied for tilted
-  rigs.
-- [ ] OPTIM-FIXED-ON-BUILDER - Give the `optim::problem` builder the hand-eye
-  chain and laser residuals; build the fixed problems through it. **Done
-  when:** they are, bit-identical on both backends.
-- [ ] MATH-ONE-SO3-LOG - One SO(3) logarithm and one pose-from-homography
-  (two of each today, in linear, optim and geometry), the guarded ones, in
-  the lowest crate. **Done when:** one of each remains and the change in the
-  hand-eye initializers and planar PnP is measured on both backends.
-- [ ] SPLIT-LARGE-MODULES - Split modules past ~1500 lines: `bench/src/run.rs`,
-  `cli/src/lib.rs`, `dataset_runner/mod.rs`, `analysis/quality.rs`,
-  `analysis/compare.rs`, `optim/backend/covariance.rs`, `device_seed.rs`.
-  **Done when:** split with no public path changed (`check-api`, the semver
-  check and the facade doctests unchanged).
-- [ ] PARITY-METHODS - Extend `scripts/check_binding_parity.py` to the items
-  of re-exported modules (`mvg::rectification`, `mvg::dense`,
-  `optim::problem`) and to methods of bound types. **Done when:** a method
-  removed from a bound Python class fails the check.
-- [ ] CI-PRIVATE-EXAMPLES - Build `vision-calibration-examples-private` in CI
-  (`vision-metrology` beside it, or its laser extraction behind a feature),
-  and move its `scheimpflug_rig_*` examples off `UnitQuaternion::from_matrix`
-  (wrong at 180°). **Done when:** a CI job on every PR builds the crate.
-
-## Camera models (Phase 2)
+## Camera models (phase 3)
 
 Each model follows AGENTS.md §10 (a camera model).
 
-- [ ] CAM-EUCM-DS - EUCM and double-sphere projections, closed-form
-  unprojection and validity regions. **Done when:** both are
-  `ProjectionKind` variants with all §10 lists, the matrix test passing in
-  every problem type.
 - [ ] CAM-TELECENTRIC - Telecentric projection: affine-factorization init,
   ADR 0005's gauge (held depth, per-view reflection); with a Scheimpflug
   sensor the fix list also holds `sx`. **Done when:** a `ProjectionKind`
@@ -305,7 +132,7 @@ Each model follows AGENTS.md §10 (a camera model).
   pupil model kept or rejected. Evidence: `notes/scheimpflug.md`
   § Open questions (the pupil: `notes/scheimpflug-literature.md`).
 
-## Calibration problems (Phase 2)
+## Calibration problems (phase 3)
 
 - [ ] CAL-HANDEYE-REWEIGHT-STOP - Stop the robot-prior variance loop
   (`robot_poses::solve_weighted`) on its extrapolated remainder
@@ -489,7 +316,7 @@ Each model follows AGENTS.md §10 (a camera model).
   pinned by a test and the no-field gates are unchanged. Evidence:
   `notes/uncertainty.md` § Open questions.
 
-## Multiple-view geometry (Phase 2)
+## Multiple-view geometry (phase 3)
 
 Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
 
@@ -511,47 +338,296 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   a synthetic ground-truth test and each new covariance agrees with
   Monte-Carlo.
 
-## Book (alongside)
+## Detectors (phase 3)
 
-- [ ] BOOK-WASM - A `vision-calibration-wasm` crate (wasm-bindgen over the
-  facade, `publish = false` at first) built by `publish-docs.yml` and loaded
-  through mdBook `additional-js`; the app can reuse it. **Done when:** the
-  published book loads it and a page calls into it.
-- [ ] BOOK-DEMOS - Interactive pages: triangulation σ against baseline,
-  planar calibration with a noise slider and covariance ellipses, a
-  distortion and camera-model explorer; then view placement, DLT
-  normalization, epipolar geometry, Scheimpflug tilt, hand-eye rotation
-  diversity, robust losses. Needs: BOOK-WASM. **Done when:** the first three
-  run in the published book.
-- [ ] BOOK-RESULTS - The OpenCV comparison on the Performance page
-  (`suite pages-perf`), not pasted into the book. **Done when:** `pages-perf`
-  reads `results/<id>/opencv.json` and the book links to it.
+- [ ] DETECT-PB-UPSCALE - Whether the PuzzleBoard corner pass still needs
+  the 2× upscale (`DETECT_UPSCALE`) with calib-targets 0.17 (one render: 49
+  saddles native, 36 upscaled): saddle counts, RMS and render error on
+  `saddles_land_at_the_rendered_corners` and the private PuzzleBoard
+  entries. **Done when:** dropped (a result change) or kept with
+  the measured reason in its rustdoc.
+- [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner is the right
+  default corner localizer of chess-corner targets. Studied without ground
+  truth on every bench dataset (`notes/corner-localizer-study.md`): at
+  radius 2 under ChESS it removes the centre of mass's pixel locking and
+  lowers the corner noise (refit −27 % chessboard, −12 % PuzzleBoard, −3 %
+  ChArUco), at ChESS's corners and cost; it does not lower the parameters'
+  split-half scatter on chessboards, and the robot-predicted views are
+  neutral to slightly worse (`kuka_1` 4 % worse in every fold, the
+  PuzzleBoards neutral). Nothing shows it more accurate. **Done when:** a
+  real capture with a truth (a measured rig, or held-out views scored
+  against a reference calibration) decides it, and the default is kept or
+  changed with refrozen baselines, the reason in the book. The default was
+  changed for chessboards and PuzzleBoards in 1.4.0 by the owner's decision
+  before this was met; the item stays open.
+- [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
+  decodes nothing (the fixed-board search admits only the declared
+  board's origins) and says only that the decode failed. On a decode
+  failure under the fixed-board search, run one full-pattern search on the
+  same corners and, when it decodes, report the master rows and columns
+  the visible corners decode to beside the declared board's, as a typed
+  field of the not-found detail (a view shows part of a board, so it
+  bounds the origin rather than naming it). Deferred from the refiner
+  change: it adds a detail type to the v1 contract and a second decode on
+  every failed view. **Done when:** a board rendered at one origin and
+  declared at another reports where it decodes, tested, and a correct
+  declaration costs nothing extra.
+- [ ] DETECT-CHARUCO-PROVENANCE - Per-corner provenance for ChArUco under
+  the Radon locator: the corners the board is assembled from are placed
+  by Radon, the corners the detector re-detects around decoded markers by
+  ChESS, so one detection mixes two localizers' biases, and an `unlocated`
+  rejection can come back as a ChESS-placed feature. Record each corner's
+  localizer in `CornerDetail` (and so in the app's overlay), or re-locate
+  the re-detected corners too. **Done when:** a ChArUco detail under the
+  locator says which localizer placed each corner, tested on a synthetic
+  board.
+- [ ] DETECT-CACHE-BACKEND-PIN - Pre-existing: the detection-cache key
+  carries a hard-coded `"calib-targets 0.18.0 / chess-corners 2.1.1"`
+  (`backend::CALIB_TARGETS`), checked against this workspace's lockfile,
+  while the published requirements are carets: a downstream build that
+  resolves a later patch release reuses cached detections the new release
+  would move. Either pin the detection crates exactly (`=0.18.0`,
+  `=2.1.1`) or key on the resolved versions (a build script reading the
+  lockfile, or hashing the lowered detector config with the crates'
+  `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved
+  patch release of a detection crate changes the cache key, tested.
+- [ ] DETECT-BLUR-PATTERN-INDEPENDENT - `Feature::blur` is not yet a
+  measurement of the PSF's second moment that holds across target kinds
+  and blur levels. Downstream evidence (etendue gate G25.3: synthetic
+  images whose blur is known exactly, sensor tilt 0–15°, both sides of
+  focus): the ratio of the reported per-feature width `√(tr Σ / 2)` to
+  the true PSF σ (pixel aperture removed) goes, as σ goes 0.5 → 4 px,
+  from 1.046 to 1.121 on chessboards, 1.058 to 1.191 on PuzzleBoards,
+  1.069 to 1.239 on plain ring grids (not monotonic, highest near
+  σ = 2 px) and 1.066 to 1.366 on coded ring grids; a Gaussian part of
+  0.6 px in the PSF lowers the small-σ ratio by about 0.02. It depends on
+  the target kind and on the blur itself because each detector fits a
+  Gaussian edge model, which matches a defocus PSF's second moment only
+  for a Gaussian PSF. Used by: focus and pupil fits from a calibration
+  run's per-feature blur (downstream), and `target.blur_shift`, whose
+  regressor is the measured σ (a target-dependent scale changes the
+  fitted coefficient; a blur-dependent ratio makes the shift nonlinear in
+  the true blur). Goal: a blur estimate that reads the PSF's σ within a
+  stated tolerance (to be set with the measurement, e.g. 2 %) for every
+  target kind over σ 0.5–4 px, under defocus PSFs with and without a
+  Gaussian part. **Done when:** synthetic images with known blur, per
+  target kind (chessboard, PuzzleBoard, plain and coded ring grids; the
+  downstream harness exists), show the ratio within the stated tolerance
+  over that range, and the rustdoc and book state the tolerance in place
+  of the current ratios. Evidence: the ratios above; the book's blur
+  section.
+- [ ] DETECT-MARKER-BOARD - A `marker_board` target: calib-targets'
+  checkerboard with three circle markers (`MarkerBoardSpec`: `rows`,
+  `cols` inner corners, `cell_size`, `circles: [MarkerCircleSpec; 3]` each a
+  cell and a polarity, `circle_diameter_rel`, default 0.5), detected with
+  `detect_marker_board_with_corners` over a `CornerPass`, so the
+  `chess_corners` options (refiner included) apply as for the other
+  chessboard-like targets. The circles fix the labels, so a partial view is
+  labelled in the board frame (unlike a plain chessboard, no whole-board
+  rule). Sketch: `TargetSpec::MarkerBoard { rows, cols, square_size_m,
+  circles: [{ cell: [i, j], polarity: "white" | "black" }; 3],
+  circle_diameter_rel }` (`deny_unknown_fields`), `MarkerBoardConfig` and a
+  `DetectorConfig::MarkerBoard` variant behind a `marker` feature, a
+  `MarkerBoardDetail` overlay (corners plus the three circles), schemas,
+  bindings, app seed and form, a synthetic-board test and the manifest
+  reference. **Done when:** a manifest with the target calibrates the
+  pipeline's synthetic planar test and partial views keep their labels.
+- [ ] DETECT-PUZZLEPOLE - A `puzzlepole` target (the PuzzleBoard pattern
+  wrapped round a cylinder; `PuzzlePoleSpec`: `circumference_squares`,
+  `start_row`, `axial_start_col`, `axial_squares`, `cell_size_mm`).
+  Its object points are 3-D, so it needs a non-planar target first: every
+  planar workflow initialises from a homography (`world_xyz.z == 0`).
+  Sketch: the detector part is small (`PuzzlePoleConfig` → `PuzzlePoleParams`
+  over a `CornerPass`, `Feature::world_xyz` from the detection's
+  correspondences in metres); the calibration part is a DLT/PnP
+  initialisation for non-coplanar points in the planar workflows, or a
+  refusal of the target outside single-pose PnP. **Done when:** decided
+  which, and the chosen part lands with a rendered-pole test.
+- [ ] DETECT-TARGET-LAYOUT - One accessor for a target's printed layout,
+  for an application that draws or checks a board without detecting it:
+  `dataset_runner::target_layout(&TargetSpec) -> Result<TargetLayout,
+  RunError>`, lowered exactly as detection is. `TargetLayout` is
+  `#[non_exhaustive]` with `points: Vec<LayoutPoint { id: Option<u32>,
+  world_xyz: [f64; 3] }>` (chessboard corners, ChArUco corners with their
+  ids, PuzzleBoard corners with their master ids at the declared origin)
+  and, for a ring grid, `rings: Vec<LayoutRing { id: Option<u32>,
+  codeword: Option<u16>, centre_xyz, outer_radius_m, inner_radius_m }>`
+  from ringgrid's `BoardLayout`. Ids and points equal what the detectors
+  report for the same board, tested per kind. This replaces re-exporting
+  calib-targets' print model (`calib_targets::printable`), which would put
+  calib-targets' own semver inside the v1 contract. **Done when:** the
+  accessor, its schema, its Python binding and a per-kind test against a
+  detection land.
+- [ ] DETECT-RING-MAPPED-PHOTOMETRIC - Upstream in `ringgrid`: a
+  photometric centre fit that models the marker in the mapper's working
+  frame (each sample through `working_to_image`), not through one
+  projective local map. Through the true lens at `k1 = −0.38` the mapped
+  photometric centres keep a −0.08 px radial pull against a 0.06 px RMS
+  floor without distortion (ADR 0038). **Done when:** a `ringgrid` release
+  fits photometric centres through the mapper and the synthetic test's
+  mapped radial error is at the floor, or this is parked with the measured
+  reason. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion.
+- [ ] DETECT-RING-LOCALMAP-DOC - Upstream in `ringgrid`: the rustdoc of
+  `DetectedMarker` and `PixelMapper` says a mapped detection works in the
+  working frame; say that photometric centres are fitted in image pixels
+  through a projective local map. **Done when:** the `ringgrid` docs say
+  it.
+- [ ] DETECT-RING-DISTORTION-REAL - Whether
+  `detector.ringgrid.distortion_aware` improves calibrations from real
+  images. The rendered-image part is done: on the replay's Blender renders
+  (real poses and lenses, rendered pixels with ground truth; a three-camera
+  rig with two ring sizes and a six-camera tilted rig) it brings the
+  detections, the intrinsics and the hand-eye translation closer to the
+  truth, while the hand-eye rotation, limited by the reference camera's
+  principal point, got worse on two of the three runs. On real captures an
+  earlier revision moved features by 0.02–0.07 px radially, with the
+  common-feature RMS changing by −9 % to +3 %. **Done when:** a real
+  capture with a truth (a measured rig) shows it or not; the book says
+  which. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion,
+  § Ground-truth validation.
+- [ ] DETECT-RING-PROBE-CACHE - The distortion-aware pass's probe (the
+  plain adaptive detection that measures the markers before the mapped
+  detections) detects again an image whose plain detection the first pass
+  cached, and a camera that falls back is detected twice in a run without
+  a cache. **Done when:** the probe reads the first pass's cached (or
+  in-memory) plain detection, and a fallback camera's images are detected
+  once per run. Evidence: ADR 0038 § Consequences.
+- [ ] DETECT-RING-DISTORTION-BINDING-TESTS - Python tests of
+  `detection_detail(lens=…)` / `cached_detection(lens=…)` and studio-core
+  tests of `run_lenses` (a fallback camera, a failed second pass, a run of
+  another dataset). **Done when:** both test suites cover them.
+- [ ] UQ-RINGGRID-WEIGHT-DEFAULT - Decide whether
+  `detector.ringgrid.covariance` becomes the default; not while the stated
+  centre σ is short on sharp markers. **Done when:** a covariance honest per
+  blur bin, or a second tilted capture family (a printed target), decides
+  it; a default change waits for a major after 1.0.0. Evidence:
+  `notes/display-targets.md` § Tilted captures.
 
-## App and projects (alongside)
+## Datasets and the regression suite (phase 3)
+
+A versioned public suite for regression and for comparison with other
+libraries. Image-free observations live in the repository and gate every PR.
+Real-image entries are fetched from their publishers, not archived by us:
+`kuka_1` (RWHE-Calib), `stereo` (Kaggle) and the OpenCV fisheye set
+(`opencv_extra`) state no licence; DS8 is U.S. public domain. Synthetic
+entries need no images. Comparison tools must run on Linux, macOS and
+Windows. `stereo_charuco` stays local-only, as do the private sets.
+
+- [~] DATA-LICENCE-KUKA - The `kuka_1` images (no licence) are in LFS,
+  pending the maintainer's licence request to the RWHE-Calib authors.
+  **Reopen when:** they answer; without redistribution rights, drop the
+  images (`suite fetch --only kuka_1` fetches them; the `planar_real` and
+  `handeye_session` examples and the LFS-image tests then name it).
+- [ ] DATA-MORE - RWHE-Calib `kuka_2`, `kuka_3` and Tabb's DS1–DS7 (U.S.
+  public domain, as DS8), each after a licence check. **Done when:** each
+  is a suite entry fetched from its publisher with checksums, or is listed
+  here as failing the check.
+
+## Bindings and internals (phase 3)
+
+- [ ] PY-MODELS-GEN - Generate the Python config, seed and export dataclasses
+  and their payload converters in `xtask/src/py_types.rs` (hand-written
+  today beside `_generated_types.py`, 68 names twice), keeping a thin
+  hand-written layer (`Pose`, the distortion classes). **Done when:** no
+  hand-written class remains for a schema type; the Python suite and the
+  parity check pass unchanged.
+- [ ] PY-MVG-SCHEMA - `JsonSchema` on the MVG result payloads, schemas
+  published, Python MVG types generated. Needs: PY-MODELS-GEN. **Done
+  when:** they are under `emit-schemas --check` and `mvg.py` uses them.
+- [ ] OPTIM-BUILDER-GAPS - What a study of a new camera or target term
+  cannot say through `optim::problem`: `add_reprojection` carries neither the
+  cover nor the blur shift, a user residual cannot reference a camera added
+  with `add_camera`, and custom residuals run on tiny-solver only. **Done
+  when:** each is possible, additively, or recorded as a limit in the builder's
+  rustdoc. Evidence: `notes/display-targets.md` § Terms studied for tilted
+  rigs.
+- [ ] OPTIM-FIXED-ON-BUILDER - Give the `optim::problem` builder the hand-eye
+  chain and laser residuals; build the fixed problems through it. **Done
+  when:** they are, bit-identical on both backends.
+- [ ] MATH-ONE-SO3-LOG - One SO(3) logarithm and one pose-from-homography
+  (two of each today, in linear, optim and geometry), the guarded ones, in
+  the lowest crate. **Done when:** one of each remains and the change in the
+  hand-eye initializers and planar PnP is measured on both backends.
+- [ ] SPLIT-LARGE-MODULES - Split modules past ~1500 lines: `bench/src/run.rs`,
+  `cli/src/lib.rs`, `dataset_runner/mod.rs`, `analysis/quality.rs`,
+  `analysis/compare.rs`, `optim/backend/covariance.rs`, `device_seed.rs`.
+  **Done when:** split with no public path changed (`check-api`, the semver
+  check and the facade doctests unchanged).
+- [ ] PARITY-METHODS - Extend `scripts/check_binding_parity.py` to the items
+  of re-exported modules (`mvg::rectification`, `mvg::dense`,
+  `optim::problem`) and to methods of bound types. **Done when:** a method
+  removed from a bound Python class fails the check.
+- [ ] CI-PRIVATE-EXAMPLES - Build `vision-calibration-examples-private` in CI
+  (`vision-metrology` beside it, or its laser extraction behind a feature),
+  and move its `scheimpflug_rig_*` examples off `UnitQuaternion::from_matrix`
+  (wrong at 180°). **Done when:** a CI job on every PR builds the crate.
+
+## App and projects (phase 3)
 
 Design: ADR 0014 (the app), ADR 0033 (projects), ADR 0035 (comparison);
 developer guide: `apps/studio/DEVELOPING.md`.
 
-- [ ] INTERCHANGE-ROS-STEREO - A ROS stereo pair (ADR 0039, *ROS stereo
-  waits for rectification*): `InterchangeExportOptions` gains each camera's
-  R and P, which the caller takes from `mvg::rectify`; `vcal export --format
-  ros` rectifies a two-camera rig, and the pair's `cam_se3_rig` leaves
-  `omitted`. **Done when:** the baseline of an exported pair, read from its P,
-  is the rig's, and R, P agree with `cv2.stereoRectify` for the same
-  geometry.
-- [ ] INTERCHANGE-CONTAINERS - Run a Kalibr tool on our `camchain.yaml`
-  (`tests/fixtures/interchange/ours` of the pipeline crate): its reader
-  accepts the file, but no tool built from it was run. **Done when:** the run
-  is recorded in ADR 0039's Evidence.
-- [ ] APP-INTERCHANGE-EXPORT - An export button in Calibration Studio beside
-  the run's JSON: format, folder, and what was left out
-  (`interchange::export_run`). **Done when:** a run is written in each format
-  from both shells, and a refusal shows its message.
 - [ ] APP-WIRE-TYPES - The generated wire types instead of the stricter
   hand-written mirrors in `types.ts` (`FrameRef`, `ImageManifest`,
   `PerFeatureResiduals`, `ExportDiagnostics`) and `AnyExport`, handling the
   null and absent fields. **Done when:** no hand-written mirror of a Rust
   type remains in `apps/studio/src`.
+- [ ] INTAKE-PROJECT-SET - `vcal project set`: a project's `[config]`,
+  device and seed from the command line (`--set`, `--unset`, `--config`,
+  `--dry-run`), on the library's `ConfigPatch` and the seed pre-flight moved
+  out of studio-core. **Done when:** `project init` + `project set`
+  reproduce a hand-written project and the app's `set_project_seed` uses
+  the same function.
+- [ ] INTAKE-SEED-SUBSET - A seed or device spec with more cameras than the
+  project seeds the matching ones by id, the rest recorded as ignored; a
+  missing camera, a size or model mismatch and no overlap stay errors, an
+  exact match keeps its digest. **Done when:** a six-camera spec seeds a
+  one-camera project of one of its cameras.
+- [ ] INTAKE-REPRESENTATIVE - A device's representative run: latest starred,
+  else latest pass, else latest warn (never failed or imported), returned
+  with the rule that chose it. **Done when:** a device whose runs all warn
+  seeds without a star.
+- [ ] INTAKE-SHARED-CACHE - The detection cache in `<data root>/.detections`
+  (its key is already location-independent), shared by every project over
+  those images, the project folder the fallback for a read-only root.
+  **Done when:** a second project does not re-detect (minutes for ring
+  grids today).
+- [ ] INTAKE-DEVICE-STATS - Device statistics per camera id (lens) and per
+  camera set and workflow (mount, hand-eye). **Done when:** per-camera
+  projects and the rig project of one device keep them available.
+- [ ] INTAKE-PATH-TOKEN - A pairing token in a folder name
+  (`PosePairing::PathToken`) for per-capture folders whose cameras miss
+  different views. **Done when:** the sniffer resolves that pairing.
+- [ ] INTAKE-DATA-STATE - A project whose images are absent shown as such in
+  the Library (`ProjectEntry.data`), and a `[device]` on the sample
+  projects. **Done when:** both ship.
+- [ ] APP-RUN-LENS-STALE - The app's detections of a distortion-aware ring
+  grid go through the lenses of the latest calibrated run even after the
+  manifest or the detector settings changed since that run: compare the
+  run's recorded dataset digest with the current one and fall back to the
+  plain detections (and say so) when they differ. **Done when:** a changed
+  manifest shows plain detections until the next run.
+- [ ] APP-CAMERA-ID - The detection, map, residual, `undistorted_image` and
+  viewer commands accept a camera id (an untagged number or string), as the
+  comparison commands do. **Done when:** the front end uses ids.
+- [ ] APP-OPEN-PENDING - While `open_project` is pending, clicks still act on
+  the project being replaced (a race seen in the end-to-end tests). **Done
+  when:** a Playwright test clicking during a slow open sees nothing happen
+  or the new project.
+- [ ] APP-VERIFY-DESKTOP - The Tauri shell has no automated test. **Done
+  when:** checked by hand in `bun run tauri dev`: open a library, detect,
+  calibrate a laser project (single and rig), Inspect maps and laser frames,
+  Compare two runs, seed from Device; images load through `studio:` and a
+  cancel stops a run.
+- [ ] VIEW-FEEDBACK - Notes on a camera, view or feature in Inspect, saved as
+  `feedback.json` in the run folder (typed, versioned, with a JSON Schema)
+  by a studio-core command that may write only that file. **Done when:** a
+  round-trip test and a Playwright test that adds and reloads a note pass.
+
+## Comparing calibrations (phase 3)
+
+Design: ADR 0035.
+
 - [ ] COMPARE-VIEWS - Per-view RMS of the views two runs share, matched by
   image content (`CalibratedRun::images`), as a `RunDifference` field;
   per-view poses stay uncompared. **Done when:** it ships.
@@ -584,64 +660,8 @@ developer guide: `apps/studio/DEVELOPING.md`.
   difference, `(I − P_R) J Σ Jᵀ (I − P_R)ᵀ` per node (a run's projection σ
   is not its scale, ADR 0034). **Done when:** it passes its own Monte-Carlo
   gate on independent captures.
-- [ ] INTAKE-PROJECT-SET - `vcal project set`: a project's `[config]`,
-  device and seed from the command line (`--set`, `--unset`, `--config`,
-  `--dry-run`), on the library's `ConfigPatch` and the seed pre-flight moved
-  out of studio-core. **Done when:** `project init` + `project set`
-  reproduce a hand-written project and the app's `set_project_seed` uses
-  the same function.
-- [ ] INTAKE-SEED-SUBSET - A seed or device spec with more cameras than the
-  project seeds the matching ones by id, the rest recorded as ignored; a
-  missing camera, a size or model mismatch and no overlap stay errors, an
-  exact match keeps its digest. **Done when:** a six-camera spec seeds a
-  one-camera project of one of its cameras.
-- [ ] INTAKE-REPRESENTATIVE - A device's representative run: latest starred,
-  else latest pass, else latest warn (never failed or imported), returned
-  with the rule that chose it. **Done when:** a device whose runs all warn
-  seeds without a star.
-- [ ] INTAKE-SHARED-CACHE - The detection cache in `<data root>/.detections`
-  (its key is already location-independent), shared by every project over
-  those images, the project folder the fallback for a read-only root.
-  **Done when:** a second project does not re-detect (minutes for ring
-  grids today).
-- [ ] INTAKE-DEVICE-STATS - Device statistics per camera id (lens) and per
-  camera set and workflow (mount, hand-eye). **Done when:** per-camera
-  projects and the rig project of one device keep them available.
-- [ ] INTAKE-PATH-TOKEN - A pairing token in a folder name
-  (`PosePairing::PathToken`) for per-capture folders whose cameras miss
-  different views. **Done when:** the sniffer resolves that pairing.
-- [ ] INTAKE-DATA-STATE - A project whose images are absent shown as such in
-  the Library (`ProjectEntry.data`), and a `[device]` on the sample
-  projects. **Done when:** both ship.
-- [ ] APP-UNKNOWN-UNIT - A target declared with squares of 1 because its
-  size is unknown (OpenCV's stereo sample, the demo) has its distances shown
-  as millimetres and metres. A manifest cannot say that the unit is unknown.
-  **Done when:** the app, and the demo with it, show such lengths in board
-  squares, or the sample states a measured size.
-- [ ] APP-RUN-LENS-STALE - The app's detections of a distortion-aware ring
-  grid go through the lenses of the latest calibrated run even after the
-  manifest or the detector settings changed since that run: compare the
-  run's recorded dataset digest with the current one and fall back to the
-  plain detections (and say so) when they differ. **Done when:** a changed
-  manifest shows plain detections until the next run.
-- [ ] APP-CAMERA-ID - The detection, map, residual, `undistorted_image` and
-  viewer commands accept a camera id (an untagged number or string), as the
-  comparison commands do. **Done when:** the front end uses ids.
-- [ ] APP-OPEN-PENDING - While `open_project` is pending, clicks still act on
-  the project being replaced (a race seen in the end-to-end tests). **Done
-  when:** a Playwright test clicking during a slow open sees nothing happen
-  or the new project.
-- [ ] APP-VERIFY-DESKTOP - The Tauri shell has no automated test. **Done
-  when:** checked by hand in `bun run tauri dev`: open a library, detect,
-  calibrate a laser project (single and rig), Inspect maps and laser frames,
-  Compare two runs, seed from Device; images load through `studio:` and a
-  cancel stops a run.
-- [ ] VIEW-FEEDBACK - Notes on a camera, view or feature in Inspect, saved as
-  `feedback.json` in the run folder (typed, versioned, with a JSON Schema)
-  by a studio-core command that may write only that file. **Done when:** a
-  round-trip test and a Playwright test that adds and reloads a note pass.
 
-## Solver backends and performance (Phase 2)
+## Solver backends and performance (phase 3)
 
 - [ ] TS-UPSTREAM - Propose the remaining tiny-solver fork branches upstream:
   a sphere manifold, the nalgebra 0.35 / faer 0.24 bump, the sort-free
@@ -679,3 +699,7 @@ developer guide: `apps/studio/DEVELOPING.md`.
   build sees (issue 543, checked 2026-12-22): `paste` also comes through
   `gemm` (0.19 still takes it) and directly through `factrs` 0.3.0, and
   `rand` 0.9 through `faer` (0.24.4 still declares it).
+- [~] API-2-BREAKS - The breaks a 2.0 would take, listed here as they are
+  found, with what each buys and why it cannot land additively. So far:
+  NALGEBRA-035. **Reopen when:** NALGEBRA-035 reopens, or a wanted change
+  cannot land additively (AGENTS.md §8).
