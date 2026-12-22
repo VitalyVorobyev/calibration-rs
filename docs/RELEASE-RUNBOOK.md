@@ -9,6 +9,11 @@ save those the maintainer took deliberately, each merged with the
 `semver-break-accepted` label and listed under `### Breaking` in the
 CHANGELOG. 1.0.0 follows an rc that needed none.
 
+**Cadence.** Minor releases are batched: at most one every two weeks, and
+by default one a month, with finished work waiting under `[Unreleased]` in
+between. A patch for a defect goes out when it is ready. Frequent releases
+of a frozen API read as churn.
+
 ## 1. Procedure
 
 ### 1.1 Bump the version sources (one commit)
