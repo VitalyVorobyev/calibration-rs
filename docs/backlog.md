@@ -539,10 +539,10 @@ developer guide: `apps/studio/DEVELOPING.md`.
   `omitted`. **Done when:** the baseline of an exported pair, read from its P,
   is the rig's, and R, P agree with `cv2.stereoRectify` for the same
   geometry.
-- [ ] INTERCHANGE-CONTAINERS - One load of our files in a ROS 2 and a Kalibr
-  container (`tests/fixtures/interchange/ours` of the pipeline crate): ADR
-  0039 read their parsers, nobody ran them. **Done when:** both loads are
-  recorded in the ADR's Evidence.
+- [ ] INTERCHANGE-CONTAINERS - Run a Kalibr tool on our `camchain.yaml`
+  (`tests/fixtures/interchange/ours` of the pipeline crate): its reader
+  accepts the file, but no tool built from it was run. **Done when:** the run
+  is recorded in ADR 0039's Evidence.
 - [ ] APP-INTERCHANGE-EXPORT - An export button in Calibration Studio beside
   the run's JSON: format, folder, and what was left out
   (`interchange::export_run`). **Done when:** a run is written in each format

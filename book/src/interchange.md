@@ -138,7 +138,11 @@ and Kalibr's equidistant model compute the angle to the axis as
 calibrated lens.
 
 **ROS**: `<camera>.yaml` is the file a camera driver's `camera_info_url` names;
-`camera_name` is the camera's id.
+`camera_name` is the camera's id. For a fisheye (`equidistant`) camera, note
+that the Python `image_geometry.PinholeCameraModel` of ROS 2 Jazzy
+(`image_geometry` 4.1) undistorts with the pinhole model whatever
+`distortion_model` says, and is off by many pixels: pass `K` and `D` to
+`cv2.fisheye` instead.
 
 **Kalibr** numbers the cameras: the ids are in comments. Its tools that read
 images from a bag also need each camera's `rostopic`, which a calibration does

@@ -192,10 +192,23 @@ Measured with OpenCV 4.12.0 and PyYAML 6.0.5:
   bit for bit through `cv::FileStorage` and PyYAML. `FileStorage` refuses a
   file whose first line is not `%YAML`, a comment included.
 
-Read from source, not run: everything about `camera_calibration_parsers`,
-`image_geometry` and Kalibr. *Hypothesis*: their installed releases load our
-files. One load of each fixture in a ROS 2 and a Kalibr container decides it
-(backlog INTERCHANGE-CONTAINERS).
+Measured on the written fixtures (2026-12-22):
+
+- ROS 2 Jazzy: `camera_calibration_parsers` 5.1.8 reads `brown`, `rational`
+  and `fisheye` with every number unchanged, and OpenCV's projection of the
+  parsed values matches ours within `3e-13` px.
+- `image_geometry` 4.1.0, Python: `rectify_point` agrees with our pinhole
+  projection within `0.02` px (OpenCV's default undistortion iterations) for
+  `plumb_bob` and `rational_polynomial`, and is `127` px off for the
+  `equidistant` file, since it calls the pinhole `cv2.undistortPoints`
+  whatever the model. The C++ library links `cv::fisheye`; it was not run.
+- Kalibr at `1f602274`: its `ConfigReader.CameraChainParameters` accepts
+  `camchain.yaml` (models, coefficient counts, resolutions, both
+  `T_cn_cnm1`), with its compiled modules stubbed.
+
+*Hypothesis*: the Kalibr tools themselves use the chain as its reader does.
+Running one decides it (backlog INTERCHANGE-CONTAINERS). `image_geometry` and
+Kalibr's projection were otherwise read from source.
 
 Measured on the implementation (`tools/compare/opencv/interchange.py`):
 
