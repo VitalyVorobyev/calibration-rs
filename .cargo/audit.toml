@@ -22,4 +22,10 @@ ignore = [
     # build-time proc-macro dependency of `glib-macros` 0.18, pinned by the
     # same GTK3 stack. Same re-check trigger.
     "RUSTSEC-2024-0370",
+    # Desktop app's lockfile only: `chrono` is unmaintained. It is an optional
+    # dependency of `serde_with` that the lockfile records and no build of
+    # either workspace compiles (`cargo tree -i chrono --target all
+    # --all-features` prints nothing). Re-check if `cargo tree` starts to
+    # show it.
+    "RUSTSEC-2026-0543",
 ]

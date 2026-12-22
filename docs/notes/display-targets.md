@@ -794,6 +794,41 @@ correction; structured high-order σ fields; the 38-parameter field;
 detector-side fixes. A quadratic term in σ added nothing over the linear
 one.
 
+## Terms studied for tilted rigs
+
+Five additive terms requested for tilted-sensor rigs on covered display
+targets (issue 536) were built as residuals through `optim::problem`
+(2026-12-19; with every new term at zero the rebuilt rig stage reproduces the
+released one to 3e-6 px) and scored on held-out views against a baseline with
+`detector.ringgrid.min_confidence: 0.30`, on the two tilted captures and the
+three-camera rig. A term goes in if, beyond fold spread, it improves the
+coded-vs-plain laser plane distance, the agreement of the two captures'
+intrinsics and poses, or the held-out error on a fixed marker set, and harms
+none.
+
+The baseline itself, confirmed by a second implementation: the coded-vs-plain
+laser plane distance is 231 µm with the default detector and 33 µm at a floor
+of 0.30 (flat over 0.275 to 0.325, 150 µm at 0.40), about the split-half
+noise of 30 µm. The laser fit residual is the same at every floor, so it does
+not show the disagreement.
+
+| Term | On top of the floor | Verdict |
+|---|---|---|
+| Pupil walk `z = e·tan²θ`, one `e` | held-out −16 %; camera-to-rig translation agreement worse by 27 ± 11 µm; plane distance +6 ± 10 µm | not accepted |
+| Blur gradient `κσ∇σ` | κ = −0.5 and −8.2 on the two captures; plane distance +26 ± 11 µm | rejected |
+| Target shape, tilted rig | held-out −3 %; plane distance +30 ± 8 µm | rejected there |
+| Target shape, three-camera rig | held-out 0.0617 → 0.0430 px, every view and fold; bow carries nearly all | accepted (CAL-TARGET-SHAPE) |
+| Joint solve of two captures | cost ×1.03; coded held-out +0.0023 ± 0.0008 px | undecided: needs a third capture |
+
+The pupil coefficient shifts with the detector floor by many times its σ,
+which a lens property would not do; an independent value of the lens's pupil
+aberration would decide it. The blur gradient was estimated from a smooth fit
+of σ² per image, since the detector exposes no per-feature ∇σ, which weakens
+its rejection. A held-out split on one capture cannot tell a bow from another
+effect fixed in the display's frame: a capture with the pattern shifted or
+rotated on the display would. The study's harness is not in the repository,
+so no test pins these numbers.
+
 ## The study harnesses
 
 Archived at the git tag `archive/studies-2026-12` under

@@ -247,6 +247,13 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
 - [ ] PY-MVG-SCHEMA - `JsonSchema` on the MVG result payloads, schemas
   published, Python MVG types generated. Needs: PY-MODELS-GEN. **Done
   when:** they are under `emit-schemas --check` and `mvg.py` uses them.
+- [ ] OPTIM-BUILDER-GAPS - What a study of a new camera or target term
+  cannot say through `optim::problem`: `add_reprojection` carries neither the
+  cover nor the blur shift, a user residual cannot reference a camera added
+  with `add_camera`, and custom residuals run on tiny-solver only. **Done
+  when:** each is possible, additively, or recorded as a limit in the builder's
+  rustdoc. Evidence: `notes/display-targets.md` § Terms studied for tilted
+  rigs.
 - [ ] OPTIM-FIXED-ON-BUILDER - Give the `optim::problem` builder the hand-eye
   chain and laser residuals; build the fixed problems through it. **Done
   when:** they are, bit-identical on both backends.
@@ -349,6 +356,15 @@ Each model follows AGENTS.md §10 (a camera model).
   the ring centre has a blur-proportional bias on any optics. **Done when:**
   each is built or decided. Evidence: `notes/display-targets.md` § Blur shift, Real
   data.
+- [ ] CAL-TARGET-SHAPE - The target's shape as a per-target property in the
+  `target` group: bow (3 quadratic coefficients), pitch anisotropy and shear,
+  estimated where it is identifiable and stated elsewhere. Design first
+  (where it composes with the cover and CAL-TARGET-OFFSETS; it moves `fx` by
+  0.3 % on the accepted rig, so it changes the metric scale). **Done when:**
+  an ADR decides it, a flat truth returns zero within its σ, a known shape is
+  recovered, and the three-camera rig's held-out gain reproduces through the
+  library. Evidence: `notes/display-targets.md` § Terms studied for tilted
+  rigs.
 - [ ] CAL-TARGET-OFFSETS - Opt-in per-point in-plane target offsets in the
   `target` group, from a table or estimated jointly. **Done when:**
   synthetic offsets are recovered on both backends, σ agrees with
@@ -450,6 +466,12 @@ Each model follows AGENTS.md §10 (a camera model).
 - [ ] CAL-MULTI-TARGET - Several targets with unknown relative poses,
   estimated jointly. **Done when:** a synthetic two-target scene recovers
   them and the cameras on both backends.
+- [ ] QUALITY-TILT-TANGENTIAL-RIG - The quality report's conditioning check
+  names free `p1`, `p2` beside a free Scheimpflug tilt only where the result
+  carries the covariance of its last iterate; the rig and hand-eye exports do
+  not. **Done when:** a rig and a hand-eye run with both free carry the
+  warning, tested. Evidence: `notes/display-targets.md` § Terms studied for
+  tilted rigs.
 - [ ] REPORT-SECTIONS - Hand-eye (pose, σ, robot refinement) and laser-plane
   sections in the HTML report. **Done when:** `tests/html_report.rs` checks
   them for every problem type.
@@ -633,4 +655,7 @@ developer guide: `apps/studio/DEVELOPING.md`.
   a major release (AGENTS.md §7), batched with other breaks. **Reopen
   when:** tiny-solver (a TS-UPSTREAM branch) and factrs both release on
   nalgebra 0.35. Evidence: `notes/lm-stopping.md` § Open questions: solver
-  backends.
+  backends. The move clears only part of the advisory noise a downstream
+  build sees (issue 543, checked 2026-12-22): `paste` also comes through
+  `gemm` (0.19 still takes it) and directly through `factrs` 0.3.0, and
+  `rand` 0.9 through `faer` (0.24.4 still declares it).
