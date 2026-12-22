@@ -121,14 +121,14 @@ ok
 $ vcal run my_camera/dataset.toml
 planar_intrinsics: 13 of 13 views used
 camera 0 (cam0), 640 × 480 px:
-  fx = 534.284 ± 0.917 px
-  fy = 534.284 ± 0.963 px
-  cx = 341.476 ± 1.026 px
-  cy = 233.765 ± 1.132 px
+  fx = 533.516 ± 0.883 px
+  fy = 533.601 ± 0.928 px
+  cx = 341.945 ± 0.987 px
+  cy = 233.769 ± 1.089 px
   ...
 verdict: warn
   not_applicable variance_factor: no expected feature noise was stated (expected_feature_noise_px)
-  warn projection_sigma camera 0: projection σ up to 5.543 px over the 640×480 image (centre 1.133 px, corners 5.543 px)
+  warn projection_sigma camera 0: projection σ up to 5.527 px over the 640×480 image (centre 1.090 px, corners 5.527 px)
 wrote my_camera/calibration.json and my_camera/quality.json
 ```
 
@@ -204,12 +204,11 @@ kind = "by_index"
 ```text
 $ vcal run my_stereo/dataset.toml
 rig_extrinsics: 13 of 13 views used
-  left out my_stereo/right07.jpg: the chessboard's corners do not reach every edge of the board
 camera 0 (left), 640 × 480 px, 13 views:
-  fx = 534.396 ± 0.756 px
+  fx = 533.925 ± 0.711 px
   ...
-camera 1 (right), 640 × 480 px, 12 views:
-  fx = 537.519 ± 0.759 px
+camera 1 (right), 640 × 480 px, 13 views:
+  fx = 537.031 ± 0.748 px
   ...
 verdict: warn
   ...
@@ -253,8 +252,8 @@ But when each camera misses a *different* view (delete `left08.jpg` too),
 the counts are equal again, and `by_index` pairs `left05.jpg` with
 `right06.jpg`, `left06.jpg` with `right07.jpg` and `left07.jpg` with
 `right08.jpg`. That run does not converge: the focal lengths come out at
-1365 and 1049 px, the verdict is fail and `vcal run` exits with status 3.
-The token pairing of the same folder calibrates as before (fx = 534.272 ± 0.716 px for `left`). When
+731 and 932 px, the verdict is fail and `vcal run` exits with status 3.
+The token pairing of the same folder calibrates as before (fx = 533.663 ± 0.691 px for `left`). When
 your file names carry a view number, prefer the token. When they carry
 none that the cameras share (each camera stamps its own time), rename the
 files, or list each camera's images in view order with

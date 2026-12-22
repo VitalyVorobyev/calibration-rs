@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Figures in the documentation.** The READMEs and the book show the
+  calibration pipeline, the coordinate frames of a hand-eye, rig and
+  laser-plane calibration with the names the results use, and Calibration
+  Studio on OpenCV's stereo sample.
+- **A contributing guide, issue templates and a citation file**
+  (`CONTRIBUTING.md`, `CITATION.cff`).
+
 - **A book chapter on calibrating with an e-ink reader as the target**,
   for ordinary cameras and tilted-sensor laser triangulation sensors: how
   to draw the pattern, which detector and model settings answer which
@@ -47,6 +54,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   grid gets the same labels in one call instead of two.
 - **`serde` 1.0.230** (lock file only), replacing 1.0.229, which is
   yanked.
+- **The README** starts with the live demo and with quick starts for the
+  command line, Python and Rust, each with its output or ready to run, and
+  compares the library with OpenCV.
+
+### Fixed
+
+- **The first Python example on the PyPI page** raised a `ValueError`: its
+  three identical fronto-parallel views do not determine the intrinsics. It
+  now calibrates 16 synthetic views, and the Python tests run the examples of
+  both READMEs.
+- **The facade's README** lists `anyhow`, which its quick start uses, in the
+  dependencies.
+- **The book** gives the paths of the functions it compares with OpenCV's as
+  they are in the `vision_calibration` crate, the sign of the laser plane's
+  offset (`n·p + d = 0`), and the direction of the hand-eye and rig poses as
+  the results have them, and shows the current output of `vcal run` on the
+  OpenCV samples.
 
 ## [1.5.0] - 2026-12-17
 

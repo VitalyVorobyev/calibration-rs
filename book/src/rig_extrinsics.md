@@ -2,6 +2,8 @@
 
 A multi-camera rig is a set of cameras rigidly attached to a common frame. Rig extrinsics calibration estimates the relative pose of each camera within the rig, in addition to per-camera intrinsics and distortion.
 
+![The frames of a rig: cam_se3_rig maps the rig frame into each camera, rig_se3_target the target into the rig frame](img/frames-rig.svg)
+
 ## Problem Formulation
 
 ### Parameters
@@ -9,7 +11,7 @@ A multi-camera rig is a set of cameras rigidly attached to a common frame. Rig e
 - Per-camera intrinsics: $\{K_k\}$ — one per camera
 - Per-camera distortion: $\{\mathbf{d}_k\}$ — one per camera
 - Per-camera extrinsics: $\{T_{R,C_k}\}$ — camera-to-rig transforms (one per camera, reference camera = identity)
-- Per-view rig poses: $\{T_{R,T}^{(v)}\}$ — rig-to-target transforms (one per view)
+- Per-view rig poses: $\{T_{R,T}^{(v)}\}$ — target-to-rig transforms (one per view)
 
 ### Transform Chain
 
@@ -24,6 +26,10 @@ where $T_{C_k, R} = (T_{R, C_k})^{-1}$.
 $$\min \sum_{k=1}^{C} \sum_{v=1}^{M} \sum_{j=1}^{N_{kv}} \left\| \pi\!\left(K_k, \mathbf{d}_k, T_{C_k, R} \cdot T_{R, T}^{(v)}, \mathbf{P}_j\right) - \mathbf{p}_{kvj} \right\|^2$$
 
 This jointly optimizes all cameras' parameters and all rig geometry. Each observation depends on two SE(3) transforms composed together (a `ReprojPoint` factor with the `TwoSe3` chain).
+
+![The rig in 3D: two cameras' frustums and the thirteen poses of the board](img/studio-scene.png)
+
+*A calibrated pair in the desktop app's Scene, OpenCV's stereo sample (Apache-2.0): the two cameras and the board in each of the 13 views. The sample states no square size, so its lengths are in board squares.*
 
 ## 4-Step Pipeline
 
@@ -45,7 +51,7 @@ For each camera independently:
 Uses the linear initialization from [Multi-Camera Rig Initialization](rig_init.md):
 1. Define the rig frame by the reference camera ($T_{R,C_0} = I$)
 2. For each non-reference camera, compute $T_{R,C_k}$ by averaging across views
-3. Compute rig-to-target poses from the reference camera's poses
+3. Compute target-to-rig poses from the reference camera's poses
 
 ### Step 4: Rig Bundle Adjustment (`step_rig_optimize`)
 
@@ -55,7 +61,7 @@ Joint optimization of all parameters:
 - `"cam/k"` (4D): per-camera intrinsics
 - `"dist/k"` (5D for Brown-Conrady): per-camera distortion
 - `"extrinsics/k"` (7D, SE3): per-camera camera-to-rig transforms
-- `"rig_pose/v"` (7D, SE3): per-view rig-to-target poses
+- `"rig_pose/v"` (7D, SE3): per-view target-to-rig poses
 
 **Residual blocks**: one `ReprojPoint { model: <camera's CameraModelSpec>, chain: TwoSe3, .. }` per observation. A tilted camera adds a `"sensor/k"` block (2D); `"dist/k"` has the size of the camera's distortion model.
 

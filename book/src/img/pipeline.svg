@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 226" role="img" aria-labelledby="t d">
+  <title id="t">The calibration pipeline</title>
+  <desc id="d">Images go through detection, closed-form initialization, non-linear refinement, parameter uncertainty and a quality verdict.</desc>
+  <!-- Opaque light panel: readable on a light and on a dark page. -->
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #1f2328; }
+    .panel { fill: #f6f8fa; stroke: #d0d7de; }
+    .box { fill: #ffffff; stroke: #1f6f78; stroke-width: 1.5; }
+    .head { font-size: 16px; font-weight: 600; text-anchor: middle; }
+    .note { font-size: 13px; fill: #57606a; text-anchor: middle; }
+    .step { font-size: 12px; font-weight: 600; fill: #1f6f78; text-anchor: middle; }
+    .arrow { stroke: #1f6f78; stroke-width: 2; fill: none; marker-end: url(#a); }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="#1f6f78"/></marker>
+  </defs>
+  <rect class="panel" x="0.5" y="0.5" width="999" height="225" rx="10"/>
+  <g>
+    <rect class="box" x="16" y="24" width="140" height="130" rx="8"/>
+    <text class="head" x="86" y="54">Images</text>
+    <text class="note" x="86" y="84">a folder and its</text>
+    <text class="note" x="86" y="102">manifest,</text>
+    <text class="note" x="86" y="120">dataset.toml</text>
+  </g>
+  <g>
+    <rect class="box" x="182" y="24" width="140" height="130" rx="8"/>
+    <text class="head" x="252" y="54">Detect</text>
+    <text class="note" x="252" y="84">chessboard,</text>
+    <text class="note" x="252" y="102">ChArUco, ring grid,</text>
+    <text class="note" x="252" y="120">PuzzleBoard</text>
+  </g>
+  <g>
+    <rect class="box" x="348" y="24" width="140" height="130" rx="8"/>
+    <text class="head" x="418" y="54">Initialize</text>
+    <text class="note" x="418" y="84">closed form:</text>
+    <text class="note" x="418" y="102">lens, rig, hand-eye,</text>
+    <text class="note" x="418" y="120">laser plane</text>
+  </g>
+  <g>
+    <rect class="box" x="514" y="24" width="140" height="130" rx="8"/>
+    <text class="head" x="584" y="54">Refine</text>
+    <text class="note" x="584" y="84">non-linear least</text>
+    <text class="note" x="584" y="102">squares over</text>
+    <text class="note" x="584" y="120">all views</text>
+  </g>
+  <g>
+    <rect class="box" x="680" y="24" width="140" height="130" rx="8"/>
+    <text class="head" x="750" y="54">Uncertainty</text>
+    <text class="note" x="750" y="84">covariance of what</text>
+    <text class="note" x="750" y="102">was estimated, or</text>
+    <text class="note" x="750" y="120">why there is none</text>
+  </g>
+  <g>
+    <rect class="box" x="846" y="24" width="138" height="130" rx="8"/>
+    <text class="head" x="915" y="54">Verdict</text>
+    <text class="note" x="915" y="84">pass, warn or fail,</text>
+    <text class="note" x="915" y="102">with the checks</text>
+    <text class="note" x="915" y="120">behind it</text>
+  </g>
+  <path class="arrow" d="M157 89H180"/>
+  <path class="arrow" d="M323 89H346"/>
+  <path class="arrow" d="M489 89H512"/>
+  <path class="arrow" d="M655 89H678"/>
+  <path class="arrow" d="M821 89H844"/>
+  <text class="note" x="500" y="190">One call or step by step, from Rust, Python, the command line or Calibration Studio; the result is one JSON export.</text>
+</svg>

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 470" role="img" aria-labelledby="t d">
+  <title id="t">Coordinate frames of a camera rig</title>
+  <desc id="d">The reference camera defines the rig frame. cam_se3_rig maps the rig frame into each camera; rig_se3_target maps the target into the rig frame, once per view.</desc>
+  <!-- Opaque light panel: readable on a light and on a dark page. -->
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; fill: #1f2328; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 13px; }
+    .title { font-size: 16px; font-weight: 600; }
+    .frame { font-weight: 600; }
+    .note { font-size: 13px; fill: #57606a; }
+    .mid { text-anchor: middle; }
+    .end { text-anchor: end; }
+    .panel { fill: #f6f8fa; stroke: #d0d7de; }
+    .body { fill: #d8dee4; stroke: #8c959f; stroke-width: 1.5; }
+    .arm { fill: none; stroke: #c4ccd4; stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; }
+    .board { fill: #ffffff; stroke: #57606a; stroke-width: 1.5; }
+    .cell { fill: #57606a; }
+    .x { stroke: #cf222e; } .y { stroke: #1a7f37; } .z { stroke: #6639ba; } .axis { stroke-width: 2.5; fill: none; }
+    .ax { font-size: 12px; font-weight: 600; paint-order: stroke; stroke: #f6f8fa; stroke-width: 3px; }
+    .origin { fill: #1f2328; }
+    .est { stroke: #0b6bcb; marker-end: url(#est); } .t-est { fill: #0b6bcb; }
+    .known { stroke: #8a4b00; marker-end: url(#known); } .t-known { fill: #8a4b00; }
+    .seen { stroke: #57606a; stroke-dasharray: 5 4; marker-end: url(#seen); } .t-seen { fill: #57606a; }
+    .pose { stroke-width: 2; fill: none; }
+  </style>
+  <defs>
+    <marker id="est" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0b6bcb"/></marker>
+    <marker id="known" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#8a4b00"/></marker>
+    <marker id="seen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#57606a"/></marker>
+  </defs>
+  <rect class="panel" x="0.5" y="0.5" width="799" height="469" rx="10"/>
+  <text x="24" y="34" class="title">Camera rig</text>
+  <text x="24" y="54" class="note">one pose per camera, one rig pose per view of the target</text>
+  <rect x="110" y="84" width="580" height="18" rx="4" fill="#d8dee4" stroke="#8c959f"/>
+  <g transform="translate(140 136) rotate(0)"><rect class="body" x="-17" y="-34" width="34" height="24" rx="3"/><path class="body" d="M-8 -10h16l5 10h-26z"/></g>
+  <g transform="translate(400 136) rotate(0)"><rect class="body" x="-17" y="-34" width="34" height="24" rx="3"/><path class="body" d="M-8 -10h16l5 10h-26z"/></g>
+  <g transform="translate(660 136) rotate(0)"><rect class="body" x="-17" y="-34" width="34" height="24" rx="3"/><path class="body" d="M-8 -10h16l5 10h-26z"/></g>
+  <path d="M140 146L400 312" stroke="#afb8c1" stroke-dasharray="3 5"/>
+  <path d="M660 146L400 312" stroke="#afb8c1" stroke-dasharray="3 5"/>
+  <g transform="translate(400 340) rotate(0) skewX(-30)"><rect class="board" x="-42" y="-28" width="84" height="56"/><rect class="cell" x="-42" y="-28" width="14" height="14"/><rect class="cell" x="-14" y="-28" width="14" height="14"/><rect class="cell" x="14" y="-28" width="14" height="14"/><rect class="cell" x="-28" y="-14" width="14" height="14"/><rect class="cell" x="0" y="-14" width="14" height="14"/><rect class="cell" x="28" y="-14" width="14" height="14"/><rect class="cell" x="-42" y="0" width="14" height="14"/><rect class="cell" x="-14" y="0" width="14" height="14"/><rect class="cell" x="14" y="0" width="14" height="14"/><rect class="cell" x="-28" y="14" width="14" height="14"/><rect class="cell" x="0" y="14" width="14" height="14"/><rect class="cell" x="28" y="14" width="14" height="14"/></g>
+  <path class="axis x" d="M140 136h22"/><path class="axis z" d="M140 136l0 22"/><circle class="origin" cx="140" cy="136" r="3.5"/><text class="ax" x="165" y="140">x</text><text class="ax" x="145" y="160">z</text>
+  <path class="axis x" d="M400 136h22"/><path class="axis z" d="M400 136l0 22"/><circle class="origin" cx="400" cy="136" r="3.5"/><text class="ax" x="425" y="140">x</text><text class="ax" x="405" y="160">z</text>
+  <path class="axis x" d="M660 136h22"/><path class="axis z" d="M660 136l0 22"/><circle class="origin" cx="660" cy="136" r="3.5"/><text class="ax" x="685" y="140">x</text><text class="ax" x="665" y="160">z</text>
+  <path class="axis x" d="M400 340h22"/><path class="axis y" d="M400 340l-12 20"/><circle class="origin" cx="400" cy="340" r="3.5"/><text class="ax" x="425" y="344">x</text><text class="ax" x="376" y="364">y</text>
+  <text x="140" y="78" class="frame mid">camera 1</text>
+  <text x="400" y="78" class="frame mid">camera 0 = rig frame</text>
+  <text x="660" y="78" class="frame mid">camera 2</text>
+  <text x="400" y="396" class="frame mid">target, in view v</text>
+  <path class="pose est" d="M388 146Q270 196 160 156"/>
+  <text x="300" y="202" class="mono t-est mid">cam_se3_rig[1]</text>
+  <path class="pose est" d="M430 152Q530 196 646 150"/>
+  <text x="504" y="202" class="mono t-est mid">cam_se3_rig[2]</text>
+  <path class="pose est" d="M400 328V172"/>
+  <text x="408" y="258" class="mono t-est">rig_se3_target[v]</text>
+  <text x="24" y="432" class="note">The reference camera (0 unless configured) defines the rig frame: its cam_se3_rig is the identity.</text>
+  <text x="24" y="452" class="note">a_se3_b: the arrow runs from b to a and maps coordinates of b into a.</text>
+</svg>

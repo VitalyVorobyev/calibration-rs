@@ -17,116 +17,205 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![MSRV](https://img.shields.io/badge/MSRV-1.93-blue.svg)](https://blog.rust-lang.org/2026/01/22/Rust-1.93.0/)
 
-**Camera calibration in Rust, from images to a validated metric model.** Point
-it at a folder of calibration images and get back intrinsics, distortion,
-multi-camera rig extrinsics, hand-eye transforms, and laser-plane geometry —
-with per-feature residuals you can inspect, JSON checkpoints you can resume
-from, and a desktop app to see what the numbers mean.
+**Camera calibration from images to a result you can judge.** Point it at a folder
+of target images and get intrinsics, distortion, rig, hand-eye and laser-plane
+geometry, each parameter with its σ, and a pass, warn or fail verdict.
+From Rust, Python, the command line, or a desktop app.
 
-Available as a Rust crate, a Python package, and a GUI.
+[**Live demo**](https://vitalyvorobyev.github.io/calibration-rs/demo/) ·
+[Book](https://vitalyvorobyev.github.io/calibration-rs/book/) ·
+[Performance](https://vitalyvorobyev.github.io/calibration-rs/performance/) ·
+[Rust API](https://docs.rs/vision-calibration) ·
+[Changelog](CHANGELOG.md)
 
-## What it calibrates
+![Calibration Studio showing a chessboard image with an arrow at every corner: the reprojection error of the calibrated camera](book/src/img/studio-residuals.png)
 
-| Workflow | Solves for | Typical input |
-|---|---|---|
-| **Planar intrinsics** | `fx, fy, cx, cy` + distortion, and the sensor tilt (`tilt_x`, `tilt_y`) for a tilted (Scheimpflug) sensor | one camera, N views of a flat target |
-| **Rig extrinsics** | per-camera intrinsics + camera-to-rig poses | 2+ synchronised cameras |
-| **Single-camera hand-eye** | intrinsics + camera-to-gripper (or -to-base) transform | camera on/observing a robot arm |
-| **Rig hand-eye** | rig extrinsics + hand-eye, eye-in-hand or eye-to-hand | multi-camera head on a robot |
-| **Laserline device** | camera + laser-plane geometry | camera + line projector |
-| **Rig laserline device** | one laser plane per camera, upstream calibration frozen | multi-camera laser triangulation head |
-| **Rig hand-eye + laserline** | all of the above in one joint bundle adjustment | full laser-profiling station |
+<sub>Calibration Studio on [OpenCV's stereo sample](https://github.com/opencv/opencv/tree/4.x/samples/data) (Apache-2.0): each arrow is one corner's reprojection error, magnified. The [demo](https://vitalyvorobyev.github.io/calibration-rs/demo/) opens this calibration in your browser.</sub>
 
-Each is a *problem type* driven through the same session API: set input, run
-init and optimize steps, export. Sessions serialize to JSON, so a long run can
-be checkpointed, inspected, and resumed.
+## Quick start
 
-**Targets** — chessboard, ChArUco, PuzzleBoard, and coded ring-grid, behind one
-detector interface with a content-addressed detection cache (re-running with
-unchanged images and unchanged detector parameters costs a filesystem read, not
-a re-detection).
+### Command line
 
-**Targets behind glass** — a pattern shown on a display or lying under a
-protective plate is seen through a refracting layer. Declare it as the
-target's cover and every workflow models the refraction; a rig can estimate
-its thickness, and the laser workflows are told where the laser line
-scatters, on the cover's top or on the pattern under it
-([A Target Behind Glass](https://vitalyvorobyev.github.io/calibration-rs/book/target_cover.html)).
+`pip install vision-calibration` or `cargo install vision-calibration-cli`
+installs `vcal`. It calibrates a folder of images without code; here, 13
+photographs of a chessboard that it downloads first:
 
-**Camera model** — cameras compose as `pixel = K(sensor(distortion(projection(dir))))`.
-A tilted (Scheimpflug) sensor is a value of the model, not a separate workflow:
-every workflow takes the model as config (`camera.model`) with any distortion
-and either sensor, and rigs add per-camera `camera_overrides`.
-
-**Uncertainty** — every result carries the covariance of what it estimates:
-`fx ± σ`, the correlations between parameters, the noise the residuals imply,
-and the parameters the data cannot determine when it cannot. From it, a map of
-how precisely each camera places a ray across its image.
-
-## Install
-
-```toml
-# Cargo.toml
-vision-calibration = "1"
+```bash
+vcal run "$(vcal sample fetch opencv_left)" -o out
 ```
+
+```text
+planar_intrinsics: 13 of 13 views used
+camera 0 (left), 640 × 480 px:
+  fx = 533.516 ± 0.883 px
+  fy = 533.601 ± 0.928 px
+  cx = 341.945 ± 0.987 px
+  cy = 233.769 ± 1.089 px
+  k1 = -0.290874 ± 0.004717
+  ...
+verdict: warn
+  ...
+  warn projection_sigma camera 0: projection σ up to 5.527 px over the 640×480 image (centre 1.090 px, corners 5.527 px)
+wrote out/calibration.json and out/quality.json
+```
+
+The verdict is `warn` because these views leave the image corners uncertain;
+[Capturing Calibration Images](https://vitalyvorobyev.github.io/calibration-rs/book/capture.html)
+says which views to add. For your own images, `vcal init <folder>` drafts the
+manifest that describes them
+([The Command Line](https://vitalyvorobyev.github.io/calibration-rs/book/cli.html)).
+
+### Python
 
 ```bash
 pip install vision-calibration
 ```
 
-The Rust facade is module-first — reach for `vision_calibration::<workflow>::…`
-rather than broad top-level imports: `session::CalibrationSession`,
-`planar_intrinsics::PlanarIntrinsicsProblem`, `core::PlanarDataset`.
+A synthetic camera, 16 noisy views of a board, and the camera recovered from
+them:
 
-## Quick start
+```python
+import numpy as np
+import vision_calibration as vc
 
-The book's
-[Getting Started](https://vitalyvorobyev.github.io/calibration-rs/book/getting_started.html)
-calibrates a camera on synthetic data in Rust and in Python, then from a
-folder of images. The Python package's
-[README](crates/vision-calibration-py/README.md) shows its API. Every workflow
-has a `run_calibration` function that runs its steps in order, for when you do
-not need to intervene between them.
+# A synthetic camera, and a board of 10 x 7 points, 30 mm apart.
+truth = vc.CameraModel(vc.CameraParams(
+    intrinsics=vc.PinholeIntrinsics(fx=800.0, fy=780.0, cx=640.0, cy=360.0),
+    distortion=vc.NoDistortion(),
+))
+board = np.array([(0.03 * i, 0.03 * j, 0.0) for j in range(7) for i in range(10)])
+noise = np.random.default_rng(0)
 
-## Starting from a folder of images
 
-You do not have to assemble correspondences yourself. Describe the dataset once
-in a `DatasetSpec` manifest — where the images are, what target is on them, how
-views pair across cameras, where robot poses come from — and the *dataset
-runner* calibrates it end to end: it detects the target, pairs and screens the
-views, and runs the workflow the manifest's topology names.
+def view(yaw, tilt, x, y):
+    """The board turned by yaw and tilt (radians), centred at (x, y), 0.5 m away."""
+    c, s, ct, st = np.cos(yaw), np.sin(yaw), np.cos(tilt), np.sin(tilt)
+    rotation = np.array([[c, s * st, s * ct], [0, ct, -st], [-s, c * st, c * ct]])
+    points = (board - board.mean(axis=0)) @ rotation.T + [x, y, 0.5]
+    pixels = truth.project(points) + noise.normal(0.0, 0.1, (len(board), 2))
+    return vc.PlanarView(observation=vc.Observation(points_3d=board, points_2d=pixels))
 
-```rust
+
+views = [
+    view(yaw, tilt, x, y)
+    for yaw, tilt in [(-0.4, 0.0), (0.4, 0.0), (0.0, -0.4), (0.0, 0.4)]
+    for x, y in [(-0.2, -0.08), (0.2, -0.08), (-0.2, 0.08), (0.2, 0.08)]
+]
+dataset = vc.PlanarIntrinsicsInput(views=views)
+result = vc.planar_intrinsics.run_calibration(dataset)
+
+k, sigma = result.camera.intrinsics, result.uncertainty.std_dev
+print(f"fx = {k.fx:.2f} ± {sigma('fx'):.2f} px, cx = {k.cx:.2f} ± {sigma('cx'):.2f} px")
+print(f"mean reprojection error: {result.mean_reproj_error:.2f} px")
+print("verdict:", vc.assess(result, image_sizes=[(1280, 720)]).verdict)
+```
+
+```text
+fx = 799.65 ± 0.47 px, cx = 640.02 ± 0.32 px
+mean reprojection error: 0.12 px
+verdict: pass
+```
+
+Real images take one call, `vc.calibrate_dataset("dataset.toml")`. The
+[package's README](crates/vision-calibration-py/README.md) shows the rest of
+the Python API.
+
+### Rust
+
+```toml
+[dependencies]
+vision-calibration = { version = "1", features = ["fetch"] }
+anyhow = "1"
+```
+
+```rust,no_run
+use vision_calibration::common::CalibratedCameras;
+use vision_calibration::dataset::samples;
 use vision_calibration::dataset_runner::DatasetRun;
 
 fn main() -> anyhow::Result<()> {
-    let run = DatasetRun::from_manifest("my_board_images/dataset.toml")? // TOML or JSON
-        .cache_dir(".detections") // beside the manifest; reused by the next run
-        .calibrate()?;
-    println!("{} of {} views usable", run.usable_views, run.total_views);
-    std::fs::write("calibration.json", serde_json::to_string_pretty(&run.export)?)?;
+    // Your own: DatasetRun::from_manifest("my_images/dataset.toml")
+    let manifest = samples::fetch("opencv_left", &samples::default_cache_dir()?)?;
+    let run = DatasetRun::from_manifest(&manifest)?.calibrate()?;
+    let k = &run.export.camera_params()[0].intrinsics;
+    println!("{} of {} views used, fx = {:.1}", run.usable_views, run.total_views, k.fx);
     Ok(())
 }
 ```
 
-To step through a workflow yourself, a `build_*_input` converter turns the
-manifest into the problem's input for a calibration session.
+The `fetch` feature downloads the samples; your own images do not need it.
+[Getting Started](https://vitalyvorobyev.github.io/calibration-rs/book/getting_started.html)
+continues from here in both languages.
 
-`vcal init <folder>` (the `vision-calibration-cli` crate) sniffs a folder and
-writes a starting manifest; the validator flags anything it could not determine
-rather than guessing. `vcal run <manifest>` then calibrates it.
-[Writing a Dataset Manifest](https://vitalyvorobyev.github.io/calibration-rs/book/manifest_tutorial.html)
-walks through it for one camera, a stereo pair and a robot arm, and the
-[field reference](https://vitalyvorobyev.github.io/calibration-rs/book/manifest_reference.html)
-lists every field.
+## What it calibrates
+
+| Your system | Workflow | What you get |
+|---|---|---|
+| One camera | [Planar intrinsics](https://vitalyvorobyev.github.io/calibration-rs/book/planar_intrinsics.html) | intrinsics and distortion, and the tilt of a Scheimpflug sensor |
+| Two or more cameras, rigidly mounted | [Rig extrinsics](https://vitalyvorobyev.github.io/calibration-rs/book/rig_extrinsics.html) | every camera, and its pose in the rig |
+| A camera on a robot, or watching one | [Single-camera hand-eye](https://vitalyvorobyev.github.io/calibration-rs/book/handeye_workflow.html) | the camera and the camera-to-gripper or base-to-camera transform |
+| A camera rig on a robot, or watching one | [Rig hand-eye](https://vitalyvorobyev.github.io/calibration-rs/book/rig_handeye.html) | the rig and its hand-eye transform |
+| A camera and a line laser | [Laserline device](https://vitalyvorobyev.github.io/calibration-rs/book/laserline.html) | the camera and the laser plane |
+| A calibrated rig with lasers | [Rig laserline device](https://vitalyvorobyev.github.io/calibration-rs/book/scheimpflug_laser_rigs.html) | one laser plane per camera |
+| A laser-profiling rig on a robot | [Rig hand-eye laserline](https://vitalyvorobyev.github.io/calibration-rs/book/scheimpflug_laser_rigs.html) | cameras, rig, hand-eye and laser planes in one joint solve |
+
+[Choose Your Workflow](https://vitalyvorobyev.github.io/calibration-rs/book/choose_workflow.html)
+maps hardware to a workflow and says what to capture.
+
+- **Lenses and sensors**: pinhole or fisheye projection; Brown-Conrady,
+  rational, thin-prism, division or Kannala-Brandt distortion; straight or
+  tilted (Scheimpflug) sensor. Each is a setting of every workflow.
+- **Targets**: chessboard, ChArUco, PuzzleBoard and ring grid. A target
+  [behind glass](https://vitalyvorobyev.github.io/calibration-rs/book/target_cover.html),
+  such as a display, is modelled with its refraction.
+
+## How it works
+
+![Images, detect, initialize, refine, uncertainty, verdict](book/src/img/pipeline.svg)
+
+Every workflow follows this path, in one call or step by step in a session you
+can save as JSON and resume. Each result holds the covariance of what it
+estimates, or the reason there is none, and every feature's residual. The same
+input gives the same output.
+
+Poses are named by their frames: `gripper_se3_cam` maps camera coordinates into
+the gripper frame. For a hand-eye calibration:
+
+![Frames of an eye-in-hand and an eye-to-hand calibration, and the poses between them](book/src/img/frames-handeye.svg)
+
+`vcal run --report` and Calibration Studio put the diagnostics on one page:
+the errors of the features and of the views, and how precisely the camera
+places a ray in each part of the image.
+
+![Histogram of the reprojection errors, mean error of each view, and the projection uncertainty over the image](book/src/img/studio-report.png)
+
+## Compared with OpenCV
+
+OpenCV is the standard, and for one camera or a stereo pair inside a program
+that already uses it, `calibrateCamera` and `stereoCalibrate` serve well. This
+library covers the steps around and after them:
+
+| | OpenCV | vision-calibration |
+|---|---|---|
+| Uncertainty | standard deviations of a single camera's parameters (`calibrateCameraExtended`) | the covariance with its correlations, in every workflow, and the projection uncertainty over the image |
+| Quality | the RMS error and per-view errors, for you to judge | also a verdict from checks of coverage, observability, outliers and precision |
+| Several cameras | pairs (`stereoCalibrate`); N cameras in OpenCV 5 (`calibrateMultiview`) | N cameras in one solve, also with a robot and lasers |
+| Hand-eye | closed-form solvers on poses you supply (`calibrateHandEye`, `calibrateRobotWorldHandEye`) | such solvers, then a joint refinement on the image points, optionally with corrections to the robot's poses |
+| Laser plane | none | calibrated with the camera or the rig |
+| Camera models | includes a tilted sensor (`CALIB_TILTED_MODEL`) and a separate `fisheye` module | the same kinds of model, all available in every workflow |
+| From a folder of images | functions you call from your own program | a dataset manifest, the `vcal` program and a desktop app |
+| From Rust | bindings to an installed OpenCV | a crate from crates.io, no OpenCV |
+
+OpenCV has a C++ API and far more than calibration; this library has neither.
 
 ## Calibration Studio
 
-Calibration Studio is the desktop app: it runs calibrations end to end and
-*diagnoses* them, the part a terminal cannot give you. It shows residual
-overlays on the source images, per-pose and per-camera residual panels, a 3D
-rig viewer, epipolar sanity checks and dense stereo. The same app also runs in
-a browser, served by `calibration-studio-server`.
+The desktop app runs calibrations and shows what the numbers mean: residuals on
+the images, the rig in 3D, parameter uncertainty, epipolar checks, dense stereo,
+and runs side by side. Try it on a finished calibration in the
+[read-only demo](https://vitalyvorobyev.github.io/calibration-rs/demo/).
+
+![The rig in 3D: two cameras' frustums and the thirteen poses of the board](book/src/img/studio-scene.png)
 
 ### Install
 
@@ -162,7 +251,8 @@ It uses **bun** exclusively. See [`apps/studio/README.md`](apps/studio/README.md
 
 ## Examples
 
-Runnable end-to-end, on synthetic and real data:
+<details>
+<summary>Runnable programs, on synthetic and real data</summary>
 
 ```bash
 cargo run -p vision-calibration --example planar_synthetic       # planar intrinsics, synthetic
@@ -185,28 +275,28 @@ Python counterparts live in `crates/vision-calibration-py/examples/`; the
 real-image ones need the optional extras
 (`pip install "vision-calibration[examples]"`).
 
+</details>
+
 ## Documentation
 
-- **[The book](https://vitalyvorobyev.github.io/calibration-rs/book/)** — the one
-  user guide: getting started in Rust and Python, a chapter per workflow,
-  target detection and the dataset manifest, parameter uncertainty, multiple-view
-  geometry, the desktop app, and the camera model and solver theory. Start here.
-- **[API reference](https://docs.rs/vision-calibration)** — docs.rs.
-- **[CHANGELOG](CHANGELOG.md)** — what changed, and what to do about it.
+- **[The book](https://vitalyvorobyev.github.io/calibration-rs/book/)**: the one
+  user guide, from the first calibration to the theory behind it.
+- **API reference**: [docs.rs](https://docs.rs/vision-calibration) for Rust, the
+  [package README](crates/vision-calibration-py/README.md) for Python.
+- **[CHANGELOG](CHANGELOG.md)**: what changed, and what to do about it.
+- **[CONTRIBUTING](CONTRIBUTING.md)**: building, testing, reporting a problem.
 
-## Project
+## Compatibility
 
-The `vision-calibration` facade re-exports the crates.io packages
-`vision-calibration-core`, `-linear`, `-optim`, `-pipeline`, `-dataset`,
-`-detect`, `vision-geometry` and `vision-mvg`; the Python bindings ship to
-PyPI. The book's
-[architecture chapter](https://vitalyvorobyev.github.io/calibration-rs/book/architecture.html)
-shows how they layer.
+The `vision_calibration` facade crate and the published JSON schemas follow
+SemVer; the crates beneath it (`vision-calibration-core`, `-linear`, `-optim`,
+`-pipeline`, `-dataset`, `-detect`, `vision-geometry`, `vision-mvg`) are
+published for the facade and version in lockstep with it
+([architecture](https://vitalyvorobyev.github.io/calibration-rs/book/architecture.html)).
+The minimum supported Rust version is 1.93; a release may raise it, and the
+CHANGELOG says so. Python 3.10 or newer.
 
-The compatibility promise covers the `vision_calibration` facade crate and the
-published JSON schemas. It follows SemVer, and the CHANGELOG lists each change.
-The lower crates are published for the facade and version in lockstep with it.
-MSRV is 1.93; a release may raise it, and the CHANGELOG says so.
+## Licence and data credits
 
 Licensed under the [MIT License](LICENSE). The calibration data in `data/`
 and `regression/` comes from its publishers, credited per entry in
@@ -216,4 +306,6 @@ and `regression/` comes from its publishers, credited per entry in
 [Chessboard Pictures for Stereocamera Calibration](https://www.kaggle.com/datasets/danielwe14/stereocamera-chessboard-pictures)
 — neither states a licence — and DS8 from the
 [USDA Ag Data Commons](https://doi.org/10.15482/USDA.ADC/1340592) (U.S.
-public domain). The synthetic entries are CC0.
+public domain). The synthetic entries are CC0. The OpenCV samples, their
+frames in the read-only demo and the screenshots above are from OpenCV's
+`samples/data` (Apache-2.0).

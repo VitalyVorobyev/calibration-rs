@@ -17,6 +17,7 @@ bun run generate:api           # the API schema, TS wire types and client
 bun run test                   # Vitest
 bun run test:e2e               # Playwright against the real server
 bun run test:screens           # screenshots of every screen vs. a local baseline
+bun run figures                # the book's screenshots, from the demo build
 ```
 
 For hot reload run `bun run serve -- --root DIR` beside `bun run dev`
@@ -450,6 +451,11 @@ screens and files every reply); `demo-data/README.md` says what works.
   (`bun run tauri build --debug --no-bundle`).
 - **Screenshots** (`bun run test:screens`, port 1433) against a local,
   uncommitted baseline in `e2e/.screens/`; not in CI.
+- **The documentation's screenshots** (`bun run build:demo`, then
+  `bun run figures`, port 1437): `e2e/demo/figures.spec.ts` photographs the
+  read-only demo into `book/src/img/studio-*.png`, which the READMEs and the
+  book show; not in CI. Look at them before committing, and keep each under
+  300 KB.
 
 The fixture library (`e2e/fixtures/library/`): `planar-demo/` (six 320×240
 rendered chessboard views, one camera, written by studio-core's ignored

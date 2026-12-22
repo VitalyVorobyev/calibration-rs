@@ -1,9 +1,81 @@
-# vision-calibration-py
+# vision-calibration
 
-Python bindings for `calibration-rs`.
+Camera calibration from images to a result you can judge: intrinsics,
+distortion, rig, hand-eye and laser-plane geometry, each parameter with its σ,
+and a pass, warn or fail verdict.
 
-This crate exposes the calibration workflows of `vision-calibration` to
-Python, with the Rust names: a one-call runner and a step-by-step session per
+[Live demo](https://vitalyvorobyev.github.io/calibration-rs/demo/) ·
+[Book](https://vitalyvorobyev.github.io/calibration-rs/book/) ·
+[Source](https://github.com/VitalyVorobyev/calibration-rs)
+
+![Calibration Studio showing a chessboard image with an arrow at every corner: the reprojection error of the calibrated camera](https://raw.githubusercontent.com/VitalyVorobyev/calibration-rs/main/book/src/img/studio-residuals.png)
+
+## Quick start
+
+```bash
+pip install vision-calibration
+```
+
+A synthetic camera, 16 noisy views of a board, and the camera recovered from
+them:
+
+```python
+import numpy as np
+import vision_calibration as vc
+
+# A synthetic camera, and a board of 10 x 7 points, 30 mm apart.
+truth = vc.CameraModel(vc.CameraParams(
+    intrinsics=vc.PinholeIntrinsics(fx=800.0, fy=780.0, cx=640.0, cy=360.0),
+    distortion=vc.NoDistortion(),
+))
+board = np.array([(0.03 * i, 0.03 * j, 0.0) for j in range(7) for i in range(10)])
+noise = np.random.default_rng(0)
+
+
+def view(yaw, tilt, x, y):
+    """The board turned by yaw and tilt (radians), centred at (x, y), 0.5 m away."""
+    c, s, ct, st = np.cos(yaw), np.sin(yaw), np.cos(tilt), np.sin(tilt)
+    rotation = np.array([[c, s * st, s * ct], [0, ct, -st], [-s, c * st, c * ct]])
+    points = (board - board.mean(axis=0)) @ rotation.T + [x, y, 0.5]
+    pixels = truth.project(points) + noise.normal(0.0, 0.1, (len(board), 2))
+    return vc.PlanarView(observation=vc.Observation(points_3d=board, points_2d=pixels))
+
+
+views = [
+    view(yaw, tilt, x, y)
+    for yaw, tilt in [(-0.4, 0.0), (0.4, 0.0), (0.0, -0.4), (0.0, 0.4)]
+    for x, y in [(-0.2, -0.08), (0.2, -0.08), (-0.2, 0.08), (0.2, 0.08)]
+]
+dataset = vc.PlanarIntrinsicsInput(views=views)
+result = vc.planar_intrinsics.run_calibration(dataset)
+
+k, sigma = result.camera.intrinsics, result.uncertainty.std_dev
+print(f"fx = {k.fx:.2f} ± {sigma('fx'):.2f} px, cx = {k.cx:.2f} ± {sigma('cx'):.2f} px")
+print(f"mean reprojection error: {result.mean_reproj_error:.2f} px")
+print("verdict:", vc.assess(result, image_sizes=[(1280, 720)]).verdict)
+```
+
+```text
+fx = 799.65 ± 0.47 px, cx = 640.02 ± 0.32 px
+mean reprojection error: 0.12 px
+verdict: pass
+```
+
+The views tilt the board about both of its axes: views that are all
+fronto-parallel do not determine the intrinsics, and raise a `ValueError` that
+says so.
+
+The package also installs `vcal`, which calibrates a folder of images without
+code:
+
+```bash
+vcal run "$(vcal sample fetch opencv_left)" -o out
+```
+
+## Workflows
+
+The package exposes the calibration workflows of the `vision-calibration` Rust
+crate, with the Rust names: a one-call runner and a step-by-step session per
 workflow, manifest-driven runs from a folder of images, the target detectors
 on numpy images, and calibrated cameras that project numpy arrays.
 
@@ -17,40 +89,14 @@ on numpy images, and calibrated cameras that project numpy arrays.
 | `rig_laserline_device.run_calibration` | `RigLaserlineDeviceSession` | Rig laser plane (frozen rig hand-eye input) |
 | `rig_handeye_laserline.run_calibration` | `RigHandeyeLaserlineSession` | Joint rig + hand-eye + laser plane |
 
-## Install
-
-```bash
-pip install vision-calibration
-```
-
-To build from source instead:
-
-```bash
-maturin develop -m crates/vision-calibration-py/Cargo.toml
-```
-
-## Python package
-
-The Python package name is `vision_calibration`.
+Each runner takes the workflow's input and an optional config:
 
 ```python
-import vision_calibration as vc
-
-print(vc.__version__)
-
-# Build Python-native dataset/config objects with docstrings:
-obs = vc.Observation(
-    points_3d=[(0.0, 0.0, 0.0), (0.1, 0.0, 0.0), (0.1, 0.1, 0.0), (0.0, 0.1, 0.0)],
-    points_2d=[(100.0, 100.0), (200.0, 100.0), (200.0, 200.0), (100.0, 200.0)],
-)
-dataset = vc.PlanarIntrinsicsInput(views=[vc.PlanarView(observation=obs)] * 3)
 config = vc.PlanarIntrinsicsConfig(
     optimize=vc.PlanarOptimizeConfig(reprojection_loss=vc.robust_huber(1.0)),
     solver=vc.SolverConfig(max_iters=80),
 )
-
 result = vc.planar_intrinsics.run_calibration(dataset, config)
-print(result.mean_reproj_error)
 ```
 
 Tilted (Scheimpflug) sensor: select it in the camera model. By default the
@@ -126,6 +172,7 @@ a manifest from a folder; `FsDetectionCache` keeps detections between runs.
 A manifest that leaves a convention open raises `AskUserError` (a `RunError`)
 naming the field to set; other runner failures raise `RunError` with a `kind`.
 
+<!-- not run: downloads a sample dataset -->
 ```python
 manifest = vc.samples.fetch("kuka_1")       # a sample dataset, downloaded once
 cache = vc.FsDetectionCache("cache/kuka_1")
@@ -140,6 +187,7 @@ The laser topologies take a `laser_extractor`: any object with a `name` and an
 `detect_target` runs a manifest's target detector on one `(H, W)` `uint8`
 image and returns `Features` (`image_xy` and `world_xyz` arrays):
 
+<!-- not run: needs an image, `gray` -->
 ```python
 features = vc.detect_target(gray, {"kind": "chessboard", "rows": 17, "cols": 28, "square_size_m": 0.02})
 view = vc.PlanarView(observation=features.to_observation())
@@ -155,7 +203,7 @@ the per-corner and per-laser-pixel residuals as numpy tables.
 
 ```python
 cam = vc.CameraModel(result.camera)
-pixels = cam.project(points_cam)
+pixels = cam.project([(0.0, 0.0, 1.0), (0.1, 0.0, 1.0)])  # camera-frame points
 res = result.per_feature_residuals
 print(res.target.error_px.max(), res.target.observed_px.shape)
 ```
@@ -191,6 +239,7 @@ laser points with their covariance (the calibration's share included),
 distances, angles and plane fits with their σ, stereo rectification and dense
 block matching. Poses are `4x4` numpy matrices and every σ is a numpy array.
 
+<!-- not run: needs a calibrated stereo rig and its matched pixels -->
 ```python
 import numpy as np
 from vision_calibration import mvg
@@ -201,6 +250,12 @@ tracks = [[mvg.RigObservation(0, 0, px0, noise), mvg.RigObservation(0, 1, px1, n
 found = mvg.triangulate(result, np.eye(4), tracks)
 length = mvg.distance(mvg.PointSet.from_triangulation(found), 0, 1)
 print(f"{length.value:.4f} m +- {length.sigma:.4f} m")
+```
+
+## Building from source
+
+```bash
+maturin develop -m crates/vision-calibration-py/Cargo.toml
 ```
 
 ## Runnable Python examples

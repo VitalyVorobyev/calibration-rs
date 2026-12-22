@@ -78,18 +78,18 @@ to `~/.cache/vision-calibration`, it prints:
 $ vcal run ~/.cache/vision-calibration/opencv_left/dataset.toml
 planar_intrinsics: 13 of 13 views used
 camera 0 (left), 640 × 480 px:
-  fx = 534.284 ± 0.917 px
-  fy = 534.284 ± 0.963 px
-  cx = 341.476 ± 1.026 px
-  cy = 233.765 ± 1.132 px
-  k1 = -0.292422 ± 0.004881
-  k2 = 0.109198 ± 0.016918
+  fx = 533.516 ± 0.883 px
+  fy = 533.601 ± 0.928 px
+  cx = 341.945 ± 0.987 px
+  cy = 233.769 ± 1.089 px
+  k1 = -0.290874 ± 0.004717
+  k2 = 0.104967 ± 0.016391
   k3 = 0.000000 (held fixed)
-  p1 = 0.000994 ± 0.000246
-  p2 = -0.000064 ± 0.000311
+  p1 = 0.001175 ± 0.000238
+  p2 = -0.000022 ± 0.000299
 verdict: warn
   not_applicable variance_factor: no expected feature noise was stated (expected_feature_noise_px)
-  warn projection_sigma camera 0: projection σ up to 5.543 px over the 640×480 image (centre 1.133 px, corners 5.543 px)
+  warn projection_sigma camera 0: projection σ up to 5.527 px over the 640×480 image (centre 1.090 px, corners 5.527 px)
 wrote ~/.cache/vision-calibration/opencv_left/calibration.json and ~/.cache/vision-calibration/opencv_left/quality.json
 ```
 

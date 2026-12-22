@@ -2,6 +2,11 @@
 
 Hand-eye calibration estimates the rigid transform between a camera and a robot's gripper (or base). This workflow combines intrinsics calibration with hand-eye estimation in a 4-step pipeline.
 
+![Frames of an eye-in-hand and an eye-to-hand calibration, and the poses between them](img/frames-handeye.svg)
+
+The names are those of the results: `a_se3_b`, $T_{A,B}$ in the formulas, maps
+coordinates of frame $B$ into frame $A$.
+
 ## Problem Formulation
 
 ### Transformation Chain (Eye-in-Hand)
@@ -11,9 +16,9 @@ For a camera mounted on the robot gripper:
 $$T_{C,T} = T_{C,G} \cdot T_{G,B} \cdot T_{B,T}$$
 
 where:
-- $T_{C,G} = T_{\text{handeye}}^{-1}$: camera-to-gripper (the calibrated hand-eye transform, inverted)
-- $T_{G,B} = T_{\text{robot}}^{-1}$: gripper-to-base (known from robot kinematics, inverted)
-- $T_{B,T}$: base-to-target (the target's pose in the robot base frame, also calibrated)
+- $T_{C,G} = T_{\text{handeye}}^{-1}$: gripper to camera (the calibrated hand-eye transform, inverted)
+- $T_{G,B} = T_{\text{robot}}^{-1}$: base to gripper (known from robot kinematics, inverted)
+- $T_{B,T}$: target to base (the target's pose in the robot base frame, also calibrated)
 
 Equivalently:
 
@@ -25,7 +30,7 @@ For a fixed camera observing a target on the gripper:
 
 $$T_{C,T} = T_{C,B} \cdot T_{B,G} \cdot T_{G,T}$$
 
-where $T_{C,B}$ is the camera-to-base transform and $T_{G,T}$ is the target-to-gripper transform.
+where $T_{C,B}$ is the base-to-camera transform and $T_{G,T}$ is the target-to-gripper transform.
 
 ### Optimization Objective
 
@@ -68,8 +73,8 @@ Joint non-linear optimization of all parameters:
 - `"dist"` (Euclidean): the distortion coefficients of the configured model
   (absent without distortion)
 - `"sensor"` (2D, Euclidean): the sensor tilt, for a Scheimpflug camera
-- `"handeye"` (7D, SE3): gripper-to-camera transform
-- `"target"` (7D, SE3): base-to-target transform
+- `"handeye"` (7D, SE3): `gripper_se3_cam`, or `cam_se3_base` eye-to-hand
+- `"target"` (7D, SE3): `base_se3_target`, or `gripper_se3_target` eye-to-hand
 
 **Residual blocks**: one `ReprojPoint { model, chain: Handeye { .. }, .. }` per observation, `model` being the camera's `CameraModelSpec`.
 

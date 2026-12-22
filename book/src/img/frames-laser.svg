@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 470" role="img" aria-labelledby="t d">
+  <title id="t">Coordinate frames of a laser triangulation device</title>
+  <desc id="d">cam_se3_target maps the target into the camera frame, once per view. The laser plane n p + d = 0 is given in the camera frame.</desc>
+  <!-- Opaque light panel: readable on a light and on a dark page. -->
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; fill: #1f2328; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 13px; }
+    .title { font-size: 16px; font-weight: 600; }
+    .frame { font-weight: 600; }
+    .note { font-size: 13px; fill: #57606a; }
+    .mid { text-anchor: middle; }
+    .end { text-anchor: end; }
+    .panel { fill: #f6f8fa; stroke: #d0d7de; }
+    .body { fill: #d8dee4; stroke: #8c959f; stroke-width: 1.5; }
+    .arm { fill: none; stroke: #c4ccd4; stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; }
+    .board { fill: #ffffff; stroke: #57606a; stroke-width: 1.5; }
+    .cell { fill: #57606a; }
+    .x { stroke: #cf222e; } .y { stroke: #1a7f37; } .z { stroke: #6639ba; } .axis { stroke-width: 2.5; fill: none; }
+    .ax { font-size: 12px; font-weight: 600; paint-order: stroke; stroke: #f6f8fa; stroke-width: 3px; }
+    .origin { fill: #1f2328; }
+    .est { stroke: #0b6bcb; marker-end: url(#est); } .t-est { fill: #0b6bcb; }
+    .known { stroke: #8a4b00; marker-end: url(#known); } .t-known { fill: #8a4b00; }
+    .seen { stroke: #57606a; stroke-dasharray: 5 4; marker-end: url(#seen); } .t-seen { fill: #57606a; }
+    .pose { stroke-width: 2; fill: none; }
+  </style>
+  <defs>
+    <marker id="est" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0b6bcb"/></marker>
+    <marker id="known" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#8a4b00"/></marker>
+    <marker id="seen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#57606a"/></marker>
+  </defs>
+  <rect class="panel" x="0.5" y="0.5" width="799" height="469" rx="10"/>
+  <text x="24" y="34" class="title">Laser triangulation device</text>
+  <text x="24" y="54" class="note">the camera and the laser are mounted together, the target moves</text>
+  <rect x="150" y="84" width="440" height="18" rx="4" fill="#d8dee4" stroke="#8c959f"/>
+  <g transform="translate(200 136) rotate(0)"><rect class="body" x="-17" y="-34" width="34" height="24" rx="3"/><path class="body" d="M-8 -10h16l5 10h-26z"/></g>
+  <path class="body" d="M526 96h36v34l-10 10h-16l-10 -10z"/>
+  <g transform="translate(400 330) rotate(0) skewX(-30)"><rect class="board" x="-96" y="-32" width="192" height="64"/><rect class="cell" x="-96" y="-32" width="16" height="16"/><rect class="cell" x="-64" y="-32" width="16" height="16"/><rect class="cell" x="-32" y="-32" width="16" height="16"/><rect class="cell" x="0" y="-32" width="16" height="16"/><rect class="cell" x="32" y="-32" width="16" height="16"/><rect class="cell" x="64" y="-32" width="16" height="16"/><rect class="cell" x="-80" y="-16" width="16" height="16"/><rect class="cell" x="-48" y="-16" width="16" height="16"/><rect class="cell" x="-16" y="-16" width="16" height="16"/><rect class="cell" x="16" y="-16" width="16" height="16"/><rect class="cell" x="48" y="-16" width="16" height="16"/><rect class="cell" x="80" y="-16" width="16" height="16"/><rect class="cell" x="-96" y="0" width="16" height="16"/><rect class="cell" x="-64" y="0" width="16" height="16"/><rect class="cell" x="-32" y="0" width="16" height="16"/><rect class="cell" x="0" y="0" width="16" height="16"/><rect class="cell" x="32" y="0" width="16" height="16"/><rect class="cell" x="64" y="0" width="16" height="16"/><rect class="cell" x="-80" y="16" width="16" height="16"/><rect class="cell" x="-48" y="16" width="16" height="16"/><rect class="cell" x="-16" y="16" width="16" height="16"/><rect class="cell" x="16" y="16" width="16" height="16"/><rect class="cell" x="48" y="16" width="16" height="16"/><rect class="cell" x="80" y="16" width="16" height="16"/></g>
+  <path d="M544 140L372 362L436 298Z" fill="#cf222e" fill-opacity="0.18" stroke="#cf222e" stroke-opacity="0.55"/>
+  <path d="M372 362L436 298" stroke="#cf222e" stroke-width="3"/>
+  <path class="axis x" d="M200 136h22"/><path class="axis z" d="M200 136l0 22"/><circle class="origin" cx="200" cy="136" r="3.5"/><text class="ax" x="225" y="140">x</text><text class="ax" x="205" y="160">z</text>
+  <path class="axis x" d="M300 330h22"/><path class="axis y" d="M300 330l-12 20"/><circle class="origin" cx="300" cy="330" r="3.5"/><text class="ax" x="325" y="334">x</text><text class="ax" x="276" y="354">y</text>
+  <text x="158" y="128" class="frame end">camera</text>
+  <text x="574" y="124" class="frame">laser</text>
+  <text x="300" y="392" class="frame mid">target</text>
+  <path class="pose est" d="M294 318L212 168"/>
+  <text x="238" y="244" class="mono t-est end">cam_se3_target</text>
+  <text x="520" y="226" class="mono t-est">laser_plane</text>
+  <text x="520" y="246" class="note">n · p + d = 0,</text>
+  <text x="520" y="264" class="note">p in the camera frame</text>
+  <path d="M514 222L484 232" stroke="#0b6bcb" stroke-width="1.5"/>
+  <text x="520" y="330" class="note">the line the camera sees</text>
+  <path d="M514 326L418 318" stroke="#57606a" stroke-width="1.2"/>
+  <text x="24" y="432" class="note">A rig has one plane per camera, given in its camera's frame (laser_planes_cam) and in the rig frame (laser_planes_rig).</text>
+  <text x="24" y="452" class="note">a_se3_b: the arrow runs from b to a and maps coordinates of b into a.</text>
+</svg>

@@ -43,6 +43,11 @@ The two rig laser workflows differ in staging. `rig_laserline_device` fits
 the laser planes against a rig hand-eye result you computed earlier and
 keep fixed; `rig_handeye_laserline` estimates everything at once.
 
+The hand-eye workflows cover both arrangements, the camera on the gripper and
+the camera standing beside the robot:
+
+![Frames of an eye-in-hand and an eye-to-hand calibration, and the poses between them](img/frames-handeye.svg)
+
 A single laser head on a robot can be calibrated in two workflows, the
 laserline device and then the single-camera hand-eye. If you do this, hold the
 first workflow's camera fixed in the second. The laser plane is in that
