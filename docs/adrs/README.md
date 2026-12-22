@@ -52,4 +52,4 @@ them; layouts, commands and component wiring go to rustdoc or
 - [0016 — Dataset ingestion](0016-dataset-ingestion.md)
 - [0033 — Projects and runs belong to the library](0033-projects-and-runs.md)
 - [0038 — Distortion-aware ring detection is a second pass of the run](0038-distortion-aware-ring-detection.md)
-- [0039 — Calibrations are exchanged as OpenCV, ROS and Kalibr files](0039-interchange-formats.md) (proposed)
+- [0039 — Calibrations are exchanged as OpenCV, ROS and Kalibr files](0039-interchange-formats.md)

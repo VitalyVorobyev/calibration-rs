@@ -1,7 +1,5 @@
 # ADR 0039: Calibrations Are Exchanged as OpenCV, ROS and Kalibr Files
 
-Status: **proposed** (agreed for 1.6.0, not yet implemented).
-
 ## Context
 
 A calibration leaves the library only as our export JSON. Stacks built on
@@ -93,7 +91,9 @@ it:
 
 - `uncertainty`. Each file also says, in a comment, that the uncertainty is
   in the calibration's own export. No σ goes in under an invented key.
-- `handeye`, `<id>.laser_plane`, and for ROS `<id>.cam_se3_rig`.
+- `handeye`, `<id>.laser_plane`, and for ROS `<id>.cam_se3_rig`. For OpenCV
+  and Kalibr the first camera's `cam_se3_rig` when it is not the identity:
+  the files' rig frame is that camera's.
 - `target_cover`, `<id>.blur_shift`. They are terms of the target
   observation (ADR 0036, 0037), so the exported camera is the in-air one. A
   consumer detecting the same blurred features still sees the blur shift.
@@ -116,7 +116,8 @@ it:
   always with a decimal point and a signed exponent (`1.0e-07`). PyYAML,
   which Kalibr reads with, takes `1e-7` and `1.0e16` as strings [measured].
 - No date, version or host is written: equal inputs give equal bytes.
-- An id that is not a plain file name is a typed error.
+- An id that is not a plain file name on every platform is a typed error, and
+  so are two ids that differ only in case.
 
 ### ROS stereo waits for rectification
 
@@ -147,8 +148,8 @@ takes from `mvg::rectify`; `vcal` can, since it depends on the facade.
   matrix is projected onto SO(3) when within `1e-3` of one, the tolerance of
   robot pose files, and is otherwise an error. Every key not read is in
   `omitted`; a missing key's error lists the keys found. An image size
-  absent from the file must be in the options, and one that contradicts the
-  file is an error. The first camera's frame is the rig frame.
+  absent from the file must be in the options, and an option that contradicts
+  the file is an error. The first camera's frame is the rig frame.
 - **A seed's rules then apply unchanged**: a lens of another model than the
   config's is `ModelMismatch`, and `DeviceSeed::nominal` is the way around.
 
@@ -193,8 +194,17 @@ Measured with OpenCV 4.12.0 and PyYAML 6.0.5:
 
 Read from source, not run: everything about `camera_calibration_parsers`,
 `image_geometry` and Kalibr. *Hypothesis*: their installed releases load our
-files. One load of each fixture in a ROS 2 and a Kalibr container decides it.
-Also from source only: how `saphyr-parser` handles the header and the tag.
+files. One load of each fixture in a ROS 2 and a Kalibr container decides it
+(backlog INTERCHANGE-CONTAINERS).
+
+Measured on the implementation (`tools/compare/opencv/interchange.py`):
+
+- The 13 cameras of the files the library writes, read back by
+  `cv::FileStorage` (OpenCV) and PyYAML (ROS, Kalibr), project within
+  `1.9e-12` px of ours. The tests read files `cv::FileStorage` wrote within
+  `1e-9` px, a pair posed by `stereoCalibrate` included.
+- `FileStorage` reads comments after its header, and an id or a comment that
+  is not ASCII.
 
 ## Sources
 

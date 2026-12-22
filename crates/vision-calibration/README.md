@@ -92,6 +92,7 @@ it (`pattern`). See the book's
 | `single_cam_handeye`, `laserline_device` | Hand-eye and camera + laser plane calibration, for any camera model |
 | `rig_extrinsics`, `rig_handeye`, `rig_laserline_device`, `rig_handeye_laserline` | Multi-camera rig workflows |
 | `device_seed`, `dataset_runner` | Seeding from a device spec or a previous calibration, and manifest-driven dataset runs |
+| `interchange` | A calibration as OpenCV, ROS `camera_info` or Kalibr files, and such files as a seed |
 | `dataset`, `detect` | Dataset manifests and target detection |
 | `analysis` | Quality verdict, reprojection reports and per-feature residuals |
 | `core`, `optim` | Math types and camera models; the optimization vocabulary (robust losses, solver backends, projection uncertainty) and `optim::problem` for a problem of your own |

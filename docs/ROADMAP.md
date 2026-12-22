@@ -81,7 +81,7 @@ laser-plane and Scheimpflug calibration exist nowhere else in Rust.
 | Crate | Licence | Scope | Relation to us |
 |---|---|---|---|
 | `camera-intrinsic-calibration` | GPL-3.0 | Intrinsics and multi-camera extrinsics; EUCM, UCM, KB4, F-theta; a CLI with Rerun | Closest in scope, about 30× our downloads. No covariance, no hand-eye. GPL, so a comparison baseline only (BENCH-COMPARE), never a code source |
-| `camera-intrinsic-model` | Apache-2.0 | Camera models, undistort and remap, stereo rectification | Models only. Reading its formats would fall under the interchange-format item in [Out of scope](#out-of-scope) |
+| `camera-intrinsic-model` | Apache-2.0 | Camera models, undistort and remap, stereo rectification | Models only. Reading its formats would be one more format of `interchange` (ADR 0039) |
 | `apex-solver`, `apex-camera-models` | Apache-2.0 | Least squares, bundle adjustment refining intrinsics, 9 camera models | New and fast-moving; no calibration pipelines, no covariance. The one to watch |
 | `opencv` | MIT | Bindings to all of OpenCV | Needs a native OpenCV build; covariance limited to standard deviations |
 | `mrcal` | — | Bindings to the C mrcal, which has uncertainty | Needs a native build, Linux-only, practically unused |
@@ -118,9 +118,10 @@ Each item states why it is out or what would bring it in.
   closure; ADR 0006): no trigger. That belongs in a dedicated SfM library.
 - **`rerun.io` / `egui` as the UI.**
 - **Live camera capture in the app**: the app works on recorded datasets.
-- **Interchange formats and remap maps** (OpenCV, ROS, Kalibr, COLMAP,
-  mrcal files; undistort/rectify lookup tables): exports are JSON with a
-  published schema, and image remapping belongs to the image-processing
-  library that consumes the calibration.
+- **Remap maps** (undistort and rectify lookup tables): image remapping
+  belongs to the image-processing library that consumes the calibration,
+  which reads it as our JSON or as an OpenCV, ROS or Kalibr file (ADR 0039).
+- **COLMAP and mrcal files**: when a user needs one. Each is one more format
+  of `interchange` under ADR 0039's rule.
 - **A community-grade contribution surface and multi-platform install
   docs.**

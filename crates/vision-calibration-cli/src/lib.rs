@@ -15,6 +15,9 @@
 //! vcal project scan <root>...     the projects under folders, grouped by device
 //! vcal seed from-runs <run>...    a seed file from a run, or a device type's from several
 //! vcal seed from-spec <spec>      a seed file from a device spec
+//! vcal seed from-files <file>...  a seed file from OpenCV, ROS or Kalibr files
+//! vcal export <run|export> --format <format> -o <dir>
+//!                                 a calibration as OpenCV, ROS or Kalibr files
 //! vcal sample list                list the sample datasets
 //! vcal sample fetch <id>          download a sample dataset; prints its manifest's path
 //! ```
@@ -23,7 +26,8 @@
 //! [`sniff_folder_report`], `check` is [`camera_image_sizes`], `run` is
 //! [`DatasetRun`] followed by [`assess`], `project` is
 //! [`Project`] and [`scan_library`], `seed` is [`DeviceSeed::from_run`],
-//! [`DeviceSeed::aggregate`] and [`DeviceSeed::from_spec`], and `sample` is
+//! [`DeviceSeed::aggregate`], [`DeviceSeed::from_spec`] and [`import_seed`],
+//! `export` is [`export_run`] and [`export_calibration`], and `sample` is
 //! [`samples`]. The same commands ship with the Python package as its `vcal`
 //! console script.
 //!
@@ -57,7 +61,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use vision_calibration::analysis::{
     CheckStatus, CompareRunsOptions, QualityReport, QualityThresholds, ReportOptions, Verdict,
@@ -65,7 +69,7 @@ use vision_calibration::analysis::{
 };
 use vision_calibration::common::{CalibratedCameras, calibrated_cameras};
 use vision_calibration::control::{Progress, RunControl};
-use vision_calibration::core::Uncertainty;
+use vision_calibration::core::{ProjectionKind, Uncertainty};
 use vision_calibration::dataset::{
     DatasetSpec, ManifestError, ProblemKind, SniffReport, samples, sniff_folder_report,
 };
@@ -74,6 +78,10 @@ use vision_calibration::dataset_runner::{
     camera_image_sizes,
 };
 use vision_calibration::device_seed::{DeviceSeed, DeviceSpec};
+use vision_calibration::interchange::{
+    InterchangeExportOptions, InterchangeFile, InterchangeFormat, InterchangeImportOptions,
+    TranslationUnit, export_calibration, export_run, import_seed,
+};
 use vision_calibration::project::{
     DatasetSource, DeviceIdentity, LibraryScan, LibraryScanOptions, PROJECT_FILE,
     PROJECT_FILE_JSON, Project, ProjectError, ProjectRunOptions, ProjectSpec, RunInfo, RunNotes,
@@ -209,10 +217,34 @@ enum Command {
     },
     /// Make a seed file (a `DeviceSeed`) for `vcal run --seed` or a
     /// project's `[seed]`: from a calibrated run, from the runs of several
-    /// units of a device type, or from a device spec.
+    /// units of a device type, from a device spec, or from the calibration
+    /// files of another tool.
     Seed {
         #[command(subcommand)]
         command: SeedCommand,
+    },
+    /// Write a calibration's cameras as the files of another tool. A camera
+    /// the format cannot hold exactly is an error; what else it does not
+    /// hold (the uncertainty, a hand-eye, a laser plane) is printed.
+    Export {
+        /// A project's run folder (`runs/run-003`). With `--camera-ids` and
+        /// `--image-sizes`, an export file instead (or a folder `vcal run
+        /// -o` wrote).
+        #[arg(value_name = "RUN|EXPORT")]
+        run: PathBuf,
+        /// The files' format.
+        #[arg(long, value_enum)]
+        format: FileFormat,
+        /// Directory for the files: `<id>.yml` per camera (OpenCV),
+        /// `<id>.yaml` per camera (ROS) or `camchain.yaml` (Kalibr).
+        #[arg(short, long)]
+        out: PathBuf,
+        /// The export's camera ids, in its camera order: `left,right`.
+        #[arg(long, value_delimiter = ',', requires = "image_sizes")]
+        camera_ids: Vec<String>,
+        /// The export's image sizes, one per camera: `1920x1200,1920x1200`.
+        #[arg(long, value_delimiter = ',', requires = "camera_ids")]
+        image_sizes: Vec<String>,
     },
     /// List or download the sample datasets.
     Sample {
@@ -349,6 +381,10 @@ enum ProjectCommand {
 }
 
 #[derive(Debug, Subcommand)]
+#[allow(
+    clippy::enum_variant_names,
+    reason = "clap names the subcommands after the variants: from-runs, from-spec, from-files"
+)]
 enum SeedCommand {
     /// The seed of a calibrated run; of several runs, one per unit of a
     /// device type, the seed of the type: each value the median across
@@ -383,6 +419,93 @@ enum SeedCommand {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// The cameras of another tool's calibration files. The calibration it
+    /// seeds must be configured with their lens model.
+    FromFiles {
+        /// The files: one per camera, in camera order (OpenCV, ROS), or one
+        /// camera chain (Kalibr).
+        #[arg(required = true, value_name = "FILE")]
+        files: Vec<PathBuf>,
+        /// The files' format; it is not detected.
+        #[arg(long, value_enum)]
+        format: FileFormat,
+        /// Where to write the seed: JSON, or TOML by its `.toml` extension.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// The cameras' ids, those of the manifest the seed is for [default:
+        /// the file names without extension (OpenCV), `camera_name` (ROS),
+        /// `cam0`, `cam1`, … (Kalibr)].
+        #[arg(long, value_delimiter = ',')]
+        camera_ids: Vec<String>,
+        /// The cameras' image sizes, when the files do not state them:
+        /// `1920x1200,1920x1200`.
+        #[arg(long, value_delimiter = ',')]
+        image_sizes: Vec<String>,
+        /// The cameras' projection, for an OpenCV file with four distortion
+        /// coefficients and no `fisheye_model`.
+        #[arg(long, value_enum)]
+        projection: Option<Projection>,
+        /// The unit of an OpenCV file's `T`, when the file does not state
+        /// it: the one the board was given in.
+        #[arg(long, value_enum)]
+        translation_unit: Option<Unit>,
+    },
+}
+
+/// `--format`.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum FileFormat {
+    /// OpenCV's FileStorage YAML
+    Opencv,
+    /// ROS camera_info YAML
+    Ros,
+    /// Kalibr's camchain.yaml
+    Kalibr,
+}
+
+impl From<FileFormat> for InterchangeFormat {
+    fn from(format: FileFormat) -> Self {
+        match format {
+            FileFormat::Opencv => Self::OpencvYaml,
+            FileFormat::Ros => Self::RosCameraInfo,
+            FileFormat::Kalibr => Self::KalibrCamchain,
+        }
+    }
+}
+
+/// `--projection`.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Projection {
+    Pinhole,
+    /// Fisheye
+    Equidistant,
+}
+
+impl From<Projection> for ProjectionKind {
+    fn from(projection: Projection) -> Self {
+        match projection {
+            Projection::Pinhole => Self::Pinhole,
+            Projection::Equidistant => Self::Equidistant,
+        }
+    }
+}
+
+/// `--translation-unit`.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Unit {
+    M,
+    Cm,
+    Mm,
+}
+
+impl From<Unit> for TranslationUnit {
+    fn from(unit: Unit) -> Self {
+        match unit {
+            Unit::M => Self::Metre,
+            Unit::Cm => Self::Centimetre,
+            Unit::Mm => Self::Millimetre,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -486,6 +609,13 @@ where
         }
         Command::Project { command } => project(command).map(|()| 0),
         Command::Seed { command } => seed(command).map(|()| 0),
+        Command::Export {
+            run,
+            format,
+            out,
+            camera_ids,
+            image_sizes,
+        } => export(&run, format.into(), &out, &camera_ids, &image_sizes).map(|()| 0),
         Command::Sample { command } => sample(command).map(|()| 0),
     };
     outcome.unwrap_or_else(|err| {
@@ -1705,10 +1835,7 @@ fn seed(command: SeedCommand) -> Result<()> {
             image_sizes,
             json,
         } => {
-            let sizes = image_sizes
-                .iter()
-                .map(|size| parse_size(size))
-                .collect::<Result<Vec<_>>>()?;
+            let sizes = parse_sizes(&image_sizes)?;
             let seeds = runs
                 .iter()
                 .map(|run| {
@@ -1724,12 +1851,7 @@ fn seed(command: SeedCommand) -> Result<()> {
                 if json {
                     say!("{}", serde_json::to_string_pretty(seed)?);
                 } else {
-                    let ids: Vec<&str> = seed.cameras.iter().map(|c| c.id.as_str()).collect();
-                    say!(
-                        "{}: cameras {}",
-                        seed.description.as_deref().unwrap_or("the seed"),
-                        ids.join(", ")
-                    );
+                    print_seed(seed);
                     say!("wrote {}", output.display());
                 }
                 return Ok(());
@@ -1777,12 +1899,91 @@ fn seed(command: SeedCommand) -> Result<()> {
             say!("wrote {}", output.display());
             Ok(())
         }
+        SeedCommand::FromFiles {
+            files,
+            format,
+            output,
+            camera_ids,
+            image_sizes,
+            projection,
+            translation_unit,
+        } => {
+            let mut options = InterchangeImportOptions::new();
+            options.camera_ids = (!camera_ids.is_empty()).then_some(camera_ids);
+            options.image_sizes = match image_sizes.as_slice() {
+                [] => None,
+                sizes => Some(parse_sizes(sizes)?),
+            };
+            options.projection = projection.map(ProjectionKind::from);
+            options.translation_unit = translation_unit.map(TranslationUnit::from);
+            let files = files
+                .iter()
+                .map(InterchangeFile::read)
+                .collect::<Result<Vec<_>, _>>()?;
+            let import = import_seed(&files, format.into(), &options)?;
+            write_seed(&output, &import.seed)?;
+            print_seed(&import.seed);
+            if !import.omitted.is_empty() {
+                say!("not read: {}", import.omitted.join(", "));
+            }
+            say!("wrote {}", output.display());
+            Ok(())
+        }
     }
 }
 
-/// The seed of the export at `path` (a file, or a folder `vcal run -o`
-/// wrote or a run folder), its cameras `ids` with images of `sizes`.
+/// `vcal export`: the calibration of `run` in `format`, written to `out`.
+fn export(
+    run: &Path,
+    format: InterchangeFormat,
+    out: &Path,
+    camera_ids: &[String],
+    image_sizes: &[String],
+) -> Result<()> {
+    let options = InterchangeExportOptions::new();
+    let written = if camera_ids.is_empty() {
+        export_run(run, format, &options)?
+    } else {
+        let sizes = parse_sizes(image_sizes)?;
+        let (_, export) = read_export(run)?;
+        export_calibration(export.as_ref(), camera_ids, &sizes, format, &options)?
+    };
+    let files: Vec<(PathBuf, String)> = written
+        .files
+        .into_iter()
+        .map(|file| (out.join(file.file_name), file.text))
+        .collect();
+    write_all(&files)?;
+    if !written.omitted.is_empty() {
+        say!("not in the {format} files: {}", written.omitted.join(", "));
+    }
+    for (path, _) in &files {
+        say!("wrote {}", path.display());
+    }
+    Ok(())
+}
+
+/// A seed's source and cameras on one line.
+fn print_seed(seed: &DeviceSeed) {
+    let ids: Vec<&str> = seed.cameras.iter().map(|c| c.id.as_str()).collect();
+    say!(
+        "{}: cameras {}",
+        seed.description.as_deref().unwrap_or("the seed"),
+        ids.join(", ")
+    );
+}
+
+/// The seed of the export at `path`, its cameras `ids` with images of
+/// `sizes`.
 fn seed_of_export(path: &Path, ids: &[String], sizes: &[[u32; 2]]) -> Result<DeviceSeed> {
+    let (file, export) = read_export(path)?;
+    DeviceSeed::from_calibration(export.as_ref(), ids, sizes)
+        .with_context(|| format!("reading the export {}", file.display()))
+}
+
+/// The export at `path` (a file, or a folder `vcal run -o` wrote or a run
+/// folder) and its file.
+fn read_export(path: &Path) -> Result<(PathBuf, Box<dyn CalibratedCameras>)> {
     let file = if path.is_dir() {
         let vcal = path.join("calibration.json");
         if vcal.is_file() {
@@ -1796,7 +1997,12 @@ fn seed_of_export(path: &Path, ids: &[String], sizes: &[[u32; 2]]) -> Result<Dev
     let context = || format!("reading the export {}", file.display());
     let text = std::fs::read_to_string(&file).with_context(context)?;
     let export = calibrated_cameras(&text).with_context(context)?;
-    DeviceSeed::from_calibration(export.as_ref(), ids, sizes).with_context(context)
+    Ok((file, export))
+}
+
+/// Each `WIDTHxHEIGHT` of `texts`.
+fn parse_sizes(texts: &[String]) -> Result<Vec<[u32; 2]>> {
+    texts.iter().map(|text| parse_size(text)).collect()
 }
 
 /// `WIDTHxHEIGHT` as `[width, height]`.

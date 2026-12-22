@@ -553,6 +553,129 @@ fn a_rig_run_recovers_the_baseline_and_writes_the_report() {
     assert_eq!(page.matches("<section class=\"camera\">").count(), 2);
 }
 
+/// `vcal export` writes a run's cameras for each other tool and says what
+/// they do not hold; `vcal seed from-files` reads them back, and a run
+/// starts from the seed.
+#[test]
+fn a_rig_goes_to_other_tools_files_and_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let manifest = write_rig(dir);
+    assert_eq!(
+        vcal(&["project", "init", path(dir), "--manifest", path(&manifest)]),
+        0
+    );
+    assert_eq!(vcal(&["run", path(dir)]), 0);
+    let run = dir.join("runs/run-001");
+    let cameras = read_json(&run.join("export.json"))["cameras"].clone();
+
+    let files = dir.join("files");
+    for (format, names, omitted) in [
+        ("opencv", &["left.yml", "right.yml"][..], "uncertainty"),
+        (
+            "ros",
+            &["left.yaml", "right.yaml"],
+            "left.cam_se3_rig, right.cam_se3_rig, uncertainty",
+        ),
+        ("kalibr", &["camchain.yaml"], "uncertainty"),
+    ] {
+        let (status, stdout, stderr) =
+            vcal_output(&["export", path(&run), "--format", format, "-o", path(&files)]);
+        assert_eq!(status, 0, "{stderr}");
+        assert!(
+            stdout.contains(&format!("files: {omitted}\n")),
+            "{format}: {stdout}"
+        );
+        let mut args = vec!["seed", "from-files"];
+        let paths: Vec<_> = names.iter().map(|name| files.join(name)).collect();
+        args.extend(paths.iter().map(|p| path(p)));
+        let seed = files.join(format!("{format}.json"));
+        args.extend(["--format", format, "-o", path(&seed)]);
+        args.extend(["--camera-ids", "left,right"]);
+        let (status, stdout, stderr) = vcal_output(&args);
+        assert_eq!(status, 0, "{stderr}");
+        assert!(stdout.contains("cameras left, right"), "{stdout}");
+        let seed = read_json(&seed);
+        for index in 0..2 {
+            assert_eq!(
+                seed["cameras"][index]["lens"]["camera"], cameras[index],
+                "{format}"
+            );
+            assert_eq!(
+                seed["cameras"][index].get("cam_se3_rig").is_some(),
+                format != "ros"
+            );
+        }
+    }
+
+    // The same files from the export alone, its cameras named.
+    let bare = dir.join("bare");
+    let export = run.join("export.json");
+    let named = [
+        "--camera-ids",
+        "left,right",
+        "--image-sizes",
+        "640x480,640x480",
+    ];
+    let mut args = vec![
+        "export",
+        path(&export),
+        "--format",
+        "opencv",
+        "-o",
+        path(&bare),
+    ];
+    args.extend(named);
+    assert_eq!(vcal(&args), 0);
+    for name in ["left.yml", "right.yml"] {
+        assert_eq!(
+            std::fs::read_to_string(bare.join(name)).unwrap(),
+            std::fs::read_to_string(files.join(name)).unwrap()
+        );
+    }
+
+    let out = dir.join("seeded");
+    let seed = files.join("opencv.json");
+    let args = [
+        "run",
+        path(&manifest),
+        "-o",
+        path(&out),
+        "--seed",
+        path(&seed),
+    ];
+    assert_eq!(vcal(&args), 0);
+
+    // Refusals: a file that leaves its size open, and wrong command lines.
+    let left = files.join("left.yml");
+    let text = std::fs::read_to_string(&left).unwrap();
+    let text = text
+        .replace("image_width: 640\n", "")
+        .replace("image_height: 480\n", "");
+    std::fs::write(&left, text).unwrap();
+    let from_left = ["seed", "from-files", path(&left), "-o", path(&seed)];
+    let with = |more: &[&str]| vcal_output(&[&from_left[..], more].concat());
+    let (status, _, stderr) = with(&["--format", "opencv"]);
+    assert_eq!(status, 1);
+    assert!(
+        stderr.contains("left.yml") && stderr.contains("image size"),
+        "{stderr}"
+    );
+    let size = ["--format", "opencv", "--image-sizes", "640x480"];
+    assert_eq!(with(&size).0, 0);
+    assert_eq!(
+        with(&[&size[..], &["--projection", "equidistant"]].concat()).0,
+        1
+    );
+    assert_eq!(with(&["--format", "yaml"]).0, 2);
+    assert_eq!(with(&[]).0, 2);
+    assert_eq!(with(&["--format", "opencv", "--image-sizes", "640"]).0, 2);
+    assert_eq!(vcal(&["export", path(&run), "-o", path(&files)]), 2);
+    let (status, _, stderr) =
+        vcal_output(&["export", path(dir), "--format", "ros", "-o", path(&files)]);
+    assert_eq!(status, 1, "{stderr}");
+}
+
 /// Ground truth of the hand-eye run: the camera in the gripper frame.
 fn tcp_se3_cam() -> vision_calibration::nalgebra::Isometry3<f64> {
     vision_calibration::nalgebra::Isometry3::from_parts(

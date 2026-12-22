@@ -13,7 +13,8 @@ vcal run <manifest> [-o <dir>]  detect, calibrate, write calibration.json and qu
 vcal sample list                list the sample datasets
 vcal sample fetch <id>          download a sample dataset; prints its manifest's path
 vcal project <command>          a dataset and its recorded runs: init, runs, import, note, compare, scan
-vcal seed <command>             a device seed: from-runs, from-spec
+vcal seed <command>             a device seed: from-runs, from-spec, from-files
+vcal export <run> --format <f> -o <dir>  the calibration as OpenCV, ROS or Kalibr files
 ```
 
 Try it on a sample dataset:

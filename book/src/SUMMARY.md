@@ -33,6 +33,7 @@
 - [Laserline Device Calibration](laserline.md)
 - [Scheimpflug and Laser Rigs](scheimpflug_laser_rigs.md)
 - [Seeding with Prior Knowledge](manual_init.md)
+- [OpenCV, ROS and Kalibr Files](interchange.md)
 - [Per-Feature Residuals](per_feature_residuals.md)
 
 ---

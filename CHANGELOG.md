@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Calibrations as OpenCV, ROS and Kalibr files.** `vcal export <run>
+  --format opencv|ros|kalibr -o <dir>` writes a calibration's cameras as
+  `cv::FileStorage` YAML (with `R` and `T` between the cameras of a rig),
+  ROS `camera_info` or Kalibr's `camchain.yaml`. The file's camera is exactly
+  the calibration's: a coefficient the format has no place for is an error
+  that names it, and what else the format does not hold (the uncertainty, a
+  hand-eye, a laser plane, a rig's poses in ROS files) is listed. In Rust
+  `interchange::export_calibration` and `export_run`, in Python the same
+  functions of `vision_calibration.interchange`.
+- **A calibration started from another tool's.** `vcal seed from-files
+  <file>... --format opencv|ros|kalibr -o <seed>` reads such files as a
+  device seed (`interchange::import_seed`, also in Python). What a file
+  leaves open, such as the unit of a stereo translation, is an option, never
+  a guess.
 - **Figures in the documentation.** The READMEs and the book show the
   calibration pipeline, the coordinate frames of a hand-eye, rig and
   laser-plane calibration with the names the results use, and Calibration
