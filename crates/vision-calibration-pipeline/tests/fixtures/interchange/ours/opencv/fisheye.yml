@@ -1,0 +1,29 @@
+%YAML:1.0
+---
+# Camera fisheye. The parameters' uncertainty is not in this file but in the calibration's own export.
+image_width: 1280
+image_height: 960
+fisheye_model: 1
+camera_matrix: !!opencv-matrix
+   rows: 3
+   cols: 3
+   dt: d
+   data: [901.2345678901233, 0.0, 641.5, 0.0, 899.75, 479.0000000000001, 0.0, 0.0, 1.0]
+distortion_coefficients: !!opencv-matrix
+   rows: 4
+   cols: 1
+   dt: d
+   data: [-0.21, 0.083, 0.0125, 0.031]
+# x_fisheye = R x_undistorted + T, as stereoCalibrate returns them
+reference_camera: "undistorted"
+R: !!opencv-matrix
+   rows: 3
+   cols: 3
+   dt: d
+   data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+T: !!opencv-matrix
+   rows: 3
+   cols: 1
+   dt: d
+   data: [-0.72, 0.024, 0.30000000000000004]
+translation_unit: "m"

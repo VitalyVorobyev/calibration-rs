@@ -40,6 +40,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # Reads a `ConfigPatch` written in TOML, as the manifest and `vcal` read theirs.
 toml = { workspace = true }
+# Reads the YAML files of OpenCV, ROS and Kalibr.
+saphyr-parser = { workspace = true }
 # The content digests of a project's files and of a run's inputs.
 sha2 = { workspace = true }
 nalgebra = { workspace = true }

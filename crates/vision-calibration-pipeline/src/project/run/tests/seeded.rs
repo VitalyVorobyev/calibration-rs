@@ -4,6 +4,9 @@
 use super::*;
 use crate::analysis::Verdict;
 use crate::device_seed::{DeviceSeed, DeviceSeedError, SeedLens};
+use crate::interchange::{
+    InterchangeError, InterchangeExportOptions, InterchangeFormat, export_calibration, export_run,
+};
 use crate::project::fs::digest_of;
 use crate::project::{DeviceHistory, DeviceIdentity, DeviceRun, RunSeed, SeedSource};
 
@@ -261,6 +264,28 @@ fn the_seed_of_a_run() {
             .unwrap();
     assert_eq!(json_of(camera), json_of(&export.camera_params()[0]));
 
+    // Its files in another tool's format: the export's, by the record's ids
+    // and image sizes.
+    let files = export_run(
+        &run.dir,
+        InterchangeFormat::OpencvYaml,
+        &InterchangeExportOptions::new(),
+    )
+    .unwrap();
+    assert_eq!(files.files[0].file_name, "cam0.yml");
+    assert_eq!(files.omitted, ["uncertainty"]);
+    assert_eq!(
+        files,
+        export_calibration(
+            export.as_ref(),
+            &["cam0".to_string()],
+            &[[640, 480]],
+            InterchangeFormat::OpencvYaml,
+            &InterchangeExportOptions::new(),
+        )
+        .unwrap()
+    );
+
     let imported = project
         .import_export(run.export_path(), RunNotes::new())
         .unwrap();
@@ -302,6 +327,17 @@ fn the_seed_of_a_run() {
     );
     let err = DeviceSeed::from_run(tmp.path()).unwrap_err();
     assert!(matches!(err, ProjectError::SeedUnresolved { .. }), "{err}");
+    let err = export_run(
+        &old,
+        InterchangeFormat::OpencvYaml,
+        &InterchangeExportOptions::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err, InterchangeError::Run { path, message }
+            if path.ends_with("old") && message.contains("no record")),
+        "{err}"
+    );
 }
 
 /// The run that stands for a device: its latest starred run, else its

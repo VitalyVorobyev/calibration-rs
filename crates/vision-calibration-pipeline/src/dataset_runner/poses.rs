@@ -636,6 +636,34 @@ fn unit_quaternion(q: Quaternion<f64>) -> Result<UnitQuaternion<f64>, String> {
     Ok(UnitQuaternion::from_quaternion(q))
 }
 
+/// The rotation of a matrix read from a file, projected onto SO(3) when it is
+/// one within [`ROTATION_TOL`]; the error says how far off it is.
+pub(crate) fn unit_quaternion_of_matrix(
+    m: &nalgebra::Matrix3<f64>,
+) -> Result<UnitQuaternion<f64>, String> {
+    // A reflection, or a matrix far from orthonormal, is not a rotation with
+    // float noise: refuse it rather than project it onto the nearest
+    // rotation.
+    let off = (m.transpose() * m - nalgebra::Matrix3::identity())
+        .abs()
+        .max();
+    let det = m.determinant();
+    // Written so that a NaN fails too.
+    if !(det > 0.0 && off <= ROTATION_TOL) {
+        return Err(format!(
+            "det {det:.6}, |RᵀR − I| {off:.2e}; tolerance {ROTATION_TOL:e}"
+        ));
+    }
+    // The SVD polar projection, not nalgebra's iterative
+    // `Rotation3::from_matrix`, which mis-converges on exact 180° rotations
+    // (the wrong axis); it also absorbs the float noise of an exported
+    // matrix.
+    let r = project_to_so3(m).map_err(|_| "non-finite entries".to_string())?;
+    Ok(UnitQuaternion::from_rotation_matrix(
+        &Rotation3::from_matrix_unchecked(r),
+    ))
+}
+
 /// Build a rotation from the file's parameterisation.
 ///
 /// Euler conventions are *intrinsic*, composed left-to-right in the
@@ -705,19 +733,8 @@ fn rotation_from_values(
                 values[0], values[1], values[2], values[4], values[5], values[6], values[8],
                 values[9], values[10],
             );
-            // A reflection, or a matrix far from orthonormal, is not a
-            // rotation with float noise: refuse it rather than project it
-            // onto the nearest rotation.
-            let off = (m.transpose() * m - nalgebra::Matrix3::identity())
-                .abs()
-                .max();
-            if m.determinant() <= 0.0 || off > ROTATION_TOL {
-                return Err(format!(
-                    "the upper-left 3×3 is not a rotation (det {:.6}, |RᵀR − I| {off:.2e}; \
-                     tolerance {ROTATION_TOL:e})",
-                    m.determinant()
-                ));
-            }
+            let rotation = unit_quaternion_of_matrix(&m)
+                .map_err(|e| format!("the upper-left 3×3 is not a rotation ({e})"))?;
             let bottom = [values[12], values[13], values[14], values[15] - 1.0];
             let bottom_err = bottom.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
             if bottom_err > ROTATION_TOL {
@@ -726,15 +743,7 @@ fn rotation_from_values(
                      tolerance {ROTATION_TOL:e})"
                 ));
             }
-            // The SVD polar projection, not nalgebra's iterative
-            // `Rotation3::from_matrix`, which mis-converges on exact 180°
-            // rotations (the wrong axis); it also absorbs the float noise of
-            // an exported matrix.
-            let r = project_to_so3(&m)
-                .map_err(|_| "rotation matrix has non-finite entries".to_string())?;
-            Ok(UnitQuaternion::from_rotation_matrix(
-                &Rotation3::from_matrix_unchecked(r),
-            ))
+            Ok(rotation)
         }
         other => Err(format!(
             "rotation format {other:?} is not supported by this version"

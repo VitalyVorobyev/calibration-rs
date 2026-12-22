@@ -68,6 +68,7 @@ pub use record::{
     RunNotes, RunRecord, RunSource, RunState, RunSummary, UnrecordedRun, UsedImage,
 };
 pub use run::ProjectRunOptions;
+pub(crate) use seed::recorded_calibration;
 pub use seed::{RunSeed, SeedSource};
 pub use spec::{DatasetSource, DeviceIdentity, ProjectSpec};
 

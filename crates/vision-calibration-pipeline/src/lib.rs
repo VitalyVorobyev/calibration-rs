@@ -28,6 +28,9 @@ pub mod session;
 // Device-spec → manual-init seed derivation
 pub mod device_seed;
 
+// Calibrations as the files of OpenCV, ROS and Kalibr
+pub mod interchange;
+
 // Problem-specific modules
 pub mod laserline_device;
 pub mod planar_intrinsics;
