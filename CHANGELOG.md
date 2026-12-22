@@ -50,15 +50,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Ring-grid detector.** `ringgrid` 0.20. On the same image the ring-grid
-  features are unchanged, with one exception: a plain (uncoded) ring grid
-  on a non-square rectangular lattice, seen frontally and axis-aligned, is
-  now labelled where it could be refused before, so such views keep more
-  markers (on a synthetic 6 × 7 plain board, all 42 markers instead of 35
-  with markers about 24 px across, and instead of none at about 140 px).
-  A distortion-aware calibration moves by less than 0.0001 px in focal
-  length. Configs, manifests, exports and detection details keep their
-  JSON; the detection cache is rebuilt on the next run.
+- **Ring-grid detector.** `ringgrid` 0.20. On synthetic renders the features
+  of coded ring grids and of plain ones on square lattices are unchanged. A
+  plain (uncoded) ring grid on a non-square rectangular lattice, seen
+  frontally and axis-aligned, is now labelled where it could be refused
+  before, so such views keep more markers (on a synthetic 6 × 7 plain board,
+  all 42 markers instead of 35 with markers about 24 px across, and instead
+  of none at about 140 px). On real, tilted views of coded ring grids the set
+  of detected markers can differ slightly: over six tilted-sensor cameras,
+  the number of features of a camera changes by at most 0.6 % and its mean
+  reprojection error by at most 0.0003 px. A distortion-aware calibration of
+  a synthetic render moves by less than 0.0001 px in focal length. Configs,
+  manifests, exports and detection details keep their JSON; the detection
+  cache is rebuilt on the next run.
 - **Grid labelling.** `projective-grid` 0.15.1 (lock file only): its
   `GridDimensions` bound on a square lattice accepts a labelling in either
   axis order, where sub-pixel noise could make it refuse a correct
