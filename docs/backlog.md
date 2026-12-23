@@ -15,12 +15,6 @@ references live in the notes (`notes/`), not here.
   (`.github/pages/performance/data.json`) is from 1.0.0-rc.2. **Done when:**
   regenerated from the current release on a quiet machine, the version
   stated on the page.
-- [ ] BOOK-WASM - A `vision-calibration-wasm` crate (wasm-bindgen over the
-  facade, `publish = false` at first) built by `publish-docs.yml` and loaded
-  through mdBook `additional-js`; the app can reuse it. The facade builds and
-  runs on `wasm32-unknown-unknown` (ADR 0040: factrs only, images from
-  memory); what is left is the crate, its size and the page. **Done when:**
-  the published book loads it and a page calls into it.
 - [ ] WASM-OWN-RESIDUALS - On WebAssembly a user's `Residual`, `Use::Prior`,
   `Scale::Distance`, `refine_homography` and the relative-pose estimates are
   errors, because only tiny-solver runs them and it does not build there.
@@ -33,8 +27,9 @@ references live in the notes (`notes/`), not here.
   planar calibration with a noise slider and covariance ellipses, a
   distortion and camera-model explorer; then view placement, DLT
   normalization, epipolar geometry, Scheimpflug tilt, hand-eye rotation
-  diversity, robust losses. Needs: BOOK-WASM. **Done when:** the first three
-  run in the published book.
+  diversity, robust losses. `book/src/browser.md` calls the module
+  (`crates/vision-calibration-wasm`); a demo adds the functions it needs
+  there. **Done when:** the first three run in the published book.
 - [ ] DETECT-APRILGRID - AprilGrid, the target of Kalibr, as a manifest
   target. calib-targets has no detector for it, so it starts there
   (cross-repo). **Done when:** an AprilGrid image set calibrates from `vcal`

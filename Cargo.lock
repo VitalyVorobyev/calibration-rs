@@ -3620,6 +3620,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vision-calibration-wasm"
+version = "1.6.0"
+dependencies = [
+ "serde_json",
+ "vision-calibration",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "vision-geometry"
 version = "1.6.0"
 dependencies = [

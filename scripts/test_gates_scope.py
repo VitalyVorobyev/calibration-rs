@@ -175,7 +175,8 @@ class GatesScope(unittest.TestCase):
     def test_a_chain_of_documentation_pushes_skips_the_gates(self) -> None:
         self.ran(self.push(LIBRARY), tested())
         for _ in range(2):
-            sha = self.push(DOCS, "crates/vision-calibration-py/src/lib.rs", "apps/studio/a.ts")
+            bindings = [f"crates/vision-calibration-{b}/src/lib.rs" for b in ("py", "wasm")]
+            sha = self.push(DOCS, *bindings, "apps/studio/a.ts")
             self.assertFalse(self.gates_run())
             self.ran(sha, skipped())
         self.push(LIBRARY)

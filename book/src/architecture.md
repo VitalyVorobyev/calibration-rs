@@ -1,6 +1,6 @@
 # Architecture Overview
 
-calibration-rs is organized as a layered workspace of Rust crates plus Python bindings. This chapter explains the dependency structure, data flow, and key design patterns.
+calibration-rs is organized as a layered workspace of Rust crates plus Python and JavaScript bindings. This chapter explains the dependency structure, data flow, and key design patterns.
 
 ## Crate Dependency Graph
 
@@ -110,6 +110,10 @@ use vision_calibration::optim::RobustLoss;     // Optimization vocabulary (hand-
 ### vision-calibration-py
 
 Python bindings crate (`maturin`/PyO3) exposing high-level session workflows; published to PyPI.
+
+### vision-calibration-wasm
+
+JavaScript bindings crate (`wasm-bindgen`) for the browser and Node: target detection and planar intrinsics, JSON in and out. It is built from the repository; [Calibrating in the Browser](browser.md) uses it.
 
 ## Data Flow
 

@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a prior, a distance as a bundle's scale, `refine_homography` and the
   relative-pose estimates. Native builds keep their dependencies, default
   backend and results.
+- **JavaScript bindings and a calibration in the browser.** The book's page
+  "Calibrating in the Browser" calibrates a synthetic camera on the reader's
+  machine and shows each parameter with its σ. The module behind it
+  (`crates/vision-calibration-wasm`, built from the repository with
+  `wasm-pack`) has `detectTarget`, which finds a target in grey pixels, and
+  `calibratePlanarIntrinsics`, which returns the planar intrinsics export with
+  its uncertainty. Both take and return the library's JSON.
 
 ### Fixed
 

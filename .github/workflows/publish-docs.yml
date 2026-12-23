@@ -25,13 +25,16 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
 
-      - name: Install mdBook
+      - name: Install mdBook and wasm-pack
         uses: taiki-e/install-action@v2
         with:
           tool: |
             mdbook@0.4.48
             mdbook-katex@0.9.4
+            wasm-pack
 
       - name: Cache cargo build
         uses: Swatinem/rust-cache@v2
@@ -39,6 +42,13 @@ jobs:
           # The cache key does not see Cargo profile changes; bump on one.
           prefix-key: v1-rust
           cache-on-failure: true
+
+      # The book's page "Calibrating in the Browser" loads it; mdBook copies the
+      # folder. Tested by the `wasm32` job of `ci.yml`.
+      - name: Build the JavaScript module into the book
+        run: >-
+          wasm-pack build crates/vision-calibration-wasm --target web --profile wasm
+          --no-pack --no-typescript --out-dir ../../book/src/wasm --locked
 
       - name: Build documentation
         env:
@@ -71,6 +81,9 @@ jobs:
       - name: Check site entry points
         run: |
           for f in index.html img/vv-logo.svg book/index.html book/getting_started.html \
+                   book/browser.html book/wasm_demo.js \
+                   book/wasm/vision_calibration_wasm.js \
+                   book/wasm/vision_calibration_wasm_bg.wasm \
                    api/index.html api/vision_calibration/index.html \
                    getting_started.html 404.html .nojekyll \
                    demo/index.html demo/demo-data/demo.json \
