@@ -349,9 +349,11 @@ What to know when reading the numbers:
   [Parameter Uncertainty](uncertainty.md)). `cv::fisheye` and
   `stereoCalibrate` report none. The harness checks OpenCV's against the same
   formula, from `projectPoints`' Jacobian at OpenCV's solution, and leaves out
-  those that fail: on `stereo_left` the SVD inverse inside
+  those that fail: on `stereo_left`, in the macOS arm64 build of OpenCV that
+  produced the stored results, the SVD inverse inside
   `calibrateCameraExtended` breaks down and gives 1e-5 px for `fx` and
-  negative variances for `cx` and `k2`. The estimates are not affected.
+  negative variances for `cx` and `k2`. Another platform's linear algebra may
+  not. The estimates are not affected.
 - **Hand-eye results differ by design.** OpenCV takes the robot poses as
   exact and solves the hand-eye in closed form from camera poses estimated
   view by view. Our hand-eye workflows refine the camera, the hand-eye and,

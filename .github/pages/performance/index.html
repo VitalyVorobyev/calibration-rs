@@ -435,8 +435,8 @@ function cvNotes(e) {
     out.push("Both refine the intrinsics together with the pose between the cameras. OpenCV's stored result has no mean reprojection error.");
   if (!e.parameters.some(p => p.sigma_opencv != null))
     out.push(/fisheye|stereoCalibrate/.test(e.method) ? "The OpenCV function used reports no standard deviations."
-      : "OpenCV's standard deviations are left out: its matrix inversion fails on this entry, and they do not " +
-        "match its own formula. The estimates are not affected.");
+      : "OpenCV's standard deviations are left out: in the build that produced this result, its matrix inversion " +
+        "failed on this entry and they do not match its own formula. The estimates are not affected.");
   return out.join(" ");
 }
 
