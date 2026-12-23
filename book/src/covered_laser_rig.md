@@ -878,7 +878,8 @@ In this order:
 2. **The robot pose corrections.** The solve corrects each robot pose for the
    robot's own error, and the library does not check how much. **A wrong pose
    convention, mounting or pairing shows here, and not in the reprojection
-   error**, which stayed at 0.011 px in every case below:
+   error**, which stayed at 0.011 px in every case below. The limits between
+   the rows are rules of thumb:
 
    | Largest correction | What it means |
    |---|---|
