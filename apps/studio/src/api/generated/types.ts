@@ -780,11 +780,17 @@ export type TargetSpec =
        */
       long_row_cols: number;
       /**
-       * Inner ring radius in metres.
+       * Inner ring radius in metres (`inner_radius_mm`): the inner edge of the
+       * ink for plain markers, the centre line of the inner ring's stroke for
+       * coded ones.
        */
       marker_inner_radius_m: number;
       /**
-       * Outer ring radius in metres.
+       * Outer ring radius in metres (`outer_radius_mm` of the target file).
+       * For plain markers, the outer edge of the ink. For coded markers, the
+       * centre line of the outer ring's stroke: the ink reaches half of
+       * `marker_ring_width_m` further, so the drawn outer diameter is
+       * `2 · marker_outer_radius_m + marker_ring_width_m`.
        */
       marker_outer_radius_m: number;
       /**
@@ -794,8 +800,13 @@ export type TargetSpec =
        */
       marker_ring_width_m?: number;
       /**
-       * Center-to-center spacing between adjacent markers in metres. On a
-       * rectangular lattice it is both the row and the column step.
+       * Lattice pitch in metres: `pitch_mm` of the `ringgrid` target file. On
+       * a rectangular lattice it is the centre-to-centre distance of adjacent
+       * markers, along rows and columns. **On a hexagonal lattice it is not**:
+       * adjacent markers are `√3 · pitch_m` apart, and rows `1.5 · pitch_m`, so
+       * a distance measured between neighbouring centres is divided by `√3`.
+       * The spacing in place of the pitch would scale the board, and the
+       * calibration, by `√3`.
        */
       pitch_m: number;
       /**

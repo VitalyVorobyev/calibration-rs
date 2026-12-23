@@ -423,13 +423,16 @@ the planes.
 The cover is one flat, plane-parallel slab of one index, and a laser line
 scatters on exactly one surface. Not modelled:
 
-- **A second return from the top face.** A clear cover still reflects a few
-  per cent of the laser at its top. Over dark areas of the pattern, where
-  the main line is dim, that return shows as a shoulder beside the line and
-  pulls an extracted centre toward it (0.15 to 0.23 px on our captures; the
-  shoulder is 3 to 4 % of the line's brightness over light areas). Extract
-  the line over light areas, or show a blank light screen for the laser
-  frames.
+- **A second return from the top face.** A clear cover also reflects some of
+  the laser at its top, on the laser's side of the pattern's line. How much
+  depends on the surface and the angles. On some captures it was a shoulder of
+  3 to 4 % of the line's brightness over light areas, which over dark areas,
+  where the main line is dim, pulls an extracted centre toward it by 0.15 to
+  0.23 px. On others it was a separate line about 2 px away, often brighter
+  than the pattern's and saturated. Show a blank light screen for the laser
+  frames, look at a few columns, and make the extractor take the line farther
+  from the laser when there are two
+  ([Two lines and a visible pattern](covered_laser_rig.md#two-lines-and-a-visible-pattern)).
 - **The halo.** Light spreads in the cover and the pattern's top layers and
   lights the pattern for a few millimetres either side of the line, at
   under 1 % of the peak. An extraction threshold above that leaves it out.

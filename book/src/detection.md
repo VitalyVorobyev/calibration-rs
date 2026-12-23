@@ -76,10 +76,19 @@ The corner options of [`[detector.chess_corners]`](#corner-detector-overrides) a
 
 A ring grid is a lattice of ring markers, and each detected marker contributes one correspondence at its centre once it is placed on the board. Two choices describe the board:
 
-- **`lattice`**: `"hex"` (the default) or `"rect"`. On a hexagonal lattice `long_row_cols` is the number of columns of the longest (even-indexed) rows, and the shorter rows follow from the lattice; on a rectangular lattice every row has `long_row_cols` markers, `pitch_m` apart in both directions.
+- **`lattice`**: `"hex"` (the default) or `"rect"`. On a hexagonal lattice `long_row_cols` is the number of columns of the longest (even-indexed) rows, and the shorter rows follow from the lattice; on a rectangular lattice every row has `long_row_cols` markers.
 - **`coding`**: `"coded"` (the default) or `{ plain = { origin_dots = true } }`. A coded marker carries a 16-sector code between its two rings that names its board position, so any visible part of the board is labelled. Plain markers are bare rings; the board is anchored by a triad of filled origin dots that the target generator prints in the gaps near the board centre.
 
-`rows` is the number of marker rows. The radii describe one marker and are validated against `pitch_m` (and, on a plain board, against the room the dots need) when the board layout is built. `marker_ring_width_m`, the width of each ring band, is required for coded markers and ignored for plain ones, which may leave it out. Detection runs in adaptive-scale mode, since the marker pixel size is unknown for an arbitrary image. A view yields features only when its place on the board is corroborated, by agreeing decoded codes or by the origin dots; a view with a few isolated markers or unreadable codes yields none rather than guessed positions. A coded marker takes the board position of the grid cell it sits in, so a misread code does not mislabel it. Only markers with a perspective-corrected centre and a detector confidence of at least 0.03 (the ring-grid detector's default floor on its centre-accuracy score) are kept; less certain markers are left out rather than mixed in.
+**`pitch_m` is the lattice pitch, and what it measures depends on the lattice.** It is the scale of the calibration, so get it right:
+
+| Lattice | Adjacent markers in a row | Adjacent rows | From a measured centre-to-centre distance `D` |
+|---|---|---|---|
+| `"rect"` | `pitch_m` | `pitch_m` | `pitch_m = D` |
+| `"hex"` | `√3 · pitch_m` = 1.732 `pitch_m` | `1.5 · pitch_m`, shifted by half a step | `pitch_m = D / √3` |
+
+A rectangular board whose neighbouring centres are 4 mm apart has `pitch_m = 0.004`. A hexagonal board with `pitch_m = 0.008` has its neighbours 13.856 mm apart, in all six directions, and its rows 12 mm apart. Writing 0.013856 there describes a board √3 times too large: most markers fail to find their place, and a calibration that still comes out has every length √3 times too large, at a good residual. To check a board, measure across many markers: from the first to the last centre of a long row it is `(long_row_cols − 1)` steps.
+
+`rows` is the number of marker rows. The [radii](#from-a-ringgrid-target-file) describe one marker and are validated against `pitch_m` (and, on a plain board, against the room the dots need) when the board layout is built. `marker_ring_width_m`, the width of each ring band, is required for coded markers and ignored for plain ones, which may leave it out. Detection runs in adaptive-scale mode, since the marker pixel size is unknown for an arbitrary image. A view yields features only when its place on the board is corroborated, by agreeing decoded codes or by the origin dots; a view with a few isolated markers or unreadable codes yields none rather than guessed positions. A coded marker takes the board position of the grid cell it sits in, so a misread code does not mislabel it. Only markers with a perspective-corrected centre and a detector confidence of at least 0.03 (the ring-grid detector's default floor on its centre-accuracy score) are kept; less certain markers are left out rather than mixed in.
 
 A plain view is placed on the board through its origin dots: the detector tries each placement of the visible markers that puts the dot triad among them, and keeps the one that puts the dots on dark ink when it clearly beats every other. A view is therefore labelled in the board frame whenever all three dots are in it, however small a part of a large board it shows (a 14 x 11 window of a 58 x 58 board around the dots is enough). A view without the dots, or with only one or two of them, yields no features: nothing is ever labelled from a guess. A plain board without origin dots (`origin_dots = false`) is labelled only up to the symmetry of the lattice, so its views carry no board coordinates; it is rejected before any detection. Where every view must be labelled wherever it falls on the board, use a coded board.
 
@@ -94,6 +103,51 @@ marker_inner_radius_m = 0.0004
 lattice = "rect"
 coding = { plain = { origin_dots = true } }
 ```
+
+#### From a ringgrid target file
+
+The `ringgrid` tools write a target file (JSON) beside the drawing. The library does not read it; copy its values into `[target]`, millimetres to metres:
+
+| Target file | `[target]` |
+|---|---|
+| `lattice.kind`: `hex` / `rect` | `lattice = "hex"` / `"rect"` |
+| `lattice.rows` | `rows` |
+| `lattice.long_row_cols` (hex), `lattice.cols` (rect) | `long_row_cols` |
+| `lattice.pitch_mm` | `pitch_m`, as it is: both mean the lattice pitch |
+| `marker.outer_radius_mm`, `marker.inner_radius_mm` | `marker_outer_radius_m`, `marker_inner_radius_m` |
+| `coding.kind = "coded16"`, `coding.ring_width_mm` | `coding = "coded"` (the default), `marker_ring_width_m` |
+| `coding.kind = "plain"` with `fiducials` | `coding = { plain = { origin_dots = true } }`, no ring width |
+
+A coded board as the file describes it:
+
+```json
+{
+  "schema": "ringgrid.target.v6",
+  "name": "example_hex",
+  "lattice": { "kind": "hex", "rows": 15, "long_row_cols": 14, "pitch_mm": 8.0 },
+  "marker": { "outer_radius_mm": 4.8, "inner_radius_mm": 3.2 },
+  "coding": { "kind": "coded16", "ring_width_mm": 1.152 }
+}
+```
+
+and the same board in a manifest:
+
+```toml
+[target]
+kind = "ringgrid"
+lattice = "hex"
+coding = "coded"
+rows = 15
+long_row_cols = 14
+pitch_m = 0.008                  # neighbouring centres are 13.856 mm apart
+marker_outer_radius_m = 0.0048
+marker_inner_radius_m = 0.0032
+marker_ring_width_m = 0.001152
+```
+
+**The radii of a coded marker are not the edges of its ink.** Its two rings are strokes of width `ring_width_mm`, and each radius is the centre line of its stroke. The outer ring above is drawn from 4.224 to 5.376 mm, so a caliper across a printed marker reads `2 · 4.8 + 1.152` = 10.752 mm, not 9.6 mm. From a measured outer diameter `M` and stroke width `w`, `marker_outer_radius_m = (M − w) / 2`. A plain marker has no strokes: it is one filled annulus between its two radii, and its drawn diameter is `2 · outer_radius`.
+
+A board drawn with other options of the coding (a `code_period` above 1, so that only some markers carry a code, a `codebook_profile` or an `id_assignment`) cannot be described in `[target]`; draw the board with the defaults.
 
 In Rust, `TargetSpec::ringgrid` builds a coded hexagonal board, `TargetSpec::ringgrid_rect` a coded rectangular one and `TargetSpec::ringgrid_plain` a plain board with origin dots on either lattice; the detector's own `RinggridConfig` has the same `lattice` and `coding` fields.
 

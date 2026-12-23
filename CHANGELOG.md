@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calibrates a multi-camera laser rig on a robot against a display behind glass,
   from the capture to the checked laser planes: both manifests and
   configurations, a Python script with a laser-line extractor, the cover, the
-  laser apexes and the scatter surface, and a table of the likely mistakes with
-  their messages.
+  laser apexes and the scatter surface, how to tell the pattern's line from a
+  reflection off the cover's top, what the planes' σ contains, and a table of
+  the likely mistakes with their messages.
 - **The comparison with OpenCV on the Performance page.** For each public
   regression-suite entry that both libraries calibrate from the same corners:
   every parameter both estimate, the difference, both stated standard
@@ -46,6 +47,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An image of a few pixels no longer panics the detectors.** Detecting a
   chessboard, ChArUco board or PuzzleBoard in an image under 11 px on a side,
   or without pixels, now finds no target.
+
+### Fixed
+
+- **The documentation of a ring grid's `pitch_m` on a hexagonal lattice.** It
+  was described as the distance between adjacent markers, which holds on a
+  rectangular lattice only: on a hexagonal one adjacent markers are
+  `√3 · pitch_m` apart. The library's behaviour has not changed; a manifest
+  that states the measured marker distance as the `pitch_m` of a hexagonal
+  board describes a board √3 times too large, and has to divide it by √3. The
+  reference now also says what the radii of a coded marker measure (the centre
+  lines of its strokes, not the edges of the ink), and the book shows how to
+  fill `[target]` from a `ringgrid` target file.
 
 ## [1.6.0] - 2026-12-22
 

@@ -163,6 +163,32 @@ factor corrects for when it measures it (see
 [Limits and Unavailable Results](uncertainty_limits.md)). Errors shared by
 both captures, such as the target's own flatness, are in neither σ.
 
+## A refused relation
+
+A stated relation is checked against the features the exports record. Two runs
+stated `independent` that share a feature are refused with the reason
+`shared_features` and compared as overlapping: every difference is still there,
+no test is. A target feature counts as shared when its board point and its
+observed pixel are bit-identical, which happens only when two runs read the same
+image.
+
+**Two laser calibrations of separate captures are refused too, although they are
+independent.** A laser point is matched by camera and pixel alone, and among the
+tens of thousands of line centres of two captures, which lie on whole columns
+and are computed from whole gray levels, a few coincide exactly. The refusal
+says nothing about the captures. For a laser rig calibrated in two stages:
+
+- compare the two **camera** results (the rig hand-eye exports) with the
+  independent relation: they hold no laser points, and the parameters and mounts
+  get their tests;
+- compare the **planes** by their distance over the measured depth
+  ([Compare two captures](covered_laser_rig.md#compare-two-captures)), or read
+  the `laser_planes` differences of the refused comparison, which are the same
+  as they would be without the refusal.
+
+If two *camera* results are refused, they do share images: check which files
+each run read.
+
 ## Runs of a project
 
 A project's runs carry what the relation needs: each run's record lists the

@@ -691,7 +691,7 @@
       "oneOf": [
         {
           "const": "hex",
-          "description": "A hexagonal lattice: rows alternate between `long_row_cols` markers\nand one fewer, offset by half a step. The default.",
+          "description": "A hexagonal lattice: rows alternate between `long_row_cols` markers\nand one fewer, offset by half a step. Adjacent markers are\n`√3 · pitch_m` apart. The default.",
           "type": "string"
         },
         {
@@ -1031,12 +1031,12 @@
               "type": "integer"
             },
             "marker_inner_radius_m": {
-              "description": "Inner ring radius in metres.",
+              "description": "Inner ring radius in metres (`inner_radius_mm`): the inner edge of the\nink for plain markers, the centre line of the inner ring's stroke for\ncoded ones.",
               "format": "double",
               "type": "number"
             },
             "marker_outer_radius_m": {
-              "description": "Outer ring radius in metres.",
+              "description": "Outer ring radius in metres (`outer_radius_mm` of the target file).\nFor plain markers, the outer edge of the ink. For coded markers, the\ncentre line of the outer ring's stroke: the ink reaches half of\n`marker_ring_width_m` further, so the drawn outer diameter is\n`2 · marker_outer_radius_m + marker_ring_width_m`.",
               "format": "double",
               "type": "number"
             },
@@ -1047,7 +1047,7 @@
               "type": "number"
             },
             "pitch_m": {
-              "description": "Center-to-center spacing between adjacent markers in metres. On a\nrectangular lattice it is both the row and the column step.",
+              "description": "Lattice pitch in metres: `pitch_mm` of the `ringgrid` target file. On\na rectangular lattice it is the centre-to-centre distance of adjacent\nmarkers, along rows and columns. **On a hexagonal lattice it is not**:\nadjacent markers are `√3 · pitch_m` apart, and rows `1.5 · pitch_m`, so\na distance measured between neighbouring centres is divided by `√3`.\nThe spacing in place of the pitch would scale the board, and the\ncalibration, by `√3`.",
               "format": "double",
               "type": "number"
             },
