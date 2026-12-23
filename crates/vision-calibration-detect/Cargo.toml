@@ -26,7 +26,7 @@ chessboard = ["dep:calib-targets", "dep:chess-corners"]
 # leave `detect`'s features bit-identical and its time unchanged.
 charuco = ["dep:calib-targets", "dep:chess-corners", "calib-targets/diagnostics"]
 puzzleboard = ["dep:calib-targets", "dep:chess-corners", "calib-targets/diagnostics"]
-ringgrid = ["dep:ringgrid"]
+ringgrid = ["dep:ringgrid", "dep:getrandom"]
 schemars = ["dep:schemars"]
 
 [dependencies]
@@ -40,6 +40,13 @@ schemars = { workspace = true, optional = true }
 calib-targets = { workspace = true, optional = true }
 chess-corners = { workspace = true, optional = true }
 ringgrid = { workspace = true, optional = true }
+
+# `ringgrid` asks `rand` for the operating system's entropy (its own RNG is
+# seeded), which on wasm32-unknown-unknown is the JavaScript host's, and only
+# with this feature. It needs that host for its clock already. Keep it at the
+# version `rand` resolves.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"], optional = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -344,7 +344,7 @@ jobs:
   wasm32:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    name: wasm32 build (core + dataset)
+    name: wasm32 (build and run)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -356,10 +356,29 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # The cache key does not see Cargo profile changes; bump on one.
+          prefix-key: v1-rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       # Downstream WASM consumers (etendue `@etendue/wasm`) depend on these two
       # crates building for the browser without a `getrandom` JS backend.
       - name: Cargo build (wasm32-unknown-unknown)
         run: cargo build -p vision-calibration-core -p vision-calibration-dataset --target wasm32-unknown-unknown --locked
+
+      # On its own, so that no other package's features help it build.
+      - name: Check the facade (wasm32-unknown-unknown)
+        run: cargo check -p vision-calibration --target wasm32-unknown-unknown --locked
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      # A clock, a thread or entropy the target lacks panics only when it runs.
+      - name: Run the workflows as WebAssembly (Node)
+        run: wasm-pack test --node --release crates/vision-calibration-bench --locked --test wasm
 
   # The public regression suite: every entry of `regression/suite.toml`
   # calibrated from its checksummed observations and compared with its

@@ -21,6 +21,7 @@ pub mod common;
 pub mod analysis;
 
 // Core session framework
+mod host;
 mod planar_family;
 mod rig_family;
 pub mod session;

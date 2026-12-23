@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deviations, the reprojection error where it is of the same model, and for
   synthetic scenes both errors against the truth. It is generated from the
   stored results, for which every OpenCV solver runs until it converges.
+- **WebAssembly.** `vision-calibration` builds for and runs on
+  `wasm32-unknown-unknown` with a JavaScript host (a browser, Node), with
+  nothing to add to your manifest (the `fetch` feature does not build
+  there). Every calibration workflow runs there with
+  its covariance, and so do target detection from an image in memory,
+  triangulation, object pose and bundle adjustment. The solver is factrs,
+  which is the default backend on this target; a config that names
+  `tiny_solver` is an error there, not a silent change of backend. What needs
+  tiny-solver is an error too: a residual of your own, a calibration taken as
+  a prior, a distance as a bundle's scale, `refine_homography` and the
+  relative-pose estimates. Native builds keep their dependencies, default
+  backend and results.
 
 ## [1.6.0] - 2026-12-22
 

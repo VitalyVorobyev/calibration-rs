@@ -10,7 +10,6 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use serde::Deserialize;
 use vision_calibration_core::{ImageManifest, RunControl, data_relative_path, lexical_absolute};
@@ -32,6 +31,7 @@ use crate::dataset_runner::{
     LaserPixelExtractor, RunError, calibrate_dataset_with, check_seed, require_pose_pairing,
 };
 use crate::device_seed::DeviceSeed;
+use crate::host::{Instant, unix_seconds};
 
 /// How many run ids a writer tries before it gives up: each failed try is
 /// a run another writer claimed in between.
@@ -241,7 +241,7 @@ impl Project {
         });
         let record = RunRecord {
             version: RUN_RECORD_VERSION,
-            timestamp: unix_now(),
+            timestamp: unix_seconds(),
             tool: options.tool.clone(),
             library_version: env!("CARGO_PKG_VERSION").to_string(),
             source: RunSource::Calibrated(Box::new(CalibratedRun {
@@ -376,7 +376,7 @@ impl Project {
         let ids: Vec<String> = dataset.cameras.iter().map(|c| c.id.clone()).collect();
         let record = RunRecord {
             version: RUN_RECORD_VERSION,
-            timestamp: unix_now(),
+            timestamp: unix_seconds(),
             tool: format!("vision-calibration {}", env!("CARGO_PKG_VERSION")),
             library_version: env!("CARGO_PKG_VERSION").to_string(),
             source: RunSource::Imported {
@@ -795,14 +795,6 @@ fn kind_name(kind: ProblemKind) -> String {
         Ok(serde_json::Value::String(name)) => name,
         _ => format!("{kind:?}"),
     }
-}
-
-/// Seconds since the Unix epoch, for the record's timestamp; 0 on a clock
-/// set before it.
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 #[cfg(test)]

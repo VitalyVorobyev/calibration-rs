@@ -29,6 +29,10 @@ building blocks, published so it can depend on them:
 
 From Python, install the `vision-calibration` package from PyPI instead.
 
+It also builds for WebAssembly (`wasm32-unknown-unknown`, in a browser or
+Node) with nothing to add, the `fetch` feature aside:
+[what runs there](https://vitalyvorobyev.github.io/calibration-rs/book/getting_started.html#webassembly).
+
 ## Quick start
 
 ```toml

@@ -6,7 +6,8 @@ the residuals and their Jacobian with the robust loss folded in, the robust
 objective, and the retraction that applies a step to each parameter
 manifold. Two backends are available:
 
-- **tiny-solver** (the default): forward-mode autodiff with stack dual
+- **tiny-solver** (the default, except in
+  [WebAssembly](getting_started.md#webassembly)): forward-mode autodiff with stack dual
   numbers, four tangent directions per pass; a robust loss enters through
   the Triggs correction.
 - **factrs**: forward-mode autodiff with static-size dual numbers; a robust
@@ -209,6 +210,7 @@ fisheye camera, and tiny-solver is 1.2–2.6× faster on the others.
 **Which to use.** tiny-solver, the default, is the faster backend. factrs
 is an independent second linearization of the same problem: it reaches the
 same minimum by a different path, which makes it a cross-check of a result.
+In a [WebAssembly build](getting_started.md#webassembly) it is the only one.
 
 ## Solver Options
 

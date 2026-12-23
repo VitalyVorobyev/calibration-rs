@@ -17,8 +17,18 @@ references live in the notes (`notes/`), not here.
   stated on the page.
 - [ ] BOOK-WASM - A `vision-calibration-wasm` crate (wasm-bindgen over the
   facade, `publish = false` at first) built by `publish-docs.yml` and loaded
-  through mdBook `additional-js`; the app can reuse it. **Done when:** the
-  published book loads it and a page calls into it.
+  through mdBook `additional-js`; the app can reuse it. The facade builds and
+  runs on `wasm32-unknown-unknown` (ADR 0040: factrs only, images from
+  memory); what is left is the crate, its size and the page. **Done when:**
+  the published book loads it and a page calls into it.
+- [ ] WASM-OWN-RESIDUALS - On WebAssembly a user's `Residual`, `Use::Prior`,
+  `Scale::Distance`, `refine_homography` and the relative-pose estimates are
+  errors, because only tiny-solver runs them and it does not build there.
+  Propose upstream that its rayon is optional and its clock is not read on
+  wasm (faer's `rayon` pulls `atomic-wait`, which has no wasm
+  implementation). **Done when:** a tiny-solver release builds there, the
+  wasm test solves with both backends, and the target cfgs of ADR 0040 are
+  gone, or upstream declines and an own engine is decided on.
 - [ ] BOOK-DEMOS - Interactive pages: triangulation σ against baseline,
   planar calibration with a noise slider and covariance ellipses, a
   distortion and camera-model explorer; then view placement, DLT

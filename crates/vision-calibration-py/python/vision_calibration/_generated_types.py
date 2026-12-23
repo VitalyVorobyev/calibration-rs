@@ -7791,10 +7791,15 @@ Both run the same Levenberg–Marquardt loop over the same residual
 kernels and reach the same minimizer; they differ in how they build the
 Jacobian and how they fold in a robust loss.
 
+A WebAssembly build has `Factrs` only, and it is the
+default there; asking for `TinySolver` in one is an
+error, never a silent change of backend.
+
 - ``"tiny_solver"``: `tiny-solver`: forward-mode dual numbers on the stack, each residual
   block differentiated in passes of four directions; a robust loss
   enters through the Triggs correction (second-order exact) where
   `ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.
+  The default, except in a WebAssembly build, which does not have it.
 - ``"factrs"``: `factrs`: static-size forward-mode dual numbers; a robust loss enters
   through iterative reweighting (each block scaled by `√ρ′`).
 """
@@ -7838,7 +7843,9 @@ class SolverConfig(_SolverConfigRequired, total=False):
 
     backend: SolverBackend
     """Engine that linearizes the problem for the Levenberg–Marquardt loop.
-    Both reach the same minimizer; see `SolverBackend`.
+    Both reach the same minimizer; see `SolverBackend`. Default
+    `tiny_solver`; `factrs` in a WebAssembly build, where `tiny_solver` is
+    a configuration error.
     """
 
 

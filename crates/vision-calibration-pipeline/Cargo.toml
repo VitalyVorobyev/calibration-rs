@@ -50,6 +50,10 @@ glob = { workspace = true }
 regex = { workspace = true }
 schemars = { workspace = true, optional = true }
 
+# The clock of the JavaScript host: the standard library's panics there.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+web-time = { workspace = true }
+
 [dev-dependencies]
 vision-calibration-core = { workspace = true, features = ["synthetic", "test-utils"] }
 anyhow = { workspace = true }

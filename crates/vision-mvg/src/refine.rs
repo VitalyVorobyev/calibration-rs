@@ -3,6 +3,7 @@
 //!
 //! - [`refine_homography`]: minimize symmetric transfer error
 
+use crate::error::ensure_own_residual;
 use crate::{Error, Result};
 use nalgebra::{DVector, RealField};
 use vision_calibration_core::{Mat3, Pt2, Real};
@@ -72,9 +73,11 @@ impl Residual for HomographyTransfer {
 ///
 /// [`Error::InsufficientData`] for fewer than 4 correspondences,
 /// [`Error::CountMismatch`] for different numbers of points,
-/// [`Error::InvalidInput`] for a non-finite or all-zero `h_init`, and
+/// [`Error::InvalidInput`] for a non-finite or all-zero `h_init` and in a
+/// WebAssembly build, which does not have the backend it solves on, and
 /// [`Error::Numerical`] when the solve fails to run.
 pub fn refine_homography(h_init: &Mat3, pts1: &[Pt2], pts2: &[Pt2]) -> Result<Mat3> {
+    ensure_own_residual("refine_homography")?;
     if pts1.len() < 4 {
         return Err(Error::InsufficientData {
             need: 4,

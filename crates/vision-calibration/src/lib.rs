@@ -112,6 +112,15 @@
 //! | [`LaserlineDeviceProblem`](laserline_device) | `LaserlineDeviceInput` | `step_init` → `step_optimize` |
 //! | [`RigLaserlineDeviceProblem`](rig_laserline_device) | `RigLaserlineDeviceInput` | `step_init` → `step_optimize` |
 //! | [`RigHandeyeLaserlineProblem`](rig_handeye_laserline) | `RigHandeyeLaserlineInput` | `run_calibration` (joint solve), or `run_calibration_with_seed` from an earlier rig hand-eye result or given laser planes |
+//!
+//! # WebAssembly
+//!
+//! The crate builds for `wasm32-unknown-unknown` with a JavaScript host (a
+//! browser, Node) and nothing to add, the `fetch` feature aside. Every workflow runs there, on the
+//! [`Factrs`](optim::SolverBackend::Factrs) backend, the default of that
+//! target. A config that names `TinySolver`, a residual of your own and the
+//! [`mvg`] functions that need that backend return an error, and so does
+//! everything that reads files; [`detect`] takes an image in memory.
 
 #![deny(missing_docs)]
 

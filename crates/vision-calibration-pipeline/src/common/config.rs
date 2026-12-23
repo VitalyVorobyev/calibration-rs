@@ -526,7 +526,9 @@ pub struct SolverConfig {
     /// Verbosity level (0 = silent, 1 = summary, 2+ = detailed).
     pub verbosity: usize,
     /// Engine that linearizes the problem for the Levenberg–Marquardt loop.
-    /// Both reach the same minimizer; see [`SolverBackend`].
+    /// Both reach the same minimizer; see [`SolverBackend`]. Default
+    /// `tiny_solver`; `factrs` in a WebAssembly build, where `tiny_solver` is
+    /// a configuration error.
     #[serde(default)]
     pub backend: SolverBackend,
 }
@@ -549,6 +551,7 @@ impl SolverConfig {
                 "solver.max_iters must be positive",
             ));
         }
+        self.backend.ensure_available()?;
         Ok(())
     }
 

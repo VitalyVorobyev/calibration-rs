@@ -26,6 +26,7 @@
 //! uncertainty (the rig's under [`Scale::Rig`], the stated σ under
 //! [`Scale::Distance`]) is part of it.
 
+use crate::error::ensure_own_residual;
 use crate::triangulation::{RigObservation, sub_covariance, track_views, with_context};
 use crate::{Error, Result};
 use nalgebra::{DVector, Matrix6, RealField};
@@ -249,7 +250,9 @@ impl Residual for PointDistance {
 /// without observations; fewer than two observed captures (or one seen by a
 /// single camera), where there is nothing to adjust; a [`Scale`] the data
 /// cannot fix (see its variants) or with invalid numbers;
-/// [`Use::Prior`] with a rig without a covariance; and a problem the
+/// [`Use::Prior`] with a rig without a covariance; [`Use::Prior`] or
+/// [`Scale::Distance`] in a WebAssembly build, which does not have the
+/// backend they solve on; and a problem the
 /// builder rejects, such as an initial point that does not project.
 /// [`Error::Numerical`] when the solve fails to run;
 /// [`Error::Cancelled`] when `opts.control`'s token is cancelled. A solve that stops
@@ -414,6 +417,12 @@ fn validate(
     tracks: &[Vec<RigObservation>],
     opts: &BundleAdjustOptions,
 ) -> Result<Vec<bool>> {
+    if opts.calibration == Use::Prior {
+        ensure_own_residual("Use::Prior")?;
+    }
+    if matches!(opts.scale, Scale::Distance { .. }) {
+        ensure_own_residual("Scale::Distance")?;
+    }
     if points.len() != tracks.len() {
         return Err(Error::invalid_input(format!(
             "{} points but {} tracks: tracks[i] observes points[i]",
