@@ -83,8 +83,8 @@ passed.
 * the uncertainty gates: `python3 scripts/uncertainty_gates.py` lists the
   release-only `--ignored` tests, builds them once and runs them in
   parallel; a new Monte-Carlo test is `#[ignore]`d and added there with
-  its time on a CI runner, which balances CI's equal-time shards
-  (`--shard K/N`, one runner each) and puts a gate of 3 min or more in the
+  its time from a CI log, which balances CI's equal-time shards
+  (`--shard K/N`, one runner each); a gate of 3 min or more goes into the
   long tier (`--tier long`, Full CI). They run only when a change reaches
   the library crates, the manifests or the data; on main, a push is
   compared with the last commit whose gates passed, whatever the other
