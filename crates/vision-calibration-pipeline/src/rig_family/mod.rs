@@ -40,8 +40,10 @@ use crate::common::config::{
     validate_rig_camera_indices,
 };
 use crate::planar_family::{
-    CameraSeed, Provenance, bootstrap_camera, check_distortion_seed, check_sensor_seed,
+    CameraBootstrap, CameraSeed, Provenance, bootstrap_camera, check_distortion_seed,
+    check_sensor_seed,
 };
+use rayon::prelude::*;
 use vision_calibration_core::{
     BlurShift, BrownConrady5, CameraFix, CameraModel, CameraModelSpec, CameraParams,
     DistortionParams, FeatureResidualHistogram, FxFyCxCy, Iso3, NoMeta, PerFeatureResiduals,
@@ -99,31 +101,40 @@ where
     validate_seeds(&seeds, &models)?;
     let provenance = seed_provenance(&seeds, &models);
 
+    // The cameras are independent, and a linear initialization is
+    // single-threaded and reports no progress: they run in parallel, and the
+    // first camera's error is the one returned, as in a loop.
+    let views: Vec<Vec<Option<View<NoMeta>>>> = (0..num_cameras).map(extract_views).collect();
+    let bootstraps: Vec<Result<(CameraBootstrap, Vec<usize>), Error>> = views
+        .par_iter()
+        .enumerate()
+        .map(|(cam_idx, cam_views)| {
+            let (planar_dataset, valid_indices) =
+                views_to_planar_dataset(cam_views).map_err(|e| {
+                    Error::numerical(format!("camera {cam_idx} has insufficient views: {e}"))
+                })?;
+            let seed = CameraSeed {
+                intrinsics: seeds.per_cam_intrinsics.as_ref().map(|s| s[cam_idx]),
+                distortion: seeds
+                    .per_cam_distortion
+                    .as_ref()
+                    .map(|s| s[cam_idx].clone()),
+                sensor: seeds.per_cam_sensors.as_ref().map(|s| s[cam_idx]),
+            };
+            let init_opts = init.camera_init_opts(iterations, &camera_configs[cam_idx]);
+            let bootstrap =
+                bootstrap_camera(cam_idx, models[cam_idx], &planar_dataset, &seed, init_opts)?;
+            Ok((bootstrap, valid_indices))
+        })
+        .collect();
+
     let mut cameras = Vec::with_capacity(num_cameras);
     let mut cam_se3_target: Vec<Vec<Option<Iso3>>> = vec![vec![None; num_cameras]; num_views];
-
-    for (cam_idx, model) in models.iter().enumerate() {
-        let cam_views = extract_views(cam_idx);
-        let (planar_dataset, valid_indices) = views_to_planar_dataset(&cam_views).map_err(|e| {
-            Error::numerical(format!("camera {cam_idx} has insufficient views: {e}"))
-        })?;
-
-        let seed = CameraSeed {
-            intrinsics: seeds.per_cam_intrinsics.as_ref().map(|s| s[cam_idx]),
-            distortion: seeds
-                .per_cam_distortion
-                .as_ref()
-                .map(|s| s[cam_idx].clone()),
-            sensor: seeds.per_cam_sensors.as_ref().map(|s| s[cam_idx]),
-        };
-        let init_opts = init.camera_init_opts(iterations, &camera_configs[cam_idx]);
-        let camera_bootstrap =
-            bootstrap_camera(cam_idx, *model, &planar_dataset, &seed, init_opts)?;
-
+    for (cam_idx, result) in bootstraps.into_iter().enumerate() {
+        let (camera_bootstrap, valid_indices) = result?;
         for (local_idx, &global_idx) in valid_indices.iter().enumerate() {
             cam_se3_target[global_idx][cam_idx] = Some(camera_bootstrap.cam_se3_target[local_idx]);
         }
-
         cameras.push(camera_bootstrap.camera);
     }
 
@@ -694,6 +705,60 @@ mod tests {
             result.provenance.auto(),
             ["per_cam_intrinsics", "per_cam_distortion"]
         );
+    }
+
+    /// The cameras are initialized in parallel; the outcome is a loop's: the
+    /// same bits in the same order, and the first bad camera's error.
+    #[test]
+    fn bootstrap_is_the_one_of_a_loop_over_the_cameras() {
+        let (tilted_views, _, num_views) = scheimpflug_two_camera_views(ScheimpflugParams {
+            tilt_x: 0.03,
+            tilt_y: -0.01,
+        });
+        let (untilted_views, _, _) = pinhole_two_camera_views();
+        let views = [&tilted_views[0], &untilted_views[0], &tilted_views[1]];
+        let configs = [tilted(), untilted(), tilted()];
+        let run = |cams: &[usize]| {
+            bootstrap_rig_intrinsics(
+                &cams.iter().map(|&c| configs[c].clone()).collect::<Vec<_>>(),
+                num_views,
+                |i| views[cams[i]].clone(),
+                RigIntrinsicsManualInit::default(),
+                &IntrinsicsInitConfig::default(),
+                None,
+            )
+            .expect("bootstrap")
+        };
+        // Debug prints an f64 with every digit it needs, so equal text is
+        // equal bits.
+        let rig = run(&[0, 1, 2]);
+        for cam in 0..3 {
+            let alone = run(&[cam]);
+            assert_eq!(
+                format!("{:?}", rig.cameras[cam]),
+                format!("{:?}", alone.cameras[0]),
+                "camera {cam}"
+            );
+            for (rig_view, alone_view) in rig.cam_se3_target.iter().zip(&alone.cam_se3_target) {
+                assert_eq!(rig_view[cam], alone_view[0], "camera {cam}");
+            }
+        }
+
+        let error = bootstrap_rig_intrinsics(
+            &configs,
+            num_views,
+            |cam| {
+                let kept = if cam == 0 { num_views } else { cam };
+                let mut views = views[cam].clone();
+                views[kept..].fill(None);
+                views
+            },
+            RigIntrinsicsManualInit::default(),
+            &IntrinsicsInitConfig::default(),
+            None,
+        )
+        .expect_err("cameras 1 and 2 have too few views");
+        assert!(error.to_string().contains("camera 1 has"), "{error}");
     }
 
     #[test]

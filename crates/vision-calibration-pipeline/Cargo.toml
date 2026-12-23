@@ -45,6 +45,8 @@ saphyr-parser = { workspace = true }
 # The content digests of a project's files and of a run's inputs.
 sha2 = { workspace = true }
 nalgebra = { workspace = true }
+# The cameras of a rig are initialized in parallel, on the pool the solvers use.
+rayon = { workspace = true }
 image = { workspace = true }
 glob = { workspace = true }
 regex = { workspace = true }
@@ -63,5 +65,3 @@ tempfile = { workspace = true }
 calib-targets = { workspace = true }
 # Renders the synthetic ring-grid images of the ring-covariance end-to-end test.
 ringgrid = { workspace = true }
-# One-thread pools for the parallel trials of the Monte-Carlo gates.
-rayon = { workspace = true }

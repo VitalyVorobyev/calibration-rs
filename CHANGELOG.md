@@ -42,6 +42,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `calibratePlanarIntrinsics`, which returns the planar intrinsics export with
   its uncertainty. Both take and return the library's JSON.
 
+### Changed
+
+- **Calibrating a rig is faster, with the same results.** The residual of a
+  covered target evaluates its pose chain once per point instead of four
+  times, which takes about 30 % off the hand-eye bundle adjustment of a rig on
+  a covered target with refined robot poses. The cameras of a rig are
+  initialized in parallel, and a tilted camera's further linear starts are
+  computed only when the first one does not fit, which takes about a quarter
+  off the per-camera refinement of a tilted rig. Every exported number is the
+  same to the last bit.
+
 ### Fixed
 
 - **An image of a few pixels no longer panics the detectors.** Detecting a
