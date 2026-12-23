@@ -163,9 +163,11 @@ jobs:
           prefix-key: v1-rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Test the choice of the uncertainty gates
+      - name: Test the choice and the shards of the uncertainty gates
         if: needs.changes.outputs.code == 'true'
-        run: python3 scripts/test_gates_scope.py
+        run: |
+          python3 scripts/test_gates_scope.py
+          python3 scripts/test_uncertainty_gates.py
 
       - name: Cargo fmt
         if: needs.changes.outputs.code == 'true'

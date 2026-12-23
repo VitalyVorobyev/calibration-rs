@@ -94,7 +94,9 @@ jobs:
         run: echo "No change reaches the uncertainty gates."
 
   # The long tier of `scripts/uncertainty_gates.py` (gates of 3 min or more
-  # on a CI runner), in 7 shards of about equal time, one runner each.
+  # on a CI runner), in 7 shards of about equal time, one runner each. The two
+  # longest gates have a shard each and set its length, up to about 50 min on a
+  # slow runner.
   long-gates:
     needs: gates-scope
     if: needs.gates-scope.outputs.run == 'true'
