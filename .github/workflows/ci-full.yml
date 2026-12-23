@@ -1,8 +1,10 @@
 name: Full CI
 
 # What pull requests skip to keep their checks short: the tests on Windows
-# and macOS, and the long uncertainty gates (3 min or more each on a CI
-# runner). It runs on every push to main, by hand, and on a pull request
+# and the long uncertainty gates (3 min or more each on a CI runner). There
+# is no macOS job: its hosted runners are often not to be had, which held up
+# merges; the release still builds for macOS, and macOS is tested locally.
+# It runs on every push to main, by hand, and on a pull request
 # labelled `full-ci` (add the label to a change that is platform-specific or
 # touches the code of a long gate, AGENTS.md §3). A release refuses a
 # commit on which this workflow and CI have not both passed (release.yml).
@@ -33,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ windows-latest, macos-latest ]
+        os: [ windows-latest ]
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # The CI budget, AGENTS.md §3: an overrun fails instead of stretching the run.

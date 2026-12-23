@@ -30,7 +30,7 @@ jobs:
             exit 1
           fi
 
-      # Pull requests skip the Windows and macOS tests and the long
+      # Pull requests skip the Windows tests and the long
       # uncertainty gates; the push to main runs them (ci-full.yml). Refuse
       # a tag on a commit where CI and Full CI have not both passed.
       - name: CI and Full CI passed on the tagged commit
