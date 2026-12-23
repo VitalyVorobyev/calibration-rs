@@ -13,6 +13,8 @@
 //!   with its images.
 //! - [`measure`] — an entry's held-out boards measured with a stereo
 //!   calibration of its other views (`measure_board`).
+//! - [`opencv_page`] — the performance page's comparison with OpenCV, from
+//!   the stored results.
 //! - [`pages`] — the data of the project's performance page: accuracy,
 //!   real-data fit and metrology, a Monte-Carlo check of the stated σ, and
 //!   calibration time per backend.
@@ -43,6 +45,7 @@ pub mod freeze;
 pub mod manifest;
 pub mod measure;
 pub mod observations;
+pub mod opencv_page;
 pub mod pages;
 pub mod reference;
 pub mod significance;

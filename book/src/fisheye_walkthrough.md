@@ -117,16 +117,15 @@ OpenCV harness runs `cv2.fisheye.calibrate` with the same flags:
 
 | Left camera | fx | fy | cx | cy | k1 | k2 | k3 | k4 | Mean reprojection |
 |---|---|---|---|---|---|---|---|---|---|
-| calibration-rs | 558.479 | 560.507 | 620.458 | 381.938 | −0.00150 | −0.00317 | 0.00590 | −0.00367 | 0.2227 px |
+| calibration-rs | 558.478 | 560.507 | 620.459 | 381.939 | −0.00146 | −0.00330 | 0.00606 | −0.00374 | 0.2227 px |
 | OpenCV 4.12 | 558.478 | 560.507 | 620.459 | 381.939 | −0.00146 | −0.00330 | 0.00606 | −0.00374 | 0.2227 px |
 | OpenCV's test values | 558.478 | 560.507 | 620.459 | 381.939 | −0.00146 | −0.00330 | 0.00606 | −0.00374 | — |
 | calibration-rs σ | 1.19 | 1.21 | 0.82 | 0.75 | 0.0047 | 0.016 | 0.020 | 0.0084 | |
 
-The two libraries agree to within 0.01 of our standard deviation on every
-parameter, and OpenCV's result is the one its own test expects. The
-distortion coefficients differ in the third digit, but they are strongly
-correlated (`k2`, `k3` and `k4` each have a σ larger than its value), and
-both fits reach the same mean reprojection error.
+The two libraries agree to within 0.001 of our standard deviation on every
+parameter, and OpenCV's result is the one its own test expects. The higher
+distortion terms are weakly determined by these views: `k2`, `k3` and `k4`
+each have a σ larger than their value.
 
 The stereo pair is compared with `fisheye::stereoCalibrate`, which OpenCV's
 `fisheyeTest.stereoCalibrate` runs with the same flags. Both refine the two
@@ -134,7 +133,8 @@ cameras' intrinsics with the rig and land on the same solution: the
 translation from the left camera to the right is
 `T = (−0.099403, 0.002708, 0.001293)` m (a 99.45 mm baseline) in both, the
 focal lengths and principal points agree to 0.001 px, and the distortion
-coefficients within 0.01σ.
+coefficients within 0.001σ.
 
-`calib-bench suite compare` prints these comparisons for every entry; the
-table is in [Regression Suite](regression_suite.md#opencv).
+Every parameter of the three entries, next to the other entries both libraries
+calibrate from the same corners, is on the [Performance page](https://vitalyvorobyev.github.io/calibration-rs/performance/#opencv);
+[Regression Suite](regression_suite.md#opencv) says how the comparison is made.

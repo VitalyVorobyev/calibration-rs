@@ -18,6 +18,12 @@ with, so ``calib-bench suite compare`` reads both side by side. Poses are
 ``a_se3_b`` (``b`` coordinates to ``a``) as ``{"rotation": [qx, qy, qz, qw],
 "translation": [x, y, z]}``.
 
+``opencv.sha256`` next to it holds the SHA-256 of the observation file the
+result was computed from, in ``sha256sum`` format with the path relative to
+``regression/``. A result whose observations have since been frozen again no
+longer matches it; ``calib-bench`` marks such a result and the project's
+Performance page leaves it out until this script has run again.
+
 Run from the repository root:
 
     uv run --project tools/compare/opencv tools/compare/opencv/compare.py [--only ID ...]
@@ -26,6 +32,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tomllib
@@ -454,7 +461,9 @@ def main() -> int:
     for entry in suite["entry"]:
         if args.only and entry["id"] not in args.only:
             continue
-        obs = json.loads((SUITE / "observations" / f"{entry['id']}.json").read_text())
+        source = f"observations/{entry['id']}.json"
+        data = (SUITE / source).read_bytes()
+        obs = json.loads(data)
         run = PROBLEMS.get(obs["problem"])
         if run is None:
             print(f"skip  {entry['id']}: OpenCV has no {obs['problem']} calibration")
@@ -462,6 +471,8 @@ def main() -> int:
         result = {"producer": f"opencv {cv2.__version__}", **run(entry, obs)}
         out = SUITE / "results" / entry["id"] / "opencv.json"
         out.write_text(json.dumps(result, indent=2) + "\n")
+        digest = hashlib.sha256(data).hexdigest()
+        out.with_suffix(".sha256").write_text(f"{digest}  {source}\n")
         print(f"wrote {out.relative_to(ROOT)}")
     return 0
 

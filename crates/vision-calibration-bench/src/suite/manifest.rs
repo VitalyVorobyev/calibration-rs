@@ -8,6 +8,8 @@
 //! observations/<id>.json              the entry's ObservationSet
 //! truth/<id>.json                     a synthetic entry's true parameters
 //! results/<id>/calibration-rs.json    the entry's reference result
+//! results/<id>/<tool>.json            another library's result
+//! results/<id>/<tool>.sha256          the observations that result is from
 //! fetch/<id>.sha256                   files `suite fetch` downloads, with checksums
 //! ```
 //!

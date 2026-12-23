@@ -212,6 +212,9 @@ library covers the steps around and after them:
 
 OpenCV has a C++ API and far more than calibration; this library has neither.
 
+Both libraries' results on the same corners, parameter by parameter, are on the
+[Performance page](https://vitalyvorobyev.github.io/calibration-rs/performance/#opencv).
+
 ## Calibration Studio
 
 The desktop app runs calibrations and shows what the numbers mean: residuals on
