@@ -71,16 +71,31 @@ jobs:
   # workflow (`ci-full.yml`): on every push to main, before a release, and
   # on a pull request labelled `full-ci`.
   #
-  # The tests are CPU-bound (about 37 CPU-min on one 4-core runner), so one
-  # job builds them once into a nextest archive and three run a third each.
-  build:
+  # The tests are CPU-bound, so three jobs share them by package: each compiles
+  # and runs its own. The last one takes the whole workspace without the
+  # packages of the other two, so a new crate cannot be left out.
+  test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    name: Build the tests (Linux)
+    name: Tests (${{ matrix.part }})
     runs-on: ubuntu-latest
     # The CI budget, AGENTS.md §3: an overrun fails instead of stretching the run.
     timeout-minutes: 20
-
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: pipeline
+            cache: pipeline
+            packages: -p vision-calibration-pipeline
+          - part: optim and facade
+            cache: optim
+            packages: -p vision-calibration-optim -p vision-calibration
+          - part: other crates
+            cache: other
+            packages: >-
+              --workspace --exclude vision-calibration-pipeline
+              --exclude vision-calibration-optim --exclude vision-calibration
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -89,11 +104,14 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       # Pull requests restore main's cache but do not save their own: a
-      # PR's cache is rarely reused.
+      # PR's cache is rarely reused. Each job has its own cache: Cargo turns on
+      # dependency features by the packages it is given, so a cache of other
+      # packages does not fit.
       - uses: Swatinem/rust-cache@v2
         with:
           # The cache key does not see Cargo profile changes; bump on one.
           prefix-key: v1-rust
+          shared-key: tests-${{ matrix.cache }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-nextest
@@ -101,19 +119,16 @@ jobs:
         with:
           tool: cargo-nextest
 
-      - name: Build and archive the tests
-        run: cargo nextest archive --workspace --all-features --archive-file tests.tar.zst
+      - name: Build the tests
+        run: cargo nextest run ${{ matrix.packages }} --all-features --no-run
 
-      - name: Upload the test archive
-        uses: actions/upload-artifact@v7
-        with:
-          name: tests
-          path: tests.tar.zst
-          retention-days: 1
-          compression-level: 0
+      - name: Run the tests
+        run: cargo nextest run ${{ matrix.packages }} --all-features --no-fail-fast
 
-      # Both real-image detector tests use the same KUKA view.
+      # The real-image detector tests all use the same KUKA view. Same packages
+      # and features as above, so nothing is rebuilt.
       - name: Test detectors with the KUKA image
+        if: matrix.part == 'other crates'
         shell: bash
         run: |
           fixture=$(mktemp)
@@ -124,42 +139,8 @@ jobs:
           sha256sum < "$fixture" | awk '{print $1}' |
             diff -u <(awk '$2 == "01.png" {print $1}' regression/fetch/kuka_1.sha256) -
           cp "$fixture" data/kuka_1/01.png
-          # Run the detector's test binary from the step above: any other
-          # `cargo test` selection resolves features differently and
-          # rebuilds ~100 crates. `--no-run` with the same flags only lists it.
-          exe=$(cargo test --workspace --all-features --no-run --message-format=json |
-            jq -r 'select(.reason == "compiler-artifact" and .profile.test
-              and .target.name == "vision_calibration_detect"
-              and (.target.kind | index("lib"))) | .executable')
-          "$exe" --ignored chessboard::tests::
-
-  test:
-    name: Tests (${{ matrix.partition }}/3)
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        partition: [ 1, 2, 3 ]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-
-      - name: Download the test archive
-        uses: actions/download-artifact@v8
-        with:
-          name: tests
-
-      - name: Run a third of the tests
-        run: >-
-          cargo nextest run --archive-file tests.tar.zst --workspace-remap .
-          --partition count:${{ matrix.partition }}/3 --no-fail-fast
+          cargo nextest run ${{ matrix.packages }} --all-features --run-ignored only \
+            -E 'package(vision-calibration-detect) & test(/^chessboard::tests::/)'
 
   # Formatting, lints, doctests, generated files and docs.
   lint:
@@ -243,7 +224,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The job proves the workspace compiles on the oldest supported
-      # toolchain; the tests run on stable in `build`. Type-checking every
+      # toolchain; the tests run on stable in `test`. Type-checking every
       # target and feature covers the same code without codegen or linking.
       - name: Cargo check (MSRV)
         run: cargo check --workspace --all-targets --all-features --locked
@@ -264,7 +245,7 @@ jobs:
   # and only fills the cache for the pull requests that branch from it, so
   # there the check runs only when that cache is missing.
   semver-rc:
-    name: Semver check against the base branch
+    name: Semver check against the base branch (${{ matrix.part }})
     needs: changes
     if: >-
       needs.changes.outputs.code == 'true'
@@ -272,6 +253,24 @@ jobs:
       || !contains(github.event.pull_request.labels.*.name, 'semver-break-accepted'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: facade and CLI
+            cache: facade
+            packages: >-
+              -p vision-calibration -p vision-calibration-cli
+              -p vision-calibration-core -p vision-calibration-dataset
+          # The same excludes as the release check (docs/RELEASE-RUNBOOK.md §1.3) for
+          # the crates that are not on crates.io or expose no Rust API, and the
+          # crates of the other part.
+          - part: other crates
+            cache: other
+            packages: >-
+              --workspace --exclude vision-calibration-bench --exclude vision-calibration-py
+              --exclude vision-calibration --exclude vision-calibration-cli
+              --exclude vision-calibration-core --exclude vision-calibration-dataset
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -284,7 +283,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         id: cache
         with:
-          prefix-key: v1-rust-semver
+          # The tool builds every crate in a directory of its own, so the parts
+          # have nothing in common.
+          prefix-key: v2-rust-semver
+          key: ${{ matrix.cache }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-semver-checks
@@ -292,16 +294,17 @@ jobs:
         with:
           tool: cargo-semver-checks
 
-      # The same excludes as the release check (docs/RELEASE-RUNBOOK.md §1.3):
-      # these crates are not on crates.io or expose no Rust API.
       - name: Semver check
         if: github.event_name == 'pull_request' || steps.cache.outputs.cache-hit != 'true'
         run: >-
-          cargo semver-checks --workspace
+          cargo semver-checks ${{ matrix.packages }}
           --baseline-rev "${{ github.event.pull_request.base.sha || github.sha }}"
           --release-type minor
-          --exclude vision-calibration-bench
-          --exclude vision-calibration-py
+
+      # The next run has another baseline commit, so its build is no use in
+      # the cache.
+      - name: Remove the baseline from the cache
+        run: rm -rf target/semver-checks/git-*
 
   wasm32:
     needs: changes

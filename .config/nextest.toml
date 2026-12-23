@@ -1,0 +1,8 @@
+# The longest tests start first; otherwise one that starts last extends the
+# whole run by its own length.
+[[profile.default.overrides]]
+filter = """
+binary(dataset_ringgrid_distortion) | binary(target_cover) | binary(laser_target_cover)
+| binary(solver_scenes) | binary(handeye_init_comparison) | binary(laser_uncertainty)
+"""
+priority = 100
