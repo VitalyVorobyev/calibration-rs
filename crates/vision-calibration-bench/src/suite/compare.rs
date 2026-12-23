@@ -7,6 +7,11 @@
 //! error. Each comparison measures the difference from the calibration-rs
 //! reference in units of the reference's σ, sets the two libraries' σ side
 //! by side, and for a synthetic entry measures both against the truth.
+//!
+//! `results/<id>/<tool>.sha256` (`sha256sum` format) names the observation
+//! file the tool's result was computed from. When the entry's observations
+//! were frozen again since, or the file is missing, the two results are not
+//! of the same data: [`Comparison::same_observations`] is false.
 
 use std::path::Path;
 
@@ -16,6 +21,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use vision_calibration_core::{Iso3, ParameterCovariance, Uncertainty};
 
+use super::manifest::{parse_checksums, sha256_hex};
 use super::significance::{
     ParameterChange, export_uncertainty, pose_coordinate, right_perturbation,
 };
@@ -63,6 +69,13 @@ impl ExternalResult {
 pub struct Comparison {
     /// Entry id.
     pub id: String,
+    /// The external tool: the stem of its result file, e.g. `opencv`.
+    pub tool: String,
+    /// The calibration-rs result compared with.
+    pub reference: ReferenceResult,
+    /// Whether the external result was computed from the observations the
+    /// suite holds now, which the reference was calibrated from.
+    pub same_observations: bool,
     /// The external result.
     pub external: ExternalResult,
     /// External value minus calibration-rs's, per label both estimate, in
@@ -72,9 +85,18 @@ pub struct Comparison {
     pub sigma_ratios: Vec<(String, f64)>,
     /// calibration-rs's mean reprojection error, pixels.
     pub mean_reproj_error: Option<f64>,
-    /// For a synthetic entry, the largest error against the truth in units
-    /// of calibration-rs's σ: `(calibration-rs, external)`.
-    pub truth: Option<(f64, f64)>,
+    /// For a synthetic entry, both results' errors against the truth.
+    pub truth: Option<TruthComparison>,
+}
+
+/// Two results' errors against a synthetic entry's truth, per label
+/// calibration-rs estimates, both with calibration-rs's σ.
+#[derive(Debug, Clone)]
+pub struct TruthComparison {
+    /// calibration-rs's errors.
+    pub ours: Vec<ParameterChange>,
+    /// The external result's errors.
+    pub theirs: Vec<ParameterChange>,
 }
 
 /// Compare every external result stored for `entry` with its reference.
@@ -101,6 +123,8 @@ pub fn compare_entry(suite: &Suite, entry: &SuiteEntry) -> Result<Vec<Comparison
     let reference: ReferenceResult = read_json(&reference_path)?;
     let export = &reference.export;
     let cov = covariance(export)?;
+    let observations = Suite::observations_rel(&entry.id);
+    let digest = sha256_hex(&suite.read_verified_observations(&entry.id)?);
     let truth = match entry.synthetic {
         Some(_) => Some(load_truth(suite, &entry.id)?),
         None => None,
@@ -109,6 +133,19 @@ pub fn compare_entry(suite: &Suite, entry: &SuiteEntry) -> Result<Vec<Comparison
         .iter()
         .map(|path| {
             let external: ExternalResult = read_json(path)?;
+            let source = path.with_extension("sha256");
+            let same_observations = match std::fs::read_to_string(&source) {
+                Ok(text) => {
+                    parse_checksums(&text)
+                        .with_context(|| format!("parse {}", source.display()))?
+                        .get(&observations)
+                        == Some(&digest)
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+                Err(err) => {
+                    return Err(err).with_context(|| format!("read {}", source.display()));
+                }
+            };
             let values = external.values();
             // `truth_errors` measures the export against a set of values:
             // reference minus external, so negate for external minus ours.
@@ -129,14 +166,20 @@ pub fn compare_entry(suite: &Suite, entry: &SuiteEntry) -> Result<Vec<Comparison
                 })
                 .collect();
             let truth = match (&truth, &cov) {
-                (Some(truth), Some(cov)) => Some((
-                    largest(&truth_errors(export, truth)?),
-                    largest(&against(&values, truth, cov)),
-                )),
+                (Some(truth), Some(cov)) => Some(TruthComparison {
+                    ours: truth_errors(export, truth)?,
+                    theirs: against(&values, truth, cov),
+                }),
                 _ => None,
             };
             Ok(Comparison {
                 id: entry.id.clone(),
+                tool: path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                reference: reference.clone(),
+                same_observations,
                 external,
                 differences,
                 sigma_ratios,
@@ -187,7 +230,8 @@ fn largest(changes: &[ParameterChange]) -> f64 {
     changes.iter().map(|c| c.z().abs()).fold(0.0, f64::max)
 }
 
-/// A Markdown table of the comparisons.
+/// A Markdown table of the comparisons, with a note under it naming the
+/// ones that are not of the same observations.
 pub fn render_markdown(comparisons: &[Comparison]) -> String {
     let mut out = String::from(
         "| Entry | Library | Parameters | Largest difference | Median | σ ratio (ours / theirs) | Mean reprojection (ours / theirs) | Truth (ours / theirs) |\n\
@@ -199,7 +243,7 @@ pub fn render_markdown(comparisons: &[Comparison]) -> String {
             .differences
             .iter()
             .max_by(|a, b| a.z().abs().total_cmp(&b.z().abs()));
-        let largest = worst.map_or("—".to_string(), |d| {
+        let largest_difference = worst.map_or("—".to_string(), |d| {
             format!("{:.2}σ (`{}`)", d.z().abs(), d.label)
         });
         let ratios: Vec<f64> = c.sigma_ratios.iter().map(|(_, r)| *r).collect();
@@ -214,16 +258,23 @@ pub fn render_markdown(comparisons: &[Comparison]) -> String {
             (Some(ours), Some(theirs)) => format!("{ours:.4} / {theirs:.4} px"),
             _ => "—".to_string(),
         };
-        let truth = c.truth.map_or("—".to_string(), |(ours, theirs)| {
-            format!("{ours:.2}σ / {theirs:.2}σ")
+        let truth = c.truth.as_ref().map_or("—".to_string(), |t| {
+            format!("{:.2}σ / {:.2}σ", largest(&t.ours), largest(&t.theirs))
         });
         out.push_str(&format!(
-            "| `{}` | {} | {} | {largest} | {} | {ratio} | {reproj} | {truth} |\n",
+            "| `{}`{} | {} | {} | {largest_difference} | {} | {ratio} | {reproj} | {truth} |\n",
             c.id,
+            if c.same_observations { "" } else { " (*)" },
             c.external.producer,
             z.len(),
             median(&mut z).map_or("—".to_string(), |m| format!("{m:.2}σ")),
         ));
+    }
+    if comparisons.iter().any(|c| !c.same_observations) {
+        out.push_str(
+            "\n(*) Not the same corners: the library's result was computed from other \
+             observations than the suite holds now. Run its harness again.\n",
+        );
     }
     out
 }

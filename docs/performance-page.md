@@ -1,9 +1,11 @@
 # The performance page
 
 `.github/pages/performance/` is the Performance page of the project site:
-a static `index.html` that renders a committed snapshot, `data.json`, and
-the overlay images in `img/`. CI only deploys it; the snapshot is written by
-hand, on a quiet machine, and committed.
+a static `index.html` that renders two committed files, the measured snapshot
+`data.json` and the comparison with OpenCV `opencv.json`, and the overlay
+images in `img/`. CI only deploys it. The snapshot is written by hand, on a
+quiet machine, and committed; the comparison follows from committed result
+files, on any machine.
 
 ## Regenerating the snapshot
 
@@ -28,6 +30,30 @@ the section), `--backends` (default `tiny_solver,factrs`; the first produces
 every non-timing number), `--only` to restrict the entries. The full run
 takes about 20–30 minutes on a laptop; most of it is the factrs timings of
 the hand-eye entries and the Monte-Carlo redraws of the joint rig entry.
+
+The same command also writes `opencv.json`.
+
+## Regenerating the comparison with OpenCV
+
+```bash
+cargo run -p vision-calibration-bench --bin calib-bench -- \
+    suite pages-perf --opencv-only --out .github/pages/performance/data.json
+```
+
+This leaves `data.json` as it is. The comparison reads
+`regression/results/<id>/{calibration-rs,opencv}.json`
+(`crates/vision-calibration-bench/src/suite/opencv_page.rs`), so run it after
+`suite bless` or after the harness. A unit test of the bench fails while
+`opencv.json` does not follow from the results.
+
+An entry is left out, with the reason on the page, when it has no OpenCV
+result, or when `results/<id>/opencv.sha256` does not name the entry's current
+observations: OpenCV then calibrated other corners. Run the harness after
+`suite freeze`:
+
+```bash
+uv run --project tools/compare/opencv tools/compare/opencv/compare.py --only <id>
+```
 
 ## What it measures
 

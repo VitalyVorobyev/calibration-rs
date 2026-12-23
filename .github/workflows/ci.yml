@@ -363,7 +363,7 @@ jobs:
           --bin calib-bench -- suite check --backend factrs --sigma 1
 
       # The stored results of other libraries still read against the
-      # references (the table goes in the book's regression-suite chapter).
+      # references (the Performance page shows them in full).
       - name: Suite compare
         run: >-
           cargo run --release --locked -p vision-calibration-bench

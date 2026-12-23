@@ -70,10 +70,18 @@ pub(super) enum SuiteCommand {
     ///
     /// `calib-bench suite pages-perf --out .github/pages/performance/data.json
     /// --images target/suite-images --overlay opencv_stereo:0:left01.jpg,right01.jpg`
+    ///
+    /// It also writes `opencv.json` next to it: the comparison with OpenCV,
+    /// read from the stored results (`results/<id>/opencv.json` and
+    /// `results/<id>/calibration-rs.json`), which nothing is measured for.
     PagesPerf {
-        /// The page's `data.json`; overlay images go to `img/` next to it.
+        /// The page's `data.json`; `opencv.json` and the overlay images
+        /// (`img/`) go next to it.
         #[arg(long)]
         out: PathBuf,
+        /// Write only `opencv.json` and leave the measured data as it is.
+        #[arg(long, conflicts_with_all = ["repeats", "replicates", "backends", "images", "overlay", "only"])]
+        opencv_only: bool,
         /// Timed calibrations per entry and backend; the page shows the
         /// median.
         #[arg(long, default_value_t = 5)]
@@ -187,6 +195,7 @@ pub(super) fn cmd_suite(args: &SuiteArgs) -> Result<()> {
         SuiteCommand::Fetch { images } => fetch_images(&suite, &entries, images)?,
         SuiteCommand::PagesPerf {
             out,
+            opencv_only,
             repeats,
             replicates,
             backends,
@@ -196,6 +205,16 @@ pub(super) fn cmd_suite(args: &SuiteArgs) -> Result<()> {
             use vision_calibration_bench::suite::pages::{PageOptions, performance_page};
             let start = std::time::Instant::now();
             let out_dir = out.parent().unwrap_or(Path::new(".")).to_path_buf();
+            std::fs::create_dir_all(&out_dir)?;
+            // The whole suite, whatever `--only` measures: it costs nothing.
+            let opencv = suite::opencv_page::opencv_page(&suite)?;
+            let opencv_path = out_dir.join("opencv.json");
+            std::fs::write(&opencv_path, opencv.to_json()?)
+                .with_context(|| format!("write {}", opencv_path.display()))?;
+            println!("wrote {}", opencv_path.display());
+            if *opencv_only {
+                return Ok(());
+            }
             let options = PageOptions {
                 repeats: *repeats,
                 backends: backends.clone(),
@@ -210,7 +229,6 @@ pub(super) fn cmd_suite(args: &SuiteArgs) -> Result<()> {
             let page = performance_page(&suite, &entries, &options)?;
             let mut text = serde_json::to_string_pretty(&page)?;
             text.push('\n');
-            std::fs::create_dir_all(&out_dir)?;
             std::fs::write(out, text).with_context(|| format!("write {}", out.display()))?;
             println!(
                 "wrote {} in {:.0} s",

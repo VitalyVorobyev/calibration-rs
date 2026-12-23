@@ -9,7 +9,7 @@ matches the problem, and writes ``regression/results/<id>/opencv.json``:
       "method": "calibrateCameraExtended (CALIB_FIX_K3)",
       "parameters": {"fx": ..., "k1": ...},      # by calibration-rs label
       "poses": {"gripper_se3_cam": {...}},    # by calibration-rs export name
-      "sigma": {"fx": ...},                       # OpenCV's standard deviations
+      "sigma": {"fx": ...},                       # OpenCV's standard deviations, if sound
       "mean_reproj_error": ...                    # mean Euclidean distance, px
     }
 
@@ -17,6 +17,12 @@ Labels and pose names follow the calibration-rs result the entry is compared
 with, so ``calib-bench suite compare`` reads both side by side. Poses are
 ``a_se3_b`` (``b`` coordinates to ``a``) as ``{"rotation": [qx, qy, qz, qw],
 "translation": [x, y, z]}``.
+
+``opencv.sha256`` next to it holds the SHA-256 of the observation file the
+result was computed from, in ``sha256sum`` format with the path relative to
+``regression/``. A result whose observations have since been frozen again no
+longer matches it; ``calib-bench`` marks such a result and the project's
+Performance page leaves it out until this script has run again.
 
 Run from the repository root:
 
@@ -26,6 +32,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tomllib
@@ -37,7 +44,13 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[3]
 SUITE = ROOT / "regression"
-CRITERIA = (cv2.TERM_CRITERIA_COUNT + cv2.TERM_CRITERIA_EPS, 200, 1e-12)
+# Every solver must end by its own convergence. OpenCV's pinhole solvers clamp
+# the iteration count to 1000, so a larger one would change nothing: a solver
+# that needs more is restarted from its own result (`stereo_calibrate`).
+CRITERIA = (cv2.TERM_CRITERIA_COUNT + cv2.TERM_CRITERIA_EPS, 1000, 1e-12)
+# A restart that lowers the RMS by less than this fraction found no better fit.
+RMS_SETTLED = 1e-9
+MAX_RESTARTS = 50
 # calibration-rs fixes k3 by default; OpenCV's distCoeffs are (k1, k2, p1, p2, k3).
 DIST_LABELS = ("k1", "k2", "p1", "p2", "k3")
 
@@ -126,9 +139,42 @@ class Camera:
             out["tilt_x"], out["tilt_y"] = d[12], d[13]
         return {key: float(v) for key, v in out.items()}
 
+    def sigma_is_sound(self) -> bool:
+        """Whether OpenCV's standard deviations are those of its own formula.
+
+        `calibrateCameraExtended` inverts the normal matrix by SVD, and on
+        some matrices that inverse comes out wrong (`stereo_left`: 1e-5 px for
+        `fx`, negative variances for `cx` and `k2`), though the estimates are
+        fine. The same matrix, from `projectPoints`' Jacobian at OpenCV's
+        solution, inverted by Cholesky tells the two apart.
+        """
+        # projectPoints' columns: rotation, translation, then the intrinsics
+        # in the order of the standard deviations; a fixed one reports 0.
+        free = np.flatnonzero(self.sd[: 4 + self.dist.size] != 0)
+        size = len(free) + 6 * len(self.poses)
+        normal = np.zeros((size, size))
+        sum_sq, count = 0.0, 0
+        for i, (obj, img, pose) in enumerate(
+            zip(self.object_points, self.image_points, self.poses)
+        ):
+            rvec, _ = cv2.Rodrigues(pose[:3, :3])
+            proj, jac = cv2.projectPoints(obj, rvec, pose[:3, 3], self.k, self.dist)
+            row = np.zeros((jac.shape[0], size))
+            row[:, : len(free)] = jac[:, 6 + free]
+            first = len(free) + 6 * i
+            row[:, first : first + 6] = jac[:, :6]
+            normal += cv2.mulTransposed(row, True)
+            sum_sq += float(((proj.reshape(-1, 2) - img) ** 2).sum())
+            count += img.size
+        _, inverse = cv2.invert(normal, flags=cv2.DECOMP_CHOLESKY)
+        expected = np.sqrt(np.diag(inverse)[: len(free)] * sum_sq / (count - size))
+        return np.allclose(self.sd[free], expected, rtol=1e-2, atol=0.0)
+
     def sigma(self) -> dict[str, float]:
         """OpenCV's standard deviations of the estimated parameters (fixed
-        ones, reported as 0, are left out)."""
+        ones, reported as 0, are left out); none when they are not sound."""
+        if not self.sigma_is_sound():
+            return {}
         # stdDeviationsIntrinsics: fx, fy, cx, cy, k1, k2, p1, p2, k3, k4–k6,
         # s1–s4, τx, τy.
         names = ("fx", "fy", "cx", "cy", *DIST_LABELS)
@@ -136,6 +182,17 @@ class Camera:
         if self.flags & cv2.CALIB_TILTED_MODEL:
             out["tilt_x"], out["tilt_y"] = self.sd[16], self.sd[17]
         return {key: float(v) for key, v in out.items() if v > 0}
+
+    def refine_poses(self) -> None:
+        """Re-estimate the pose of every view under the current intrinsics."""
+        for i, (obj, img, pose) in enumerate(
+            zip(self.object_points, self.image_points, self.poses)
+        ):
+            rvec, _ = cv2.Rodrigues(pose[:3, :3])
+            rvec, tvec = cv2.solvePnPRefineLM(
+                obj, img, self.k, self.dist, rvec, pose[:3, 3:4].copy(), CRITERIA
+            )
+            self.poses[i] = from_rt(rvec, tvec)
 
     def reprojection_errors(self, poses: list[np.ndarray] | None = None) -> np.ndarray:
         """Euclidean reprojection error of every point, px."""
@@ -350,9 +407,42 @@ def prefixed(i: int, values: dict[str, float]) -> dict[str, float]:
     return {f"cam{i}.{k}": v for k, v in values.items()}
 
 
-def rig_extrinsics(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
-    if equidistant(entry):
-        return fisheye_rig(obs)
+def stereo_calibrate(
+    object_points: list[np.ndarray],
+    image_points: tuple[list[np.ndarray], list[np.ndarray]],
+    start: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+    size: tuple[int, int],
+    flags: int,
+) -> tuple[Any, ...]:
+    """``stereoCalibrateExtended`` run to its minimum: restarted from its own
+    intrinsics, `R` and `T` until the RMS no longer falls. Returns
+    ``(k0, d0, k1, d1, R, T)`` of the best run."""
+    best_rms, best = np.inf, (*start, np.eye(3), np.zeros((3, 1)))
+    for restart in range(MAX_RESTARTS):
+        guess = cv2.CALIB_USE_EXTRINSIC_GUESS if restart else 0
+        rms, *result = cv2.stereoCalibrateExtended(
+            object_points,
+            *image_points,
+            *(a.copy() for a in best[:4]),
+            size,
+            *(a.copy() for a in best[4:]),
+            flags=flags | guess,
+            criteria=CRITERIA,
+        )
+        settled = rms > best_rms * (1.0 - RMS_SETTLED)
+        if rms < best_rms:
+            best_rms, best = rms, tuple(result[:6])
+        if settled:
+            return best
+    raise SystemExit(f"stereoCalibrate has not converged after {MAX_RESTARTS} restarts")
+
+
+def stereo_rig(
+    entry: dict[str, Any], obs: dict[str, Any]
+) -> tuple[list[tuple[Camera, list[int]]], dict[str, Any]]:
+    """The rig in camera 0's frame: each camera calibrated alone, then paired
+    with camera 0 by ``stereoCalibrateExtended``. Returns the cameras, with
+    the pairs' intrinsics (camera 0's are the last pair's), and the result."""
     views = obs["input"]["views"]
     cams = rig_cameras(obs)
     # The rig refines intrinsics jointly unless the entry's config says not to.
@@ -360,7 +450,6 @@ def rig_extrinsics(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]
     parameters: dict[str, float] = {}
     sigma: dict[str, float] = {}
     poses = {"cam0.cam_se3_rig": to_pose(np.eye(4))}
-    errors = []
     k0, d0 = cams[0][0].k, cams[0][0].dist
     for i in range(1, len(cams)):
         both = [
@@ -376,31 +465,27 @@ def rig_extrinsics(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]
             if refine
             else cv2.CALIB_FIX_INTRINSIC
         )
-        rms, k0, d0, ki, di, rot, trans, _, _ = cv2.stereoCalibrate(
+        k0, d0, ki, di, rot, trans = stereo_calibrate(
             obj,
-            img0,
-            imgi,
-            k0.copy(),
-            d0.copy(),
-            cams[i][0].k.copy(),
-            cams[i][0].dist.copy(),
+            (img0, imgi),
+            (k0, d0, cams[i][0].k, cams[i][0].dist),
             tuple(obs["cameras"][0]["image_size"]),
-            flags=flags,
-            criteria=CRITERIA,
+            flags,
         )
         cams[i][0].k, cams[i][0].dist = ki, di
         # R, T map camera-0 coordinates to camera i: cam_i_se3_cam0.
         poses[f"cam{i}.cam_se3_rig"] = to_pose(from_rt(rot, trans))
-        errors.append(rms)
     cams[0][0].k, cams[0][0].dist = k0, d0
     for i, (cam, _) in enumerate(cams):
         parameters.update(prefixed(i, cam.parameters()))
         if not refine:
             sigma.update(prefixed(i, cam.sigma()))
-    method = "calibrateCameraExtended (CALIB_FIX_K3) per camera, stereoCalibrate " + (
-        "(CALIB_USE_INTRINSIC_GUESS, CALIB_FIX_K3)" if refine else "(CALIB_FIX_INTRINSIC)"
+    method = (
+        "calibrateCameraExtended (CALIB_FIX_K3) per camera, stereoCalibrateExtended "
+        + ("(CALIB_USE_INTRINSIC_GUESS, CALIB_FIX_K3)" if refine else "(CALIB_FIX_INTRINSIC)")
+        + " restarted from its own result until it converges"
     )
-    return {
+    return cams, {
         "method": method,
         "parameters": parameters,
         "poses": poses,
@@ -409,33 +494,30 @@ def rig_extrinsics(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def rig_extrinsics(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
+    if equidistant(entry):
+        return fisheye_rig(obs)
+    return stereo_rig(entry, obs)[1]
+
+
 def rig_handeye(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
-    """Robot-world hand-eye per camera; the rig frame is camera 0's."""
-    views = obs["input"]["views"]
-    cams = rig_cameras(obs)
-    parameters: dict[str, float] = {}
-    sigma: dict[str, float] = {}
-    poses: dict[str, Any] = {}
-    gripper_se3_cam = []
-    for i, (cam, seen) in enumerate(cams):
-        robot = [to_matrix(views[v]["meta"]["base_se3_gripper"]) for v in seen]
-        g_se3_c, base_se3_target = robot_world_handeye(cam, robot)
-        gripper_se3_cam.append(g_se3_c)
-        parameters.update(prefixed(i, cam.parameters()))
-        sigma.update(prefixed(i, cam.sigma()))
-        if i == 0:
-            poses["gripper_se3_rig"] = to_pose(g_se3_c)
-            poses["base_se3_target"] = to_pose(base_se3_target)
-    for i, g_se3_c in enumerate(gripper_se3_cam):
-        poses[f"cam{i}.cam_se3_rig"] = to_pose(np.linalg.inv(g_se3_c) @ gripper_se3_cam[0])
-    return {
-        "method": "calibrateCameraExtended (CALIB_FIX_K3) and calibrateRobotWorldHandEye "
-        "(Shah) per camera; rig frame = camera 0",
-        "parameters": parameters,
-        "poses": poses,
-        "sigma": sigma,
-        "mean_reproj_error": None,
+    """The rig as `rig_extrinsics` calibrates it, then the robot-world
+    hand-eye of camera 0, whose frame is the rig's."""
+    cams, result = stereo_rig(entry, obs)
+    cam, seen = cams[0]
+    # The pairs refined camera 0's intrinsics; its poses follow them.
+    cam.refine_poses()
+    robot = [to_matrix(obs["input"]["views"][v]["meta"]["base_se3_gripper"]) for v in seen]
+    gripper_se3_rig, base_se3_target = robot_world_handeye(cam, robot)
+    result["method"] += (
+        "; solvePnPRefineLM and calibrateRobotWorldHandEye (Shah) for camera 0, the rig frame"
+    )
+    result["poses"] = {
+        "gripper_se3_rig": to_pose(gripper_se3_rig),
+        "base_se3_target": to_pose(base_se3_target),
+        **result["poses"],
     }
+    return result
 
 
 PROBLEMS = {
@@ -454,7 +536,9 @@ def main() -> int:
     for entry in suite["entry"]:
         if args.only and entry["id"] not in args.only:
             continue
-        obs = json.loads((SUITE / "observations" / f"{entry['id']}.json").read_text())
+        source = f"observations/{entry['id']}.json"
+        data = (SUITE / source).read_bytes()
+        obs = json.loads(data)
         run = PROBLEMS.get(obs["problem"])
         if run is None:
             print(f"skip  {entry['id']}: OpenCV has no {obs['problem']} calibration")
@@ -462,6 +546,8 @@ def main() -> int:
         result = {"producer": f"opencv {cv2.__version__}", **run(entry, obs)}
         out = SUITE / "results" / entry["id"] / "opencv.json"
         out.write_text(json.dumps(result, indent=2) + "\n")
+        digest = hashlib.sha256(data).hexdigest()
+        out.with_suffix(".sha256").write_text(f"{digest}  {source}\n")
         print(f"wrote {out.relative_to(ROOT)}")
     return 0
 

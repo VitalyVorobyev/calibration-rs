@@ -19,6 +19,9 @@
 //! - **overlays** — the corners and residuals of one view of an entry whose
 //!   images may be redistributed, drawn over its image by the page.
 //!
+//! The page's comparison with OpenCV is separate data, read from stored
+//! results: [`super::opencv_page`].
+//!
 //! Everything but the timings and the machine description is deterministic.
 //! The command, run on a quiet machine from the workspace root:
 //!
@@ -582,7 +585,7 @@ fn local_label(label: &str) -> &str {
 }
 
 /// The unit of a label and the factor from the result's unit to it.
-fn unit_of(label: &str) -> (&'static str, f64) {
+pub(super) fn unit_of(label: &str) -> (&'static str, f64) {
     let local = local_label(label);
     let coordinate = local.rsplit('.').next().unwrap_or(local);
     match coordinate {

@@ -11,9 +11,6 @@ references live in the notes (`notes/`), not here.
 
 ## Adoption (phase 1)
 
-- [ ] BOOK-RESULTS - The OpenCV comparison on the Performance page
-  (`suite pages-perf`), not pasted into the book. **Done when:** `pages-perf`
-  reads `results/<id>/opencv.json` and the book links to it.
 - [ ] BOOK-PERF-REFRESH - The Performance page's data
   (`.github/pages/performance/data.json`) is from 1.0.0-rc.2. **Done when:**
   regenerated from the current release on a quiet machine, the version
@@ -134,6 +131,11 @@ Each model follows AGENTS.md §10 (a camera model).
 
 ## Calibration problems (phase 3)
 
+- [ ] DOC-HANDEYE-NOTE - `notes/hand-eye.md` ("Cost", "Gauge") describes a
+  left-multiplied robot correction with the first view's fixed to zero; the
+  solver applies `T_B_G · exp(δ)` and pins none (ADR 0026). **Done when:**
+  both sections follow the code, and the effect of refinement on the
+  base-frame gauge is measured again.
 - [ ] CAL-HANDEYE-REWEIGHT-STOP - Stop the robot-prior variance loop
   (`robot_poses::solve_weighted`) on its extrapolated remainder
   (`change·q/(1 − q)`) instead of its last change, checked for its
@@ -513,6 +515,14 @@ Real-image entries are fetched from their publishers, not archived by us:
 entries need no images. Comparison tools must run on Linux, macOS and
 Windows. `stereo_charuco` stays local-only, as do the private sets.
 
+- [ ] DATA-DS8-RIGID - One fixed relative pose between `ds8`'s cameras does
+  not fit its corners: requiring it raises the RMS of cameras 0-1 from 0.145
+  to 0.279 px and of 0-2 from 0.119 to 0.197 px (OpenCV 4.12 pairs at their
+  minimum; the synthetic pairs barely move). Captures that are not
+  simultaneous, or a mount or board that moved, would explain it. The entry's
+  description also says 42 poses, and its observations hold 33 views.
+  **Done when:** the cause is found and the description states what a user of
+  the entry should know.
 - [~] DATA-LICENCE-KUKA - The `kuka_1` images (no licence) are in LFS,
   pending the maintainer's licence request to the RWHE-Calib authors.
   **Reopen when:** they answer; without redistribution rights, drop the
@@ -687,7 +697,7 @@ Design: ADR 0035.
   `camera-intrinsic-calibration` (Rust) for KB4 and EUCM; PoseLib and
   pycolmap for MVG; a Ceres timing harness where it builds everywhere.
   **Done when:** each runs from the bench on Linux, macOS and Windows and is
-  published (BOOK-RESULTS).
+  published on the Performance page.
 - [~] P2-BA-DENSITY - A corner budget for the joint rig + hand-eye BA (a
   spatial subsample or per-stage decimation). **Reopen when:** the
   six-camera `scheimpflug_rig` acceptance run exceeds about 5 min.

@@ -90,6 +90,8 @@
   .foot { color: var(--muted); font-size: 12.5px; margin-top: 48px; border-top: 1px solid var(--edge); padding-top: 16px; }
   .foot p { margin: 0 0 8px; }
   .err { color: var(--rose); }
+  /* Upper case would turn σ, a standard deviation, into Σ. */
+  #opencv th { text-transform: none; }
 </style>
 </head>
 <body>
@@ -103,6 +105,8 @@
       number below from the repository.</div>
   </header>
   <div class="chips" id="chips"></div>
+  <p class="small mut" style="margin:0">Version, machine and date of the measured sections. The
+    <a href="#opencv">comparison with OpenCV</a> is read from stored results and states its own versions.</p>
 
   <section id="acc-section">
     <h2>Accuracy against ground truth</h2>
@@ -149,6 +153,33 @@
         with the reprojection residual of each corner drawn as a line, magnified so it can be seen.</p>
       <div id="overlays"></div>
     </div>
+  </section>
+
+  <section id="opencv">
+    <h2>Compared with OpenCV</h2>
+    <p class="desc">Both libraries calibrate from the <b>same corners</b>, the frozen ones of the suite entry, so
+      corner detection is not compared, and both estimate the <b>same model terms</b>; where the procedure
+      differs, the entry says so. Differences are OpenCV's estimate minus calibration-rs's, in units of the
+      σ calibration-rs states for the parameter. For a synthetic entry both are also compared with the true value.
+      Each OpenCV solver ran until it converged; <code>stereoCalibrate</code>, which stops after 1000 iterations at
+      most, was restarted from its own result until its error no longer fell.</p>
+    <div class="chips" id="cv-chips" style="margin-top:0"></div>
+    <div class="card scroll"><table id="cv-summary"><thead><tr>
+      <th rowspan="2">Entry</th><th class="num" rowspan="2">Parameters</th>
+      <th class="num" colspan="2">|Difference|/σ</th><th class="num" colspan="2">Mean reproj. (px)</th>
+      <th class="num" colspan="2">Largest |error|/σ, truth</th><th class="num" rowspan="2">σ ratio,<br>calibration-rs<br>/ OpenCV</th>
+    </tr><tr>
+      <th class="num">Median</th><th class="num">Largest</th><th class="num">calibration-rs</th><th class="num">OpenCV</th>
+      <th class="num">calibration-rs</th><th class="num">OpenCV</th>
+    </tr></thead><tbody></tbody></table></div>
+    <p class="desc">σ is calibration-rs's in every column but the last, one yardstick for both libraries: it says
+      nothing about OpenCV's own uncertainty. The two state σ differently. Both start from the residual noise;
+      calibration-rs multiplies its σ by the scatter of the estimate between views when that exceeds what the
+      noise predicts (the entry gives the factor), and OpenCV has no such term. A larger factor makes every
+      difference in units of σ smaller, so the tables below also give each difference in its own unit.
+      A dash is a value that one of the libraries does not give, or that is not comparable; the entry says which.</p>
+    <div id="cv-entries"></div>
+    <div id="cv-left-out"></div>
   </section>
 
   <section id="mc-section">
@@ -384,6 +415,85 @@ function renderSpeed(speed, backends) {
   });
 }
 
+// OpenCV's comparison (opencv.json): what each library does on an entry, as
+// its harness runs OpenCV.
+function cvNotes(e) {
+  const has = l => e.parameters.some(p => p.label.replace(/^cam\d+\./, "") === l);
+  const terms = has("k4") ? "Focal lengths, principal point and the four Kannala-Brandt terms on both sides."
+    : has("tilt_x") ? "Focal lengths, principal point, <code>k1</code>, <code>k2</code> and the sensor tilt on both sides; the tangential and higher terms are held at zero on both."
+    : "Focal lengths, principal point, <code>k1</code>, <code>k2</code>, <code>p1</code> and <code>p2</code> on both sides; <code>k3</code> is held at zero on both.";
+  const out = [terms];
+  const robot = "OpenCV takes the robot poses as exact; calibration-rs also estimates small corrections to them " +
+    "within a prior. The reprojection errors are therefore not of the same model and are left out.";
+  if (e.problem === "single_cam_handeye")
+    out.push("The procedures differ: OpenCV calibrates the camera with a free pose per view, then solves the hand-eye in closed form " +
+      "from those poses; calibration-rs refines the camera and the hand-eye together on the corners. " + robot);
+  if (e.problem === "rig_handeye")
+    out.push("The procedures differ: OpenCV calibrates camera 0 with each other camera by <code>stereoCalibrate</code>, " +
+      "then solves the hand-eye of camera 0, whose frame is the rig's, in closed form from its pose in each view; " +
+      "calibration-rs refines all cameras, the rig and the hand-eye together on the corners. " + robot);
+  if (e.problem === "rig_extrinsics")
+    out.push("Both refine the intrinsics together with the pose between the cameras. OpenCV's stored result has no mean reprojection error.");
+  if (!e.parameters.some(p => p.sigma_opencv != null))
+    out.push(/fisheye|stereoCalibrate/.test(e.method) ? "OpenCV reports no standard deviations for these estimates."
+      : "OpenCV's standard deviations are left out: in the build that produced this result, its matrix inversion " +
+        "failed on this entry and they do not match its own formula. The estimates are not affected.");
+  return out.join(" ");
+}
+
+function renderOpencv(cv) {
+  const uniq = f => [...new Set(cv.entries.map(f))].sort().join(", ").replace(/calibration-rs /g, "");
+  document.getElementById("cv-chips").innerHTML = [["calibration-rs", uniq(e => e.ours)],
+    ["OpenCV", uniq(e => e.opencv).replace(/opencv /g, "")], ["suite", cv.suite_version]].map(([k, v]) =>
+    '<span class="chip">' + k + " <b>" + esc(v) + "</b></span>").join("");
+  const tb = document.querySelector("#cv-summary tbody");
+  const host = document.getElementById("cv-entries");
+  const td = v => "<td class='num'>" + v + "</td>";
+  const signed = v => (v > 0 ? "+" : "") + sig(v);
+  const inSigma = z => Math.abs(z) < 0.0005 ? "&lt; 0.001" : fix(z, 3);
+  cv.entries.forEach(e => {
+    const z = e.parameters.map(p => Math.abs(p.difference_sigma)).sort((a, b) => a - b);
+    const mid = z.length >> 1, median = z.length % 2 ? z[mid] : (z[mid - 1] + z[mid]) / 2;
+    const top = e.parameters.reduce((a, b) => Math.abs(b.difference_sigma) > Math.abs(a.difference_sigma) ? b : a);
+    const truth = e.parameters.filter(p => p.truth_error);
+    const worst = k => truth.length ? fix(Math.max(...truth.map(p => Math.abs(p.truth_error[k]) / p.sigma)), 2) : "—";
+    const ratios = e.parameters.filter(p => p.sigma_opencv).map(p => p.sigma / p.sigma_opencv);
+    const lo = fix(Math.min(...ratios), 2), hi = fix(Math.max(...ratios), 2);
+    const r = e.mean_reproj_px;
+    tb.insertAdjacentHTML("beforeend", "<tr><td><code>" + esc(e.id) + "</code><div class='mut small'>" + workflow(e.problem) + "</div></td>" +
+      td(e.parameters.length) + td(inSigma(median)) + td(inSigma(z[z.length - 1]) + "<div class='mut small'><code>" + esc(top.label) + "</code></div>") +
+      td(r ? fix(r.ours, 4) : "—") + td(r ? fix(r.opencv, 4) : "—") + td(worst("ours")) + td(worst("opencv")) +
+      td(ratios.length ? (lo === hi ? lo : lo + "–" + hi) : "—") + "</tr>");
+
+    const rows = e.parameters.map(p => {
+      // Digits down to about a thousandth of σ, so a difference shows.
+      const d = Math.min(9, Math.max(0, 3 - Math.floor(Math.log10(p.sigma))));
+      return "<tr><td><code>" + esc(p.label) + "</code></td><td class='mut small'>" + esc(p.unit) + "</td>" +
+        td(p.value ? fix(p.value.ours, d) : "—") + td(p.value ? fix(p.value.opencv, d) : "—") + td(signed(p.difference)) +
+        td((p.difference_sigma >= 0.0005 ? "+" : "") + inSigma(p.difference_sigma)) + td(sig(p.sigma)) + td(sig(p.sigma_opencv)) +
+        (truth.length ? td(p.truth_error ? signed(p.truth_error.ours) : "—") + td(p.truth_error ? signed(p.truth_error.opencv) : "—") : "") + "</tr>";
+    }).join("");
+    const poses = e.parameters.some(p => !p.value) ? "<p class='desc' style='margin:10px 0 0'>A pose is compared axis by axis in its own frame, so a " +
+      "translation's difference is not the difference of the two values, and a rotation has no value per axis.</p>" : "";
+    host.insertAdjacentHTML("beforeend", "<div class='card'><h3><code>" + esc(e.id) + "</code></h3><div class='desc' style='margin:0 0 6px'>" +
+      esc(e.description) + "</div><div class='meta'><span>" + esc(e.ours) + "</span><span>" + esc(e.opencv) + ": <code>" + esc(e.method) + "</code></span>" +
+      "<span>view-scatter factor in calibration-rs's σ: <b>" + (e.view_scatter_factor ? fix(e.view_scatter_factor, 2) : "none") + "</b></span></div>" +
+      "<p class='desc' style='margin:0'>" + cvNotes(e) + "</p><details><summary>All " + e.parameters.length + " parameters</summary><div class='scroll'><table><thead><tr>" +
+      "<th>Parameter</th><th>Unit</th><th class='num'>calibration-rs</th><th class='num'>OpenCV</th><th class='num'>Difference</th><th class='num'>Difference/σ</th>" +
+      "<th class='num'>σ,<br>calibration-rs</th><th class='num'>σ,<br>OpenCV</th>" +
+      (truth.length ? "<th class='num'>Error,<br>calibration-rs</th><th class='num'>Error,<br>OpenCV</th>" : "") +
+      "</tr></thead><tbody>" + rows + "</tbody></table></div>" + poses + "</details></div>");
+  });
+  const ids = list => list.map(e => "<code>" + esc(e.id) + "</code>").join(", ");
+  const out = [
+    [cv.left_out.filter(e => e.reason === "other_observations"), "OpenCV's stored result was computed from an earlier detection of the corners than " +
+      "calibration-rs's, so the two are not of the same data"],
+    [cv.left_out.filter(e => e.reason !== "other_observations" && /laserline/.test(e.problem)), "OpenCV has no laser-plane calibration"],
+    [cv.left_out.filter(e => e.reason !== "other_observations" && !/laserline/.test(e.problem)), "there is no OpenCV result"],
+  ].filter(([list]) => list.length).map(([list, why]) => "<li>" + ids(list) + ": " + why + ".</li>");
+  if (out.length) document.getElementById("cv-left-out").innerHTML = "<div class='card'><h3>Not compared</h3><ul class='findings'>" + out.join("") + "</ul></div>";
+}
+
 function render(data) {
   const m = data.meta;
   const chips = [
@@ -401,7 +511,7 @@ function render(data) {
   renderMc(data.uncertainty);
   renderSpeed(data.speed, m.backends);
   document.getElementById("foot").innerHTML =
-    "<p><b>How this was measured.</b> Every number comes from one command, run from the repository root " +
+    "<p><b>How this was measured.</b> Every number outside the comparison with OpenCV comes from one command, run from the repository root " +
     "with a release build:</p><p><code>cargo run --release -p vision-calibration-bench --bin calib-bench -- " +
     esc(m.command.replace(/^calib-bench /, "")) +
     "</code></p><p>It reads the suite manifest <code>regression/suite.toml</code> and the frozen, checksummed " +
@@ -410,16 +520,23 @@ function render(data) {
     esc(m.cpu) + " (" + m.cores + " logical cores, " + esc(m.os) + ", " + esc(m.rustc) + ")" +
     (m.load_average != null ? ", 1-minute load average " + fix(m.load_average, 1) + " at the start" : "") +
     "; everything else on this page is deterministic. Snapshot of " + esc(m.generated) + ", calibration-rs " +
-    esc(m.version) + " at <code>" + esc(m.git_sha) + "</code>.</p>";
+    esc(m.version) + " at <code>" + esc(m.git_sha) + "</code>.</p>" +
+    "<p>The comparison with OpenCV sets stored results side by side, <code>regression/results/&lt;entry&gt;/calibration-rs.json</code> and " +
+    "<code>opencv.json</code>. The first are what <code>calib-bench suite check</code> reproduces; the script " +
+    "<code>tools/compare/opencv/compare.py</code> writes the second. The same command with <code>--opencv-only</code> lays them out, without measuring anything.</p>";
 }
 
-fetch("./data.json").then(r => {
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  return r.json();
-}).then(render).catch(e => {
-  document.getElementById("chips").innerHTML =
-    '<div class="card err">Could not load data.json: ' + esc(e.message || e) + "</div>";
-});
+function load(file, show, errorHost) {
+  fetch("./" + file).then(r => {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }).then(show).catch(e => {
+    document.getElementById(errorHost).innerHTML =
+      '<div class="card err">Could not load ' + file + ": " + esc(e.message || e) + "</div>";
+  });
+}
+load("data.json", render, "chips");
+load("opencv.json", renderOpencv, "cv-chips");
 </script>
 </body>
 </html>

@@ -315,71 +315,58 @@ cargo run --release -p vision-calibration-bench --bin calib-bench -- suite compa
 | `planar_intrinsics` | `calibrateCameraExtended` with `CALIB_FIX_K3` |
 | `planar_intrinsics` with a Scheimpflug sensor | the same with `CALIB_TILTED_MODEL` and `CALIB_ZERO_TANGENT_DIST`, the parameters our Scheimpflug model estimates (higher terms fixed) |
 | `single_cam_handeye` | `calibrateCameraExtended`, then `calibrateRobotWorldHandEye` (Shah) |
-| `rig_extrinsics` | `calibrateCameraExtended` per camera, then `stereoCalibrate` with `CALIB_FIX_INTRINSIC`, or refining the intrinsics when the entry does |
-| `rig_handeye` | per camera as for `single_cam_handeye`; the rig frame is camera 0's |
+| `rig_extrinsics` | `calibrateCameraExtended` per camera, then `stereoCalibrateExtended` with `CALIB_FIX_INTRINSIC`, or refining the intrinsics when the entry does |
+| `rig_handeye` | the rig as for `rig_extrinsics`, camera 0 paired with each other camera; then `calibrateRobotWorldHandEye` (Shah) for camera 0, whose frame is the rig's, from its poses under the refined intrinsics (those of the last pair) |
 | `planar_intrinsics` with a fisheye camera | `fisheye.calibrate` with `CALIB_RECOMPUTE_EXTRINSIC`, `CALIB_CHECK_COND` and `CALIB_FIX_SKEW`, the flags of OpenCV's own fisheye tests |
 | `rig_extrinsics` with fisheye cameras | `fisheye.stereoCalibrate` with the same flags, intrinsics refined with the rig |
 
 OpenCV has no laser-plane calibration, so the laser entries have no
-comparison. `suite compare` sets each result against our reference:
-differences in units of our standard deviation, OpenCV's standard deviations
-against ours, the mean reprojection error by the same definition, and for a
-synthetic entry each library's largest error against the truth, in units of
-our σ:
+comparison.
 
-| Entry | Library | Parameters | Largest difference | Median | σ ratio (ours / theirs) | Mean reprojection (ours / theirs) | Truth (ours / theirs) |
-|---|---|---|---|---|---|---|---|
-| `kuka_1` | opencv 4.12.0 | 20 | 7.32σ (`base_se3_target.rz`) | 1.35σ | 1.464–1.655 | 0.1347 / 2.2545 px | — |
-| `stereo_left` | opencv 4.12.0 | 8 | 0.01σ (`cy`) | 0.01σ | 1.939–1.939 | 0.2339 / 0.2339 px | — |
-| `stereo_right` | opencv 4.12.0 | 8 | 0.00σ (`cy`) | 0.00σ | 2.205–2.205 | 0.2442 / 0.2442 px | — |
-| `stereo_rig` | opencv 4.12.0 | 22 | 3.74σ (`cam1.cam_se3_rig.tz`) | 0.60σ | — | — | — |
-| `ds8` | opencv 4.12.0 | 48 | 8.14σ (`cam1.cam_se3_rig.rz`) | 0.50σ | 2.489–8.208 | — | — |
-| `opencv_fisheye_left` | opencv 4.12.0 | 8 | 0.01σ (`k3`) | 0.00σ | — | 0.2227 / 0.2227 px | — |
-| `opencv_fisheye_right` | opencv 4.12.0 | 8 | 0.00σ (`k2`) | 0.00σ | — | 0.2366 / 0.2366 px | — |
-| `opencv_fisheye_stereo` | opencv 4.12.0 | 22 | 0.00σ (`cam1.k3`) | 0.00σ | — | — | — |
-| `synth_planar` | opencv 4.12.0 | 8 | 0.00σ (`cx`) | 0.00σ | 1.592–1.592 | 0.6570 / 0.6570 px | 1.17σ / 1.17σ |
-| `synth_scheimpflug` | opencv 4.12.0 | 8 | 0.01σ (`cx`) | 0.01σ | 1.000–1.000 | 0.6568 / 0.6568 px | 1.52σ / 1.53σ |
-| `synth_handeye` | opencv 4.12.0 | 20 | 10.09σ (`base_se3_target.tx`) | 1.82σ | 0.303–0.631 | 0.6645 / 0.7521 px | 1.20σ / 10.46σ |
-| `synth_rig` | opencv 4.12.0 | 22 | 0.09σ (`cam0.cy`) | 0.02σ | — | — | 2.07σ / 2.06σ |
+The results are on the project site's
+[Performance page](https://vitalyvorobyev.github.io/calibration-rs/performance/#opencv),
+generated from the result files: for every entry, each parameter both
+libraries estimate, the difference in its unit and in units of our standard
+deviation, both standard deviations, the mean reprojection error where it is
+of the same model, and for a synthetic entry both errors against the truth.
+`suite compare` prints a summary of the same as a table.
 
-Reading it:
+Both libraries start from the same frozen corners. Next to `opencv.json`, the
+harness writes `opencv.sha256`: the checksum of the observation file the
+result was computed from. When an entry is frozen again its OpenCV result is
+of other corners until the harness has run too; `suite compare` marks it with
+`(*)` and the page leaves it out.
 
-- On plain and Scheimpflug intrinsics the two libraries agree within
-  0.02σ. Both start from the classical covariance; ours is scaled by its
-  view scatter when the views scatter significantly more than the noise
-  predicts, so on the real `stereo` cameras our standard deviations are
-  1.9–2.2 times OpenCV's. On `synth_planar` they are 1.6 times: its views
-  happen to pass that test (about one calibration in forty does on data
-  that fit the noise model exactly). The
-  Scheimpflug fit needs the same
-  parameter set on both sides: with the tangential terms `p1`, `p2` free, a
-  tilt and a decentring distortion explain the same images, and OpenCV's fit
+What to know when reading the numbers:
+
+- **The model terms are the same**, or the fits are not comparable. The
+  Scheimpflug fit shows it: with the tangential terms `p1`, `p2` free, a tilt
+  and a decentring distortion explain the same images, and OpenCV's fit
   wanders along that valley (its own σ of `cy` is 40 px).
-- Hand-eye results differ by design. Our hand-eye workflows refine the robot
-  poses within their priors, so on `kuka_1` the reprojection error is the
-  corner noise (0.13 px) rather than the robot's pose error (2.3 px with the
-  measured poses). OpenCV takes the robot poses as exact for the hand-eye
-  pose, but calibrates the intrinsics with a free pose per view, as the
-  refined robot poses effectively are here: our intrinsics standard
-  deviations are 1.5–1.7 times OpenCV's, the view scatter's scale. The synthetic hand-eye entry's
-  robot poses are exact, and our solve estimates a robot error near zero
-  from the corrections: it lands 1.2σ from the truth with standard
-  deviations a third to two thirds of OpenCV's, whose hand-eye, from the
-  same poses, is 10σ from the truth in our units.
-- Rig results refine each camera's intrinsics jointly with the rig, from
-  every view of every camera. On `stereo_rig` OpenCV's `stereoCalibrate`
-  refines them too, but from the views both cameras see; the two estimates
-  differ by up to 4σ, along the coupling between camera 0's focal length and
-  camera 1's depth offset. On the synthetic rig the joint estimate lands
-  within 2.1σ of the truth.
-- `ds8` is a three-camera rig; OpenCV calibrates each camera's intrinsics
-  alone and camera 0's hand-eye alone, while ours refines all three cameras
-  with the rig and the hand-eye, so the difference includes what the joint
-  solve moves.
-- On OpenCV's fisheye set the two libraries agree within 0.01σ, on each
-  camera alone and on the stereo pair, where both refine the intrinsics
-  with the rig; OpenCV's results are the values its own tests expect.
-  `cv::fisheye` reports no standard deviations, so there is no σ ratio.
+- **The standard deviations are defined differently.** Both start from the
+  classical covariance; ours is scaled by its view scatter when the views
+  scatter significantly more than the noise predicts (see
+  [Parameter Uncertainty](uncertainty.md)). `cv::fisheye` and
+  `stereoCalibrate` report none. The harness checks OpenCV's against the same
+  formula, from `projectPoints`' Jacobian at OpenCV's solution, and leaves out
+  those that fail: on `stereo_left`, in the macOS arm64 build of OpenCV that
+  produced the stored results, the SVD inverse inside
+  `calibrateCameraExtended` breaks down and gives 1e-5 px for `fx` and
+  negative variances for `cx` and `k2`. Another platform's linear algebra may
+  not. The estimates are not affected.
+- **Hand-eye results differ by design.** OpenCV takes the robot poses as
+  exact and solves the hand-eye in closed form from camera poses estimated
+  view by view. Our hand-eye workflows refine the camera, the hand-eye and,
+  within their priors, the robot poses together on the corners. The
+  reprojection error therefore goes through corrected robot poses in ours and
+  through the measured ones in OpenCV's, and does not compare the fits.
+- **Every OpenCV solver runs until it converges.** `stereoCalibrate` stops
+  after 1000 iterations whatever the caller asks for, which on a weakly
+  determined pair is short of its minimum, so the harness restarts it from its
+  own intrinsics, `R` and `T` until the error no longer falls. On `stereo_rig`
+  that takes three restarts and moves the first camera's focal length by
+  6.8 px, onto our result; one run alone looks like a disagreement between the
+  libraries.
 
 ## The performance page
 
@@ -388,8 +375,8 @@ shows the suite measured: each synthetic entry's error against its truth,
 in its unit and in units of the stated σ; a Monte-Carlo check of the stated
 σ, each synthetic scene calibrated again with its pixel noise redrawn; each
 real entry's fit and quality verdict; and the calibration time per entry on
-both solver backends. It reads the public suite only, and one command
-writes its data:
+both solver backends. It also shows the [comparison with OpenCV](#opencv). It
+reads the public suite only, and one command writes its data:
 
 ```text
 cargo run --release -p vision-calibration-bench --bin calib-bench -- \
@@ -398,7 +385,9 @@ cargo run --release -p vision-calibration-bench --bin calib-bench -- \
 ```
 
 Everything but the timings is deterministic; the timings are taken on an
-otherwise idle machine.
+otherwise idle machine. With `--opencv-only` the command writes only the
+comparison with OpenCV, `opencv.json` next to `data.json`: it is read from the
+stored results, so it measures nothing and runs on any machine.
 
 ## Drift tolerance
 
