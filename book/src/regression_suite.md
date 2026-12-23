@@ -316,7 +316,7 @@ cargo run --release -p vision-calibration-bench --bin calib-bench -- suite compa
 | `planar_intrinsics` with a Scheimpflug sensor | the same with `CALIB_TILTED_MODEL` and `CALIB_ZERO_TANGENT_DIST`, the parameters our Scheimpflug model estimates (higher terms fixed) |
 | `single_cam_handeye` | `calibrateCameraExtended`, then `calibrateRobotWorldHandEye` (Shah) |
 | `rig_extrinsics` | `calibrateCameraExtended` per camera, then `stereoCalibrateExtended` with `CALIB_FIX_INTRINSIC`, or refining the intrinsics when the entry does |
-| `rig_handeye` | per camera as for `single_cam_handeye`; the rig frame is camera 0's |
+| `rig_handeye` | the rig as for `rig_extrinsics`, camera 0 paired with each other camera; then `calibrateRobotWorldHandEye` (Shah) for camera 0, whose frame is the rig's, from its poses under the refined intrinsics (those of the last pair) |
 | `planar_intrinsics` with a fisheye camera | `fisheye.calibrate` with `CALIB_RECOMPUTE_EXTRINSIC`, `CALIB_CHECK_COND` and `CALIB_FIX_SKEW`, the flags of OpenCV's own fisheye tests |
 | `rig_extrinsics` with fisheye cameras | `fisheye.stereoCalibrate` with the same flags, intrinsics refined with the rig |
 

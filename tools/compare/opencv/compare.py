@@ -183,6 +183,17 @@ class Camera:
             out["tilt_x"], out["tilt_y"] = self.sd[16], self.sd[17]
         return {key: float(v) for key, v in out.items() if v > 0}
 
+    def refine_poses(self) -> None:
+        """Re-estimate the pose of every view under the current intrinsics."""
+        for i, (obj, img, pose) in enumerate(
+            zip(self.object_points, self.image_points, self.poses)
+        ):
+            rvec, _ = cv2.Rodrigues(pose[:3, :3])
+            rvec, tvec = cv2.solvePnPRefineLM(
+                obj, img, self.k, self.dist, rvec, pose[:3, 3:4].copy(), CRITERIA
+            )
+            self.poses[i] = from_rt(rvec, tvec)
+
     def reprojection_errors(self, poses: list[np.ndarray] | None = None) -> np.ndarray:
         """Euclidean reprojection error of every point, px."""
         errors = []
@@ -426,9 +437,12 @@ def stereo_calibrate(
     raise SystemExit(f"stereoCalibrate has not converged after {MAX_RESTARTS} restarts")
 
 
-def rig_extrinsics(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
-    if equidistant(entry):
-        return fisheye_rig(obs)
+def stereo_rig(
+    entry: dict[str, Any], obs: dict[str, Any]
+) -> tuple[list[tuple[Camera, list[int]]], dict[str, Any]]:
+    """The rig in camera 0's frame: each camera calibrated alone, then paired
+    with camera 0 by ``stereoCalibrateExtended``. Returns the cameras, with
+    the pairs' intrinsics (camera 0's are the last pair's), and the result."""
     views = obs["input"]["views"]
     cams = rig_cameras(obs)
     # The rig refines intrinsics jointly unless the entry's config says not to.
@@ -471,7 +485,7 @@ def rig_extrinsics(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]
         + ("(CALIB_USE_INTRINSIC_GUESS, CALIB_FIX_K3)" if refine else "(CALIB_FIX_INTRINSIC)")
         + " restarted from its own result until it converges"
     )
-    return {
+    return cams, {
         "method": method,
         "parameters": parameters,
         "poses": poses,
@@ -480,33 +494,30 @@ def rig_extrinsics(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def rig_extrinsics(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
+    if equidistant(entry):
+        return fisheye_rig(obs)
+    return stereo_rig(entry, obs)[1]
+
+
 def rig_handeye(entry: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
-    """Robot-world hand-eye per camera; the rig frame is camera 0's."""
-    views = obs["input"]["views"]
-    cams = rig_cameras(obs)
-    parameters: dict[str, float] = {}
-    sigma: dict[str, float] = {}
-    poses: dict[str, Any] = {}
-    gripper_se3_cam = []
-    for i, (cam, seen) in enumerate(cams):
-        robot = [to_matrix(views[v]["meta"]["base_se3_gripper"]) for v in seen]
-        g_se3_c, base_se3_target = robot_world_handeye(cam, robot)
-        gripper_se3_cam.append(g_se3_c)
-        parameters.update(prefixed(i, cam.parameters()))
-        sigma.update(prefixed(i, cam.sigma()))
-        if i == 0:
-            poses["gripper_se3_rig"] = to_pose(g_se3_c)
-            poses["base_se3_target"] = to_pose(base_se3_target)
-    for i, g_se3_c in enumerate(gripper_se3_cam):
-        poses[f"cam{i}.cam_se3_rig"] = to_pose(np.linalg.inv(g_se3_c) @ gripper_se3_cam[0])
-    return {
-        "method": "calibrateCameraExtended (CALIB_FIX_K3) and calibrateRobotWorldHandEye "
-        "(Shah) per camera; rig frame = camera 0",
-        "parameters": parameters,
-        "poses": poses,
-        "sigma": sigma,
-        "mean_reproj_error": None,
+    """The rig as `rig_extrinsics` calibrates it, then the robot-world
+    hand-eye of camera 0, whose frame is the rig's."""
+    cams, result = stereo_rig(entry, obs)
+    cam, seen = cams[0]
+    # The pairs refined camera 0's intrinsics; its poses follow them.
+    cam.refine_poses()
+    robot = [to_matrix(obs["input"]["views"][v]["meta"]["base_se3_gripper"]) for v in seen]
+    gripper_se3_rig, base_se3_target = robot_world_handeye(cam, robot)
+    result["method"] += (
+        "; solvePnPRefineLM and calibrateRobotWorldHandEye (Shah) for camera 0, the rig frame"
+    )
+    result["poses"] = {
+        "gripper_se3_rig": to_pose(gripper_se3_rig),
+        "base_se3_target": to_pose(base_se3_target),
+        **result["poses"],
     }
+    return result
 
 
 PROBLEMS = {

@@ -429,12 +429,13 @@ function cvNotes(e) {
     out.push("The procedures differ: OpenCV calibrates the camera with a free pose per view, then solves the hand-eye in closed form " +
       "from those poses; calibration-rs refines the camera and the hand-eye together on the corners. " + robot);
   if (e.problem === "rig_handeye")
-    out.push("The procedures differ: OpenCV calibrates each camera and its hand-eye alone, with camera 0 as the rig frame; " +
+    out.push("The procedures differ: OpenCV calibrates camera 0 with each other camera by <code>stereoCalibrate</code>, " +
+      "then solves the hand-eye of camera 0, whose frame is the rig's, in closed form from its pose in each view; " +
       "calibration-rs refines all cameras, the rig and the hand-eye together on the corners. " + robot);
   if (e.problem === "rig_extrinsics")
     out.push("Both refine the intrinsics together with the pose between the cameras. OpenCV's stored result has no mean reprojection error.");
   if (!e.parameters.some(p => p.sigma_opencv != null))
-    out.push(/fisheye|stereoCalibrate/.test(e.method) ? "The OpenCV function used reports no standard deviations."
+    out.push(/fisheye|stereoCalibrate/.test(e.method) ? "OpenCV reports no standard deviations for these estimates."
       : "OpenCV's standard deviations are left out: in the build that produced this result, its matrix inversion " +
         "failed on this entry and they do not match its own formula. The estimates are not affected.");
   return out.join(" ");

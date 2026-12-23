@@ -788,7 +788,7 @@
       "problem": "rig_handeye",
       "ours": "calibration-rs 1.3.0",
       "opencv": "opencv 4.12.0",
-      "method": "calibrateCameraExtended (CALIB_FIX_K3) and calibrateRobotWorldHandEye (Shah) per camera; rig frame = camera 0",
+      "method": "calibrateCameraExtended (CALIB_FIX_K3) per camera, stereoCalibrateExtended (CALIB_USE_INTRINSIC_GUESS, CALIB_FIX_K3) restarted from its own result until it converges; solvePnPRefineLM and calibrateRobotWorldHandEye (Shah) for camera 0, the rig frame",
       "mean_reproj_px": null,
       "view_scatter_factor": 7.278484684548371,
       "parameters": [
@@ -797,12 +797,12 @@
           "unit": "px",
           "value": {
             "ours": 1187.367459667071,
-            "opencv": 1183.3702399737542
+            "opencv": 1187.0829856539215
           },
-          "difference": -3.997219693316765,
-          "difference_sigma": -0.41425633440232174,
+          "difference": -0.28447401314952003,
+          "difference_sigma": -0.029481782579294232,
           "sigma": 9.64914561676854,
-          "sigma_opencv": 1.1796737701760063,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -810,12 +810,12 @@
           "unit": "px",
           "value": {
             "ours": 1189.6735690727828,
-            "opencv": 1185.5782168048686
+            "opencv": 1189.3215421343737
           },
-          "difference": -4.0953522679142225,
-          "difference_sigma": -0.42623389910863885,
+          "difference": -0.35202693840915344,
+          "difference_sigma": -0.03663807280388825,
           "sigma": 9.608227493117331,
-          "sigma_opencv": 1.172766099212456,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -823,12 +823,12 @@
           "unit": "px",
           "value": {
             "ours": 609.1844460987044,
-            "opencv": 610.6328019631657
+            "opencv": 610.3633713505842
           },
-          "difference": 1.4483558644612913,
-          "difference_sigma": 0.44122943339711695,
+          "difference": 1.178925251879832,
+          "difference_sigma": 0.3591496631927325,
           "sigma": 3.282545892983836,
-          "sigma_opencv": 0.3066505717238005,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -836,12 +836,12 @@
           "unit": "px",
           "value": {
             "ours": 514.480926281899,
-            "opencv": 517.0401258337342
+            "opencv": 515.6438460457261
           },
-          "difference": 2.5591995518352633,
-          "difference_sigma": 0.8129608423875013,
+          "difference": 1.1629197638271762,
+          "difference_sigma": 0.36941559721360545,
           "sigma": 3.1479985485148494,
-          "sigma_opencv": 0.3356823310737763,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -849,12 +849,12 @@
           "unit": "px",
           "value": {
             "ours": 1181.2953894555592,
-            "opencv": 1174.038925832981
+            "opencv": 1181.046579945344
           },
-          "difference": -7.256463622578167,
-          "difference_sigma": -0.7477939382009131,
+          "difference": -0.24880951021509645,
+          "difference_sigma": -0.02564034675605281,
           "sigma": 9.703827821921365,
-          "sigma_opencv": 1.2313367686721024,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -862,12 +862,12 @@
           "unit": "px",
           "value": {
             "ours": 1182.8655109218575,
-            "opencv": 1175.8587034887414
+            "opencv": 1182.6133212943955
           },
-          "difference": -7.006807433116137,
-          "difference_sigma": -0.7256670948037852,
+          "difference": -0.25218962746203033,
+          "difference_sigma": -0.026118273699814287,
           "sigma": 9.655677490806887,
-          "sigma_opencv": 1.2224040261572138,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -875,12 +875,12 @@
           "unit": "px",
           "value": {
             "ours": 617.5535702554613,
-            "opencv": 614.0501168233699
+            "opencv": 617.4516752214552
           },
-          "difference": -3.503453432091419,
-          "difference_sigma": -1.0813819673712133,
+          "difference": -0.10189503400613376,
+          "difference_sigma": -0.03145109660359669,
           "sigma": 3.2397927261614536,
-          "sigma_opencv": 0.3339610522796752,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -888,12 +888,12 @@
           "unit": "px",
           "value": {
             "ours": 518.6318343693181,
-            "opencv": 520.3489812794096
+            "opencv": 519.3883520614404
           },
-          "difference": 1.7171469100915147,
-          "difference_sigma": 0.5472553416143001,
+          "difference": 0.7565176921223156,
+          "difference_sigma": 0.24110246223347034,
           "sigma": 3.1377435349032043,
-          "sigma_opencv": 0.36397639693120243,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -901,12 +901,12 @@
           "unit": "px",
           "value": {
             "ours": 598.009405457148,
-            "opencv": 591.6357118172169
+            "opencv": 597.8862605435532
           },
-          "difference": -6.373693639931048,
-          "difference_sigma": -1.1620343242690383,
+          "difference": -0.12314491359472868,
+          "difference_sigma": -0.022451442529291023,
           "sigma": 5.484944383153512,
-          "sigma_opencv": 0.815920945590839,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -914,12 +914,12 @@
           "unit": "px",
           "value": {
             "ours": 597.8189822213217,
-            "opencv": 591.6564537254912
+            "opencv": 597.6589151877923
           },
-          "difference": -6.162528495830429,
-          "difference_sigma": -1.1270929535933587,
+          "difference": -0.16006703352934437,
+          "difference_sigma": -0.029275390079831962,
           "sigma": 5.467631109025453,
-          "sigma_opencv": 0.8081245055852213,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -927,12 +927,12 @@
           "unit": "px",
           "value": {
             "ours": 301.2377893941066,
-            "opencv": 298.77514014332866
+            "opencv": 301.67595252948274
           },
-          "difference": -2.462649250777929,
-          "difference_sigma": -0.974828478572677,
+          "difference": 0.4381631353761577,
+          "difference_sigma": 0.17344487952981769,
           "sigma": 2.5262385177582085,
-          "sigma_opencv": 0.2272654479874535,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -940,12 +940,12 @@
           "unit": "px",
           "value": {
             "ours": 237.43563989915046,
-            "opencv": 236.46063104002033
+            "opencv": 237.98092195388298
           },
-          "difference": -0.9750088591301278,
-          "difference_sigma": -0.4968961326141328,
+          "difference": 0.5452820547325246,
+          "difference_sigma": 0.2778934177297744,
           "sigma": 1.9621985262808956,
-          "sigma_opencv": 0.24590515487773,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -953,12 +953,12 @@
           "unit": "",
           "value": {
             "ours": -0.21207953746949595,
-            "opencv": -0.2095138452903765
+            "opencv": -0.21187966154090612
           },
-          "difference": 0.00256569217911945,
-          "difference_sigma": 0.4359300574137046,
+          "difference": 0.00019987592858983216,
+          "difference_sigma": 0.03396039701679524,
           "sigma": 0.005885559243932948,
-          "sigma_opencv": 0.0006044341337111954,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -966,12 +966,12 @@
           "unit": "",
           "value": {
             "ours": 0.1227823618990733,
-            "opencv": 0.1182323548445072
+            "opencv": 0.12281953157564049
           },
-          "difference": -0.0045500070545660964,
-          "difference_sigma": -0.2657770903388711,
+          "difference": 0.00003716967656719472,
+          "difference_sigma": 0.0021711721253161904,
           "sigma": 0.017119636040731526,
-          "sigma_opencv": 0.0014704477644550365,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -979,12 +979,12 @@
           "unit": "",
           "value": {
             "ours": 0.00015545441257313396,
-            "opencv": 1.882093030281578e-7
+            "opencv": -0.00001469905229353274
           },
-          "difference": -0.0001552662032701058,
-          "difference_sigma": -0.32943565548715575,
+          "difference": -0.0001701534648666667,
+          "difference_sigma": -0.3610226633432052,
           "sigma": 0.00047130964934716794,
-          "sigma_opencv": 0.00005170273709909768,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -992,12 +992,12 @@
           "unit": "",
           "value": {
             "ours": -0.0007403631894494446,
-            "opencv": -0.0003802463830155005
+            "opencv": -0.0009170553092526766
           },
-          "difference": 0.0003601168064339441,
-          "difference_sigma": 0.7737895696884809,
+          "difference": -0.000176692119803232,
+          "difference_sigma": -0.3796615900929003,
           "sigma": 0.00046539372012848807,
-          "sigma_opencv": 0.00004931118931051496,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -1005,12 +1005,12 @@
           "unit": "",
           "value": {
             "ours": -0.20877552551777886,
-            "opencv": -0.20492679924278231
+            "opencv": -0.20886126644341838
           },
-          "difference": 0.00384872627499655,
-          "difference_sigma": 0.6231032756190074,
+          "difference": -0.0000857409256395103,
+          "difference_sigma": -0.013881333148492742,
           "sigma": 0.006176706856777672,
-          "sigma_opencv": 0.0006681090060418898,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -1018,12 +1018,12 @@
           "unit": "",
           "value": {
             "ours": 0.1135904124500199,
-            "opencv": 0.10550652713490509
+            "opencv": 0.1170957894949286
           },
-          "difference": -0.008083885315114808,
-          "difference_sigma": -0.445004427468901,
+          "difference": 0.0035053770449087057,
+          "difference_sigma": 0.19296517010398392,
           "sigma": 0.018165853677219308,
-          "sigma_opencv": 0.001714036216987407,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -1031,12 +1031,12 @@
           "unit": "",
           "value": {
             "ours": 0.0018142079264128349,
-            "opencv": 0.001796209501066536
+            "opencv": 0.0018868965762147741
           },
-          "difference": -0.000017998425346298953,
-          "difference_sigma": -0.038477066381257044,
+          "difference": 0.00007268864980193926,
+          "difference_sigma": 0.15539392751201336,
           "sigma": 0.00046777020804960196,
-          "sigma_opencv": 0.000051442642517779886,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -1044,12 +1044,12 @@
           "unit": "",
           "value": {
             "ours": -0.0005182049711873434,
-            "opencv": -0.00046800441768196876
+            "opencv": -0.0004261662305966214
           },
-          "difference": 0.000050200553505374646,
-          "difference_sigma": 0.11030343969526385,
+          "difference": 0.00009203874059072201,
+          "difference_sigma": 0.20223262421379098,
           "sigma": 0.0004551132189899435,
-          "sigma_opencv": 0.00004907607235160165,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -1057,12 +1057,12 @@
           "unit": "",
           "value": {
             "ours": 0.01933588929819984,
-            "opencv": 0.01856832880765834
+            "opencv": 0.019303460531918615
           },
-          "difference": -0.0007675604905414968,
-          "difference_sigma": -0.09501824460201824,
+          "difference": -0.000032428766281223514,
+          "difference_sigma": -0.00401443858122136,
           "sigma": 0.008078032737359088,
-          "sigma_opencv": 0.0006848494399980821,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -1070,12 +1070,12 @@
           "unit": "",
           "value": {
             "ours": -0.09070899797501636,
-            "opencv": -0.07934734694867777
+            "opencv": -0.09009040062454347
           },
-          "difference": 0.011361651026338584,
-          "difference_sigma": 0.4049015783241398,
+          "difference": 0.0006185973504728853,
+          "difference_sigma": 0.022045303360661253,
           "sigma": 0.028060278434486937,
-          "sigma_opencv": 0.0019731328266565816,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -1083,12 +1083,12 @@
           "unit": "",
           "value": {
             "ours": 0.0013921160029114533,
-            "opencv": 0.00025787038604177883
+            "opencv": 0.0013515542477408528
           },
-          "difference": -0.0011342456168696746,
-          "difference_sigma": -1.295305969446117,
+          "difference": -0.00004056175517060047,
+          "difference_sigma": -0.04632143410762465,
           "sigma": 0.0008756584495280962,
-          "sigma_opencv": 0.00008769784080214229,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
@@ -1096,20 +1096,20 @@
           "unit": "",
           "value": {
             "ours": -0.00015772618828910364,
-            "opencv": -0.0021405767944956103
+            "opencv": -0.0002951191014501718
           },
-          "difference": -0.001982850606206507,
-          "difference_sigma": -1.531770378471981,
+          "difference": -0.00013739291316106818,
+          "difference_sigma": -0.10613729240788772,
           "sigma": 0.0012944829290826875,
-          "sigma_opencv": 0.00010690209379701807,
+          "sigma_opencv": null,
           "truth_error": null
         },
         {
           "label": "cam1.cam_se3_rig.rx",
           "unit": "mrad",
           "value": null,
-          "difference": 0.6786604807069171,
-          "difference_sigma": 0.40909159984875315,
+          "difference": 0.48269531207358957,
+          "difference_sigma": 0.2909652220356041,
           "sigma": 1.6589450405675092,
           "sigma_opencv": null,
           "truth_error": null
@@ -1118,8 +1118,8 @@
           "label": "cam1.cam_se3_rig.ry",
           "unit": "mrad",
           "value": null,
-          "difference": 4.662179089892634,
-          "difference_sigma": 1.8433811930740793,
+          "difference": 0.5870685538092922,
+          "difference_sigma": 0.2321213128606283,
           "sigma": 2.529145413552712,
           "sigma_opencv": null,
           "truth_error": null
@@ -1128,8 +1128,8 @@
           "label": "cam1.cam_se3_rig.rz",
           "unit": "mrad",
           "value": null,
-          "difference": 1.2283929449697142,
-          "difference_sigma": 8.993073743418895,
+          "difference": 0.028880081365690445,
+          "difference_sigma": 0.21143128711472323,
           "sigma": 0.13659322496589651,
           "sigma_opencv": null,
           "truth_error": null
@@ -1139,10 +1139,10 @@
           "unit": "mm",
           "value": {
             "ours": 73.82102573859906,
-            "opencv": 72.40203326724415
+            "opencv": 73.7871976455938
           },
-          "difference": -1.442229342459425,
-          "difference_sigma": -0.9526240076657616,
+          "difference": -0.03501136059270993,
+          "difference_sigma": -0.023125769015891987,
           "sigma": 1.5139544362243775,
           "sigma_opencv": null,
           "truth_error": null
@@ -1152,10 +1152,10 @@
           "unit": "mm",
           "value": {
             "ours": 0.06549047126373309,
-            "opencv": -0.016220203474364044
+            "opencv": 0.11910182244835181
           },
-          "difference": -0.10479405342167021,
-          "difference_sigma": -0.06804504840912336,
+          "difference": 0.05314748837060445,
+          "difference_sigma": 0.03450981521298103,
           "sigma": 1.5400687613827841,
           "sigma_opencv": null,
           "truth_error": null
@@ -1165,10 +1165,10 @@
           "unit": "mm",
           "value": {
             "ours": 0.9117768798157346,
-            "opencv": -6.314169108013138
+            "opencv": 0.7773515906205115
           },
-          "difference": -7.221045936515342,
-          "difference_sigma": -1.2193554566621507,
+          "difference": -0.13430645679480255,
+          "difference_sigma": -0.022679167588391086,
           "sigma": 5.922018798589009,
           "sigma_opencv": null,
           "truth_error": null
@@ -1177,8 +1177,8 @@
           "label": "cam2.cam_se3_rig.rx",
           "unit": "mrad",
           "value": null,
-          "difference": -3.233162501037804,
-          "difference_sigma": -1.3947527483076227,
+          "difference": -0.00856606958327952,
+          "difference_sigma": -0.00369531351722607,
           "sigma": 2.31809007364272,
           "sigma_opencv": null,
           "truth_error": null
@@ -1187,8 +1187,8 @@
           "label": "cam2.cam_se3_rig.ry",
           "unit": "mrad",
           "value": null,
-          "difference": 6.641377665649114,
-          "difference_sigma": 1.7346475527420528,
+          "difference": 0.28997595496113204,
+          "difference_sigma": 0.07573821365844652,
           "sigma": 3.8286611335834317,
           "sigma_opencv": null,
           "truth_error": null
@@ -1197,8 +1197,8 @@
           "label": "cam2.cam_se3_rig.rz",
           "unit": "mrad",
           "value": null,
-          "difference": 1.0278917017974734,
-          "difference_sigma": 5.554584208561593,
+          "difference": 0.001432595679890357,
+          "difference_sigma": 0.00774154838185512,
           "sigma": 0.18505286142086497,
           "sigma_opencv": null,
           "truth_error": null
@@ -1208,10 +1208,10 @@
           "unit": "mm",
           "value": {
             "ours": 52.179746044051484,
-            "opencv": 50.758063528095064
+            "opencv": 52.11688425955715
           },
-          "difference": -1.4872593080122454,
-          "difference_sigma": -0.6267017732203065,
+          "difference": -0.06247031216168042,
+          "difference_sigma": -0.026323758872739127,
           "sigma": 2.373153183163923,
           "sigma_opencv": null,
           "truth_error": null
@@ -1221,10 +1221,10 @@
           "unit": "mm",
           "value": {
             "ours": 62.6986104569222,
-            "opencv": 60.35627473975636
+            "opencv": 62.784730826641514
           },
-          "difference": -2.189806055420303,
-          "difference_sigma": -0.9179843674739762,
+          "difference": 0.08620275814219536,
+          "difference_sigma": 0.03613689176345205,
           "sigma": 2.385450268010562,
           "sigma_opencv": null,
           "truth_error": null
@@ -1234,10 +1234,10 @@
           "unit": "mm",
           "value": {
             "ours": 22.30036662071461,
-            "opencv": 4.605297957846044
+            "opencv": 22.316641894657653
           },
-          "difference": -17.709206135851932,
-          "difference_sigma": -1.9812440084929048,
+          "difference": 0.017313323176833956,
+          "difference_sigma": 0.0019369540084442339,
           "sigma": 8.938427604040045,
           "sigma_opencv": null,
           "truth_error": null
@@ -1246,8 +1246,8 @@
           "label": "gripper_se3_rig.rx",
           "unit": "mrad",
           "value": null,
-          "difference": 0.8580300457296907,
-          "difference_sigma": 0.061399845631286566,
+          "difference": 1.8955971337958155,
+          "difference_sigma": 0.13564719787311394,
           "sigma": 13.974465846091274,
           "sigma_opencv": null,
           "truth_error": null
@@ -1256,8 +1256,8 @@
           "label": "gripper_se3_rig.ry",
           "unit": "mrad",
           "value": null,
-          "difference": -0.19066575204354255,
-          "difference_sigma": -0.01708539982728239,
+          "difference": -0.7771673363807939,
+          "difference_sigma": -0.06964132012411736,
           "sigma": 11.159572147622953,
           "sigma_opencv": null,
           "truth_error": null
@@ -1266,8 +1266,8 @@
           "label": "gripper_se3_rig.rz",
           "unit": "mrad",
           "value": null,
-          "difference": -3.0130156786005355,
-          "difference_sigma": -0.4002249606392112,
+          "difference": -5.300338984145501,
+          "difference_sigma": -0.7040547370431904,
           "sigma": 7.528305265589529,
           "sigma_opencv": null,
           "truth_error": null
@@ -1277,10 +1277,10 @@
           "unit": "mm",
           "value": {
             "ours": 44.33222670572009,
-            "opencv": 48.957645235442605
+            "opencv": 50.740838245127875
           },
-          "difference": 4.527959194658856,
-          "difference_sigma": 0.14668516244347293,
+          "difference": 6.340460954441532,
+          "difference_sigma": 0.20540192724480263,
           "sigma": 30.868556295895065,
           "sigma_opencv": null,
           "truth_error": null
@@ -1290,10 +1290,10 @@
           "unit": "mm",
           "value": {
             "ours": -13.286414398512568,
-            "opencv": -11.592696798937377
+            "opencv": -12.558490945113268
           },
-          "difference": 2.0542754300374706,
-          "difference_sigma": 0.050717790433391495,
+          "difference": 1.2048700892086408,
+          "difference_sigma": 0.02974691114464185,
           "sigma": 40.50404034725022,
           "sigma_opencv": null,
           "truth_error": null
@@ -1303,10 +1303,10 @@
           "unit": "mm",
           "value": {
             "ours": -20.890207475382756,
-            "opencv": -10.91261259863561
+            "opencv": -20.04401966688956
           },
-          "difference": 9.954552395550023,
-          "difference_sigma": 0.3388349149712872,
+          "difference": 0.8142795451284747,
+          "difference_sigma": 0.02771659934803331,
           "sigma": 29.378768113060513,
           "sigma_opencv": null,
           "truth_error": null
@@ -1315,8 +1315,8 @@
           "label": "base_se3_target.rx",
           "unit": "mrad",
           "value": null,
-          "difference": 2.04021464146717,
-          "difference_sigma": 0.14768831088134052,
+          "difference": 2.200866144912999,
+          "difference_sigma": 0.15931765060973305,
           "sigma": 13.814327141342764,
           "sigma_opencv": null,
           "truth_error": null
@@ -1325,8 +1325,8 @@
           "label": "base_se3_target.ry",
           "unit": "mrad",
           "value": null,
-          "difference": -1.91596263434755,
-          "difference_sigma": -0.1778985000627665,
+          "difference": -0.7684154710148876,
+          "difference_sigma": -0.07134792572044271,
           "sigma": 10.769976327352712,
           "sigma_opencv": null,
           "truth_error": null
@@ -1335,8 +1335,8 @@
           "label": "base_se3_target.rz",
           "unit": "mrad",
           "value": null,
-          "difference": -3.1930847522745847,
-          "difference_sigma": -0.4394492122340734,
+          "difference": -5.408560773904357,
+          "difference_sigma": -0.7443547402615236,
           "sigma": 7.266106442748115,
           "sigma_opencv": null,
           "truth_error": null
@@ -1346,10 +1346,10 @@
           "unit": "mm",
           "value": {
             "ours": -2189.820792135822,
-            "opencv": -2193.0853329759257
+            "opencv": -2189.2825600762785
           },
-          "difference": 1.0764688563995595,
-          "difference_sigma": 0.045897682050040925,
+          "difference": 1.691199982323921,
+          "difference_sigma": 0.0721081326322428,
           "sigma": 23.453664941639456,
           "sigma_opencv": null,
           "truth_error": null
@@ -1359,10 +1359,10 @@
           "unit": "mm",
           "value": {
             "ours": -370.7079841102063,
-            "opencv": -369.603401823163
+            "opencv": -369.0410330503334
           },
-          "difference": -2.0147419825937707,
-          "difference_sigma": -0.04989964638740801,
+          "difference": -1.6660634540404118,
+          "difference_sigma": -0.04126383325202328,
           "sigma": 40.375876954153796,
           "sigma_opencv": null,
           "truth_error": null
@@ -1372,10 +1372,10 @@
           "unit": "mm",
           "value": {
             "ours": 968.4847556331134,
-            "opencv": 970.5004998055371
+            "opencv": 970.1685795441713
           },
-          "difference": 3.2745355455374714,
-          "difference_sigma": 0.1397748781877425,
+          "difference": -0.5174531247185143,
+          "difference_sigma": -0.0220876965510312,
           "sigma": 23.427210869317936,
           "sigma_opencv": null,
           "truth_error": null
