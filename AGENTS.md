@@ -104,6 +104,16 @@ measured on a CI runner, from its log, never on a local machine with
 three times the cores. A change to the code of a long gate is labelled
 `full-ci`.
 
+A push to main skips the CI jobs that a pull request has run on the same
+files: a green CI run that tested a merge commit with the same tree, the
+workflows included (`scripts/checked_tree.sh`). So a green CI run on main
+still means that every check passed on that tree, which `release.yml`
+relies on; the step "Has a pull request checked this tree" names the run.
+The uncertainty gates and Full CI do not follow this rule. Every job
+runs when the pull request was behind main, when a manifest, a lock file or
+`ci.yml` changed, and once in three days, because only main saves the
+caches.
+
 No new warnings; `#[allow(...)]` only with a stated reason.
 
 ## 4) Coding conventions

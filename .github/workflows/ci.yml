@@ -19,17 +19,19 @@ env:
 jobs:
   # A pull request that changes only these files runs the user-facing docs check (in
   # `lint`) and nothing else. Any other path counts as code, the READMEs and the book
-  # among them: their examples are doctests. A push to main runs everything.
+  # among them: their examples are doctests. A push to main runs every job, unless a
+  # pull request has checked the same files (`checked_tree.sh`); the uncertainty gates
+  # do not follow that rule, `gates_scope.sh` alone decides on them.
   changes:
     name: Changed paths
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read # gates_scope.sh reads the results of earlier runs
+      actions: read # the two scripts read the results of earlier runs
     outputs:
-      code: ${{ steps.filter.outputs.code }}
-      gates: ${{ steps.gates.outputs.run }}
+      code: ${{ steps.filter.outputs.code == 'true' && steps.tree.outputs.checked != 'true' }}
+      gates: ${{ steps.filter.outputs.code == 'true' && steps.gates.outputs.run == 'true' }}
     steps:
       # A pull request is checked out as its merge commit: HEAD^1 is the base.
       - uses: actions/checkout@v7
@@ -66,6 +68,36 @@ jobs:
       - name: No gates needed
         if: steps.gates.outputs.run == 'false'
         run: echo "No change reaches the uncertainty gates."
+
+      - name: Has a pull request checked this tree
+        id: tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            scripts/checked_tree.sh
+          else
+            git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tree"
+            echo "tree=$(cat "$RUNNER_TEMP/tree")" >> "$GITHUB_OUTPUT"
+          fi
+
+      # `checked_tree.sh` finds a push that skipped its jobs by the name of this step.
+      - name: A pull request checked this tree
+        if: steps.tree.outputs.checked == 'true'
+        run: echo "The jobs are skipped; the step before names the run that did them."
+
+      # The mark counts once the whole run has succeeded. Without it the push to main
+      # runs every job, so a failed upload does no harm.
+      - name: Mark the tree of this pull request
+        continue-on-error: true
+        if: github.event_name == 'pull_request' && steps.filter.outputs.code == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: checked-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tree
+          retention-days: 3
+          overwrite: true
 
   # Pull requests run Linux only; Windows and macOS run in the Full CI
   # workflow (`ci-full.yml`): on every push to main, before a release, and
@@ -163,9 +195,10 @@ jobs:
           prefix-key: v1-rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Test the choice and the shards of the uncertainty gates
+      - name: Test the scripts that choose the jobs
         if: needs.changes.outputs.code == 'true'
         run: |
+          python3 scripts/test_checked_tree.py
           python3 scripts/test_gates_scope.py
           python3 scripts/test_uncertainty_gates.py
 
@@ -423,7 +456,7 @@ jobs:
   # change goes untested and no failure is hidden by a later push.
   uncertainty-gates:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.gates == 'true'
+    if: needs.changes.outputs.gates == 'true'
     name: Uncertainty gates (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 20
