@@ -304,3 +304,39 @@ impl DetectorConfig {
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
+
+#[cfg(all(
+    test,
+    feature = "chessboard",
+    feature = "charuco",
+    feature = "puzzleboard",
+    feature = "ringgrid"
+))]
+mod tests {
+    use super::*;
+
+    /// An image too small for a target, down to one without pixels, is an
+    /// image without the target.
+    #[test]
+    fn a_tiny_image_has_no_target() {
+        let configs = [
+            DetectorConfig::Chessboard(ChessboardConfig::new(6, 8, 0.03)),
+            DetectorConfig::Charuco(CharucoConfig::new(7, 9, 0.03, 0.02, "DICT_4X4_50")),
+            DetectorConfig::Puzzleboard(PuzzleboardConfig::new(7, 9, 0.03)),
+            DetectorConfig::Ringgrid(RinggridConfig::new(0.03, 7, 9, 0.01, 0.006, 0.002)),
+        ];
+        let sides = [0, 1, 2, 5, 9, 10, 11, 12, 24, 48];
+        for (width, height) in sides.iter().flat_map(|&w| sides.map(|h| (w, h))) {
+            let pixels = vec![127; (width * height) as usize];
+            let image = GrayImageView::new(width, height, &pixels).unwrap();
+            for config in &configs {
+                let found = config.detect(image);
+                assert!(
+                    matches!(&found, Ok(f) if f.is_empty()),
+                    "{} in {width}x{height}: {found:?}",
+                    config.name()
+                );
+            }
+        }
+    }
+}

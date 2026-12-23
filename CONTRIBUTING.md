@@ -35,8 +35,16 @@ python -m unittest discover -s crates/vision-calibration-py/tests -p "test_*.py"
 ```
 
 The book is `mdbook build book`, with
-[mdBook](https://rust-lang.github.io/mdBook/) and `mdbook-katex`. Calibration
-Studio is built with [bun](https://bun.sh); its guide is
+[mdBook](https://rust-lang.github.io/mdBook/) and `mdbook-katex`. The
+calibration on its page "Calibrating in the Browser" needs the WebAssembly
+module, built first with [wasm-pack](https://github.com/wasm-bindgen/wasm-pack):
+
+```bash
+wasm-pack build crates/vision-calibration-wasm --target web --profile wasm \
+  --no-pack --no-typescript --out-dir ../../book/src/wasm
+```
+
+Calibration Studio is built with [bun](https://bun.sh); its guide is
 [`apps/studio/DEVELOPING.md`](apps/studio/DEVELOPING.md).
 
 ## Pull requests

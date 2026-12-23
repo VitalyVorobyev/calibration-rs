@@ -34,7 +34,7 @@ The Python package installs the same `vcal` program. It calibrates a folder of i
 
 ### WebAssembly
 
-The Rust crate also builds for `wasm32-unknown-unknown`, to run in a browser or in Node:
+[Calibrating in the Browser](browser.md) runs a calibration in the page and shows the JavaScript bindings. The Rust crate itself also builds for `wasm32-unknown-unknown`, for a browser or Node:
 
 ```bash
 rustup target add wasm32-unknown-unknown

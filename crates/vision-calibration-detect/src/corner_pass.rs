@@ -18,6 +18,11 @@ use crate::chess_options::{
 };
 use crate::detail::{PointRejection, RejectedPoint};
 
+/// The narrowest image with a corner response: the ChESS ring samples 5 px
+/// to each side of a pixel. The corner detector does not check for a smaller
+/// one and panics on some.
+const MIN_SIDE_PX: usize = 11;
+
 /// What a corner pass runs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct CornerPass {
@@ -94,8 +99,16 @@ impl CornerPass {
         Ok(Self { finder, locator })
     }
 
-    /// The corner cloud of `image`.
+    /// The corner cloud of `image`: empty when a side of it is under
+    /// [`MIN_SIDE_PX`].
     pub(crate) fn detect(&self, image: &GrayImageView<'_>) -> Corners {
+        if image.width.min(image.height) < MIN_SIDE_PX {
+            return Corners {
+                corners: Vec::new(),
+                noise_sigma: None,
+                unlocated: Vec::new(),
+            };
+        }
         let frame = chessboard::detect_corner_frame(image, &self.finder);
         let Some(locator) = &self.locator else {
             return Corners {

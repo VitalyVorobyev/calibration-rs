@@ -11,11 +11,11 @@
 # would not do: its gates may have failed, or its run may have been replaced
 # by a newer one while it waited. The other jobs of the run do not matter.
 #
-# The gates run for a change to the library crates (not the Python bindings
-# or the CLI, which no gate uses), the Cargo manifests, the data, the gate
-# scripts or the CI workflows. They also run whenever there is nothing to
-# compare with: no run in order among the last 20, a failed API call, a
-# commit that cannot be fetched, or a manual run.
+# The gates run for a change to the library crates (not the Python or
+# JavaScript bindings or the CLI, which no gate uses), the Cargo manifests,
+# the data, the gate scripts or the CI workflows. They also run whenever
+# there is nothing to compare with: no run in order among the last 20, a
+# failed API call, a commit that cannot be fetched, or a manual run.
 #
 # Needs `jq`, and `gh` with a token that has `actions: read` for a push.
 # Test: python3 scripts/test_gates_scope.py
@@ -72,7 +72,7 @@ echo "Compared with $base."
 # path only.
 changed=$(git diff --name-only --no-renames "$base" HEAD)
 relevant=$(grep -E '^(crates/|Cargo\.(toml|lock)$|data/|scripts/(uncertainty_gates\.py|gates_scope\.sh)$|\.github/workflows/ci(-full)?\.yml$|rust-toolchain|\.cargo/)' <<<"$changed" \
-  | grep -vE '^crates/vision-calibration-(py|cli)/' || true)
+  | grep -vE '^crates/vision-calibration-(py|cli|wasm)/' || true)
 if [ -n "$relevant" ]; then
   echo "The gates run for:"; head -20 <<<"$relevant"
   echo "run=true" >> "$out"

@@ -113,7 +113,8 @@ exempt. `release.yml` runs the same command before publishing and stops the
 release on a break.
 
 ```bash
-cargo semver-checks --workspace --exclude vision-calibration-bench --exclude vision-calibration-py
+cargo semver-checks --workspace --exclude vision-calibration-bench \
+  --exclude vision-calibration-py --exclude vision-calibration-wasm
 ```
 
 A crate not yet on crates.io has no baseline; exclude it here and in
@@ -136,7 +137,8 @@ breaks the public API fails. To check a branch locally the same way:
 
 ```bash
 cargo semver-checks --workspace --baseline-rev origin/main --release-type minor \
-  --exclude vision-calibration-bench --exclude vision-calibration-py
+  --exclude vision-calibration-bench --exclude vision-calibration-py \
+  --exclude vision-calibration-wasm
 ```
 
 A break the maintainer has decided to take (a one-off before 1.0.0, or the
@@ -191,8 +193,9 @@ None of them push back to `main`.
 8. `vision-calibration` (facade)
 9. `vision-calibration-cli` (facade): the `vcal` program
 
-`vision-calibration-py` ships to PyPI through `release-pypi.yml`; the bench and
-examples-private crates are not published. Dev-dependencies do not constrain
+`vision-calibration-py` ships to PyPI through `release-pypi.yml`; the bench,
+wasm and examples-private crates are not published (`publish-docs.yml` builds
+the wasm crate into the book). Dev-dependencies do not constrain
 the order (`cargo publish` strips them). The job waits 20 s between publishes
 for index propagation.
 

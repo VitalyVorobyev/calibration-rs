@@ -14,6 +14,7 @@
 - [Capturing Calibration Images](capture.md)
 - [Writing a Dataset Manifest](manifest_tutorial.md)
 - [Stereo Rig with Real Data](stereo_real_data.md)
+- [Calibrating in the Browser](browser.md)
 
 ---
 

@@ -50,6 +50,11 @@ exceeds its variable limit.
 - **CI runs the workflows as WebAssembly**
   (`crates/vision-calibration-bench/tests/wasm.rs`, under Node), because the
   panics above do not show in a build.
+- **`crates/vision-calibration-wasm` binds the facade for JavaScript**, with
+  no logic of its own. Values cross as JSON strings in the library's own
+  serde shapes: a manifest's `target` and `detector`, a workflow's input,
+  config and export. The published book ships the module, built with the
+  `wasm` cargo profile, and one page calibrates with it. It is not on npm.
 
 ## Evidence
 
@@ -67,6 +72,11 @@ on native factrs and 44 ms on tiny-solver, the whole calibration.
 
 ## Consequences
 
+- The module is 7.0 MB (2.0 MB gzipped); in the `release` profile it is
+  16.3 MB (4.6 MB). The factrs residuals, compiled once per number of
+  derivatives, are most of it, and every workflow's are linked because the
+  solver chooses them at run time. The size profile costs 2.3 times the solve
+  time.
 - A wasm solve is single-threaded: rayon falls back to the calling thread.
 - There is no filesystem: projects, dataset runs from a folder and the
   detection cache return I/O errors; detection takes an image in memory.
@@ -94,5 +104,8 @@ on native factrs and 44 ms on tiny-solver, the whole calibration.
 - **Leaving `getrandom` to the user**, or behind a facade feature: every wasm
   user needs it, and the failure is a compile error in a crate they do not
   know.
+- **A detector config as the argument of `detectTarget`**: `DetectorConfig`
+  is written as JSON but not read. The manifest's sections are read, and
+  Python's `detect_target` takes them too.
 - **A timestamp of zero on wasm**: a made-up value in a record, when the host
   has a clock.

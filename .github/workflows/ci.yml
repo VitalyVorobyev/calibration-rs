@@ -304,6 +304,7 @@ jobs:
             cache: other
             packages: >-
               --workspace --exclude vision-calibration-bench --exclude vision-calibration-py
+              --exclude vision-calibration-wasm
               --exclude vision-calibration --exclude vision-calibration-cli
               --exclude vision-calibration-core --exclude vision-calibration-dataset
     steps:
@@ -379,6 +380,13 @@ jobs:
       # A clock, a thread or entropy the target lacks panics only when it runs.
       - name: Run the workflows as WebAssembly (Node)
         run: wasm-pack test --node --release crates/vision-calibration-bench --locked --test wasm
+
+      # As `publish-docs.yml` builds it for the book.
+      - name: Build the JavaScript module
+        run: wasm-pack build crates/vision-calibration-wasm --target web --profile wasm --locked
+
+      - name: Test the JavaScript module (Node)
+        run: node --test crates/vision-calibration-wasm/tests/package.test.mjs
 
   # The public regression suite: every entry of `regression/suite.toml`
   # calibrated from its checksummed observations and compared with its
