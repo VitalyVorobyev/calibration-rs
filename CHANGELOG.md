@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   relative-pose estimates. Native builds keep their dependencies, default
   backend and results.
 
+### Fixed
+
+- **An image of a few pixels no longer panics the detectors.** Detecting a
+  chessboard, ChArUco board or PuzzleBoard in an image under 11 px on a side,
+  or without pixels, now finds no target.
+
 ## [1.6.0] - 2026-12-22
 
 ### Added
