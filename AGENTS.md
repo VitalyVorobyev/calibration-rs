@@ -67,11 +67,14 @@ python3 scripts/check_binding_parity.py --check    # when a public capability ch
 
 CI (`.github/workflows/ci.yml`) runs on every pull request, on Linux, and
 also runs heavier jobs; run the ones your change touches locally. Full CI
-(`ci-full.yml`) adds the Windows and macOS tests and the long uncertainty
+(`ci-full.yml`) adds the Windows tests and the long uncertainty
 gates: it runs on every push to main and on a pull request labelled
 `full-ci` (label a platform-specific change, or one that moves a long
 gate), and a release refuses a commit where CI and Full CI have not both
 passed.
+
+No CI job tests on macOS: run `cargo test` there before merging a change
+that could behave differently on it.
 
 * MSRV (`--locked` on the `rust-version` toolchain) and `semver-rc` (§8);
 * the `wasm32` build of core and dataset;

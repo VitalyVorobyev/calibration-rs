@@ -99,7 +99,7 @@ jobs:
           retention-days: 3
           overwrite: true
 
-  # Pull requests run Linux only; Windows and macOS run in the Full CI
+  # Pull requests run Linux only; Windows runs in the Full CI
   # workflow (`ci-full.yml`): on every push to main, before a release, and
   # on a pull request labelled `full-ci`.
   #

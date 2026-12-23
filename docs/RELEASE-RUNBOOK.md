@@ -152,9 +152,11 @@ a Trusted Publisher entry (§4). There is no CLI for this.
 ### 1.4 Tag
 
 The tag is `vX.Y.Z` and must equal the workspace and pyproject versions.
-Tag a commit of main on which both CI and Full CI (`ci-full.yml`: Windows,
-macOS and the long uncertainty gates) have passed on the push;
-`release.yml` refuses any other.
+Tag a commit of main on which both CI and Full CI (`ci-full.yml`: Windows
+and the long uncertainty gates) have passed on the push; `release.yml`
+refuses any other. Neither tests on macOS: run `cargo test --workspace
+--all-features` on a Mac first. The release's macOS jobs (wheel, installer)
+may wait for a runner; `gh run rerun <id> --failed` retries them.
 
 ```bash
 git tag vX.Y.Z
