@@ -381,6 +381,10 @@ export type RobustLoss =
  * Both run the same Levenberg–Marquardt loop over the same residual
  * kernels and reach the same minimizer; they differ in how they build the
  * Jacobian and how they fold in a robust loss.
+ *
+ * A WebAssembly build has [`Factrs`](Self::Factrs) only, and it is the
+ * default there; asking for [`TinySolver`](Self::TinySolver) in one is an
+ * error, never a silent change of backend.
  */
 export type SolverBackend = "tiny_solver" | "factrs";
 /**
@@ -2821,7 +2825,9 @@ export interface PlanarOptimizeConfig {
 export interface SolverConfig {
   /**
    * Engine that linearizes the problem for the Levenberg–Marquardt loop.
-   * Both reach the same minimizer; see [`SolverBackend`].
+   * Both reach the same minimizer; see [`SolverBackend`]. Default
+   * `tiny_solver`; `factrs` in a WebAssembly build, where `tiny_solver` is
+   * a configuration error.
    */
   backend?: SolverBackend & string;
   /**

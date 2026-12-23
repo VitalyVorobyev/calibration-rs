@@ -68,3 +68,7 @@ rayon = { workspace = true }
 image = { workspace = true }
 # Checks the registry's rig pairing token as the dataset runner applies it.
 regex = { workspace = true }
+
+# `tests/wasm.rs`: the workflows run as WebAssembly, under Node.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dev-dependencies]
+wasm-bindgen-test = "0.3"

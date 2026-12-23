@@ -12,8 +12,12 @@ mod lm;
 mod normal_equations;
 #[cfg(test)]
 mod parity_tests;
+mod probe;
 mod s2;
+// tiny-solver does not build for WebAssembly: the dependency is absent there.
+#[cfg(not(target_family = "wasm"))]
 mod tiny_solver_backend;
+#[cfg(not(target_family = "wasm"))]
 mod tiny_solver_manifolds;
 
 use crate::Error;
@@ -25,6 +29,7 @@ use vision_calibration_core::RunControl;
 use crate::ir::ProblemIR;
 
 use factrs_backend::FactrsBackend;
+#[cfg(not(target_family = "wasm"))]
 use tiny_solver_backend::TinySolverBackend;
 
 /// Which engine linearizes the problem.
@@ -32,7 +37,11 @@ use tiny_solver_backend::TinySolverBackend;
 /// Both run the same Levenberg–Marquardt loop over the same residual
 /// kernels and reach the same minimizer; they differ in how they build the
 /// Jacobian and how they fold in a robust loss.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// A WebAssembly build has [`Factrs`](Self::Factrs) only, and it is the
+/// default there; asking for [`TinySolver`](Self::TinySolver) in one is an
+/// error, never a silent change of backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -41,11 +50,42 @@ pub enum SolverBackend {
     /// block differentiated in passes of four directions; a robust loss
     /// enters through the Triggs correction (second-order exact) where
     /// `ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.
-    #[default]
+    /// The default, except in a WebAssembly build, which does not have it.
     TinySolver,
     /// `factrs`: static-size forward-mode dual numbers; a robust loss enters
     /// through iterative reweighting (each block scaled by `√ρ′`).
     Factrs,
+}
+
+/// `TinySolver`; `Factrs` in a WebAssembly build, which has no other.
+impl Default for SolverBackend {
+    fn default() -> Self {
+        if cfg!(target_family = "wasm") {
+            Self::Factrs
+        } else {
+            Self::TinySolver
+        }
+    }
+}
+
+impl SolverBackend {
+    /// Fails when this build does not have the backend. A config is checked
+    /// with it before any work; every solve checks it too.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidInput`] for [`TinySolver`](Self::TinySolver) in a
+    /// WebAssembly build.
+    #[doc(hidden)]
+    pub fn ensure_available(self) -> Result<(), Error> {
+        if cfg!(target_family = "wasm") && self == Self::TinySolver {
+            return Err(Error::invalid_input(
+                "the tiny-solver backend is not available in a WebAssembly build; \
+                 factrs, the default there, is",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Backend-agnostic solver options.
@@ -103,6 +143,18 @@ impl Default for BackendSolveOptions {
 
 fn default_sigma_tolerance() -> f64 {
     lm::DEFAULT_SIGMA_TOLERANCE
+}
+
+/// The error for a problem only tiny-solver solves: `why`, and what to do
+/// about it in this build.
+pub(crate) fn needs_tiny_solver(why: &str) -> Error {
+    if cfg!(target_family = "wasm") {
+        Error::invalid_input(format!(
+            "{why}; it needs the tiny-solver backend, which a WebAssembly build does not have"
+        ))
+    } else {
+        Error::invalid_input(format!("{why}; use the tiny-solver backend"))
+    }
 }
 
 /// Why a Levenberg–Marquardt solve stopped.
@@ -220,17 +272,6 @@ pub(crate) struct BackendSolution {
     /// parameters the data separates. `None` otherwise, or when it cannot be
     /// formed.
     pub last_iterate: Option<Box<covariance::CovarianceEstimate>>,
-}
-
-/// Backend interface implemented by solver adapters.
-pub trait OptimBackend {
-    /// Solve a compiled IR with the provided initial parameters.
-    fn solve(
-        &self,
-        ir: &ProblemIR,
-        initial: &HashMap<String, DVector<f64>>,
-        opts: &BackendSolveOptions,
-    ) -> Result<BackendSolution, Error>;
 }
 
 /// A backend's [`lm::LinearizationEngine`], with what the shared solve
@@ -364,23 +405,26 @@ fn solve_on<E: SolveEngine>(
 
 /// The loss-free residual and Jacobian of `ir` at `params`, with each IR
 /// block's columns; `None` when every coordinate is fixed. The tiny-solver
-/// engine linearizes every factor kind, whichever backend solved.
+/// engine linearizes every factor kind, whichever backend solved; a
+/// WebAssembly build has the factrs engine, which linearizes all it solves.
 pub(crate) fn raw_linearization(
     ir: &ProblemIR,
     params: &HashMap<String, DVector<f64>>,
 ) -> Result<Option<covariance::RawLinearization>, Error> {
-    TinySolverBackend.raw_linearization(ir, params)
+    #[cfg(not(target_family = "wasm"))]
+    return TinySolverBackend.raw_linearization(ir, params);
+    #[cfg(target_family = "wasm")]
+    return factrs_backend::raw_linearization(ir, params);
 }
 
-/// The loss-free residuals of `ir` at `params` moved by tangent steps. The
-/// tiny-solver factors evaluate every factor kind, whichever backend solved;
-/// a step is given per [`covariance::Coordinate`], whose meaning both
-/// backends share.
+/// The loss-free residuals of `ir` at `params` moved by tangent steps, a
+/// step given per [`covariance::Coordinate`]; the same whichever backend
+/// solved.
 pub(crate) fn residual_probe<'ir>(
     ir: &'ir ProblemIR,
-    params: &HashMap<String, DVector<f64>>,
-) -> Result<tiny_solver_backend::ResidualProbe<'ir>, Error> {
-    tiny_solver_backend::ResidualProbe::new(ir, params)
+    params: &'ir HashMap<String, DVector<f64>>,
+) -> Result<probe::ResidualProbe<'ir>, Error> {
+    probe::ResidualProbe::new(ir, params)
 }
 
 /// [`solve`] without the covariance's second-order prediction, for a solve
@@ -391,14 +435,7 @@ pub(crate) fn solve_first_order(
     initial: &HashMap<String, DVector<f64>>,
     opts: &BackendSolveOptions,
 ) -> Result<BackendSolution, Error> {
-    match opts.backend {
-        SolverBackend::TinySolver => {
-            TinySolverBackend.solve_with(ir, initial, opts, CovarianceMode::FirstOrder)
-        }
-        SolverBackend::Factrs => {
-            FactrsBackend.solve_with(ir, initial, opts, CovarianceMode::FirstOrder)
-        }
-    }
+    solve_with(ir, initial, opts, CovarianceMode::FirstOrder)
 }
 
 /// [`solve`] skipping linearization and covariance completely, for intermediate
@@ -408,12 +445,7 @@ pub(crate) fn solve_without_covariance(
     initial: &HashMap<String, DVector<f64>>,
     opts: &BackendSolveOptions,
 ) -> Result<BackendSolution, Error> {
-    match opts.backend {
-        SolverBackend::TinySolver => {
-            TinySolverBackend.solve_with(ir, initial, opts, CovarianceMode::None)
-        }
-        SolverBackend::Factrs => FactrsBackend.solve_with(ir, initial, opts, CovarianceMode::None),
-    }
+    solve_with(ir, initial, opts, CovarianceMode::None)
 }
 
 /// Adds the second-order prediction to a [`solve_first_order`] solution of
@@ -448,15 +480,40 @@ pub(crate) fn solve(
     initial: &HashMap<String, DVector<f64>>,
     opts: &BackendSolveOptions,
 ) -> Result<BackendSolution, Error> {
+    solve_with(ir, initial, opts, CovarianceMode::Full)
+}
+
+/// Run the backend `opts.backend` selects, or fail when this build does not
+/// have it.
+fn solve_with(
+    ir: &ProblemIR,
+    initial: &HashMap<String, DVector<f64>>,
+    opts: &BackendSolveOptions,
+    cov_mode: CovarianceMode,
+) -> Result<BackendSolution, Error> {
+    opts.backend.ensure_available()?;
     match opts.backend {
-        SolverBackend::TinySolver => TinySolverBackend.solve(ir, initial, opts),
-        SolverBackend::Factrs => FactrsBackend.solve(ir, initial, opts),
+        #[cfg(not(target_family = "wasm"))]
+        SolverBackend::TinySolver => TinySolverBackend.solve_with(ir, initial, opts, cov_mode),
+        #[cfg(target_family = "wasm")]
+        SolverBackend::TinySolver => unreachable!("ensure_available rejects it"),
+        SolverBackend::Factrs => FactrsBackend.solve_with(ir, initial, opts, cov_mode),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The WebAssembly test checks the other half: factrs alone, tiny-solver
+    /// refused.
+    #[test]
+    fn a_native_build_has_both_backends_and_defaults_to_tiny_solver() {
+        assert_eq!(SolverBackend::default(), SolverBackend::TinySolver);
+        for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
+            backend.ensure_available().unwrap();
+        }
+    }
 
     #[test]
     fn options_json_round_trips() {

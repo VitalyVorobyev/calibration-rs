@@ -83,7 +83,7 @@ implements the private `LinearizationEngine` (`free_dim`, `cost`,
 `linearize`, `retract` with bounds, `norm`, and `on_bounds`, the bounded
 coordinates on their bound, which the distance measure holds)
 and is selected by `SolverBackend` (`TinySolver` default, `Factrs`) in
-`SolverConfig.backend`.
+`SolverConfig.backend`. A WebAssembly build has factrs only (ADR 0040).
 
 A backend must allocate one parameter per block keyed by name, apply its
 manifold, fixed mask and bounds, evaluate every residual through the shared

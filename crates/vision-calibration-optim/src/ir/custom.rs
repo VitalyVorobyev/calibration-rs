@@ -9,6 +9,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use nalgebra::DVector;
+#[cfg(not(target_family = "wasm"))]
 use tiny_solver::factors::DualStride;
 use vision_calibration_core::ResidualKind;
 
@@ -20,7 +21,9 @@ pub(crate) trait CustomFactor: Send + Sync {
     fn block_dims(&self) -> &[usize];
     /// The residual at `f64` blocks.
     fn eval_f64(&self, blocks: &[DVector<f64>]) -> DVector<f64>;
-    /// The residual at dual-number blocks, for the Jacobian.
+    /// The residual at dual-number blocks, for the Jacobian: tiny-solver's,
+    /// the one backend that solves with a custom residual.
+    #[cfg(not(target_family = "wasm"))]
     fn eval_dual(&self, blocks: &[DVector<DualStride>]) -> DVector<DualStride>;
 }
 

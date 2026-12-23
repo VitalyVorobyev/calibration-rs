@@ -26,7 +26,7 @@ use nalgebra::DVector;
 use crate::Error;
 use crate::backend::covariance::RawLinearization;
 use crate::backend::lm::LinearizationEngine;
-use crate::backend::{BackendSolution, BackendSolveOptions, OptimBackend, SolveEngine, solve_on};
+use crate::backend::{BackendSolution, BackendSolveOptions, SolveEngine, solve_on};
 use crate::ir::ProblemIR;
 use compile::Compiled;
 
@@ -34,19 +34,9 @@ use compile::Compiled;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FactrsBackend;
 
-impl OptimBackend for FactrsBackend {
-    fn solve(
-        &self,
-        ir: &ProblemIR,
-        initial: &HashMap<String, DVector<f64>>,
-        opts: &BackendSolveOptions,
-    ) -> Result<BackendSolution, Error> {
-        self.solve_with(ir, initial, opts, super::CovarianceMode::Full)
-    }
-}
-
 impl FactrsBackend {
-    /// [`OptimBackend::solve`], parameterized by [`super::CovarianceMode`].
+    /// Solve `ir` from `initial`, with as much of the covariance as
+    /// `cov_mode` asks for.
     pub(super) fn solve_with(
         &self,
         ir: &ProblemIR,
@@ -62,7 +52,7 @@ impl FactrsBackend {
 
 /// The loss-free residual and Jacobian of `ir` at `params`, with each IR
 /// block's columns; `None` when every coordinate is fixed.
-fn raw_linearization(
+pub(super) fn raw_linearization(
     ir: &ProblemIR,
     params: &HashMap<String, DVector<f64>>,
 ) -> Result<Option<RawLinearization>, Error> {

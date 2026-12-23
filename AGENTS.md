@@ -77,7 +77,10 @@ No CI job tests on macOS: run `cargo test` there before merging a change
 that could behave differently on it.
 
 * MSRV (`--locked` on the `rust-version` toolchain) and `semver-rc` (§8);
-* the `wasm32` build of core and dataset;
+* `wasm32-unknown-unknown` ([ADR 0040](docs/adrs/0040-webassembly.md)): core
+  and dataset build without a JavaScript host, the facade builds, and the
+  workflows run under Node (`wasm-pack test --node --release
+  crates/vision-calibration-bench --locked --test wasm`);
 * the KUKA detector tests: `data/kuka_1/01.png` (Git LFS, or the pinned
   download in CI), then `cargo test -p vision-calibration-detect --lib --
   --ignored`;

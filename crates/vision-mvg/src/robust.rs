@@ -29,6 +29,7 @@
 
 use crate::bearing::{bearing_with_jacobian, camera_model};
 use crate::cheirality::{cheirality_count, select_pose};
+use crate::error::ensure_own_residual;
 use crate::residuals;
 use crate::triangulation::sub_covariance;
 use crate::types::{Correspondence2D, PixelMatch};
@@ -558,7 +559,8 @@ pub(crate) fn bearing_pairs(
 /// [`Error::Core`] if `opts.thresh` is not finite and positive,
 /// [`Error::InsufficientData`] for fewer than 5 matches,
 /// [`Error::InvalidInput`] for a camera index out of range or a pixel with no
-/// finite viewing ray, [`Error::NoConsensus`] if no model reaches
+/// finite viewing ray, and in a WebAssembly build, which does not have the
+/// backend the refinement solves on, [`Error::NoConsensus`] if no model reaches
 /// `opts.min_inliers` and `opts.min_inlier_fraction`, and
 /// [`Error::Cancelled`] when `control`'s token is
 /// cancelled.
@@ -587,6 +589,7 @@ fn checked_pairs(
     matches: &[PixelMatch],
     opts: &RansacOptions,
 ) -> Result<Vec<BearingPair>> {
+    ensure_own_residual("the refinement of a relative pose")?;
     opts.validate()?;
     if matches.len() < 5 {
         return Err(Error::InsufficientData {

@@ -76,6 +76,10 @@ tempfile = "3"
 # need seeded RNGs (determinism rule), so each member opts into the features it
 # uses.
 rand = { version = "0.10", default-features = false }
+# Only for `wasm32-unknown-unknown`: the entropy and the clock of the
+# JavaScript host, which the standard library does not reach.
+getrandom = { version = "0.4", default-features = false }
+web-time = "1.1"
 tracing = { version = "0.1" }
 # 0.19.0 is the floor: Jacobians from stack dual numbers in passes of four
 # directions, and residual/Jacobian assembly without a lock, in a fixed
@@ -96,7 +100,10 @@ num-dual = "0.12.1"
 # No optional features: `serde` (typetag), `rerun` and `left` (the left
 # retraction convention) stay off, and `f32` would break the f64 kernels.
 factrs = { version = "0.3", default-features = false }
-faer = "0.23"
+# Default features off for WebAssembly alone: `rayon` pulls `atomic-wait`, which
+# has no wasm implementation, and `rand` pulls `getrandom`. Natively
+# `vision-calibration-optim` turns the defaults on.
+faer = { version = "0.23", default-features = false }
 faer-ext = "0.7"
 # The thread pool tiny-solver linearizes on; `vision-calibration-optim` runs
 # its own parallel residual evaluations on the same pool, so a caller's pool

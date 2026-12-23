@@ -1,0 +1,98 @@
+# ADR 0040: A WebAssembly Build Has the factrs Backend Only
+
+## Context
+
+The library should run in a browser: `wasm32-unknown-unknown` with a
+JavaScript host. `vision-calibration-core` and `-dataset` already built for
+it; the facade did not.
+
+- **tiny-solver does not build.** It needs faer with its `rayon` feature,
+  which pulls `atomic-wait`, a crate without a wasm implementation. Its
+  symbolic structure also reads `std::time::Instant`, which panics on this
+  target. factrs 0.3 uses faer without default features and reads no clock.
+- **The standard library builds and then panics** for `Instant::now`,
+  `SystemTime::now` and `process::id`. The pipeline used all three.
+- **ringgrid pulls `rand` with the operating system's entropy**, a compile
+  error on this target until a build selects `getrandom`'s JavaScript
+  backend. It reads the clock through `web-time`, so it needs that host
+  already.
+
+factrs does not run a residual from outside the optimization crate
+(ADR 0008), and a laser line on a covered target with refined robot poses
+exceeds its variable limit.
+
+## Decision
+
+- **tiny-solver is a dependency of native targets only**
+  (`cfg(not(target_family = "wasm"))`), and so are faer's default features.
+  Native builds keep the same dependencies and features.
+- **`SolverBackend` keeps both variants on every target**, so a config or an
+  export means the same everywhere. `SolverBackend::default()` is `Factrs` on
+  wasm and `TinySolver` natively. The default names the engine the build has,
+  and the config and the export record it.
+- **An explicit `tiny_solver` is a typed error on wasm**, from the config's
+  validation and again in every solve, and never replaced by factrs. This
+  includes a config saved by a native build, which records its backend: its
+  reader changes one field knowingly.
+- **What only tiny-solver solves is a typed error before any work**: a user's
+  `Residual`, `Use::Prior`, `Scale::Distance`, `refine_homography` and the
+  relative-pose estimates. A result without its refinement would be another
+  estimate under the same name.
+- **The covariance's second-order prediction has its own retraction**
+  (`backend/probe.rs`), bit-equal to tiny-solver's, which a test pins. The
+  factrs exponential map differs from it at second order, the order the
+  prediction measures, so the engine's own would give another number.
+- **The host's clock** comes from `web-time`, already in the tree, behind
+  `pipeline/src/host.rs`, the one place that asks for time or a process id.
+- **`vision-calibration-detect`'s `ringgrid` feature selects `getrandom`'s
+  JavaScript backend** on this target. A user adds nothing. Core and dataset
+  stay free of a JavaScript host, and CI builds them on their own.
+- **CI runs the workflows as WebAssembly**
+  (`crates/vision-calibration-bench/tests/wasm.rs`, under Node), because the
+  panics above do not show in a build.
+
+## Evidence
+
+Measured on nine synthetic scenes (the seven workflows, a tilted sensor, a
+fisheye; 0.5 px noise), WebAssembly under Node on an arm64 Mac:
+
+- against native factrs: parameters within 2e-12σ, σ within 2e-9 relative;
+- against native tiny-solver: parameters within 3e-4σ, σ within 3e-6
+  relative. The largest is the tilted sensor, where native factrs differs
+  from tiny-solver by the same amount.
+
+The public regression suite's native results are bit-identical before and
+after the change. Planar intrinsics on 20 views took about 95 ms on wasm, 57 ms
+on native factrs and 44 ms on tiny-solver, the whole calibration.
+
+## Consequences
+
+- A wasm solve is single-threaded: rayon falls back to the calling thread.
+- There is no filesystem: projects, dataset runs from a folder and the
+  detection cache return I/O errors; detection takes an image in memory.
+- `getrandom` in `vision-calibration-detect` must stay on the version `rand`
+  resolves; otherwise the wasm build fails in CI.
+- The facade's `fetch` feature does not build on wasm: its HTTPS client has
+  no implementation there, and it writes files.
+- When a tiny-solver release builds for wasm (backlog WASM-OWN-RESIDUALS),
+  the cfgs go and the errors with them. Moving the wasm default to
+  tiny-solver then follows the rule for defaults (AGENTS.md §8).
+
+## Alternatives rejected
+
+- **A cargo feature per backend**: a new default feature takes the backend
+  from users of `default-features = false`, a break; an opt-out feature is
+  not additive.
+- **Patching `atomic-wait`** in this workspace: `[patch]` does not reach a
+  user's build.
+- **`TinySolver` as the default, an error everywhere on wasm**: the library
+  would reject its own default config.
+- **Mapping `TinySolver` to factrs**: an export would record a backend that
+  did not run.
+- **A third engine of ours for user residuals**: one more linearization to
+  validate, for functions no planned page uses.
+- **Leaving `getrandom` to the user**, or behind a facade feature: every wasm
+  user needs it, and the failure is a compile error in a crate they do not
+  know.
+- **A timestamp of zero on wasm**: a made-up value in a record, when the host
+  has a clock.

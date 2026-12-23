@@ -3,7 +3,8 @@
 //! Defines metadata, logging, and export record types.
 
 use serde::{Deserialize, Serialize};
-use std::time::SystemTime;
+
+use crate::host::unix_seconds;
 
 /// Metadata about a calibration session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,7 +29,7 @@ pub struct SessionMetadata {
 impl SessionMetadata {
     /// Create new metadata for a problem type.
     pub(crate) fn new(problem_type: impl Into<String>, schema_version: u32) -> Self {
-        let now = current_timestamp();
+        let now = unix_seconds();
         Self {
             problem_type: problem_type.into(),
             schema_version,
@@ -51,7 +52,7 @@ impl SessionMetadata {
 
     /// Update the last_modified timestamp to now.
     pub(crate) fn touch(&mut self) {
-        self.last_modified = current_timestamp();
+        self.last_modified = unix_seconds();
     }
 }
 
@@ -80,7 +81,7 @@ impl LogEntry {
     #[cfg(test)]
     pub(crate) fn success(operation: impl Into<String>) -> Self {
         Self {
-            timestamp: current_timestamp(),
+            timestamp: unix_seconds(),
             operation: operation.into(),
             success: true,
             notes: None,
@@ -93,7 +94,7 @@ impl LogEntry {
         notes: impl Into<String>,
     ) -> Self {
         Self {
-            timestamp: current_timestamp(),
+            timestamp: unix_seconds(),
             operation: operation.into(),
             success: true,
             notes: Some(notes.into()),
@@ -103,7 +104,7 @@ impl LogEntry {
     /// Create a failure log entry.
     pub(crate) fn failure(operation: impl Into<String>, error: impl Into<String>) -> Self {
         Self {
-            timestamp: current_timestamp(),
+            timestamp: unix_seconds(),
             operation: operation.into(),
             success: false,
             notes: Some(error.into()),
@@ -132,7 +133,7 @@ impl<E> ExportRecord<E> {
     /// Create an export record.
     pub(crate) fn new(export: E) -> Self {
         Self {
-            timestamp: current_timestamp(),
+            timestamp: unix_seconds(),
             export,
             notes: None,
         }
@@ -141,22 +142,11 @@ impl<E> ExportRecord<E> {
     /// Create an export record with notes.
     pub(crate) fn with_notes(export: E, notes: impl Into<String>) -> Self {
         Self {
-            timestamp: current_timestamp(),
+            timestamp: unix_seconds(),
             export,
             notes: Some(notes.into()),
         }
     }
-}
-
-/// Get the current Unix timestamp in seconds.
-///
-/// A clock set before 1970 yields `0` rather than panicking: this stamps
-/// session metadata and export records, and a nonsense timestamp is a far
-/// better outcome there than aborting a calibration that has already run.
-pub(crate) fn current_timestamp() -> u64 {
-    SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 #[cfg(test)]

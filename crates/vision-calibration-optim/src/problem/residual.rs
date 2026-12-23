@@ -2,6 +2,7 @@
 //! bridge to the backend's object-safe factor.
 
 use nalgebra::{DVector, Isometry3, Quaternion, RealField, Translation3, UnitQuaternion};
+#[cfg(not(target_family = "wasm"))]
 use tiny_solver::factors::DualStride;
 
 use crate::factors::reprojection_model::se3_from_block;
@@ -164,6 +165,7 @@ impl<R: Residual> CustomFactor for Bridge<R> {
         self.checked(blocks)
     }
 
+    #[cfg(not(target_family = "wasm"))]
     fn eval_dual(&self, blocks: &[DVector<DualStride>]) -> DVector<DualStride> {
         self.checked(blocks)
     }

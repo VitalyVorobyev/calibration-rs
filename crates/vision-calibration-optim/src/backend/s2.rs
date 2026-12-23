@@ -76,6 +76,8 @@ pub(crate) fn plus<T: na::RealField>(x: &na::Vector3<T>, delta: &na::Vector2<T>)
 
 /// The S² logarithm at `x`: the tangent step (in [`tangent_basis`]) that
 /// [`plus`] maps to `y`.
+// Only tiny-solver's manifold trait asks for it.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn minus<T: na::RealField>(y: &na::Vector3<T>, x: &na::Vector3<T>) -> na::Vector2<T> {
     const EPS: f64 = 1e-6;
     let x0 = x.normalize();

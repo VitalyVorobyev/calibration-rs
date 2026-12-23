@@ -9,6 +9,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::ProjectError;
+use crate::host::process_id;
 
 /// A sequence number that makes this process's temporary names unique.
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -16,7 +17,7 @@ static SEQ: AtomicU64 = AtomicU64::new(0);
 /// A name unique to this process and call: `<prefix>-<pid>-<seq>`.
 pub(crate) fn unique_name(prefix: &str) -> String {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("{prefix}-{}-{seq}", std::process::id())
+    format!("{prefix}-{}-{seq}", process_id())
 }
 
 /// `sha256:<hex>` of `bytes`.

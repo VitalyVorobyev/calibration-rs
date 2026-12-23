@@ -43,7 +43,7 @@ pub enum Use {
     /// [`Noise::Stated`](super::Noise::Stated)): a residual of estimated noise
     /// would weigh as if its σ were 1 in its unit, so a problem with a
     /// laser residual (whose noise is estimated) cannot use it. It runs on
-    /// the tiny-solver backend only.
+    /// the tiny-solver backend only, so not in a WebAssembly build.
     Prior,
 }
 

@@ -3,11 +3,10 @@ use crate::backend::covariance::{self, RawLinearization};
 use crate::backend::kernels::Kernel;
 use crate::backend::lm::LinearizationEngine;
 use crate::backend::tiny_solver_manifolds::UnitVector3Manifold;
-use crate::backend::{BackendSolution, BackendSolveOptions, OptimBackend, SolveEngine, solve_on};
+use crate::backend::{BackendSolution, BackendSolveOptions, SolveEngine, solve_on};
 use crate::ir::{CustomFactor, FactorKind, ManifoldKind, ParamBlock, ProblemIR, RobustLoss};
 use faer::sparse::SparseColMat;
 use nalgebra::DVector;
-use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -132,19 +131,9 @@ impl Factor<DualStride> for Watched {
     }
 }
 
-impl OptimBackend for TinySolverBackend {
-    fn solve(
-        &self,
-        ir: &ProblemIR,
-        initial: &HashMap<String, DVector<f64>>,
-        opts: &BackendSolveOptions,
-    ) -> Result<BackendSolution, Error> {
-        self.solve_with(ir, initial, opts, super::CovarianceMode::Full)
-    }
-}
-
 impl TinySolverBackend {
-    /// [`OptimBackend::solve`], parameterized by [`super::CovarianceMode`].
+    /// Solve `ir` from `initial`, with as much of the covariance as
+    /// `cov_mode` asks for.
     pub(super) fn solve_with(
         &self,
         ir: &ProblemIR,
@@ -171,169 +160,6 @@ impl TinySolverBackend {
         let blocks = compiled.problem.initialize_parameter_blocks(params);
         let engine = TinySolverEngine::new(&compiled.problem, &compiled.non_finite, &blocks);
         Ok(raw_from_engine(ir, &engine, &blocks))
-    }
-}
-
-/// Residual blocks per chunk of [`ResidualProbe::project`]: the unit of
-/// work a thread takes, fixed so that the sums do not depend on the number
-/// of threads.
-const PROBE_CHUNK: usize = 256;
-
-/// The loss-free residuals of an IR at its solution moved by tangent steps,
-/// each reduced by a linear map: what [`covariance`] evaluates the
-/// second-order error with.
-///
-/// It evaluates the IR's factors directly, in fixed chunks of residual
-/// blocks spread over the current rayon pool's threads, and sums each
-/// chunk's share in chunk order, so a result does not depend on the thread
-/// count. Losses and bounds do not apply: the residuals are raw, and a step
-/// is not clamped.
-///
-/// tiny-solver's `Problem::compute_residuals` gives the same residuals, but
-/// per call it looks each block up by name and clones its values for every
-/// residual block: one call per step made the prediction 5–6× slower on the
-/// regression suite's rigs (2–2.5× with the steps spread over threads), so
-/// the factors are evaluated here, over buffers reused across the steps.
-pub(crate) struct ResidualProbe<'ir> {
-    ir: &'ir ProblemIR,
-    /// Per IR block, the tiny-solver block at the solution (with its
-    /// manifold).
-    blocks: Vec<ParameterBlock>,
-    /// Per IR residual block, its first row.
-    rows: Vec<usize>,
-    num_rows: usize,
-}
-
-impl<'ir> ResidualProbe<'ir> {
-    /// The probe of `ir` at `params`.
-    pub(crate) fn new(
-        ir: &'ir ProblemIR,
-        params: &HashMap<String, DVector<f64>>,
-    ) -> Result<Self, Error> {
-        let problem = TinySolverBackend
-            .compile(&ir.without_losses(), params)?
-            .problem;
-        let mut by_name = problem.initialize_parameter_blocks(params);
-        let blocks = ir
-            .params
-            .iter()
-            .map(|block| {
-                by_name.remove(&block.name).ok_or_else(|| {
-                    Error::invalid_input(format!("no parameter block {}", block.name))
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut rows = Vec::with_capacity(ir.residuals.len());
-        let mut num_rows = 0;
-        for residual in &ir.residuals {
-            rows.push(num_rows);
-            num_rows += residual.residual_dim;
-        }
-        Ok(Self {
-            ir,
-            blocks,
-            rows,
-            num_rows,
-        })
-    }
-
-    /// For each step (column `k` of `steps`, one tangent step per coordinate
-    /// of `coordinates`), `projection · r(θ̂ ⊕ step)`: the residuals at the
-    /// solution moved by the step, in IR residual order, reduced by the
-    /// `q × m` map `projection`. Column `k` of the result is step `k`'s.
-    ///
-    /// `None` when a residual is not finite at a step.
-    pub(crate) fn project(
-        &self,
-        coordinates: &[covariance::Coordinate],
-        steps: &nalgebra::DMatrix<f64>,
-        projection: &nalgebra::DMatrix<f64>,
-    ) -> Option<nalgebra::DMatrix<f64>> {
-        debug_assert_eq!(steps.nrows(), coordinates.len());
-        debug_assert_eq!(projection.ncols(), self.num_rows);
-        // Every block's value at every step.
-        let moved: Vec<Vec<DVector<f64>>> = (0..steps.ncols())
-            .map(|k| {
-                let mut tangents: Vec<Option<DVector<f64>>> = vec![None; self.blocks.len()];
-                for (c, &value) in coordinates.iter().zip(steps.column(k).iter()) {
-                    let block = &self.blocks[c.block];
-                    tangents[c.block].get_or_insert_with(|| DVector::zeros(block.tangent_size()))
-                        [c.index] = value;
-                }
-                self.blocks
-                    .iter()
-                    .zip(tangents)
-                    .map(|(block, dx)| match dx {
-                        Some(dx) => block.plus_f64(dx.rows(0, dx.len())),
-                        None => block.params.clone(),
-                    })
-                    .collect()
-            })
-            .collect();
-        let chunks: Vec<std::ops::Range<usize>> = (0..self.ir.residuals.len())
-            .step_by(PROBE_CHUNK)
-            .map(|start| start..(start + PROBE_CHUNK).min(self.ir.residuals.len()))
-            .collect();
-        let q = projection.nrows();
-        // On the rayon pool tiny-solver linearizes on, so a caller's pool
-        // bounds both; `collect` keeps chunk order.
-        let partial: Vec<Option<nalgebra::DMatrix<f64>>> = chunks
-            .par_iter()
-            .map(|range| self.chunk(range.clone(), &moved, projection, q))
-            .collect();
-        let mut total = nalgebra::DMatrix::zeros(q, steps.ncols());
-        for sum in partial {
-            total += sum?;
-        }
-        Some(total)
-    }
-
-    /// One chunk's share of [`Self::project`]; `None` when a residual is not
-    /// finite or a factor does not compile.
-    fn chunk(
-        &self,
-        range: std::ops::Range<usize>,
-        moved: &[Vec<DVector<f64>>],
-        projection: &nalgebra::DMatrix<f64>,
-        q: usize,
-    ) -> Option<nalgebra::DMatrix<f64>> {
-        let factors: Vec<_> = self.ir.residuals[range.clone()]
-            .iter()
-            .map(|residual| compile_factor(residual).0)
-            .collect();
-        let mut sum = nalgebra::DMatrix::zeros(q, moved.len());
-        let mut scratch: Vec<DVector<f64>> = Vec::new();
-        for (k, values) in moved.iter().enumerate() {
-            for (factor, b) in factors.iter().zip(range.clone()) {
-                let residual = &self.ir.residuals[b];
-                // Reuse the buffers: neighbouring blocks read blocks of the
-                // same sizes.
-                scratch.truncate(residual.params.len());
-                for (slot, id) in residual.params.iter().enumerate() {
-                    let value = &values[id.0];
-                    match scratch.get_mut(slot) {
-                        Some(buffer) if buffer.len() == value.len() => buffer.copy_from(value),
-                        Some(buffer) => *buffer = value.clone(),
-                        None => scratch.push(value.clone()),
-                    }
-                }
-                let r = factor.residual_func_f64(&scratch);
-                let row = self.rows[b];
-                // Column-major: the projection's column `row + i` and the
-                // sum's column `k` are contiguous.
-                let out = &mut sum.as_mut_slice()[k * q..(k + 1) * q];
-                for (i, &v) in r.iter().enumerate() {
-                    if !v.is_finite() {
-                        return None;
-                    }
-                    let column = &projection.as_slice()[(row + i) * q..(row + i + 1) * q];
-                    for (o, &p) in out.iter_mut().zip(column) {
-                        *o += p * v;
-                    }
-                }
-            }
-        }
-        Some(sum)
     }
 }
 

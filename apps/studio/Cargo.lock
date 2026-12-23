@@ -6427,6 +6427,7 @@ version = "1.6.0"
 dependencies = [
  "calib-targets",
  "chess-corners",
+ "getrandom 0.4.3",
  "image",
  "ringgrid",
  "schemars 1.2.3",
@@ -6486,6 +6487,7 @@ dependencies = [
  "vision-calibration-linear",
  "vision-calibration-optim",
  "vision-geometry",
+ "web-time",
 ]
 
 [[package]]

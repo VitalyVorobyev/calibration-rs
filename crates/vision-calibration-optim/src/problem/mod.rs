@@ -992,7 +992,8 @@ impl Problem {
 #[non_exhaustive]
 pub struct SolveOptions {
     /// The engine that linearizes the problem. A problem with a residual
-    /// you wrote runs on [`SolverBackend::TinySolver`] only.
+    /// you wrote runs on [`SolverBackend::TinySolver`] only, so not in a
+    /// WebAssembly build, which does not have it.
     pub backend: SolverBackend,
     /// Most Levenberg–Marquardt iterations; a solve that stops on this
     /// budget has no covariance.
@@ -1020,14 +1021,15 @@ pub struct SolveOptions {
 }
 
 impl SolveOptions {
-    /// Construct default solver options (`TinySolver`, 100 iterations).
+    /// Construct default solver options (the default [`SolverBackend`], 100
+    /// iterations).
     pub fn new() -> Self {
         Self::default()
     }
 }
 
 impl Default for SolveOptions {
-    /// tiny-solver, 100 iterations, no control.
+    /// The default [`SolverBackend`], 100 iterations, no control.
     fn default() -> Self {
         let backend_opts = BackendSolveOptions::default();
         Self {
@@ -1177,8 +1179,9 @@ fn add_consider_share(
 ///
 /// # Errors
 ///
-/// [`Error::InvalidInput`] for non-finite or negative stopping tolerances, or
-/// a problem with a residual you wrote and the factrs backend;
+/// [`Error::InvalidInput`] for non-finite or negative stopping tolerances, for
+/// a problem with a residual you wrote and the factrs backend, or for the
+/// tiny-solver backend in a WebAssembly build;
 /// [`Error::Numerical`] when the solve fails, among others
 /// when a residual or its Jacobian is not finite where the solver
 /// linearizes (a residual not differentiable there);
@@ -1198,8 +1201,8 @@ pub fn solve(problem: &Problem, options: &SolveOptions) -> Result<Solution, Erro
     let calibration = problem.calibration.as_ref();
     if calibration.is_some_and(|c| c.usage == Use::Prior) {
         if options.backend == SolverBackend::Factrs {
-            return Err(Error::invalid_input(
-                "a calibration added with Use::Prior runs on the tiny-solver backend only",
+            return Err(backend::needs_tiny_solver(
+                "factrs backend: a calibration added with Use::Prior cannot run",
             ));
         }
         if problem.has_estimated_noise() {

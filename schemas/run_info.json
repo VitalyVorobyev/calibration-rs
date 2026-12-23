@@ -3774,11 +3774,11 @@
       "type": "object"
     },
     "SolverBackend": {
-      "description": "Which engine linearizes the problem.\n\nBoth run the same Levenberg–Marquardt loop over the same residual\nkernels and reach the same minimizer; they differ in how they build the\nJacobian and how they fold in a robust loss.",
+      "description": "Which engine linearizes the problem.\n\nBoth run the same Levenberg–Marquardt loop over the same residual\nkernels and reach the same minimizer; they differ in how they build the\nJacobian and how they fold in a robust loss.\n\nA WebAssembly build has [`Factrs`](Self::Factrs) only, and it is the\ndefault there; asking for [`TinySolver`](Self::TinySolver) in one is an\nerror, never a silent change of backend.",
       "oneOf": [
         {
           "const": "tiny_solver",
-          "description": "`tiny-solver`: forward-mode dual numbers on the stack, each residual\nblock differentiated in passes of four directions; a robust loss\nenters through the Triggs correction (second-order exact) where\n`ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.",
+          "description": "`tiny-solver`: forward-mode dual numbers on the stack, each residual\nblock differentiated in passes of four directions; a robust loss\nenters through the Triggs correction (second-order exact) where\n`ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.\nThe default, except in a WebAssembly build, which does not have it.",
           "type": "string"
         },
         {
@@ -3795,7 +3795,7 @@
         "backend": {
           "$ref": "#/$defs/SolverBackend",
           "default": "tiny_solver",
-          "description": "Engine that linearizes the problem for the Levenberg–Marquardt loop.\nBoth reach the same minimizer; see [`SolverBackend`]."
+          "description": "Engine that linearizes the problem for the Levenberg–Marquardt loop.\nBoth reach the same minimizer; see [`SolverBackend`]. Default\n`tiny_solver`; `factrs` in a WebAssembly build, where `tiny_solver` is\na configuration error."
         },
         "max_iters": {
           "description": "Iteration cap of the Levenberg–Marquardt solve. Valid range: 1 or\nmore (0 is a configuration error). The solver stops at convergence,\nso the cap only bounds a solve that does not converge; each problem\nsizes its default to its stage's cost (50 for most solves, 120 for\nplanar intrinsics, 30 for the warm-started joint laser stage, 200\nfor the rig-laserline plane stage — see the type's documentation).",

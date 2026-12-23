@@ -32,6 +32,22 @@ cargo install vision-calibration-cli
 
 The Python package installs the same `vcal` program. It calibrates a folder of images without code: [The Command Line](cli.md).
 
+### WebAssembly
+
+The Rust crate also builds for `wasm32-unknown-unknown`, to run in a browser or in Node:
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo build --release --target wasm32-unknown-unknown
+```
+
+Leave the `fetch` feature off: its download client does not build there. It needs no other feature and no extra dependency, only a JavaScript host (it reads the host's clock) and Cargo's feature resolver 2 or newer, the default from edition 2021; a virtual workspace sets `resolver` itself. Every calibration workflow runs there, with its covariance, to the same minimum as natively. What differs:
+
+- **The solver backend is factrs**, the default there. tiny-solver does not build for this target, and a config that names it is an error. A config saved by a native build names its backend, so set `solver.backend` to `"factrs"` before using it. See [Solver Backends](solver_backends.md).
+- **Some functions need tiny-solver and return an error**: a [residual of your own](custom_residual.md), a calibration taken as a prior (`Use::Prior`), a known distance as a bundle's scale (`Scale::Distance`), `refine_homography`, the relative-pose estimates (`estimate_essential`, `recover_relative_pose_robust`), and the joint rig, hand-eye and laser workflow when it refines the robot poses with a covered target.
+- **There is no filesystem.** Detect the target from pixels in memory with `DetectorConfig::detect` and give the points to a session. Dataset runs, projects and the detection cache need files and return an error.
+- **It runs on one thread**, so call it from a web worker to keep a page responsive.
+
 ## A Minimal Calibration
 
 Each program builds a synthetic camera with known intrinsics and Brown-Conrady distortion, projects an 8x6 board (40 mm squares) from several poses, and recovers the camera from those pixels alone.
