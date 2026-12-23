@@ -1,7 +1,7 @@
 //! Backend-independent reprojection residual models.
 
 use crate::factors::camera_blocks::CameraBlocks;
-use crate::ir::{CameraModelSpec, ReprojChain, ReprojSqrtInfo};
+use crate::ir::{CameraModelSpec, HandeyeMode, ReprojChain, ReprojSqrtInfo};
 use nalgebra::{
     DVector, DVectorView, Matrix3, Quaternion, RealField, SVector, UnitQuaternion, Vector3,
 };
@@ -86,8 +86,7 @@ pub(crate) fn se3_from_f64_array<T: RealField>(a: &[f64; 7]) -> (UnitQuaternion<
 /// [`ReprojChain`].
 ///
 /// `blocks` are the chain's parameter blocks in IR order (camera blocks
-/// already stripped). The point is pushed through the chain step by step,
-/// matching the per-chain operation order of the enumerated kernels exactly.
+/// already stripped).
 pub(crate) fn reproj_chain_transform<T: RealField>(
     chain: &ReprojChain,
     blocks: &[DVector<T>],
@@ -98,94 +97,126 @@ pub(crate) fn reproj_chain_transform<T: RealField>(
         T::from_f64(pw[1]).unwrap(),
         T::from_f64(pw[2]).unwrap(),
     );
-    chain_transform(chain, blocks, pw_t)
+    ChainPoses::new(chain, blocks).transform(&pw_t)
 }
 
-/// [`reproj_chain_transform`] of a point at any scalar type.
-fn chain_transform<T: RealField>(
-    chain: &ReprojChain,
-    blocks: &[DVector<T>],
-    pw_t: Vector3<T>,
-) -> Vector3<T> {
-    match chain {
-        ReprojChain::SinglePose => {
-            debug_assert!(blocks.len() == 1, "SinglePose chain expects 1 block");
-            let (rot, t) = se3_from_block(&blocks[0]);
-            rot.transform_vector(&pw_t) + t
+/// A pose: rotation, then translation.
+type Pose<T> = (UnitQuaternion<T>, Vector3<T>);
+
+/// The poses of a [`ReprojChain`], read once from its parameter blocks: a
+/// residual that maps several points through one chain normalizes the
+/// quaternions and applies the robot-pose correction once.
+enum ChainPoses<T: RealField> {
+    /// `cam_se3_target`.
+    SinglePose(Pose<T>),
+    /// `rig_se3_cam`, `rig_se3_target`.
+    TwoSe3 { extr: Pose<T>, pose: Pose<T> },
+    /// `cam_se3_rig`, `rig_se3_target`.
+    Rig { cam: Pose<T>, rig: Pose<T> },
+    /// The hand-eye chain, `robot` with its correction applied.
+    Handeye {
+        extr: Pose<T>,
+        handeye: Pose<T>,
+        target: Pose<T>,
+        robot: Pose<T>,
+        mode: HandeyeMode,
+    },
+}
+
+impl<T: RealField> ChainPoses<T> {
+    fn new(chain: &ReprojChain, blocks: &[DVector<T>]) -> Self {
+        match chain {
+            ReprojChain::SinglePose => {
+                debug_assert!(blocks.len() == 1, "SinglePose chain expects 1 block");
+                Self::SinglePose(se3_from_block(&blocks[0]))
+            }
+            ReprojChain::TwoSe3 => {
+                debug_assert!(blocks.len() == 2, "TwoSe3 chain expects 2 blocks");
+                Self::TwoSe3 {
+                    extr: se3_from_block(&blocks[0]),
+                    pose: se3_from_block(&blocks[1]),
+                }
+            }
+            ReprojChain::Rig => {
+                debug_assert!(blocks.len() == 2, "Rig chain expects 2 blocks");
+                Self::Rig {
+                    cam: se3_from_block(&blocks[0]),
+                    rig: se3_from_block(&blocks[1]),
+                }
+            }
+            ReprojChain::Handeye {
+                base_se3_gripper,
+                mode,
+            } => {
+                debug_assert!(blocks.len() == 3, "Handeye chain expects 3 blocks");
+                Self::handeye(blocks, se3_from_f64_array(base_se3_gripper), *mode)
+            }
+            ReprojChain::HandeyeRobotDelta {
+                base_se3_gripper,
+                mode,
+            } => {
+                debug_assert!(
+                    blocks.len() == 4,
+                    "HandeyeRobotDelta chain expects 4 blocks"
+                );
+                let (robot_q, robot_t) = se3_from_f64_array::<T>(base_se3_gripper);
+                // Gripper-frame correction: T_B_G · exp(δ).
+                let (delta_q, delta_t) = se3_exp(blocks[3].as_view());
+                let robot_t = robot_q.transform_vector(&delta_t) + robot_t;
+                let robot_q = robot_q * delta_q;
+                Self::handeye(blocks, (robot_q, robot_t), *mode)
+            }
         }
-        ReprojChain::TwoSe3 => {
-            debug_assert!(blocks.len() == 2, "TwoSe3 chain expects 2 blocks");
-            let (extr_q, extr_t) = se3_from_block(&blocks[0]);
-            let (pose_q, pose_t) = se3_from_block(&blocks[1]);
-            let p_rig = pose_q.transform_vector(&pw_t) + pose_t;
-            extr_q.inverse_transform_vector(&(p_rig - extr_t))
-        }
-        ReprojChain::Rig => {
-            debug_assert!(blocks.len() == 2, "Rig chain expects 2 blocks");
-            let (cam_q, cam_t) = se3_from_block(&blocks[0]);
-            let (rig_q, rig_t) = se3_from_block(&blocks[1]);
-            let p_rig = rig_q.transform_vector(&pw_t) + rig_t;
-            cam_q.transform_vector(&p_rig) + cam_t
-        }
-        ReprojChain::Handeye {
-            base_se3_gripper,
+    }
+
+    /// The hand-eye chain of the blocks `[rig_se3_cam, handeye, target, ..]`.
+    fn handeye(blocks: &[DVector<T>], robot: Pose<T>, mode: HandeyeMode) -> Self {
+        Self::Handeye {
+            extr: se3_from_block(&blocks[0]),
+            handeye: se3_from_block(&blocks[1]),
+            target: se3_from_block(&blocks[2]),
+            robot,
             mode,
-        } => {
-            debug_assert!(blocks.len() == 3, "Handeye chain expects 3 blocks");
-            let (robot_q, robot_t) = se3_from_f64_array::<T>(base_se3_gripper);
-            handeye_chain_transform(
-                &blocks[0], &blocks[1], &blocks[2], robot_q, robot_t, *mode, &pw_t,
-            )
         }
-        ReprojChain::HandeyeRobotDelta {
-            base_se3_gripper,
-            mode,
-        } => {
-            debug_assert!(
-                blocks.len() == 4,
-                "HandeyeRobotDelta chain expects 4 blocks"
-            );
-            let (robot_q, robot_t) = se3_from_f64_array::<T>(base_se3_gripper);
-            // Gripper-frame correction: T_B_G · exp(δ).
-            let (delta_q, delta_t) = se3_exp(blocks[3].as_view());
-            let robot_t = robot_q.transform_vector(&delta_t) + robot_t;
-            let robot_q = robot_q * delta_q;
-            handeye_chain_transform(
-                &blocks[0], &blocks[1], &blocks[2], robot_q, robot_t, *mode, &pw_t,
-            )
+    }
+
+    /// `pw`, in the target frame, pushed through the chain step by step into
+    /// the camera frame.
+    fn transform(&self, pw: &Vector3<T>) -> Vector3<T> {
+        match self {
+            Self::SinglePose(pose) => forward(pose, pw),
+            Self::TwoSe3 { extr, pose } => inverse(extr, forward(pose, pw)),
+            Self::Rig { cam, rig } => forward(cam, &forward(rig, pw)),
+            Self::Handeye {
+                extr,
+                handeye,
+                target,
+                robot,
+                mode,
+            } => match mode {
+                // target -> robot_base -> gripper -> rig -> camera
+                HandeyeMode::EyeInHand => {
+                    let p_base = forward(target, pw);
+                    inverse(extr, inverse(handeye, inverse(robot, p_base)))
+                }
+                // target -> gripper -> robot_base -> rig -> camera
+                HandeyeMode::EyeToHand => {
+                    let p_gripper = forward(target, pw);
+                    inverse(extr, forward(handeye, &forward(robot, &p_gripper)))
+                }
+            },
         }
     }
 }
 
-/// Shared hand-eye chain: target -> (robot, hand-eye per mode) -> rig -> camera.
-fn handeye_chain_transform<T: RealField>(
-    extr: &DVector<T>,
-    handeye: &DVector<T>,
-    target: &DVector<T>,
-    robot_q: UnitQuaternion<T>,
-    robot_t: Vector3<T>,
-    mode: crate::ir::HandeyeMode,
-    pw_t: &Vector3<T>,
-) -> Vector3<T> {
-    let (extr_q, extr_t) = se3_from_block(extr);
-    let (handeye_q, handeye_t) = se3_from_block(handeye);
-    let (target_q, target_t) = se3_from_block(target);
-    match mode {
-        crate::ir::HandeyeMode::EyeInHand => {
-            // target -> robot_base -> gripper -> rig -> camera
-            let p_base = target_q.transform_vector(pw_t) + target_t.clone();
-            let p_gripper = robot_q.inverse_transform_vector(&(p_base - robot_t.clone()));
-            let p_rig = handeye_q.inverse_transform_vector(&(p_gripper - handeye_t.clone()));
-            extr_q.inverse_transform_vector(&(p_rig - extr_t.clone()))
-        }
-        crate::ir::HandeyeMode::EyeToHand => {
-            // target -> gripper -> robot_base -> rig -> camera
-            let p_gripper = target_q.transform_vector(pw_t) + target_t.clone();
-            let p_base = robot_q.transform_vector(&p_gripper) + robot_t.clone();
-            let p_rig = handeye_q.transform_vector(&p_base) + handeye_t.clone();
-            extr_q.inverse_transform_vector(&(p_rig - extr_t.clone()))
-        }
-    }
+/// `T p`.
+fn forward<T: RealField>((q, t): &Pose<T>, p: &Vector3<T>) -> Vector3<T> {
+    q.transform_vector(p) + t.clone()
+}
+
+/// `T⁻¹ p`.
+fn inverse<T: RealField>((q, t): &Pose<T>, p: Vector3<T>) -> Vector3<T> {
+    q.inverse_transform_vector(&(p - t.clone()))
 }
 
 /// Reprojection residual of a camera model and pose chain.
@@ -276,11 +307,12 @@ pub(crate) fn reproj_covered_residual<T: RealField>(
     let (thickness, chain_blocks) = blocks
         .split_last()
         .expect("a covered reprojection ends with its cover-thickness block");
-    let origin = chain_transform(chain, chain_blocks, Vector3::zeros());
+    let poses = ChainPoses::new(chain, chain_blocks);
+    let origin = poses.transform(&Vector3::zeros());
     let column = |i: usize| {
         let mut e = Vector3::zeros();
         e[i] = T::one();
-        chain_transform(chain, chain_blocks, e) - origin.clone()
+        poses.transform(&e) - origin.clone()
     };
     let rotation = Matrix3::from_columns(&[column(0), column(1), column(2)]);
     let centre = -(rotation.transpose() * origin.clone());
@@ -314,7 +346,7 @@ pub(crate) fn reproj_free_point_residual<T: RealField>(
         .split_last()
         .expect("a free-point reprojection ends with its point block");
     let pw_t = Vector3::new(point[0].clone(), point[1].clone(), point[2].clone());
-    let p_camera = chain_transform(chain, chain_blocks, pw_t);
+    let p_camera = ChainPoses::new(chain, chain_blocks).transform(&pw_t);
     let (u_proj, v_proj) = camera.project(&p_camera);
     let u_meas = T::from_f64(uv[0]).unwrap();
     let v_meas = T::from_f64(uv[1]).unwrap();
@@ -325,7 +357,6 @@ pub(crate) fn reproj_free_point_residual<T: RealField>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::HandeyeMode;
     use crate::ir::{DistortionKind, SensorKind};
     use nalgebra::DVector;
 

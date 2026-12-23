@@ -245,6 +245,10 @@ impl TiltedRecovery {
     }
 }
 
+/// Tilts about x, radians, of the multi-start's linear seeds: ±9° in steps
+/// of about 2.3°.
+const MULTISTART_TILTS: [f64; 9] = [-0.16, -0.12, -0.08, -0.04, 0.0, 0.04, 0.08, 0.12, 0.16];
+
 fn optimize_scheimpflug_intrinsics_auto_multistart(
     cam_idx: usize,
     dataset: &PlanarDataset,
@@ -263,57 +267,61 @@ fn optimize_scheimpflug_intrinsics_auto_multistart(
     let mut best: Option<PlanarIntrinsicsEstimate> = None;
     let mut last_err: Option<Error> = None;
 
-    let mut seeds = Vec::with_capacity(12);
-    seeds.push((initial.clone(), false));
-    for tilt_x in [-0.16, -0.12, -0.08, -0.04, 0.0, 0.04, 0.08, 0.12, 0.16] {
-        let mut init_opts = ScheimpflugIntrinsicsInitOptions::default();
-        init_opts.iterations = init_iterations;
-        init_opts.distortion_opts = distortion_opts;
-        init_opts.tilt_x_seeds = vec![tilt_x];
-        init_opts.tilt_y_seeds = vec![0.0];
-        init_opts.refine_rounds = 1;
-        let init = match estimate_scheimpflug_intrinsics_iterative(dataset, init_opts) {
-            Ok(init) => init,
-            Err(e) => {
-                last_err = Some(Error::numerical(format!(
-                    "Scheimpflug linear multistart failed for camera {cam_idx}, tilt_x={tilt_x}: {e}"
-                )));
-                continue;
+    // The initial camera first, then a linear seed per tilt, each computed
+    // only once the starts before it have not fitted.
+    let mut tried: Vec<PlanarIntrinsicsParams> = Vec::with_capacity(1 + MULTISTART_TILTS.len());
+    for tilt_x in std::iter::once(None).chain(MULTISTART_TILTS.map(Some)) {
+        let params = match tilt_x {
+            None => initial.clone(),
+            Some(tilt_x) => {
+                let mut init_opts = ScheimpflugIntrinsicsInitOptions::default();
+                init_opts.iterations = init_iterations;
+                init_opts.distortion_opts = distortion_opts;
+                init_opts.tilt_x_seeds = vec![tilt_x];
+                init_opts.tilt_y_seeds = vec![0.0];
+                init_opts.refine_rounds = 1;
+                let init = match estimate_scheimpflug_intrinsics_iterative(dataset, init_opts) {
+                    Ok(init) => init,
+                    Err(e) => {
+                        last_err = Some(Error::numerical(format!(
+                            "Scheimpflug linear multistart failed for camera {cam_idx}, tilt_x={tilt_x}: {e}"
+                        )));
+                        continue;
+                    }
+                };
+                // Each linear seed starts from zero distortion in the camera's
+                // model, the held parameters at their initial values.
+                PlanarIntrinsicsParams::new(
+                    held.apply(
+                        initial
+                            .camera
+                            .clone()
+                            .with_distortion(embed_distortion(
+                                &BrownConrady5 {
+                                    iters: 8,
+                                    ..BrownConrady5::default()
+                                },
+                                distortion_kind,
+                            ))
+                            .with_sensor(SensorParams::Scheimpflug {
+                                params: init.sensor,
+                            })
+                            .with_intrinsics(init.camera.k),
+                    )?,
+                    init.poses,
+                )?
+                .with_target_cover(initial.target_cover)
             }
         };
-        // Each linear seed starts from zero distortion in the camera's model,
-        // the held parameters at their initial values.
-        let params = PlanarIntrinsicsParams::new(
-            held.apply(
-                initial
-                    .camera
-                    .clone()
-                    .with_distortion(embed_distortion(
-                        &BrownConrady5 {
-                            iters: 8,
-                            ..BrownConrady5::default()
-                        },
-                        distortion_kind,
-                    ))
-                    .with_sensor(SensorParams::Scheimpflug {
-                        params: init.sensor,
-                    })
-                    .with_intrinsics(init.camera.k),
-            )?,
-            init.poses,
-        )?
-        .with_target_cover(initial.target_cover);
-        if !seeds.iter().any(|(s, _)| {
+        if tried.iter().any(|s| {
             (rig_tilt(&s.camera).tilt_x - rig_tilt(&params.camera).tilt_x).abs() < 1e-4
                 && (rig_tilt(&s.camera).tilt_y - rig_tilt(&params.camera).tilt_y).abs() < 1e-4
                 && (s.camera.intrinsics.fx - params.camera.intrinsics.fx).abs() < 1.0
                 && (s.camera.intrinsics.fy - params.camera.intrinsics.fy).abs() < 1.0
         }) {
-            seeds.push((params, false));
+            continue;
         }
-    }
 
-    for (params, _) in seeds {
         backend_opts.control.check()?;
         let staged = ScheimpflugStagedInitOptions {
             tilt_x_seeds: vec![rig_tilt(&params.camera).tilt_x],
@@ -350,6 +358,7 @@ fn optimize_scheimpflug_intrinsics_auto_multistart(
                 )));
             }
         }
+        tried.push(params);
     }
 
     // A cancelled multistart has no winner, whatever it tried before.
