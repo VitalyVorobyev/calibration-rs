@@ -9,7 +9,7 @@ Four pieces extend the basic workflows to tilted-sensor cameras and laser-triang
 | `RigLaserlineDeviceProblem` | One laser plane per camera of an already-calibrated rig |
 | `RigHandeyeLaserlineProblem` | Rig, hand-eye, and laser planes jointly |
 
-See [Sensor Models and Scheimpflug Tilt](sensor.md) for the tilt model and [Laserline Device Calibration](laserline.md) for the single-camera laser problem.
+[A Laser Rig on a Covered Target](covered_laser_rig.md) goes through a whole calibration of such a rig on a robot, from the capture to the checked planes, with every file and a script. See [Sensor Models and Scheimpflug Tilt](sensor.md) for the tilt model and [Laserline Device Calibration](laserline.md) for the single-camera laser problem.
 
 ## Single Tilted Camera
 
@@ -121,6 +121,8 @@ pub struct RigLaserlineDeviceInput {
 
 When the upstream calibration modelled a transparent cover over the target, its `laser_scatter` says where the laser lines scatter: on the cover's top surface (`cover_top`), or on the pattern under it (`pattern`), which needs `laser_apexes_cam`. See [A Target Behind Glass](target_cover.md#laser-lines-on-a-covered-target).
 
+The export repeats the upstream's cameras and gives a reprojection error of the target features (`mean_reproj_error`, `per_cam_reproj_errors`). It is computed without the upstream's blur shifts, so when the upstream modelled one ([Feature Centres That Move With Blur](blur_shift.md)) it differs from the upstream's own, which is the one to judge the cameras by. The planes do not depend on it.
+
 `RigUpstreamCalibration` holds one `CameraParams` per camera, and each camera's laser residuals are evaluated in its own model, so the rig laser workflows accept every distortion kind and untilted and Scheimpflug cameras alike (a general homography sensor, which no camera model describes, is a typed error). The usual source is a rig hand-eye export:
 
 ```rust,no_run
@@ -159,7 +161,7 @@ The steps `step_init` and `step_optimize` are available for finer control. `data
 
 ## RigHandeyeLaserline
 
-`RigHandeyeLaserlineProblem` solves the whole chain jointly: it runs rig hand-eye, initializes the per-camera laser planes from the frozen hand-eye geometry, then refines rig, hand-eye, and laser parameters together.
+`RigHandeyeLaserlineProblem` solves the whole chain jointly: it runs rig hand-eye, initializes the per-camera laser planes from the frozen hand-eye geometry, then refines rig, hand-eye, and laser parameters together. It does not support a blur shift (`handeye.target.blur_shift` is an error): calibrate a rig that needs one in two stages, `RigHandeyeProblem` and then `RigLaserlineDeviceProblem`.
 
 <a id="one-camera"></a>
 **One camera.** A single laser head on a robot is a rig of one camera: `num_cameras: 1`, one target and one laser slot per view. The camera's frame is the rig's, so the hand-eye is the camera's (`gripper_se3_rig` is `gripper_se3_cam`). Its camera, laser plane and hand-eye come out of one solve, in one camera frame.

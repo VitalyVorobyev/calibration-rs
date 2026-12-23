@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A recipe for a laser rig on a covered target, in the book.** A new chapter
+  calibrates a multi-camera laser rig on a robot against a display behind glass,
+  from the capture to the checked laser planes: both manifests and
+  configurations, a Python script with a laser-line extractor, the cover, the
+  laser apexes and the scatter surface, and a table of the likely mistakes with
+  their messages.
 - **The comparison with OpenCV on the Performance page.** For each public
   regression-suite entry that both libraries calibrate from the same corners:
   every parameter both estimate, the difference, both stated standard

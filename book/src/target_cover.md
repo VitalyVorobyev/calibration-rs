@@ -17,6 +17,10 @@ under glass or plastic:
 | A rig (rig extrinsics, rig hand-eye) | the cover, its thickness stated or **estimated** | [Declaring a cover](#declaring-a-cover) |
 | A laser device or laser rig | the cover, **where the laser line scatters** (`cover_top` or `pattern`), and for `pattern` each laser's apex | [Laser lines on a covered target](#laser-lines-on-a-covered-target) |
 
+[A Laser Rig on a Covered Target](covered_laser_rig.md) is a complete recipe for
+a multi-camera laser rig on a robot: the capture, the files, the script and the
+checks.
+
 ## The model
 
 For a pattern point $P$ (on the plane $z = 0$ of the target frame) and a
@@ -201,8 +205,11 @@ above.
 
 Where a laser line projected on a covered target scatters depends on the
 cover, and the calibration has to be told: the cover states it as
-`laser_scatter`, and there is no default. A laser workflow with a cover and no
-`laser_scatter` is refused before any work; the other workflows ignore it.
+`laser_scatter`, and there is no default. A laser workflow refuses a cover
+without `laser_scatter`; the other workflows do not use it, and pass it on to
+the laser calibrations built on their result. So state it already in the rig
+hand-eye calibration a rig laserline device will be built on: that run does not
+miss it, the laser run does.
 
 | `laser_scatter` | Where the line is | Choose it for |
 |---|---|---|
@@ -250,9 +257,14 @@ frame, in metres. It is a property of the device and has no default.
   synthetic rig below, apexes 5 mm off at 0.2 m move the planes by 1 to
   2 µm, and a 2 mm cover under a wide fan by about 5 µm. It is therefore
   stated, never estimated.
-- **When it is read.** Only with `laser_scatter: pattern`. Without it such
-  a run is refused before any work; with `cover_top` or no cover a stated
-  apex is checked (finite, one per camera) and not used.
+- **When it is read.** Only with `laser_scatter: pattern`, which is refused
+  without it: by a laserline device and by the joint calibration before any
+  image is read, by a rig laserline device, whose cover comes from its
+  upstream calibration, once its target and laser features are found. With
+  `cover_top` or no cover a stated apex is checked (finite, one per camera)
+  and not used. Whether it is in metres and in the right frame is not
+  checked: compare it with the fitted plane, which must pass near it
+  ([The laser apex](covered_laser_rig.md#the-laser-apex)).
 
 - The **joint rig hand-eye laser calibration** takes the cover from its
   hand-eye stage, `handeye.target`, and the apexes from
