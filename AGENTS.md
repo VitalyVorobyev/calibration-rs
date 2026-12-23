@@ -86,7 +86,9 @@ passed.
   its time on a CI runner, which balances CI's equal-time shards
   (`--shard K/N`, one runner each) and puts a gate of 3 min or more in the
   long tier (`--tier long`, Full CI). They run only when a change reaches
-  the library crates, the manifests or the data;
+  the library crates, the manifests or the data; on main, a push is
+  compared with the last commit whose gates passed, whatever the other
+  jobs did (`scripts/gates_scope.sh`);
 * the install smoke test (the wheel's examples and `vcal` outside the
   checkout) and the Python runtime tests;
 * the app jobs (§12).

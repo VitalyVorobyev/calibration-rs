@@ -60,12 +60,44 @@ jobs:
           cargo test --workspace --all-features
           --exclude vision-calibration-bench --lib --bins --tests
 
-  # The long tier of `scripts/uncertainty_gates.py` (gates of 3 min or more
-  # on a CI runner), in 7 shards of about equal time, one runner each.
-  long-gates:
+  # On main, a push is compared with the last commit whose long gates passed,
+  # not with the previous tip: a waiting run is replaced by a newer one, and
+  # a failure must not be hidden by a later push. `gates_scope.sh` finds this
+  # job by the names of its last two steps, and the gate jobs by GATES.
+  gates-scope:
     if: >-
       github.event_name != 'pull_request'
       || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    name: Does the change reach the gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # gates_scope.sh reads the results of earlier runs
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Decide on the uncertainty gates
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          WORKFLOW: ${{ github.event_name == 'push' && 'ci-full.yml' || '' }}
+          GATES: Long uncertainty gates
+        run: scripts/gates_scope.sh
+
+      - name: No gates needed
+        if: steps.scope.outputs.run == 'false'
+        run: echo "No change reaches the uncertainty gates."
+
+  # The long tier of `scripts/uncertainty_gates.py` (gates of 3 min or more
+  # on a CI runner), in 7 shards of about equal time, one runner each.
+  long-gates:
+    needs: gates-scope
+    if: needs.gates-scope.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -77,23 +109,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Does the change reach the gates
-        id: scope
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: scripts/gates_scope.sh
-
       - name: Set up Rust
-        if: steps.scope.outputs.run == 'true'
         uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        if: steps.scope.outputs.run == 'true'
         with:
           # The cache key does not see Cargo profile changes; bump on one.
           prefix-key: v1-rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Long gates
-        if: steps.scope.outputs.run == 'true'
         run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/7
