@@ -14,8 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every parameter both estimate, the difference, both stated standard
   deviations, the reprojection error where it is of the same model, and for
   synthetic scenes both errors against the truth. It is generated from the
-  stored results. Entries whose OpenCV result is of an earlier corner
-  detection are left out and named.
+  stored results, for which every OpenCV solver runs until it converges.
 
 ## [1.6.0] - 2026-12-22
 

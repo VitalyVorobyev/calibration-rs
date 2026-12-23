@@ -161,7 +161,8 @@
       corner detection is not compared, and both estimate the <b>same model terms</b>; where the procedure
       differs, the entry says so. Differences are OpenCV's estimate minus calibration-rs's, in units of the
       σ calibration-rs states for the parameter. For a synthetic entry both are also compared with the true value.
-      OpenCV's solvers run for at most 200 iterations.</p>
+      Each OpenCV solver ran until it converged; <code>stereoCalibrate</code>, which stops after 1000 iterations at
+      most, was restarted from its own result until its error no longer fell.</p>
     <div class="chips" id="cv-chips" style="margin-top:0"></div>
     <div class="card scroll"><table id="cv-summary"><thead><tr>
       <th rowspan="2">Entry</th><th class="num" rowspan="2">Parameters</th>
@@ -433,7 +434,9 @@ function cvNotes(e) {
   if (e.problem === "rig_extrinsics")
     out.push("Both refine the intrinsics together with the pose between the cameras. OpenCV's stored result has no mean reprojection error.");
   if (!e.parameters.some(p => p.sigma_opencv != null))
-    out.push("The OpenCV function used reports no standard deviations.");
+    out.push(/fisheye|stereoCalibrate/.test(e.method) ? "The OpenCV function used reports no standard deviations."
+      : "OpenCV's standard deviations are left out: its matrix inversion fails on this entry, and they do not " +
+        "match its own formula. The estimates are not affected.");
   return out.join(" ");
 }
 

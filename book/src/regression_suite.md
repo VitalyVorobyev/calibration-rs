@@ -315,7 +315,7 @@ cargo run --release -p vision-calibration-bench --bin calib-bench -- suite compa
 | `planar_intrinsics` | `calibrateCameraExtended` with `CALIB_FIX_K3` |
 | `planar_intrinsics` with a Scheimpflug sensor | the same with `CALIB_TILTED_MODEL` and `CALIB_ZERO_TANGENT_DIST`, the parameters our Scheimpflug model estimates (higher terms fixed) |
 | `single_cam_handeye` | `calibrateCameraExtended`, then `calibrateRobotWorldHandEye` (Shah) |
-| `rig_extrinsics` | `calibrateCameraExtended` per camera, then `stereoCalibrate` with `CALIB_FIX_INTRINSIC`, or refining the intrinsics when the entry does |
+| `rig_extrinsics` | `calibrateCameraExtended` per camera, then `stereoCalibrateExtended` with `CALIB_FIX_INTRINSIC`, or refining the intrinsics when the entry does |
 | `rig_handeye` | per camera as for `single_cam_handeye`; the rig frame is camera 0's |
 | `planar_intrinsics` with a fisheye camera | `fisheye.calibrate` with `CALIB_RECOMPUTE_EXTRINSIC`, `CALIB_CHECK_COND` and `CALIB_FIX_SKEW`, the flags of OpenCV's own fisheye tests |
 | `rig_extrinsics` with fisheye cameras | `fisheye.stereoCalibrate` with the same flags, intrinsics refined with the rig |
@@ -347,16 +347,24 @@ What to know when reading the numbers:
   classical covariance; ours is scaled by its view scatter when the views
   scatter significantly more than the noise predicts (see
   [Parameter Uncertainty](uncertainty.md)). `cv::fisheye` and
-  `stereoCalibrate` report none.
+  `stereoCalibrate` report none. The harness checks OpenCV's against the same
+  formula, from `projectPoints`' Jacobian at OpenCV's solution, and leaves out
+  those that fail: on `stereo_left` the SVD inverse inside
+  `calibrateCameraExtended` breaks down and gives 1e-5 px for `fx` and
+  negative variances for `cx` and `k2`. The estimates are not affected.
 - **Hand-eye results differ by design.** OpenCV takes the robot poses as
   exact and solves the hand-eye in closed form from camera poses estimated
   view by view. Our hand-eye workflows refine the camera, the hand-eye and,
   within their priors, the robot poses together on the corners. The
   reprojection error therefore goes through corrected robot poses in ours and
   through the measured ones in OpenCV's, and does not compare the fits.
-- **OpenCV's solvers run for at most 200 iterations** in the harness. On a
-  weakly determined stereo pair `stereoCalibrate` can stop there before its
-  minimum, and the difference then includes what it had left to go.
+- **Every OpenCV solver runs until it converges.** `stereoCalibrate` stops
+  after 1000 iterations whatever the caller asks for, which on a weakly
+  determined pair is short of its minimum, so the harness restarts it from its
+  own intrinsics, `R` and `T` until the error no longer falls. On `stereo_rig`
+  that takes three restarts and moves the first camera's focal length by
+  6.8 px, onto our result; one run alone looks like a disagreement between the
+  libraries.
 
 ## The performance page
 

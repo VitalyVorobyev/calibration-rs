@@ -11,15 +11,6 @@ references live in the notes (`notes/`), not here.
 
 ## Adoption (phase 1)
 
-- [ ] BOOK-OPENCV-REFRESH - The stored OpenCV results of `kuka_1`,
-  `stereo_left`, `stereo_right`, `stereo_rig`, `ds8` and `opencv_stereo` are
-  of the corners before the saddle-point localizer, so the Performance page
-  leaves the six out. Running `tools/compare/opencv/compare.py` again is not
-  enough: on the current corners `calibrateCameraExtended` gives `stereo_left`
-  unusable standard deviations (1e-5 px for `fx`, none for `cx` and `k2`), and
-  `stereoCalibrate` stops on `stereo_rig` at the harness's 200 iterations, 1.9σ
-  from the minimum it stays at when started from ours. **Done when:** both are
-  settled in the harness and the six entries are on the page.
 - [ ] BOOK-PERF-REFRESH - The Performance page's data
   (`.github/pages/performance/data.json`) is from 1.0.0-rc.2. **Done when:**
   regenerated from the current release on a quiet machine, the version
