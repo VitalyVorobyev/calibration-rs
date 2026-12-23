@@ -156,8 +156,9 @@ plate) needs `target.cover`, and the cover must say where the laser line
 scatters: on its top surface, or on the pattern under it, which also needs
 `laser_apex`. The choice moves the fitted plane by more than a tenth of the
 cover's thickness; [A Target Behind Glass](target_cover.md#laser-lines-on-a-covered-target)
-has the model and how to tell the two apart. One camera takes the thickness
-as stated:
+has the model and how to tell the two apart, and
+[A Laser Rig on a Covered Target](covered_laser_rig.md) the whole procedure for
+a rig. One camera takes the thickness as stated:
 
 ```rust
 use vision_calibration::dataset::{LaserScatter, TargetCoverSpec};

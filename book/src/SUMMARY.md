@@ -33,6 +33,7 @@
 - [An E-Ink Reader as the Target](display_target.md)
 - [Laserline Device Calibration](laserline.md)
 - [Scheimpflug and Laser Rigs](scheimpflug_laser_rigs.md)
+- [A Laser Rig on a Covered Target](covered_laser_rig.md)
 - [Seeding with Prior Knowledge](manual_init.md)
 - [OpenCV, ROS and Kalibr Files](interchange.md)
 - [Per-Feature Residuals](per_feature_residuals.md)

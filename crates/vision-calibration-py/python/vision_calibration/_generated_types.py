@@ -6498,7 +6498,8 @@ RinggridLatticeSpec: TypeAlias = Literal["hex", "rect"]
 lattice, which has the same JSON spelling.
 
 - ``"hex"``: A hexagonal lattice: rows alternate between `long_row_cols` markers
-  and one fewer, offset by half a step. The default.
+  and one fewer, offset by half a step. Adjacent markers are
+  `√3 · pitch_m` apart. The default.
 - ``"rect"``: A rectangular lattice of `rows × long_row_cols` markers, `pitch_m`
   apart along both axes.
 """
@@ -8195,14 +8196,27 @@ class _TargetSpec_RinggridRequired(TypedDict):
     """
 
     marker_inner_radius_m: float
-    """Inner ring radius in metres."""
+    """Inner ring radius in metres (`inner_radius_mm`): the inner edge of the
+    ink for plain markers, the centre line of the inner ring's stroke for
+    coded ones.
+    """
 
     marker_outer_radius_m: float
-    """Outer ring radius in metres."""
+    """Outer ring radius in metres (`outer_radius_mm` of the target file).
+    For plain markers, the outer edge of the ink. For coded markers, the
+    centre line of the outer ring's stroke: the ink reaches half of
+    `marker_ring_width_m` further, so the drawn outer diameter is
+    `2 · marker_outer_radius_m + marker_ring_width_m`.
+    """
 
     pitch_m: float
-    """Center-to-center spacing between adjacent markers in metres. On a
-    rectangular lattice it is both the row and the column step.
+    """Lattice pitch in metres: `pitch_mm` of the `ringgrid` target file. On
+    a rectangular lattice it is the centre-to-centre distance of adjacent
+    markers, along rows and columns. **On a hexagonal lattice it is not**:
+    adjacent markers are `√3 · pitch_m` apart, and rows `1.5 · pitch_m`, so
+    a distance measured between neighbouring centres is divided by `√3`.
+    The spacing in place of the pitch would scale the board, and the
+    calibration, by `√3`.
     """
 
     rows: int

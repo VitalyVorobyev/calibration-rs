@@ -2,12 +2,12 @@
 
 A laser-triangulation device captures **two frames per view**: a target frame (board visible, projector off) and a laser frame (projector on). The manifest describes both. The runner detects the target features, extracts the laser-line pixels (cached like detections) and assembles the input of the laser problem types: `LaserlineDevice`, `RigLaserlineDevice` and `RigHandeyeLaserline`. For the rig laser topology that includes the frozen upstream rig hand-eye calibration.
 
-This chapter extends [The Dataset Manifest](manifest.md) with the laser-specific fields. The calibration workflows themselves are in [Laserline Device Calibration](laserline.md) and [Scheimpflug and Laser Rigs](scheimpflug_laser_rigs.md).
+This chapter extends [The Dataset Manifest](manifest.md) with the laser-specific fields. The calibration workflows themselves are in [Laserline Device Calibration](laserline.md) and [Scheimpflug and Laser Rigs](scheimpflug_laser_rigs.md); [A Laser Rig on a Covered Target](covered_laser_rig.md) is a complete worked recipe, both stages with their files and a script.
 
 ## How the Manifest Describes Laser Data
 
 - `laser_images` per camera mirrors `images`: a glob or an explicit list. It pairs with the target views through the same `pose_pairing`: with `by_index` the i-th laser image pairs with the i-th target image, with `shared_filename_token` the same regex runs on both filename sets. A target view without a laser frame is a gap; a laser frame without a target view is an error.
-- `[laser]` tunes the extraction: `scan_axis` (`cols` walks image columns, one point per column, for lines running mostly left to right; `rows` walks rows, for vertical lines), `sigma` (Gaussian derivative scale in pixels), `pos_thresh` and `neg_thresh` (edge-response thresholds) and `min_points` (the smallest usable extraction, at least 2). Omit the table for the defaults: extraction tuning has safe defaults and is not an ambiguity the runner refuses to guess.
+- `[laser]` tunes the extraction: `scan_axis` (`cols` walks image columns, one point per column, for lines running mostly left to right; `rows` walks rows, for vertical lines), `sigma` (Gaussian derivative scale in pixels), `pos_thresh` and `neg_thresh` (edge-response thresholds) and `min_points` (the smallest usable extraction, at least 2). The runner itself applies `min_points`; the other settings are handed to your extractor, which uses those it understands. Omit the table for the defaults: extraction tuning has safe defaults and is not an ambiguity the runner refuses to guess.
 - `RigLaserlineDevice` is a *second stage*: `upstream_calibration` points at a frozen `RigHandeyeExport` JSON. Each laser view takes its board pose from the upstream run's pose of the same view. The upstream export's `diagnostics.image_manifest` (which the dataset runner fills) names the images of each of its views, and a laser view is the upstream view that shows one of its target images (the same file, or the same path within the dataset folder) or, under `shared_filename_token` pairing, carries its token. A view the upstream run left out, or one that matches two of its views, is an error (`RunError::UpstreamViewMatch`): the upstream run has no board pose for it. An upstream export without an image manifest is matched by the view's numeric token or its position among the kept views; an upstream export without per-view board poses gives each laser view its pose through the frozen hand-eye chain at the laser dataset's own robot pose. The export's covariance comes with it, in the terms of the input (the cameras and extrinsics as they are, the hand-eye and target poses as each laser view's board pose), so the planes' covariance carries the upstream calibration's share.
 - `RigHandeyeLaserline` is the joint solve: it computes its own hand-eye warm start and takes no `upstream_calibration`.
 
@@ -64,7 +64,7 @@ kind = "glob"
 pattern = "laser_*.png"
 ```
 
-Run the hand-eye stage first (`topology = "rig_handeye"`, the same cameras and poses, no laser fields) and save its export as `rig_handeye_export.json`. In the desktop app each stage is one Run click; such a setup needs non-default configuration (Scheimpflug sensors, eye-to-hand, `point_to_plane` laser residuals), set in the config form or in a preset.
+Run the hand-eye stage first (`topology = "rig_handeye"`, the same cameras, target, detector settings and poses, no laser fields) and save its export as `rig_handeye_export.json`. In the desktop app each stage is one Run click; such a setup needs non-default configuration (Scheimpflug sensors, eye-to-hand, `point_to_plane` laser residuals), set in the config form or in a preset.
 
 A single-camera `LaserlineDevice` is the same minus `robot_poses` and `upstream_calibration`: it calibrates the intrinsics and the laser plane jointly from the target and laser frames alone.
 
@@ -108,7 +108,7 @@ let run = build_rig_laserline_device_input(
 # }
 ```
 
-The runner owns the caching (keyed `laser:<name>` plus a hash of the extraction spec), the ROI cropping and the coordinate lifting; the extractor only extracts. Unlike the target detectors, a closed set, this trait is open. `name()` is part of the cache key, so switching implementations re-extracts instead of serving another extractor's pixels.
+The runner owns the caching (keyed `laser:<name>` plus a hash of the extraction spec), the ROI cropping and the coordinate lifting; the extractor only extracts. Unlike the target detectors, a closed set, this trait is open. `name()` is part of the cache key, so switching implementations re-extracts instead of serving another extractor's pixels. The key does not see the extractor's code or its own settings: change the name with them (or put the settings in the name), or the run serves the points of the old version.
 
 ### In Python
 
@@ -142,7 +142,7 @@ An exception the extractor raises fails the run with a `RunError` of `kind == "l
 
 ## A Target Behind Glass
 
-When the pattern lies under a transparent layer (a display, a protective plate), a `laserline_device` or `rig_handeye_laserline` manifest declares `[target_cover]` with its `laser_scatter`, `"cover_top"` for a matte top or `"pattern"` for a clear cover over the pattern; a `rig_laserline_device` takes both from its upstream calibration and declares none. With `"pattern"` the configuration also gives each laser's apex (`laser_apex`, or `laser_apexes_cam` for a rig). A laser manifest with a cover and no `laser_scatter` is refused at validation. See [Laser lines on a covered target](target_cover.md#laser-lines-on-a-covered-target).
+When the pattern lies under a transparent layer (a display, a protective plate), a `laserline_device` or `rig_handeye_laserline` manifest declares `[target_cover]` with its `laser_scatter`, `"cover_top"` for a matte top or `"pattern"` for a clear cover over the pattern; a `rig_laserline_device` takes both from its upstream calibration and declares none, so the upstream `rig_handeye` manifest states `laser_scatter` too. With `"pattern"` the configuration also gives each laser's apex (`laser_apex`, or `laser_apexes_cam` for a rig). A laser manifest with a cover and no `laser_scatter` is refused at validation; an upstream calibration with a cover and none is refused when the laser run takes it in, after detection. See [Laser lines on a covered target](target_cover.md#laser-lines-on-a-covered-target).
 
 ```rust
 use vision_calibration::dataset::{DatasetSpec, LaserScatter, validate};

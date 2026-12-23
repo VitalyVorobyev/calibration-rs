@@ -75,6 +75,16 @@ Design: ADR 0026; evidence: `notes/uncertainty.md`.
   planes' own, or compute the joint term where the runner has the residuals.
   **Done when:** a Monte-Carlo NEES on a rig laser scene agrees. Evidence:
   `notes/uncertainty.md` § Open questions.
+- [ ] UQ-LASER-ROBOT-SHARE - The rig laserline planes' σ is overstated when
+  the upstream refined the robot poses: `handeye_upstream_uncertainty` takes
+  the per-view corrections as exact and the hand-eye and target marginals
+  whole, because the export states no correlation between them. On a
+  synthetic rig a robot error of 0.2° and 1 mm raises the planes' σ from 5 to
+  90 µm, all of it this share, while their error stays under 15 µm; with
+  scrambled poses it is 1.8 mm. Real captures state 0.2 to 0.5 mm and agree to
+  0.09 mm. Export each view's `rig_se3_target` covariance with the shared
+  parameters (UQ-CROSS-FRAME needs the same cross blocks). **Done when:** a
+  Monte-Carlo with robot error has the planes' σ ratio within ±12 %.
 - [ ] UQ-ROBUST-KAPPA - A typed `UncertaintyUnavailable` reason when a
   family's mean `ψ′` is not positive, instead of the clamp in
   `family_moments`. **Done when:** a laser scene with a Cauchy loss and 30 %
@@ -166,6 +176,26 @@ Each model follows AGENTS.md §10 (a camera model).
   tell 1.5 from 1.55, so `accept` is expected to hold; not re-measured).
   **Done when:** both are in the registry with baselines and
   `notes/display-targets.md` carries the numbers.
+- [ ] CAL-ROBOT-DELTA-CHECK - Nothing judges the size of the robot-pose
+  corrections: a wrong pose convention, mounting or row order leaves the
+  reprojection error at the noise (0.011 px on a synthetic rig) and passes
+  `assess`, with corrections of 25 to 36° and 40 to 115 mm; a real rig with
+  the right convention needed 0.65° and 4 mm. A quality check on
+  `robot_refinement.deltas` against `robot_refinement.sigma` (which stays at
+  its start value in the wrong cases) and on absolute limits. Settings also
+  exist where the corrections are large and right, so measure the limits.
+  **Done when:** the wrong conventions, mountings and shifted poses warn or
+  fail, and no suite entry does.
+- [ ] CAL-LASER-APEX-CHECK - `laser_apexes_cam` is only checked for its count
+  and finiteness: millimetres for metres, a flipped axis or a permuted camera
+  move the planes by micrometres and pass. Report each apex's distance to its
+  fitted plane in the export (optional field) and as a quality check. **Done
+  when:** each of the three mistakes warns on a synthetic rig.
+- [ ] CAL-COVER-SCATTER-EARLY - A rig hand-eye run accepts a cover without
+  `laser_scatter`, and the rig laserline device run built on it then refuses:
+  the user has to run stage 1 again. The setting is not needed by a rig
+  without lasers, so not an error there: a warning, or let stage 2 state it.
+  **Done when:** the second stage needs no re-run of the first.
 - [ ] CAL-COVER-STORED - One cover per physical display is not a stored
   object: a thickness estimated at a rig stage reaches the laser fits only
   through the rig hand-eye export, a project or device file carries neither
@@ -509,6 +539,23 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   blur bin, or a second tilted capture family (a printed target), decides
   it; a default change waits for a major after 1.0.0. Evidence:
   `notes/display-targets.md` § Tilted captures.
+- [ ] DETECT-LASER-LINE - No built-in laser-line extractor, so `vcal` and a
+  project cannot run a laser topology without user code, and a laser rig on a
+  covered display needs a line finder that tells the pattern's line from the
+  reflection off the cover's top (the book's recipe carries one in Python).
+  And `LaserPixelExtractor::extract` gets the image and the `[laser]` table
+  only: no camera or view identity, so an extractor cannot take the laser's
+  side per camera, or mask the ink from the view's target frame. Design first:
+  a provided method with the context (additive), and an extractor in
+  `vision-calibration-detect` with its settings in `[laser]`. **Done when:**
+  both ship and the recipe needs no extractor of its own.
+- [ ] DETECT-RING-PITCH-NAME - `pitch_m` of a hexagonal ring grid is the
+  lattice pitch, `1/√3` of the marker distance; stated as the distance it
+  scales the calibration by √3. Documented; the name stays ambiguous. An
+  additive way to state the unambiguous quantity (a `marker_spacing_m`
+  alternative, exactly one of the two), or a detection-time warning when the
+  markers found fit the board at `1/√3` of its size. **Done when:** the
+  mistake is refused or reported, or the entry is closed with the reason.
 
 ## Datasets and the regression suite (phase 3)
 
@@ -568,6 +615,14 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   `analysis/compare.rs`, `optim/backend/covariance.rs`, `device_seed.rs`.
   **Done when:** split with no public path changed (`check-api`, the semver
   check and the facade doctests unchanged).
+- [ ] PY-LASER-EXPORT-PAYLOAD - `RigLaserlineDeviceExport` has no
+  `to_payload()` (the raw mapping is its `export`), unlike the hand-eye
+  exports, so writing the result needs a different call per workflow. **Done
+  when:** every Python export class has it. PY-MODELS-GEN would give it.
+- [ ] LASER-VIEW-ERRORS-INDEX - `per_view_laser_errors` lists only the views
+  a camera was fitted on, so a position is not a view number and an outlier
+  cannot be traced to its image. Additive: the view indices beside it. **Done
+  when:** the export names each error's view in Rust and Python.
 - [ ] PARITY-METHODS - Extend `scripts/check_binding_parity.py` to the items
   of re-exported modules (`mvg::rectification`, `mvg::dense`,
   `optim::problem`) and to methods of bound types. **Done when:** a method
@@ -643,6 +698,15 @@ developer guide: `apps/studio/DEVELOPING.md`.
 
 Design: ADR 0035.
 
+- [ ] COMPARE-LASER-SHARED - `compare_runs` refuses `Independent` for two
+  laser results of separate captures (`shared_features`): `features()` keys a
+  laser feature by camera and pixel only, and laser centres on whole columns
+  computed from 8-bit gray levels coincide by chance (36 of 32 000 on a
+  synthetic pair whose target features share none). One coincidence is
+  enough. Key it by view content too, or judge sharing by the target features
+  when there are any. **Done when:** the synthetic pair is accepted as
+  independent, a run against itself is refused, and the project's shared
+  feature count agrees.
 - [ ] COMPARE-VIEWS - Per-view RMS of the views two runs share, matched by
   image content (`CalibratedRun::images`), as a `RunDifference` field;
   per-view poses stay uncompared. **Done when:** it ships.

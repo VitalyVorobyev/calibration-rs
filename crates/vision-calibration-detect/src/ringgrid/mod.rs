@@ -68,7 +68,8 @@ impl RinggridCenterMethod {
 #[non_exhaustive]
 pub enum RinggridLattice {
     /// A hexagonal lattice: rows alternate between `long_row_cols` markers
-    /// and one fewer, offset by half a step. The default.
+    /// and one fewer, offset by half a step. Adjacent markers are
+    /// `√3 · pitch_m` apart. The default.
     #[default]
     Hex,
     /// A rectangular lattice of `rows × long_row_cols` markers, `pitch_m`
@@ -171,17 +172,28 @@ impl RinggridCovariance {
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct RinggridConfig {
-    /// Center-to-center spacing between adjacent markers in metres. On a
-    /// rectangular lattice it is both the row and the column step.
+    /// Lattice pitch in metres: `pitch_mm` of the `ringgrid` target file. On
+    /// a rectangular lattice it is the centre-to-centre distance of adjacent
+    /// markers, along rows and columns. **On a hexagonal lattice it is not**:
+    /// adjacent markers are `√3 · pitch_m` apart, and rows `1.5 · pitch_m`, so
+    /// a distance measured between neighbouring centres is divided by `√3`.
+    /// The spacing in place of the pitch would scale the board, and the
+    /// calibration, by `√3`.
     pub pitch_m: f64,
     /// Number of marker rows.
     pub rows: u32,
     /// Number of columns: on a hexagonal lattice, of the longest
     /// (even-indexed) rows; on a rectangular lattice, of every row.
     pub long_row_cols: u32,
-    /// Outer ring radius in metres.
+    /// Outer ring radius in metres (`outer_radius_mm` of the target file).
+    /// For plain markers, the outer edge of the ink. For coded markers, the
+    /// centre line of the outer ring's stroke: the ink reaches half of
+    /// `marker_ring_width_m` further, so the drawn outer diameter is
+    /// `2 · marker_outer_radius_m + marker_ring_width_m`.
     pub marker_outer_radius_m: f64,
-    /// Inner ring radius in metres.
+    /// Inner ring radius in metres (`inner_radius_mm`): the inner edge of the
+    /// ink for plain markers, the centre line of the inner ring's stroke for
+    /// coded ones.
     pub marker_inner_radius_m: f64,
     /// Width of each ring band in metres. Coded markers need it, greater
     /// than zero; plain markers ignore it, so it may be left out (`0`) for
@@ -254,8 +266,9 @@ pub struct RinggridConfig {
 
 impl RinggridConfig {
     /// A coded ring grid on a hexagonal lattice of `rows` rows,
-    /// `long_row_cols` markers in the long rows and `pitch_m` spacing, with
-    /// markers of the given outer and inner radii and ring width (metres),
+    /// `long_row_cols` markers in the long rows and lattice pitch `pitch_m`
+    /// (adjacent markers are `√3 · pitch_m` apart), with markers of the
+    /// given outer and inner radii and ring width (metres),
     /// and the default centre estimator. Set [`lattice`](Self::lattice) and
     /// [`coding`](Self::coding) for the other boards.
     pub fn new(

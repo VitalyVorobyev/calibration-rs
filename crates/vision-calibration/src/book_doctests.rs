@@ -27,6 +27,9 @@ struct ComparingCalibrations;
 #[doc = include_str!("../../../book/src/compose_pipeline.md")]
 struct ComposePipeline;
 
+#[doc = include_str!("../../../book/src/covered_laser_rig.md")]
+struct CoveredLaserRig;
+
 #[doc = include_str!("../../../book/src/custom_residual.md")]
 struct CustomResidual;
 

@@ -102,7 +102,10 @@ In JSON the field is `{"status": "available", "labels": [...], "covariance":
   the upstream calibration carries its covariance, the planes' covariance
   carries its share and the planes of different cameras are correlated
   through it; without one, it is conditional on the upstream and the planes
-  are uncorrelated.
+  are uncorrelated. From a rig hand-eye upstream, the share takes the corrected
+  robot poses as exact and the hand-eye and target pose with their whole σ,
+  which overstates the planes' σ when the robot is inaccurate
+  ([an example](covered_laser_rig.md#what-the-planes-sigma-contains)).
 - **`num_residuals`, `dof`**: the scalar residuals and the redundancy they
   leave after the estimated parameters.
 - **`view_scatter`**: how many times the shared parameters vary more

@@ -58,7 +58,9 @@ A target shown on a display, or lying under a protective plate, is seen
 through glass. Every workflow takes that as a setting of the target, not as
 a workflow of its own: see [A Target Behind Glass](target_cover.md), and for
 a laser line on such a target its section on
-[laser lines](target_cover.md#laser-lines-on-a-covered-target).
+[laser lines](target_cover.md#laser-lines-on-a-covered-target). A whole
+multi-camera laser rig on a robot, calibrated on a display, is worked through
+in [A Laser Rig on a Covered Target](covered_laser_rig.md).
 
 ## 3. Which camera model
 

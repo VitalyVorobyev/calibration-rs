@@ -173,14 +173,16 @@ CalibrationConfig::patched(ProblemKind::RigExtrinsics, &patch)?;
 ```
 
 A rig hand-eye calibration takes the same manifest tables and the same
-`camera` and `target` groups.
+`camera` and `target` groups. If laser planes will be fitted on its result, its
+`[target_cover]` also states `laser_scatter`
+([below](#laser-frames)).
 
 ## Laser frames
 
 A laser triangulation sensor is calibrated in two parts: the cameras, from
 the pattern frames as above, and one laser plane per camera, from the laser
-frames at the same poses ([Laser Datasets](manifest_laser.md),
-[Laserline Device Calibration](laserline.md)). On a reader:
+frames at the same poses. [A Laser Rig on a Covered Target](covered_laser_rig.md)
+is the complete recipe, with every file and a script. On a reader:
 
 - **Where the line scatters.** Through a clear front the light reaches the
   pigment, and the line is on the pattern under the glass:
@@ -213,12 +215,15 @@ frames at the same poses ([Laser Datasets](manifest_laser.md),
 A lower residual is a closer fit, not by itself a closer calibration. Use
 several measures, in this order:
 
-1. **Views held out of the fit.** Calibrate without a fifth of the views
-   and score those, as
+1. **Views held out of the fit**, for a single camera. Calibrate without a
+   fifth of the views and score those, as
    [Choosing a Distortion Model](distortion_selection.md) does for camera
    models. Compare two
    settings on the same markers: a setting that removes markers lowers the
-   error by selection alone.
+   error by selection alone. **For a rig the library has no built-in way to do
+   this**: `compare_camera_models` takes planar intrinsics data only, and no
+   workflow scores views it left out. Use it on one camera of the rig at a time,
+   and judge the rig as a whole by the next measure.
 2. **Agreement between two captures.** Calibrate each capture on its own
    and compare what should be the same: the intrinsics, the camera-to-rig
    poses, and above all the laser planes, as the distance between the two

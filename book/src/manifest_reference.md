@@ -107,9 +107,9 @@ Unknown fields are rejected.
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `long_row_cols` | integer | yes | | Number of columns: on a hexagonal lattice, of the longest (even-indexed) rows, the shorter rows being derived by the layout; on a rectangular lattice, of every row. |
-| `marker_inner_radius_m` | number | yes | | Inner ring radius in metres. |
-| `marker_outer_radius_m` | number | yes | | Outer ring radius in metres. |
-| `pitch_m` | number | yes | | Center-to-center spacing between adjacent markers in metres. On a rectangular lattice it is both the row and the column step. |
+| `marker_inner_radius_m` | number | yes | | Inner ring radius in metres (`inner_radius_mm`): the inner edge of the ink for plain markers, the centre line of the inner ring's stroke for coded ones. |
+| `marker_outer_radius_m` | number | yes | | Outer ring radius in metres (`outer_radius_mm` of the target file). For plain markers, the outer edge of the ink. For coded markers, the centre line of the outer ring's stroke: the ink reaches half of `marker_ring_width_m` further, so the drawn outer diameter is `2 · marker_outer_radius_m + marker_ring_width_m`. |
+| `pitch_m` | number | yes | | Lattice pitch in metres: `pitch_mm` of the `ringgrid` target file. On a rectangular lattice it is the centre-to-centre distance of adjacent markers, along rows and columns. **On a hexagonal lattice it is not**: adjacent markers are `√3 · pitch_m` apart, and rows `1.5 · pitch_m`, so a distance measured between neighbouring centres is divided by `√3`. The spacing in place of the pitch would scale the board, and the calibration, by `√3`. |
 | `rows` | integer | yes | | Number of marker rows. |
 | `coding` | [RinggridCodingSpec](#ringgridcodingspec) | no | | How the markers are told apart. Omitted keeps `"coded"`. |
 | `lattice` | [RinggridLatticeSpec](#ringgridlatticespec) | no | | The marker lattice. Omitted keeps `"hex"`. |
@@ -139,7 +139,7 @@ The ring-grid marker lattice: the manifest's own copy of the detector's lattice,
 
 | Value | Description |
 |---|---|
-| `hex` | A hexagonal lattice: rows alternate between `long_row_cols` markers and one fewer, offset by half a step. The default. |
+| `hex` | A hexagonal lattice: rows alternate between `long_row_cols` markers and one fewer, offset by half a step. Adjacent markers are `√3 · pitch_m` apart. The default. |
 | `rect` | A rectangular lattice of `rows × long_row_cols` markers, `pitch_m` apart along both axes. |
 
 ## ProblemKind

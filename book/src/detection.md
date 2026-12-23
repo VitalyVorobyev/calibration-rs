@@ -76,10 +76,19 @@ The corner options of [`[detector.chess_corners]`](#corner-detector-overrides) a
 
 A ring grid is a lattice of ring markers, and each detected marker contributes one correspondence at its centre once it is placed on the board. Two choices describe the board:
 
-- **`lattice`**: `"hex"` (the default) or `"rect"`. On a hexagonal lattice `long_row_cols` is the number of columns of the longest (even-indexed) rows, and the shorter rows follow from the lattice; on a rectangular lattice every row has `long_row_cols` markers, `pitch_m` apart in both directions.
+- **`lattice`**: `"hex"` (the default) or `"rect"`. On a hexagonal lattice `long_row_cols` is the number of columns of the longest (even-indexed) rows, and the shorter rows follow from the lattice; on a rectangular lattice every row has `long_row_cols` markers.
 - **`coding`**: `"coded"` (the default) or `{ plain = { origin_dots = true } }`. A coded marker carries a 16-sector code between its two rings that names its board position, so any visible part of the board is labelled. Plain markers are bare rings; the board is anchored by a triad of filled origin dots that the target generator prints in the gaps near the board centre.
 
-`rows` is the number of marker rows. The radii describe one marker and are validated against `pitch_m` (and, on a plain board, against the room the dots need) when the board layout is built. `marker_ring_width_m`, the width of each ring band, is required for coded markers and ignored for plain ones, which may leave it out. Detection runs in adaptive-scale mode, since the marker pixel size is unknown for an arbitrary image. A view yields features only when its place on the board is corroborated, by agreeing decoded codes or by the origin dots; a view with a few isolated markers or unreadable codes yields none rather than guessed positions. A coded marker takes the board position of the grid cell it sits in, so a misread code does not mislabel it. Only markers with a perspective-corrected centre and a detector confidence of at least 0.03 (the ring-grid detector's default floor on its centre-accuracy score) are kept; less certain markers are left out rather than mixed in.
+**`pitch_m` is the lattice pitch, and what it measures depends on the lattice.** It is the scale of the calibration, so get it right:
+
+| Lattice | Adjacent markers in a row | Adjacent rows | From a measured centre-to-centre distance `D` |
+|---|---|---|---|
+| `"rect"` | `pitch_m` | `pitch_m` | `pitch_m = D` |
+| `"hex"` | `√3 · pitch_m` = 1.732 `pitch_m` | `1.5 · pitch_m`, shifted by half a step | `pitch_m = D / √3` |
+
+A rectangular board whose neighbouring centres are 4 mm apart has `pitch_m = 0.004`. A hexagonal board with `pitch_m = 0.008` has its neighbours 13.856 mm apart, in all six directions, and its rows 12 mm apart. Writing 0.013856 there describes a board √3 times too large: most markers fail to find their place, and a calibration that still comes out has every length √3 times too large, at a good residual. To check a board, measure across many markers: from the first to the last centre of a long row it is `(long_row_cols − 1)` steps.
+
+`rows` is the number of marker rows. The [radii](#from-a-ringgrid-target-file) describe one marker and are validated against `pitch_m` (and, on a plain board, against the room the dots need) when the board layout is built. `marker_ring_width_m`, the width of each ring band, is required for coded markers and ignored for plain ones, which may leave it out. Detection runs in adaptive-scale mode, since the marker pixel size is unknown for an arbitrary image. A view yields features only when its place on the board is corroborated, by agreeing decoded codes or by the origin dots; a view with a few isolated markers or unreadable codes yields none rather than guessed positions. A coded marker takes the board position of the grid cell it sits in, so a misread code does not mislabel it. Only markers with a perspective-corrected centre and a detector confidence of at least 0.03 (the ring-grid detector's default floor on its centre-accuracy score) are kept; less certain markers are left out rather than mixed in.
 
 A plain view is placed on the board through its origin dots: the detector tries each placement of the visible markers that puts the dot triad among them, and keeps the one that puts the dots on dark ink when it clearly beats every other. A view is therefore labelled in the board frame whenever all three dots are in it, however small a part of a large board it shows (a 14 x 11 window of a 58 x 58 board around the dots is enough). A view without the dots, or with only one or two of them, yields no features: nothing is ever labelled from a guess. A plain board without origin dots (`origin_dots = false`) is labelled only up to the symmetry of the lattice, so its views carry no board coordinates; it is rejected before any detection. Where every view must be labelled wherever it falls on the board, use a coded board.
 
@@ -94,6 +103,51 @@ marker_inner_radius_m = 0.0004
 lattice = "rect"
 coding = { plain = { origin_dots = true } }
 ```
+
+#### From a ringgrid target file
+
+The `ringgrid` tools write a target file (JSON) beside the drawing. The library does not read it; copy its values into `[target]`, millimetres to metres:
+
+| Target file | `[target]` |
+|---|---|
+| `lattice.kind`: `hex` / `rect` | `lattice = "hex"` / `"rect"` |
+| `lattice.rows` | `rows` |
+| `lattice.long_row_cols` (hex), `lattice.cols` (rect) | `long_row_cols` |
+| `lattice.pitch_mm` | `pitch_m`, as it is: both mean the lattice pitch |
+| `marker.outer_radius_mm`, `marker.inner_radius_mm` | `marker_outer_radius_m`, `marker_inner_radius_m` |
+| `coding.kind = "coded16"`, `coding.ring_width_mm` | `coding = "coded"` (the default), `marker_ring_width_m` |
+| `coding.kind = "plain"` with `fiducials` | `coding = { plain = { origin_dots = true } }`, no ring width |
+
+A coded board as the file describes it:
+
+```json
+{
+  "schema": "ringgrid.target.v6",
+  "name": "example_hex",
+  "lattice": { "kind": "hex", "rows": 15, "long_row_cols": 14, "pitch_mm": 8.0 },
+  "marker": { "outer_radius_mm": 4.8, "inner_radius_mm": 3.2 },
+  "coding": { "kind": "coded16", "ring_width_mm": 1.152 }
+}
+```
+
+and the same board in a manifest:
+
+```toml
+[target]
+kind = "ringgrid"
+lattice = "hex"
+coding = "coded"
+rows = 15
+long_row_cols = 14
+pitch_m = 0.008                  # neighbouring centres are 13.856 mm apart
+marker_outer_radius_m = 0.0048
+marker_inner_radius_m = 0.0032
+marker_ring_width_m = 0.001152
+```
+
+**The radii of a coded marker are not the edges of its ink.** Its two rings are strokes of width `ring_width_mm`, and each radius is the centre line of its stroke. The outer ring above is drawn from 4.224 to 5.376 mm, so a caliper across a printed marker reads `2 · 4.8 + 1.152` = 10.752 mm, not 9.6 mm. From a measured outer diameter `M` and stroke width `w`, `marker_outer_radius_m = (M − w) / 2`. A plain marker has no strokes: it is one filled annulus between its two radii, and its drawn diameter is `2 · outer_radius`.
+
+A board drawn with other options of the coding (a `code_period` above 1, so that only some markers carry a code, a `codebook_profile` or an `id_assignment`) cannot be described in `[target]`; draw the board with the defaults.
 
 In Rust, `TargetSpec::ringgrid` builds a coded hexagonal board, `TargetSpec::ringgrid_rect` a coded rectangular one and `TargetSpec::ringgrid_plain` a plain board with origin dots on either lattice; the detector's own `RinggridConfig` has the same `lattice` and `coding` fields.
 
@@ -190,8 +244,8 @@ On real captures through lenses of this kind, an earlier version of the pass (wi
 
 - **Opt-in.** Without the setting nothing changes. With it, each image is detected again: one plain detection to measure the markers and four detections through the lens, each with the detector's own internal passes, then a second calibration. On six synthetic 1280 × 960 views of one camera, without a detection cache, a run took about four times as long as a single pass (3.3 to 3.7 times the processor time); the more of a run is detection rather than solving, the closer to that it gets. A repeated run with the same first calibration reads both detections from the cache.
 - **The first pass is recorded.** The result (`DatasetCalibration::first_pass`, and a project run's record) holds each camera's first calibration: its features, RMS error and lens. A camera whose first calibration fails the run's quality checks (the project's thresholds, or the defaults), or whose lens cannot map its whole image one to one (a point it cannot map back, or a fold where an overfit coefficient turns the distortion back), keeps its plain detections, and the record says why (`LensFallback`). When no camera is detected through its lens, the first calibration is the result.
-- **A failed second pass keeps the first result.** If the second calibration fails (too few usable views, a solve that fails), the result is the first calibration and `first_pass.second_pass_error` says why; only cancelling stops the run. `vcal calibrate` prints a line per camera (its features and RMS error, and whether it was detected through its lens or why not) and what the result is, and writes the record to `first_pass.json` beside `calibration.json`.
-- **Runs only.** `DatasetRun`, `vcal calibrate`, a project run and Python's `calibrate_dataset` honour it. The input builders (`build_planar_input` and the others) and `detect_target` have no calibration to detect through, and refuse it with `RunError::DistortionAware`.
+- **A failed second pass keeps the first result.** If the second calibration fails (too few usable views, a solve that fails), the result is the first calibration and `first_pass.second_pass_error` says why; only cancelling stops the run. `vcal run` prints a line per camera (its features and RMS error, and whether it was detected through its lens or why not) and what the result is, and writes the record to `first_pass.json` beside `calibration.json`.
+- **Runs only.** `DatasetRun`, `vcal run`, a project run and Python's `calibrate_dataset` honour it. The input builders (`build_planar_input` and the others) and `detect_target` have no calibration to detect through, and refuse it with `RunError::DistortionAware`.
 - **The cache and overlays.** The second detection is cached under a key that includes the lens, so a repeated run reads both detections from the cache. `detection_detail` returns the first (plain) detection; `detection_detail_through` with `FirstPass::detection_lens(camera)`, the lens the result's detections of the camera went through, returns the second, the one the result used. The ring overlays of the second detection carry no ellipses: they are fitted in the undistorted frame. The app shows the detections of the latest calibrated run.
 - **Camera models.** Tested end to end on a Brown–Conrady camera, alone and in a three-camera rig with different lenses, one camera of which falls back to its plain detections; the lens maps are tested for a tilted (Scheimpflug) sensor and a fisheye (Kannala–Brandt) camera.
 
@@ -199,7 +253,7 @@ Smaller rings are the other answer, for a target not yet made: the pull grows wi
 
 ### Measured blur
 
-The chessboard and PuzzleBoard detectors can also measure the blur at each corner: set `measure_blur = true` in the `[detector]` table (`ChessboardConfig::measure_blur`, `PuzzleboardConfig::measure_blur`). The ChArUco detector does not measure blur; a ring grid with photometric centres reports it for every marker without the setting (below); `measure_blur = true` with either target is an error. Each corner then carries the blur in `Feature::blur` (a `FeatureBlur`), and every observation built from the features carries it per point (`CorrespondenceView::blur`, a `PointBlur`; in JSON the view's optional `blur` list, `null` for a point without one). It is a measurement carried with the points: no calibration reads it, and the points and their covariances are the same with or without it.
+The chessboard and PuzzleBoard detectors can also measure the blur at each corner: set `measure_blur = true` in the `[detector]` table (`ChessboardConfig::measure_blur`, `PuzzleboardConfig::measure_blur`). The ChArUco detector does not measure blur; a ring grid with photometric centres reports it for every marker without the setting (below); `measure_blur = true` with either target is an error. Each corner then carries the blur in `Feature::blur` (a `FeatureBlur`), and every observation built from the features carries it per point (`CorrespondenceView::blur`, a `PointBlur`; in JSON the view's optional `blur` list, `null` for a point without one). It is a measurement carried with the points: a calibration reads it only when it models a [blur shift](blur_shift.md) (`target.blur_shift`), and the points and their covariances are the same with or without it.
 
 ```toml
 [target]
