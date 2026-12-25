@@ -112,7 +112,7 @@ impl Bins {
                 n: acc.errs.len(),
                 rms_px: acc.rms(),
                 mean_radial_px: (with_radial && !acc.errs.is_empty())
-                    .then(|| acc.radial_sum / acc.errs.len() as f64),
+                    .then_some(acc.radial_sum / acc.errs.len() as f64),
             })
             .collect()
     }

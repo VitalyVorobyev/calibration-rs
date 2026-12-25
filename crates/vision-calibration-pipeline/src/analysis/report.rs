@@ -635,7 +635,7 @@ fn per_view(residuals: &[TargetFeatureResidual]) -> String {
     }
     let means: Vec<Option<f64>> = sums
         .iter()
-        .map(|&(sum, n)| (n > 0).then(|| sum / n as f64))
+        .map(|&(sum, n)| (n > 0).then_some(sum / n as f64))
         .collect();
     let (total, count) = sums
         .iter()
