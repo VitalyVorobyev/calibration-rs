@@ -659,8 +659,16 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   of re-exported modules (`mvg::rectification`, `mvg::dense`,
   `optim::problem`) and to methods of bound types. **Done when:** a method
   removed from a bound Python class fails the check.
+- [~] LASER-VM-05 - The app, the bench and the private examples pin
+  `vision-metrology` at `=0.4.2`. From 0.4.4 on, a column without a stripe is
+  searched over its whole length. On rendered laser images 0.5.0 finds more of
+  a stripe on a lit target (86 % of the columns instead of 51 % on a
+  chessboard, stripe contrast 60), but takes the target's own pattern for the
+  laser in 24 % of the columns without a stripe, instead of 1 % (0.4.4: 9 %).
+  `min_lead` does not change that, and a `min_score` that does loses the
+  stripes of contrast 30. Reopened by a release that rejects those columns
+  and keeps faint stripes, measured on real laser images too.
 - [ ] CI-PRIVATE-EXAMPLES - Build `vision-calibration-examples-private` in CI
-  (`vision-metrology` beside it, or its laser extraction behind a feature),
   and move its `scheimpflug_rig_*` examples off `UnitQuaternion::from_matrix`
   (wrong at 180°). **Done when:** a CI job on every PR builds the crate.
 

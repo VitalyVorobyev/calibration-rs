@@ -26,8 +26,8 @@
 //!   (`SingleCamHandeyeInput`, single camera + robot poses).
 //! - [`build_laserline_device_input`] / [`build_rig_laserline_device_input`]
 //!   — the laser topologies. Laser-line extraction is
-//!   *injected* via the open [`LaserPixelExtractor`] trait because the
-//!   reference implementation (`vision-metrology`) is not on crates.io.
+//!   *injected* via the open [`LaserPixelExtractor`] trait: this crate
+//!   depends on no extractor.
 //!
 //! Every converter screens each target detection the same way, and lists
 //! the ones it leaves out in its result's `rejected` field, each with a

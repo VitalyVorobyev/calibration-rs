@@ -90,7 +90,8 @@ pub mod tier_b {
     };
     #[cfg(feature = "laser")]
     use vision_metrology::{
-        ColAccess, Edge1DConfig, ImageView, LaserExtractConfig, LaserExtractor, ScanAxis,
+        Edge1DConfig, ImageView,
+        laser::{ColAccess, LaserExtractConfig, LaserExtractTuning, LaserExtractor, ScanAxis},
     };
 
     use vision_calibration_dataset::{
@@ -2479,17 +2480,19 @@ pub mod tier_b {
             };
             let cfg = LaserExtractConfig {
                 axis,
-                edge_cfg: Edge1DConfig {
-                    sigma: spec.sigma as f32,
-                    pos_thresh: spec.pos_thresh as f32,
-                    neg_thresh: spec.neg_thresh as f32,
-                    ..Edge1DConfig::default()
+                tuning: LaserExtractTuning {
+                    edge_cfg: Edge1DConfig {
+                        sigma: spec.sigma as f32,
+                        pos_thresh: spec.pos_thresh as f32,
+                        neg_thresh: spec.neg_thresh as f32,
+                        ..Edge1DConfig::default()
+                    },
+                    ..LaserExtractTuning::default()
                 },
                 ..LaserExtractConfig::default()
             };
-            let mut extractor = LaserExtractor::new(cfg.edge_cfg.sigma);
-            Ok(extractor
-                .extract_line_u8(&view, 0..scan_len, &cfg, None)
+            Ok(LaserExtractor::new()
+                .extract_line(view, 0..scan_len, &cfg, None)?
                 .points
                 .into_iter()
                 .map(|p| [f64::from(p.x), f64::from(p.y)])

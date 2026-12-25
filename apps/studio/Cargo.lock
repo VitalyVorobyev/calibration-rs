@@ -1444,7 +1444,7 @@ dependencies = [
  "half",
  "lebe",
  "miniz_oxide 0.8.9",
- "multiversion",
+ "multiversion 0.8.1",
  "rayon-core",
  "smallvec",
  "zune-inflate",
@@ -3182,8 +3182,17 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eb8a68be21d0755f83bfe47e79b896cc732687cf1903f0e50585e8d6ecc53076"
 dependencies = [
- "multiversion-macros",
+ "multiversion-macros 0.8.1",
  "target-features",
+]
+
+[[package]]
+name = "multiversion"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18f07d0ab403c0c662001890da44da2500990d86e15788489cf9a94895f19e4e"
+dependencies = [
+ "multiversion-macros 0.9.2",
 ]
 
 [[package]]
@@ -3196,6 +3205,18 @@ dependencies = [
  "quote",
  "syn 2.0.119",
  "target-features",
+]
+
+[[package]]
+name = "multiversion-macros"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e521b4032cf166c0d10a5d8598abd9858696612b9e2a4576ef97c7af4626bd6"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "rustversion",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -6502,15 +6523,13 @@ dependencies = [
 
 [[package]]
 name = "vision-metrology"
-version = "0.1.0"
-source = "git+https://github.com/VitalyVorobyev/vision-metrology.git?tag=v0.1.0#c1547f8212d2811cad186f7588f6f5f25af3e6be"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "555d693757f989df6e2e169df256bf5fdbd2890d654922d2e412f1c6e7a02401"
 dependencies = [
- "vm-contour",
- "vm-core",
- "vm-edge",
- "vm-laser",
- "vm-morph",
- "vm-pyr",
+ "libm",
+ "nalgebra 0.35.0",
+ "vm-primitives",
 ]
 
 [[package]]
@@ -6527,50 +6546,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "vm-contour"
-version = "0.1.0"
-source = "git+https://github.com/VitalyVorobyev/vision-metrology.git?tag=v0.1.0#c1547f8212d2811cad186f7588f6f5f25af3e6be"
+name = "vm-primitives"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "053c9c95b5c696a1fb837762012fa4edb451020b7e8b18a64a00bdfb9c7d74cd"
 dependencies = [
- "vm-core",
- "vm-edge",
-]
-
-[[package]]
-name = "vm-core"
-version = "0.1.0"
-source = "git+https://github.com/VitalyVorobyev/vision-metrology.git?tag=v0.1.0#c1547f8212d2811cad186f7588f6f5f25af3e6be"
-
-[[package]]
-name = "vm-edge"
-version = "0.1.0"
-source = "git+https://github.com/VitalyVorobyev/vision-metrology.git?tag=v0.1.0#c1547f8212d2811cad186f7588f6f5f25af3e6be"
-dependencies = [
- "vm-core",
-]
-
-[[package]]
-name = "vm-laser"
-version = "0.1.0"
-source = "git+https://github.com/VitalyVorobyev/vision-metrology.git?tag=v0.1.0#c1547f8212d2811cad186f7588f6f5f25af3e6be"
-dependencies = [
- "vm-core",
- "vm-edge",
-]
-
-[[package]]
-name = "vm-morph"
-version = "0.1.0"
-source = "git+https://github.com/VitalyVorobyev/vision-metrology.git?tag=v0.1.0#c1547f8212d2811cad186f7588f6f5f25af3e6be"
-dependencies = [
- "vm-core",
-]
-
-[[package]]
-name = "vm-pyr"
-version = "0.1.0"
-source = "git+https://github.com/VitalyVorobyev/vision-metrology.git?tag=v0.1.0#c1547f8212d2811cad186f7588f6f5f25af3e6be"
-dependencies = [
- "vm-core",
+ "multiversion 0.9.2",
+ "nalgebra 0.35.0",
 ]
 
 [[package]]

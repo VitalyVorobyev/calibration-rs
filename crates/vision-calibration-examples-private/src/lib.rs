@@ -1,8 +1,7 @@
 //! Shared helpers for private calibration examples.
 //!
-//! This crate is `publish = false`; it carries path dependencies to the
-//! sibling `calib-targets-rs` and `vision-metrology` workspaces so the
-//! end-to-end example can run on physical sensor data.
+//! This crate is `publish = false`: its end-to-end examples run on physical
+//! sensor data.
 
 use anyhow::{Context, Result, anyhow};
 use image::{GrayImage, ImageReader};
@@ -23,11 +22,10 @@ use calib_targets::{
 use vision_calibration_detect::{
     DetectorConfig, GrayImageView, RinggridCenterMethod, RinggridConfig,
 };
-use vision_metrology::Edge1DConfig;
 use vision_metrology::laser::{
     ColAccess, LaserExtractConfig, LaserExtractTuning, LaserExtractor, ScanAxis,
 };
-use vm_primitives::core::ImageView;
+use vision_metrology::{Edge1DConfig, ImageView};
 
 /// Default coded-ring band width in millimetres, mirroring `ringgrid`'s own
 /// `DEFAULT_RING_WIDTH_MM`. The `ringgrid.target.v3` board manifest omits the
@@ -629,9 +627,8 @@ pub fn detect_laser(tile: &GrayImage) -> Vec<Pt2> {
         },
         ..LaserExtractConfig::default()
     };
-    let mut extractor = LaserExtractor::new(cfg.tuning.edge_cfg.sigma);
-    let line = extractor
-        .extract_line(&view, 0..width, &cfg, None)
+    let line = LaserExtractor::new()
+        .extract_line(view, 0..width, &cfg, None)
         .expect("column gathering needs no transposed view and cannot fail");
 
     line.points

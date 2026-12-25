@@ -120,11 +120,11 @@ within 1 %.
 
 ### Laser extraction is injected
 
-The laser-pixel extractor lives in a crate that is not on crates.io, so no
-published crate can depend on it. The pipeline defines an open
-`LaserPixelExtractor` trait and owns everything around the call (cache,
-decode, ROI crop, lifting to source coordinates); the app supplies the
-implementation, tests a deterministic fake. Laser pixels are cached under
+The published crates depend on no laser-pixel extractor. The pipeline
+defines an open `LaserPixelExtractor` trait and owns everything around the
+call (cache, decode, ROI crop, lifting to source coordinates); the app and
+the bench supply an implementation over `vision-metrology`, tests a
+deterministic fake. Laser pixels are cached under
 the detector name `laser:<extractor>`, so changing extractors re-detects.
 A laser rig's per-view target poses are computed from the laser dataset's
 own robot poses through the frozen hand-eye chain, so laser views need not
@@ -148,7 +148,8 @@ match the upstream calibration's views.
   embeds nalgebra serde shapes and would freeze internal types.
 - **Defaulting the pose convention** — wrong on roughly half of real
   datasets, silently.
-- **A git dependency on the extractor** — breaks `cargo publish`.
+- **A git dependency on the extractor** — breaks `cargo publish`. It was the
+  only way before `vision-metrology` reached crates.io (0.2.0, December 2026).
 - **One generic `build_input::<P>`** — the converters return different
   typed results and three need a laser extractor; a generic entry point
   needs a trait with associated types and a runtime error for a missing
