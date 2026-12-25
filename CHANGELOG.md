@@ -58,19 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An image of a few pixels no longer panics the detectors.** Detecting a
   chessboard, ChArUco board or PuzzleBoard in an image under 11 px on a side,
   or without pixels, now finds no target.
-- **PuzzleBoard corners are those of 1.6.0 again, also with `chess-corners`
-  2.2.** The detector finds and places a PuzzleBoard's corners on a copy of
-  the image upscaled 2×. Release 2.2, which a fresh build of the earlier
-  releases resolves, places them on the image itself, with a window twice as
-  wide as stated: on rendered boards with squares 14 px wide the RMS error
-  rose from 0.07 to 0.45 px. The library now makes the copy itself, so the
-  corners do not depend on that choice, and requires `chess-corners` 2.2 and
-  `calib-targets` 0.18.2.
-- **The Radon strategy and the Radon locator place corners as documented**, by
-  the fit to Radon's response peak, also with `chess-corners` 2.2, whose own
-  Radon preset adds a saddle-point fit. That fit is the more accurate one on
-  rendered chessboards (RMS error 0.10 px against 0.21 px); under
-  `strategy = "radon"`, `refiner = { saddle_point = {} }` asks for it.
 - **The documentation of a ring grid's `pitch_m` on a hexagonal lattice.** It
   was described as the distance between adjacent markers, which holds on a
   rectangular lattice only: on a hexagonal one adjacent markers are
@@ -80,6 +67,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reference now also says what the radii of a coded marker measure (the centre
   lines of its strokes, not the edges of the ink), and the book shows how to
   fill `[target]` from a `ringgrid` target file.
+
+## [1.6.1] - 2026-12-25
+
+A fix for the corners of a build of 1.4.0 to 1.6.0 that resolves
+`chess-corners` 2.2 (published on 2026-12-22): a new project, one after
+`cargo update`, or `cargo install vision-calibration-cli` without `--locked`.
+`chess-corners` 2.1.1, which these releases were tested with, gives the
+corners of 1.6.1. The PyPI wheels and the Calibration Studio installers of
+these releases contain 2.1.1 and are not affected. If your build has 2.2
+(`cargo tree -i chess-corners` shows it), detect and calibrate again after the
+update; cached detections are computed again. It concerns PuzzleBoards, the
+Radon strategy and the Radon locator: chessboard and ChArUco corners with the
+default settings are the same with both versions.
+
+### Fixed
+
+- **PuzzleBoard corners are placed as documented with `chess-corners` 2.2.**
+  The detector finds and places a PuzzleBoard's corners on a copy of the image
+  upscaled 2×. Release 2.2 places them on the image itself, with a window
+  twice as wide as stated. On rendered boards that moved half the corners by
+  more than 0.04 px, and some by 0.7 px in noisy, blurred images. The library
+  now makes the copy itself, so the corners do not depend on that choice.
+- **The Radon strategy and the Radon locator place corners as documented**, by
+  the fit to Radon's response peak, also with `chess-corners` 2.2, whose own
+  Radon preset adds a saddle-point fit. Set `refiner = { saddle_point = {} }`
+  under `strategy = "radon"` for that fit.
+
+### Changed
+
+- `chess-corners` 2.2.1 and `calib-targets` 0.18.2 are the least versions the
+  library accepts.
 
 ## [1.6.0] - 2026-12-22
 
