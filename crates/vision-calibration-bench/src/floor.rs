@@ -317,7 +317,7 @@ fn pearson(a: &[f64], b: &[f64]) -> Option<f64> {
         bb += (y - mb) * (y - mb);
     }
     let denom = (aa * bb).sqrt();
-    (denom > 0.0).then(|| ab / denom)
+    (denom > 0.0).then_some(ab / denom)
 }
 
 /// The `(i, j)` exponents of the monomials `x^i y^j`, `i + j ≤ degree`.
