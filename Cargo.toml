@@ -123,7 +123,7 @@ calib-targets = { version = "0.18.2", default-features = false, features = ["ima
 # (`calib-targets` re-exports only its `DetectorConfig`). Keep it at the
 # version `calib-targets` resolves, or the two configs are different types.
 chess-corners = { version = "2.2.1", default-features = false }
-ringgrid = "0.20.0"
+ringgrid = "0.20.4"
 
 [workspace.lints.rust]
 missing_docs = "warn"

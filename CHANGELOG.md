@@ -68,6 +68,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lines of its strokes, not the edges of the ink), and the book shows how to
   fill `[target]` from a `ringgrid` target file.
 
+## [1.6.2] - 2026-12-26
+
+A fix for ring grids, by `ringgrid` 0.20.4. If your board has a code on every
+ring, detect and calibrate again after the update; cached detections are
+computed again. Results of other ring-grid calibrations move slightly. Other
+targets are not affected.
+
+### Fixed
+
+- **No ring gets another ring's position on the board.** `ringgrid` 0.20.0,
+  which the PyPI wheels and the Calibration Studio installers of 1.6.0 and
+  1.6.1 contain, could do that on boards with a code on every ring. On
+  rendered views of such boards it happened in 2 of 480 with detection through
+  a lens model and in 1 of 960 with plain adaptive detection. With 0.20.4 it
+  happens in none of them.
+- **Plain ring grids that are hard to detect are found again** in a Rust build
+  that resolved `ringgrid` 0.20.1 to 0.20.3 (`cargo tree -i ringgrid` shows
+  the version). These versions can lose a plain board that 0.20.0 finds. On
+  real images, borderline boards are found again.
+
+### Changed
+
+- `ringgrid` 0.20.4 is the least version the library accepts. Its ring centres
+  and the set of rings it finds differ from 0.20.0's, so ring-grid
+  calibrations change slightly. Known loss: with detection through a lens
+  model, 2 of 240 rendered views of a plain hexagonal board, both very
+  blurred, give no result where 0.20.3 gave one
+  ([ringgrid#181](https://github.com/VitalyVorobyev/ringgrid/issues/181)).
+
 ## [1.6.1] - 2026-12-25
 
 A fix for the corners of a build of 1.4.0 to 1.6.0 that resolves
