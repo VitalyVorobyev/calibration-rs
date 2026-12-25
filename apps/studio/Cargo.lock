@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "calibration-studio"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "dunce",
  "serde_json",
@@ -4248,9 +4248,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "radsym"
-version = "0.5.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78e9eff8c1fe35cf9ff64981b8b99f7ec2a1c252fb951533f98e0ac485159853"
+checksum = "838cf80a8c8de702af8fd29f1f911f023814e6deadeba21dc51ceb979032923e"
 dependencies = [
  "box-image-pyramid",
  "nalgebra 0.34.2",
@@ -4586,9 +4586,9 @@ dependencies = [
 
 [[package]]
 name = "ringgrid"
-version = "0.20.0"
+version = "0.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0dc93fb8753078a4baf16c4bdb50e36e586cb568e1cff2b8185c4b0b6b610423"
+checksum = "d5e9b6519436bea6785d6155c9e6aaee10c31950e895785cc49d6266954adc3e"
 dependencies = [
  "image",
  "nalgebra 0.35.0",
@@ -5302,7 +5302,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "studio-core"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "calib-targets",
  "dirs 5.0.1",
@@ -5322,7 +5322,7 @@ dependencies = [
 
 [[package]]
 name = "studio-server"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6383,7 +6383,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vision-calibration"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "nalgebra 0.34.2",
  "vision-calibration-core",
@@ -6398,7 +6398,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-core"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "nalgebra 0.34.2",
  "rand 0.10.4",
@@ -6409,7 +6409,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-dataset"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -6423,7 +6423,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-detect"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "calib-targets",
  "chess-corners",
@@ -6437,7 +6437,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-linear"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "log",
  "nalgebra 0.34.2",
@@ -6450,7 +6450,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-optim"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "factrs",
  "faer",
@@ -6467,7 +6467,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-pipeline"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "glob",
  "image",
@@ -6490,7 +6490,7 @@ dependencies = [
 
 [[package]]
 name = "vision-geometry"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "nalgebra 0.34.2",
  "thiserror 2.0.21",
@@ -6512,7 +6512,7 @@ dependencies = [
 
 [[package]]
 name = "vision-mvg"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "nalgebra 0.34.2",
  "num-dual 0.12.1",
