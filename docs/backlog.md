@@ -449,6 +449,18 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   explained, or fixed in ringgrid, the acceptance baselines are frozen
   again for the changed marker sets, and `backend::RINGGRID` names the
   new version.
+- [ ] DETECT-ZUNE-JPEG - Decide on zune-jpeg 0.5.16 or later. The
+  lockfiles hold zune-jpeg 0.5.15 and zune-core 0.5.3, so a `cargo update`
+  has to put both back: the newer decoder differs by up to 1 grey level
+  (VitalyVorobyev/ringgrid#175), which moves the corners found in JPEG
+  images. With 0.5.19 the redetected public suite changes in two entries,
+  `ds8` (by up to 0.0147 px) and `opencv_stereo` (by up to 0.0051 px). The
+  hold covers builds from our lockfiles only; a fresh downstream build
+  resolves the newer decoder already. **Done when:** ringgrid#175 has
+  settled which decoder is closer to libjpeg-turbo, and either the
+  lockfiles take the new version with the suite's observations frozen
+  again and its accuracy the same or better, or the hold stays with the
+  reason.
 - [ ] DETECT-CHARUCO-PROVENANCE - Per-corner provenance for ChArUco under
   the Radon locator: the corners the board is assembled from are placed
   by Radon, the corners the detector re-detects around decoded markers by
