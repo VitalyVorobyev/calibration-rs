@@ -666,8 +666,10 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   chessboard, stripe contrast 60), but takes the target's own pattern for the
   laser in 24 % of the columns without a stripe, instead of 1 % (0.4.4: 9 %).
   `min_lead` does not change that, and a `min_score` that does loses the
-  stripes of contrast 30. Reopened by a release that rejects those columns
-  and keeps faint stripes, measured on real laser images too.
+  stripes of contrast 30. Reported as
+  [vision-metrology#261](https://github.com/VitalyVorobyev/vision-metrology/issues/261).
+  Reopened by a release that rejects those columns and keeps faint stripes,
+  measured on real laser images too.
 - [ ] CI-PRIVATE-EXAMPLES - Build `vision-calibration-examples-private` in CI
   and move its `scheimpflug_rig_*` examples off `UnitQuaternion::from_matrix`
   (wrong at 180°). **Done when:** a CI job on every PR builds the crate.
