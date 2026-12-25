@@ -21,7 +21,8 @@ targets are not affected.
   1.6.1 contain, could do that on boards with a code on every ring. On
   rendered views of such boards it happened in 2 of 480 with detection through
   a lens model and in 1 of 960 with plain adaptive detection. With 0.20.4 it
-  happens in none of them.
+  happens in none of them. `ringgrid` 0.19.3, in releases 1.2.0 to 1.5.0, has
+  the fault too; how often it shows there is not measured.
 - **Plain ring grids that are hard to detect are found again** in a Rust build
   that resolved `ringgrid` 0.20.1 to 0.20.3 (`cargo tree -i ringgrid` shows
   the version). These versions can lose a plain board that 0.20.0 finds. On
