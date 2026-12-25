@@ -10,7 +10,7 @@ name: Full CI
 # commit on which this workflow and CI have not both passed (release.yml).
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'release/**' ]
   pull_request:
     types: [ opened, synchronize, reopened, labeled ]
   workflow_dispatch:
