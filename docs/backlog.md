@@ -437,18 +437,6 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   measured over cell size, blur, noise and shading and on real PuzzleBoard
   rigs, and is an option, or dropped with the reason (as a default it moves
   results and waits for a major, AGENTS.md §8).
-- [ ] DETECT-RINGGRID-0.20.3 - Take ringgrid 0.20.3 (with radsym 0.8.1)
-  into the lockfiles, which hold 0.20.0; a fresh downstream build
-  resolves it already. On 144 rendered views (cells of 25 to 60 px,
-  blur, noise, shading) the ellipse centres' RMS error falls from 0.20
-  to 0.06 px and from 0.35 to 0.10 px, the photometric centres' stays
-  (0.043 → 0.042 and 0.073 → 0.071 px), and there is no new false
-  detection; 0.4 % fewer photometric markers are found. On real images
-  some views gain and others lose markers, and a plain board's view can
-  fail to anchor that 0.20.0 anchors. **Done when:** the lost views are
-  explained, or fixed in ringgrid, the acceptance baselines are frozen
-  again for the changed marker sets, and `backend::RINGGRID` names the
-  new version.
 - [ ] DETECT-ZUNE-JPEG - Decide on zune-jpeg 0.5.16 or later. The
   lockfiles hold zune-jpeg 0.5.15 and zune-core 0.5.3, so a `cargo update`
   has to put both back: the newer decoder differs by up to 1 grey level
