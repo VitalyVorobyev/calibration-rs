@@ -401,9 +401,9 @@ dependencies = [
 
 [[package]]
 name = "box-image-pyramid"
-version = "2.1.1"
+version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8512448ba8d9091b94cb0e989678a65306190d576045510ffa4efb292236554"
+checksum = "6d9301c18058485581f5f00515ea791cc36c4ef494effdd6df6cebdefefc0fa3"
 dependencies = [
  "rayon",
 ]
@@ -518,9 +518,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets"
-version = "0.18.0"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "595d5257206ee18a53af9cdb6e53191f688c9206555a766f0ccb2d731ca61ecf"
+checksum = "7a046ce3e49a991b2c7d171c9a72b0248af0332c0f45b63fd49fc30375868b7d"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-charuco",
@@ -536,9 +536,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-aruco"
-version = "0.18.0"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d1c2564a06a8d8a67491ffe075025c7f4ebd374e6f0c3c94dffcc19fb3222ab"
+checksum = "b61bd47fda7d414d11a8936f2fedcfcadb2da9edb781a33048284c28ca0438e7"
 dependencies = [
  "calib-targets-core",
  "log",
@@ -549,9 +549,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-charuco"
-version = "0.18.0"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "864767f64191074f8973d073ee3013d69d6bc262c154133417b0055c44d8dd96"
+checksum = "be1a7cb1b62ec63f1bcc7d166499e0ba8cc443fa97c48b68d82b63b394756227"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-chessboard",
@@ -567,9 +567,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-chessboard"
-version = "0.18.0"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a73509513378bc5f8dd8fe36693e63ec180c694aa2edd40c2595bc66497a3f2"
+checksum = "7cf5eb87b3078eeb8e1204451aef06520b70616851b2528441735583acf6488e"
 dependencies = [
  "calib-targets-core",
  "chess-corners",
@@ -581,9 +581,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-core"
-version = "0.18.0"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "672c642c88c9bf03376fed8adf27bbdb44a628ee444f94e286affdf8c6b67e9d"
+checksum = "30e6c54ee8f2019128769d69badd5fdd0ceafd0dd33a939d1e98880a5bed9cce"
 dependencies = [
  "chess-corners",
  "libm",
@@ -596,9 +596,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-marker"
-version = "0.18.0"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "757a872d1909d8c984ddefa6dc5a72b4d24d458500f354c66468756fbf41485c"
+checksum = "e7a380ea14f24608a86c313d14008d316327038ca69614a698313414219f8601"
 dependencies = [
  "calib-targets-chessboard",
  "calib-targets-core",
@@ -609,9 +609,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-print"
-version = "0.18.0"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9da27afb0f95e9aad2085e18dd343be33c4eaf105ed3abf97f62ab11e0305015"
+checksum = "b5390b48229cb537f3163efde6d0b08ca795945d40426e0e39a50cca5ec807b3"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-charuco",
@@ -626,9 +626,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-puzzleboard"
-version = "0.18.0"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "479a54588d320f49385249aa06f0c4208d52bfc83a94cfabfefaed2f2f4b4b5a"
+checksum = "9ef93b0d3313e7cd898a4d308cc52e9685afa2ea599d702ca8b12618394057d0"
 dependencies = [
  "calib-targets-chessboard",
  "calib-targets-core",
@@ -757,9 +757,9 @@ dependencies = [
 
 [[package]]
 name = "chess-corners"
-version = "2.1.1"
+version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f1548e274956bfe293755b1423608b08057914f3f00e6194ffa38ec07e51684"
+checksum = "ae7c723befd20f909ef485952ff0e72df5e95be67ef3d080f347b69b1c2a452b"
 dependencies = [
  "box-image-pyramid",
  "chess-corners-core",
@@ -770,9 +770,9 @@ dependencies = [
 
 [[package]]
 name = "chess-corners-core"
-version = "2.1.1"
+version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43f93f545d9b9bc813b511eee3e51a27bca53b9635722d5a47de87488de25941"
+checksum = "b3c1380b951c28779b998fc89dfbd80deaccd321562c51d559a029608ee52d06"
 dependencies = [
  "rayon",
  "serde",
@@ -6473,6 +6473,7 @@ dependencies = [
  "glob",
  "image",
  "nalgebra 0.34.2",
+ "rayon",
  "regex",
  "saphyr-parser",
  "schemars 1.2.3",

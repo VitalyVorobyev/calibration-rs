@@ -7,9 +7,9 @@
 //! with metric target coordinates in the board's own (top-left-origin)
 //! frame — the same origin convention as the chessboard/charuco detectors.
 //!
-//! Two parts of the recipe are fixed: the ChESS corner detector's own 2×
-//! upscale stage (saddle detection degrades on small or blurred tiles; the
-//! stage reports corners in the image's own pixels) and `FixedBoard` search
+//! Two parts of the recipe are fixed: the ChESS corner detector runs on the
+//! image upscaled 2× (saddle detection degrades on small or blurred tiles;
+//! the corners are reported in the image's own pixels), and `FixedBoard` search
 //! (the board dimensions and its place on the master pattern are known from
 //! the manifest, so we never search for an unknown sub-board).
 
@@ -27,7 +27,7 @@ use calib_targets::puzzleboard::{
     PuzzleBoardSpec,
 };
 
-use chess_corners::{DetectionStrategy, UpscaleConfig};
+use chess_corners::DetectionStrategy;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "schemars")]
@@ -41,12 +41,6 @@ use crate::detail::{
     PuzzleboardDetail, RejectedPoint, TargetDetail,
 };
 use crate::{DetectError, Feature};
-
-/// Factor of the ChESS corner detector's upscale stage. Saddle detection
-/// degrades on small or blurred tiles at native resolution; the stage maps
-/// the corners back to the image's own pixels. The Radon strategy, which
-/// supersamples the image 2× itself, runs without it.
-const DETECT_UPSCALE: u32 = 2;
 
 /// PuzzleBoard detector configuration.
 ///
@@ -107,8 +101,8 @@ pub struct PuzzleboardConfig {
     /// Optional corner-stage overrides, as for the chessboard and ChArUco
     /// detectors, except `covariance`: the PuzzleBoard detector reports no
     /// corner covariance (under the ChESS strategy it finds its corners on
-    /// the image upscaled 2×, for which `chess-corners` reports none), so a
-    /// config that asks for one is refused. Pixel quantities (the
+    /// the image upscaled 2×, whose neighbouring pixels share their noise),
+    /// so a config that asks for one is refused. Pixel quantities (the
     /// saddle-point refiner's radius and largest offset, the Radon
     /// locator's distance) are the input image's; the response thresholds
     /// act on the response of the image the corner finder runs on.
@@ -320,18 +314,18 @@ pub(crate) fn detect_detailed(
 }
 
 /// The corner pass of `cfg`: under ChESS, its finder runs on the image
-/// upscaled [`DETECT_UPSCALE`] times, with the override's pixel quantities
-/// rescaled so that they stay the input image's; an absent refiner is the
-/// saddle point at its default tuning, rescaled the same way.
+/// upscaled 2×, with the override's pixel quantities rescaled so that they
+/// stay the input image's; an absent refiner is the saddle point at its
+/// default tuning, rescaled the same way. Saddle detection degrades on small
+/// or blurred tiles at native resolution. The Radon strategy, which
+/// supersamples the image 2× itself, runs on the image as given.
 fn corner_pass(cfg: &PuzzleboardConfig) -> Result<CornerPass, DetectError> {
     let mut pass = CornerPass::new(crate::chess_options::with_default_refiner(
         cfg.chess_corners,
     ))?;
     if matches!(pass.finder.strategy, DetectionStrategy::Chess(_)) {
-        pass.finder = pass
-            .finder
-            .with_upscale(UpscaleConfig::fixed(DETECT_UPSCALE));
-        saddle_point_for_upscale(&mut pass.finder, DETECT_UPSCALE);
+        pass.upscale_2x = true;
+        saddle_point_for_upscale(&mut pass.finder, 2);
     }
     Ok(pass)
 }
@@ -761,6 +755,7 @@ mod tests {
             assert_eq!(sp.max_offset, 1.25 * scale as f32);
             assert_eq!(sp.det_margin, 0.5 / f4);
             assert_eq!(sp.min_abs_det, 0.25 / f4);
+            assert_eq!(pass.upscale_2x, scale == 2);
         }
         // Without a refiner the finder runs the saddle point at its default
         // tuning, rescaled the same way.
@@ -776,7 +771,7 @@ mod tests {
             sp.min_abs_det,
             SaddlePointRefiner::DEFAULT_MIN_ABS_DET / 16.0
         );
-        assert_eq!(pass.finder.upscale, UpscaleConfig::fixed(DETECT_UPSCALE));
+        assert!(pass.upscale_2x);
         // ChESS's centre of mass is the plain upscaled ChESS.
         cfg.chess_corners = Some(ChessCornersConfig {
             refiner: Some(CornerRefiner::CenterOfMass(
@@ -786,7 +781,7 @@ mod tests {
         });
         let pass = corner_pass(&cfg).unwrap();
         assert_eq!(pass.finder.refiner, None);
-        assert_eq!(pass.finder.upscale, UpscaleConfig::fixed(DETECT_UPSCALE));
+        assert!(pass.upscale_2x);
     }
 
     #[test]

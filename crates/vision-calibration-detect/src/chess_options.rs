@@ -443,7 +443,7 @@ pub(crate) fn chess_config_for_override(
     let strategy = override_cfg.and_then(|cfg| cfg.strategy);
     let mut config = match strategy {
         None | Some(CornerStrategy::Chess) => default_chess_config(),
-        Some(CornerStrategy::Radon) => DetectorConfig::radon(),
+        Some(CornerStrategy::Radon) => radon_config(),
     };
     if let Some(threshold) = override_cfg.and_then(|cfg| cfg.threshold_value) {
         if !(threshold.is_finite() && threshold > 0.0) {
@@ -563,6 +563,14 @@ fn saddle_point_config(refiner: SaddlePointRefiner) -> Result<SaddlePointConfig,
     Ok(config)
 }
 
+/// `chess-corners`' whole-image Radon detector, each corner at the peak fit
+/// of its response. Its preset places the corners with a saddle-point fit
+/// since `chess-corners` 2.2; here that is
+/// [`CornerRefiner::SaddlePoint`]'s to ask for.
+pub(crate) fn radon_config() -> DetectorConfig {
+    DetectorConfig::radon().without_refiner()
+}
+
 /// `config`'s saddle-point refiner rescaled for a corner finder that runs on
 /// the image upscaled `factor` times, so that its pixel quantities stay in
 /// pixels of the input image: the radius and the largest offset grow by
@@ -660,7 +668,9 @@ mod tests {
             strategy: Some(CornerStrategy::Radon),
             ..ChessCornersConfig::default()
         }));
-        assert_eq!(radon, DetectorConfig::radon());
+        assert_eq!(radon, radon_config());
+        assert!(matches!(radon.strategy, DetectionStrategy::Radon(_)));
+        assert_eq!(radon.refiner, None, "Radon's own peak fit");
 
         // The threshold is still the caller's, read on Radon's relative scale.
         let tuned = lower(Some(ChessCornersConfig {
@@ -668,7 +678,7 @@ mod tests {
             threshold_value: Some(0.1),
             ..ChessCornersConfig::default()
         }));
-        assert_eq!(tuned, DetectorConfig::radon().with_threshold(0.1));
+        assert_eq!(tuned, radon_config().with_threshold(0.1));
 
         let chess = lower(Some(ChessCornersConfig {
             strategy: Some(CornerStrategy::Chess),

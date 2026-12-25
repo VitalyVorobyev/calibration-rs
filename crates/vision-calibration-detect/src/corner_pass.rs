@@ -8,19 +8,18 @@
 
 use std::collections::HashMap;
 
-use calib_targets::chessboard::{self, ChessCorner};
+use calib_targets::chessboard::{self, ChessCorner, CornerFrame};
 use calib_targets::core::{DetectorConfig, GrayImageView};
 
 use crate::DetectError;
 use crate::chess_options::{
-    ChessCornersConfig, CornerRefiner, UnmatchedCorner, chess_config_for_override,
+    ChessCornersConfig, CornerRefiner, UnmatchedCorner, chess_config_for_override, radon_config,
     radon_locator_settings,
 };
 use crate::detail::{PointRejection, RejectedPoint};
 
 /// The narrowest image with a corner response: the ChESS ring samples 5 px
-/// to each side of a pixel. The corner detector does not check for a smaller
-/// one and panics on some.
+/// to each side of a pixel.
 const MIN_SIDE_PX: usize = 11;
 
 /// What a corner pass runs.
@@ -29,6 +28,11 @@ pub(crate) struct CornerPass {
     /// The corner detector: it finds the corners, and places them unless
     /// `locator` is set.
     pub finder: DetectorConfig,
+    /// Whether the finder runs on the image upscaled twice ([`upscale_2x`]).
+    /// Its settings then count that copy's pixels, the corners stay the
+    /// image's. `chess-corners`' own upscale stage does not serve here: its
+    /// refiner fits the image as given, on fewer samples.
+    pub upscale_2x: bool,
     /// The Radon detection that places the finder's corners.
     pub locator: Option<RadonPass>,
 }
@@ -86,7 +90,7 @@ impl CornerPass {
         let locator = match override_cfg.and_then(|cfg| cfg.refiner) {
             Some(CornerRefiner::RadonLocator(radon)) => {
                 let (max_distance_px, threshold, on_unmatched) = radon_locator_settings(radon)?;
-                let mut config = DetectorConfig::radon().with_threshold(threshold);
+                let mut config = radon_config().with_threshold(threshold);
                 config.uncertainty = finder.uncertainty;
                 Some(RadonPass {
                     config,
@@ -96,7 +100,11 @@ impl CornerPass {
             }
             _ => None,
         };
-        Ok(Self { finder, locator })
+        Ok(Self {
+            finder,
+            upscale_2x: false,
+            locator,
+        })
     }
 
     /// The corner cloud of `image`: empty when a side of it is under
@@ -109,7 +117,7 @@ impl CornerPass {
                 unlocated: Vec::new(),
             };
         }
-        let frame = chessboard::detect_corner_frame(image, &self.finder);
+        let frame = self.find(image);
         let Some(locator) = &self.locator else {
             return Corners {
                 corners: frame.corners,
@@ -131,6 +139,58 @@ impl CornerPass {
             unlocated,
         }
     }
+
+    /// The finder's corners, in `image`'s pixels.
+    fn find(&self, image: &GrayImageView<'_>) -> CornerFrame {
+        if !self.upscale_2x {
+            return chessboard::detect_corner_frame(image, &self.finder);
+        }
+        let copy = GrayImageView {
+            data: &upscale_2x(image),
+            width: 2 * image.width,
+            height: 2 * image.height,
+        };
+        let mut frame = chessboard::detect_corner_frame(&copy, &self.finder);
+        for corner in &mut frame.corners {
+            // Pixel centres at integers: the copy's `u` is `(u + 0.5) / 2 -
+            // 0.5` of the image. Directions and the response are kept.
+            corner.position.x = 0.5 * corner.position.x - 0.25;
+            corner.position.y = 0.5 * corner.position.y - 0.25;
+        }
+        frame
+    }
+}
+
+/// `image` upscaled twice in each direction, bilinearly with half-pixel
+/// centres (OpenCV's `INTER_LINEAR`), edge pixels repeated: each pixel of
+/// the copy lies a quarter pixel from its nearest pixel of the image in both
+/// directions, so the weights are 9, 3, 3 and 1 sixteenths.
+fn upscale_2x(image: &GrayImageView<'_>) -> Vec<u8> {
+    let (w, h) = (image.width, image.height);
+    // The nearest and the second nearest pixel of the image along one axis.
+    let neighbours = |i: usize, n: usize| {
+        let near = i / 2;
+        let far = if i % 2 == 0 {
+            near.saturating_sub(1)
+        } else {
+            (near + 1).min(n - 1)
+        };
+        (near, far)
+    };
+    let columns: Vec<_> = (0..2 * w).map(|x| neighbours(x, w)).collect();
+    let mut out = Vec::with_capacity(4 * w * h);
+    for y in 0..2 * h {
+        let (near, far) = neighbours(y, h);
+        let row = |r: usize| &image.data[r * w..(r + 1) * w];
+        let (near, far) = (row(near), row(far));
+        out.extend(columns.iter().map(|&(x, x_far)| {
+            let at = |row: &[u8], x: usize| u32::from(row[x]);
+            let sum = 9 * at(near, x) + 3 * (at(near, x_far) + at(far, x)) + at(far, x_far);
+            // At most 255, as the weights sum to 16.
+            ((sum + 8) >> 4) as u8
+        }));
+    }
+    out
 }
 
 /// [`locate`]'s result, each list in `found`'s order.
@@ -258,6 +318,63 @@ mod tests {
     use calib_targets::detect::{ImageRefiner, default_chess_config};
     use chess_corners::DetectionStrategy;
 
+    /// Each pixel of the copy is 9, 3, 3 and 1 sixteenths of the pixels
+    /// around it, the edge pixels repeated, halves rounded up.
+    #[test]
+    fn upscale_2x_interpolates_between_pixel_centres() {
+        let image = GrayImageView {
+            data: &[0, 16, 160, 255],
+            width: 2,
+            height: 2,
+        };
+        #[rustfmt::skip]
+        let expected = [
+            0, 4, 12, 16,
+            40, 49, 67, 76, // 48.94, 66.81 and 75.75
+            120, 139, 176, 195,
+            160, 184, 231, 255,
+        ];
+        assert_eq!(upscale_2x(&image), expected);
+        let pixel = GrayImageView {
+            data: &[7],
+            width: 1,
+            height: 1,
+        };
+        assert_eq!(upscale_2x(&pixel), [7; 4]);
+    }
+
+    /// The upscaled pass reports the same corners as the plain one, in the
+    /// image's pixels: no shift by the copy's quarter pixel.
+    #[test]
+    fn the_upscaled_pass_reports_the_corners_in_the_images_pixels() {
+        let board = image::GrayImage::from_fn(160, 120, |x, y| {
+            image::Luma([if (x / 20 + y / 20) % 2 == 0 { 40 } else { 210 }])
+        });
+        let image = subpixel_shifted(&board, [0.3, 0.6]);
+        let view = GrayImageView {
+            data: image.as_raw(),
+            width: 160,
+            height: 120,
+        };
+        let refiner = Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new()));
+        let mut pass = CornerPass::new(Some(ChessCornersConfig {
+            refiner,
+            ..ChessCornersConfig::default()
+        }))
+        .unwrap();
+        pass.upscale_2x = true;
+        crate::chess_options::saddle_point_for_upscale(&mut pass.finder, 2);
+        let corners = pass.detect(&view).corners;
+        assert_eq!(corners.len(), 7 * 5);
+        for c in &corners {
+            // Cell borders lie at 20 k - 0.5 before the shift.
+            for (x, shift) in [(c.position.x, 0.3), (c.position.y, 0.6)] {
+                let truth = ((x + 0.5 + shift) / 20.0).round() * 20.0 - 0.5 - shift;
+                assert!((x - truth).abs() < 0.05, "{x} against {truth}");
+            }
+        }
+    }
+
     fn corner(x: f32, y: f32, strength: f32) -> ChessCorner {
         let mut c = ChessCorner::default();
         c.position.x = x;
@@ -383,6 +500,7 @@ mod tests {
             locator.config.strategy,
             DetectionStrategy::Radon(_)
         ));
+        assert_eq!(locator.config.refiner, None, "Radon's own peak fit");
         assert_eq!(locator.config.threshold, 0.05);
         assert_eq!(locator.max_distance_px, 1.0);
         assert_eq!(locator.on_unmatched, UnmatchedCorner::Drop);

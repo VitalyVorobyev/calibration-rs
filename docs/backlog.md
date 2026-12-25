@@ -409,6 +409,14 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   every failed view. **Done when:** a board rendered at one origin and
   declared at another reports where it decodes, tested, and a correct
   declaration costs nothing extra.
+- [ ] DETECT-LOCATOR-SADDLE - The Radon locator places a corner by the fit
+  to Radon's response peak. Since chess-corners 2.2 a Radon corner can also
+  be placed by a saddle-point fit, which is closer to the truth on rendered
+  boards. On `scheimpflug_rig` the saddle point under ChESS had the larger
+  reprojection RMS (0.817 px against the locator's 0.522 px,
+  `notes/planar-intrinsics.md`). **Done when:** an option of `radon_locator`
+  asks for that fit, off by default, measured on rendered ChArUco boards and
+  on that rig; or dropped with the reason.
 - [ ] DETECT-CHARUCO-PROVENANCE - Per-corner provenance for ChArUco under
   the Radon locator: the corners the board is assembled from are placed
   by Radon, the corners the detector re-detects around decoded markers by
@@ -419,12 +427,12 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   locator says which localizer placed each corner, tested on a synthetic
   board.
 - [ ] DETECT-CACHE-BACKEND-PIN - Pre-existing: the detection-cache key
-  carries a hard-coded `"calib-targets 0.18.0 / chess-corners 2.1.1"`
+  carries a hard-coded `"calib-targets 0.18.2 / chess-corners 2.2.1"`
   (`backend::CALIB_TARGETS`), checked against this workspace's lockfile,
   while the published requirements are carets: a downstream build that
   resolves a later patch release reuses cached detections the new release
-  would move. Either pin the detection crates exactly (`=0.18.0`,
-  `=2.1.1`) or key on the resolved versions (a build script reading the
+  would move. Either pin the detection crates exactly (`=0.18.2`,
+  `=2.2.1`) or key on the resolved versions (a build script reading the
   lockfile, or hashing the lowered detector config with the crates'
   `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved
   patch release of a detection crate changes the cache key, tested.
