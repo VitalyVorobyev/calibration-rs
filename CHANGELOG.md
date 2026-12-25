@@ -62,13 +62,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.2.** The detector finds and places a PuzzleBoard's corners on a copy of
   the image upscaled 2×. Release 2.2, which a fresh build of the earlier
   releases resolves, places them on the image itself, with a window twice as
-  wide as stated. The library now makes the copy itself, so the corners do
-  not depend on that choice, and requires `chess-corners` 2.2 and
+  wide as stated: on rendered boards with squares 14 px wide the RMS error
+  rose from 0.07 to 0.45 px. The library now makes the copy itself, so the
+  corners do not depend on that choice, and requires `chess-corners` 2.2 and
   `calib-targets` 0.18.2.
 - **The Radon strategy and the Radon locator place corners as documented**, by
   the fit to Radon's response peak, also with `chess-corners` 2.2, whose own
-  Radon preset adds a saddle-point fit. Set `refiner = { saddle_point = {} }`
-  under `strategy = "radon"` for that fit.
+  Radon preset adds a saddle-point fit. That fit is the more accurate one on
+  rendered chessboards (RMS error 0.10 px against 0.21 px); under
+  `strategy = "radon"`, `refiner = { saddle_point = {} }` asks for it.
 - **The documentation of a ring grid's `pitch_m` on a hexagonal lattice.** It
   was described as the distance between adjacent markers, which holds on a
   rectangular lattice only: on a hexagonal one adjacent markers are
