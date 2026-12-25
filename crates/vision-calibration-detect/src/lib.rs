@@ -99,7 +99,7 @@ pub use image_view::GrayImageView;
 /// alone does not move them.
 pub(crate) mod backend {
     #[cfg(any(feature = "chessboard", feature = "charuco", feature = "puzzleboard"))]
-    pub const CALIB_TARGETS: &str = "calib-targets 0.18.0 / chess-corners 2.1.1";
+    pub const CALIB_TARGETS: &str = "calib-targets 0.18.2 / chess-corners 2.2.1";
     #[cfg(feature = "ringgrid")]
     pub const RINGGRID: &str = "ringgrid 0.20.0";
 }

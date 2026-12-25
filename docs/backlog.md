@@ -409,6 +409,34 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   every failed view. **Done when:** a board rendered at one origin and
   declared at another reports where it decodes, tested, and a correct
   declaration costs nothing extra.
+- [ ] DETECT-LOCATOR-SADDLE - The Radon locator places a corner by the
+  fit to Radon's response peak. Since chess-corners 2.2 a Radon corner
+  can also be placed by a saddle-point fit, which is closer to the truth
+  on rendered boards: on 72 ChArUco views with squares of 33 and 60 px
+  the RMS error is 0.12 instead of 0.25 px and 96 instead of 89 % of the
+  corners are found. On `scheimpflug_rig` the saddle point under ChESS
+  had the larger reprojection RMS (0.817 px against the locator's 0.522
+  px, `notes/planar-intrinsics.md`). That comparison is not of this fit,
+  and no other real capture has tested it: it needs real-image evidence
+  first. **Done when:** the fit is measured on that rig and further real
+  ChArUco captures, and an option of `radon_locator` asks for it, off by
+  default; or dropped with the reason.
+- [ ] DETECT-PUZZLE-WINDOW - Choose the PuzzleBoard's saddle-point window by
+  the cell size. The default has radius 2 px of the image, fitted on the copy
+  upscaled 2×. Measured against radius 4 on the image itself, RMS error in px
+  on rendered views (blur 0.7 and 1.3 px; noise 0.3 to 5 grey levels; even
+  light and light falling to 35 % across the image): cells of 9 px 0.25–0.29
+  → 0.61–0.64 and of 14 px 0.07–0.19 → 0.44–0.48, as the wide window reaches
+  the pattern beside the corner; of 25 px 0.027–0.033 → 0.035–0.042 with
+  noise up to 1.5 and 0.11–0.16 → 0.10–0.14 with noise 5; of 40 px
+  0.026–0.17 → 0.007–0.15, better throughout. On Blender renders with cells
+  of 23 and 64 px it was better in even light without noise (0.011 → 0.008)
+  and worse where the light falls off (0.012 → 0.018) or with noise 5 and
+  little blur (0.034 → 0.038). On private real images the wide window doubles
+  the error on one rig and lowers it on another. **Done when:** a rule for the window is
+  measured over cell size, blur, noise and shading and on real PuzzleBoard
+  rigs, and is an option, or dropped with the reason (as a default it moves
+  results and waits for a major, AGENTS.md §8).
 - [ ] DETECT-CHARUCO-PROVENANCE - Per-corner provenance for ChArUco under
   the Radon locator: the corners the board is assembled from are placed
   by Radon, the corners the detector re-detects around decoded markers by
@@ -419,12 +447,16 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   locator says which localizer placed each corner, tested on a synthetic
   board.
 - [ ] DETECT-CACHE-BACKEND-PIN - Pre-existing: the detection-cache key
-  carries a hard-coded `"calib-targets 0.18.0 / chess-corners 2.1.1"`
+  carries a hard-coded `"calib-targets 0.18.2 / chess-corners 2.2.1"`
   (`backend::CALIB_TARGETS`), checked against this workspace's lockfile,
   while the published requirements are carets: a downstream build that
   resolves a later patch release reuses cached detections the new release
-  would move. Either pin the detection crates exactly (`=0.18.0`,
-  `=2.1.1`) or key on the resolved versions (a build script reading the
+  would move. It happened with 1.4 to 1.6: chess-corners 2.2 moved the
+  PuzzleBoard and Radon corners (1.6.1 undoes that), and neither updating
+  to it nor going back to 2.1.1 changes those releases' cache key, so a
+  cache can hold corners of both. 1.6.1 has a new key and computes all
+  again. Either pin the detection crates exactly (`=0.18.2`,
+  `=2.2.1`) or key on the resolved versions (a build script reading the
   lockfile, or hashing the lowered detector config with the crates'
   `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved
   patch release of a detection crate changes the cache key, tested.

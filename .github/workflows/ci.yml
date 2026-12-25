@@ -609,7 +609,7 @@ jobs:
       # The PuzzleBoard tests render their boards with calib-targets' printer
       # (the version the detectors build on).
       - name: Install the test-only target printer
-        run: python -m pip install "calib-targets==0.18.0" Pillow
+        run: python -m pip install "calib-targets==0.18.2" Pillow
 
       - name: Run Python runtime tests
         run: python -m unittest discover -s crates/vision-calibration-py/tests -p "test_*.py"
