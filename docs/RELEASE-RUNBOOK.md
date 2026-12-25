@@ -154,11 +154,12 @@ a Trusted Publisher entry (§4). There is no CLI for this.
 ### 1.4 Tag
 
 The tag is `vX.Y.Z` and must equal the workspace and pyproject versions.
-Tag a commit of main on which both CI and Full CI (`ci-full.yml`: Windows
-and the long uncertainty gates) have passed on the push; `release.yml`
-refuses any other. Neither tests on macOS: run `cargo test --workspace
---all-features` on a Mac first. The release's macOS jobs (wheel, installer)
-may wait for a runner; `gh run rerun <id> --failed` retries them.
+Tag a commit of main, or for a patch of a `release/X.Y` branch (below), on
+which both CI and Full CI (`ci-full.yml`: Windows and the long uncertainty
+gates) have passed on the push; `release.yml` refuses any other. Neither
+tests on macOS: run `cargo test --workspace --all-features` on a Mac first.
+The release's macOS jobs (wheel, installer) may wait for a runner;
+`gh run rerun <id> --failed` retries them.
 
 ```bash
 git tag vX.Y.Z
@@ -178,6 +179,28 @@ Workflows fired by the tag push:
 | `publish-docs.yml` | rebuilds and deploys the docs site |
 
 None of them push back to `main`.
+
+**A patch from a release branch.** When main already holds work for the
+next minor, a patch may be cut from a branch `release/X.Y` instead:
+
+1. The fix is merged to main first, with its tests.
+2. Branch from the last tag of the family (`git switch -c release/X.Y
+   vX.Y.Z`) and cherry-pick the fix (`git cherry-pick -x`), plus only what
+   CI needs to pass. Nothing additive: §1.3's semver check must pass as a
+   patch.
+3. The branch needs its own runs. CI and Full CI start on a push only for
+   the branches in their `on.push.branches`, read from the pushed commit, so
+   that list in `ci.yml` and `ci-full.yml` must name `release/**` on the
+   branch itself. A run by hand or on a pull request does not count:
+   `release.yml` looks for push runs of exactly the tagged commit.
+4. Bump, changelog and checks as in §1.1 to §1.3 on the branch, then push it
+   and tag the pushed commit once both workflows have passed on it. A commit
+   added later needs its own runs.
+5. The tag deploys the branch's book over main's. When that deployment is
+   done, publish main's again: `gh workflow run publish-docs.yml --ref main`.
+6. Copy the release's changelog entry to main in a pull request, and take
+   what it lists out of main's `[Unreleased]`. Main keeps its own version
+   until its next release; the branch is not merged back.
 
 ## 2. Publish order
 
