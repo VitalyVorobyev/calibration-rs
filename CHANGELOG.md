@@ -35,7 +35,8 @@ targets are not affected.
   calibrations change slightly. Known loss: with detection through a lens
   model, 2 of 240 rendered views of a plain hexagonal board, both very
   blurred, give no result where 0.20.3 gave one
-  ([ringgrid#181](https://github.com/VitalyVorobyev/ringgrid/issues/181)).
+  (`ringgrid` issue
+  [#181](https://github.com/VitalyVorobyev/ringgrid/issues/181)).
 
 ## [1.6.1] - 2026-12-25
 

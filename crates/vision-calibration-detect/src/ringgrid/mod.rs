@@ -757,9 +757,13 @@ mod tests {
         // affine image of its board position, so the fit residual of that
         // affine map measures localisation error without ground truth.
         let (rb, rp) = (affine_fit(&base).1, affine_fit(&photo).1);
-        // On this render the ellipse centres scatter ~0.5 px and the
-        // photometric ones ~0.015 px; the bound is loose on purpose.
-        assert!(rp < 0.5 * rb, "photometric {rp} px vs default {rb} px");
+        // The photometric centres scatter 0.0148 px with ringgrid 0.20.0 and
+        // 0.0149 px with 0.20.4, the ellipse centres 0.0693 and 0.0250 px. The
+        // former bound, half the ellipse centres' scatter, failed when those
+        // improved, so each method has a bound of its own.
+        assert!(rp < rb, "photometric {rp} px vs default {rb} px");
+        assert!(rp < 0.02, "photometric {rp} px");
+        assert!(rb < 0.028, "default {rb} px");
     }
 
     /// The least-squares affine map `image = A · [X, Y, 1]` from the
@@ -1252,12 +1256,14 @@ mod tests {
         // floor, and the fit declines a few more.
         let frame = (img.width(), px_per_m, [0, 0]);
         assert_board_frame(&cfg, &photo, frame, 27, RMS_PX);
-        // On this clean render (no scale bar) the photometric centres beat the
-        // ellipse centres by about 1.5× (0.037 vs 0.056 px), and ringgrid 0.19.3
-        // gives the same two numbers. The former 2× margin held only while the
-        // 0.19 scale bar, drawn over the board, degraded the ellipse fit.
+        // On this clean render (no scale bar) the photometric centres scatter
+        // 0.0365 px with ringgrid 0.20.0 and 0.20.4, the ellipse centres 0.0558
+        // and 0.0389 px. The former bound, 0.75× the ellipse centres' scatter,
+        // failed when those improved, so each method has a bound of its own.
         let (rb, rp) = (affine_fit(&base).1, affine_fit(&photo).1);
-        assert!(rp < 0.75 * rb, "photometric {rp} px vs default {rb} px");
+        assert!(rp < rb, "photometric {rp} px vs default {rb} px");
+        assert!(rp < 0.04, "photometric {rp} px");
+        assert!(rb < 0.043, "default {rb} px");
     }
 
     // ── Detail ───────────────────────────────────────────────────────────────
