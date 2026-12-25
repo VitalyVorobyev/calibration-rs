@@ -39,7 +39,7 @@ The workspace is a strict layered DAG ([ADR 0006](docs/adrs/0006-layered-crate-a
 | `vision-calibration-cli` | the facade | the `vcal` program: a thin command layer over the facade |
 | `vision-calibration-py` | the facade, the CLI | PyO3/maturin bindings; the `vcal` console script runs the CLI |
 | `vision-calibration-wasm` | the facade | wasm-bindgen bindings for a browser or Node, JSON in and out, no logic; the published book loads the module ([ADR 0040](docs/adrs/0040-webassembly.md)) |
-| `vision-calibration-bench` | facade, pipeline, core, optim, dataset, linear; detect (feature `tier-b`), the git dependency `vision-metrology` (feature `laser`) | benchmarks, acceptance, the public regression suite |
+| `vision-calibration-bench` | facade, pipeline, core, optim, dataset, linear; detect (feature `tier-b`), `vision-metrology` (feature `laser`) | benchmarks, acceptance, the public regression suite |
 | `xtask` | core, optim, dataset, detect, pipeline (their `schemars` features), bench (feature `schema`) | the repository's tasks: `emit-schemas`, `check-docs`, `check-api` |
 
 `linear` and `optim` are peers (no edge either way). The pipeline does not

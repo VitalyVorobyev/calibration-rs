@@ -2,8 +2,7 @@
 //! converters for the laser topologies.
 //!
 //! Laser-line extraction is *injected* via [`LaserPixelExtractor`]:
-//! the reference implementation wraps `vision-metrology`, which is not
-//! on crates.io, so published crates cannot depend on it. The pipeline
+//! this crate depends on no extractor. The pipeline
 //! owns everything around the extractor call — cache lookup, decode,
 //! ROI crop, coordinate lift, cache store — mirroring the target
 //! detection path (`detect_features`).
@@ -53,9 +52,9 @@ use super::{
 ///
 /// Unlike the target detectors, a closed
 /// [`DetectorConfig`](vision_calibration_detect::DetectorConfig) set, this
-/// trait is **open**: an application supplies the extractor (the desktop
-/// app wraps `vision-metrology`, which is not on crates.io). Implementations only extract; caching, ROI
-/// cropping, and coordinate lifting are handled by the runner.
+/// trait is **open**: an application supplies the extractor (Calibration
+/// Studio wraps the `vision-metrology` crate). Implementations only extract;
+/// caching, ROI cropping, and coordinate lifting are handled by the runner.
 pub trait LaserPixelExtractor: Send + Sync {
     /// Stable implementation id. Part of the cache key
     /// (`laser:<name>`), so switching implementations re-extracts

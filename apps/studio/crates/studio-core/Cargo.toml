@@ -25,11 +25,16 @@ image = "0.25"
 # `fetch` feature (the Quick Start samples' downloads) is this crate's
 # `samples` feature.
 vision-calibration = { path = "../../../../crates/vision-calibration", features = ["schemars"] }
-# Laser-line extraction (ADR 0016). vision-metrology is not on
-# crates.io, so the published pipeline crates only define the
-# `LaserPixelExtractor` trait; this (unpublished) app provides the
-# implementation. Same pin as vision-calibration-bench.
-vision-metrology = { git = "https://github.com/VitalyVorobyev/vision-metrology.git", tag = "v0.1.0" }
+# Laser-line extraction (ADR 0016). The published pipeline crates only
+# define the `LaserPixelExtractor` trait; this (unpublished) app provides
+# the implementation. Same pin as vision-calibration-bench.
+#
+# Exact: 0.4.2 is the last release that extracts the same points as 0.1.0, bit
+# for bit. From 0.4.4 on, a column without a stripe is searched over its whole
+# length, and where the target is visible in the laser image its pattern is
+# taken for the laser (`a_visible_target_without_a_stripe_is_not_a_laser`). A
+# bump that changes the points also changes the extractor's name (`laser.rs`).
+vision-metrology = { version = "=0.4.2", default-features = false, features = ["laser"] }
 # Canonical paths without the Windows `\\?\` prefix, so the asset scope and
 # the webview's `convertFileSrc` URLs name a file the same way.
 dunce = "1"
