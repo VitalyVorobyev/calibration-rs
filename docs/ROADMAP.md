@@ -136,7 +136,8 @@ are not design:
   Kalibr) is compared through its published results, not run in the suite.
 - A change that alters results follows AGENTS.md §5 (measured first,
   opt-in until the evidence is in).
-- Release cadence is in the [runbook](RELEASE-RUNBOOK.md).
+- A release goes out when its work is ready; the procedure is the
+  [runbook](RELEASE-RUNBOOK.md).
 
 ## Out of scope
 

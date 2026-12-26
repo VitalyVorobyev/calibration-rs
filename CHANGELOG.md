@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-26
+
+The library runs in the browser and is on npm as `@vitavision/calibration`,
+and calibrating a rig is faster. Nothing is deprecated or removed.
+
 ### Added
 
 - **A recipe for a laser rig on a covered target, in the book.** A new chapter
@@ -219,103 +224,11 @@ default settings are the same with both versions.
   the results have them, and shows the current output of `vcal run` on the
   OpenCV samples.
 
-## [1.5.0] - 2026-12-17
-
-A laser line on a target behind clear glass, and a covered target in the
-single-camera hand-eye calibration. Everything here is opt-in: a config
-without the new settings gives the same results, exports and files as
-1.4.0, and nothing is deprecated or removed.
-
-### Added
-
-- **A laser line that scatters on the pattern under a cover**
-  (`laser_scatter = "pattern"`, `LaserScatter::Pattern`), beside
-  `cover_top`.
-  - **Who needs it.** Anyone calibrating a laser-triangulation device on a
-    target behind a clear cover: a pattern on a display or an e-reader, or
-    a print under a clear plate. The laser's sheet refracts entering the
-    cover, scatters on the pattern, and the cameras see the line through
-    the cover. `cover_top` remains right for a matte or anti-glare top,
-    which scatters the line before it enters.
-  - **What the choice is worth.** On a synthetic three-camera rig with a
-    1.5 mm cover, a line on the pattern fitted as `cover_top` puts every
-    laser plane 0.20 mm short of the light, seen from the camera, and
-    fitted with no cover 0.17 to 0.21 mm beyond it; with `pattern` the
-    planes are recovered to under 0.02 µm. On a six-camera capture of a
-    display the planes move by the same amounts (0.23 to 0.24 mm, and 0.15
-    to 0.17 mm the other way), and the mean laser residual on light areas
-    of the pattern falls from 0.27 px without a cover to 0.14 px as
-    `cover_top` and 0.12 px as `pattern`. Nothing in a fit shows a wrong
-    choice, so it is declared, not tried: the book says how to tell the
-    surfaces apart from the laser images.
-  - **New settings.** The pattern model traces each laser ray from the
-    apex of its fan (the laser's exit window), so the laser workflows take
-    the apexes, in each camera's frame, in metres:
-
-    | Workflow | Setting | Default |
-    |---|---|---|
-    | laserline device | `laser_apex` (`LaserlineDeviceConfig::laser_apex`) | none |
-    | rig laserline device | `laser_apexes_cam`, one per camera (`RigLaserlineDeviceConfig::laser_apexes_cam`) | empty |
-    | joint rig hand-eye laser | `laserline.laser_apexes_cam` | empty |
-
-    They are required with `pattern` and have no default (a run without
-    them is refused before any work); with `cover_top` or no cover they
-    are checked and not used. A value from the mechanical design is
-    enough: apexes 5 mm off at 0.2 m move a plane by 1 to 2 µm.
-  - **Where it applies.** The three laser workflows, either laser residual,
-    both solvers; an estimated thickness is informed by the laser lines as
-    with `cover_top`, and its standard deviation and the planes' match
-    their scatter over noise redraws. The optimizer's parameters carry the
-    apexes as `LaserlineParams::laser_apex` and
-    `RigHandeyeLaserlineParams::laser_apexes_cam`.
-  - **Python.** `TargetCoverSpec.stated(…, laser_scatter="pattern")`;
-    `LaserlineDeviceConfig.laser_apex` and
-    `RigLaserlineDeviceConfig.laser_apexes_cam`.
-- **A cover in the single-camera hand-eye calibration.**
-  `SingleCamHandeyeConfig` gains the `target` group with a stated cover
-  thickness (default: none), applied in the intrinsics stage and the
-  hand-eye bundle adjustment; the export carries `target_cover`, and a
-  manifest accepts `target_cover` on the `single_cam_handeye` topology.
-  One camera cannot estimate the thickness, so that is an error, as is a
-  blur shift there. With the robot poses tying the views together the
-  cover is not absorbed by the target poses: on a synthetic camera with
-  exact robot poses, leaving a 1.5 mm cover out puts the target 0.67 mm
-  off along its normal and raises the reprojection error from 0.126 to
-  0.164 px. Python: `SingleCamHandeyeConfig.target`,
-  `SingleCamHandeyeExport.target_cover`.
-- **Book.** *A Target Behind Glass* now covers the whole of it: which
-  workflow takes which cover setting, the config, manifest and `vcal run
-  -c` forms, the pattern model, what the apex is and how to get it, how to
-  tell where a laser line scatters, why one cover with a stated index
-  describes a display's stack of layers (the fitted thickness is the total
-  solid thickness; an air gap changes neither the corners nor a line on
-  the pattern), what a cover is worth on real captures (the reprojection
-  error of held-out views fell by 28 and 30 % on a six-camera rig), and
-  what is not modelled (the weak second return from the top face, the
-  halo around the line, a line partly on each surface). The workflow,
-  manifest, capture and command-line chapters point to it.
-
-### Compatibility
-
-- **Results.** No default changes. A calibration whose config and manifest
-  do not use `pattern`, the apexes or the single-camera hand-eye cover
-  gives the results of 1.4.0.
-- **Files.** Configs, manifests, sessions and exports written by 1.4.0
-  load unchanged. The JSON schemas grow by optional fields and one enum
-  value (`laser_scatter: "pattern"`); no schema version moves. A config or
-  manifest that uses a new setting is refused by 1.4.0 and earlier, which
-  do not know it.
-- **Migration.** None is required. If you calibrate lasers on a clear
-  cover and declared `cover_top` because it was the only choice, or
-  declared no cover, your laser planes carry the bias above: switch to
-  `pattern`, add the apexes and calibrate again.
-- **Rust API.** Additive. `LaserScatter` is `#[non_exhaustive]`, so a
-  `match` on it already has a wildcard arm.
-
 ## Older releases
 
 Earlier releases are archived verbatim in the [repository](https://github.com/VitalyVorobyev/calibration-rs/tree/main/docs/changelog), one file per version:
 
+- [`1.5.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.5.0.md) - 2026-12-17
 - [`1.4.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.4.0.md) - 2026-12-14
 - [`1.3.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.3.0.md) - 2026-12-13
 - [`1.2.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.2.0.md) - 2026-12-12
