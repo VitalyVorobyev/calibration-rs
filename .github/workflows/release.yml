@@ -30,22 +30,14 @@ jobs:
             exit 1
           fi
 
-      # Pull requests skip the Windows tests and the long
-      # uncertainty gates; the push to main runs them (ci-full.yml). Refuse
-      # a tag on a commit where CI and Full CI have not both passed.
-      - name: CI and Full CI passed on the tagged commit
+      # Pull requests skip the Windows tests and the long uncertainty gates
+      # unless labelled `full-ci` (ci-full.yml). Refuse a tag unless CI and
+      # Full CI have both passed on the commit, or on a pull request that
+      # tested the same files.
+      - name: CI and Full CI passed on the tagged files
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          for workflow in CI "Full CI"; do
-            passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" \
-              --commit "$GITHUB_SHA" --event push --json conclusion \
-              --jq 'map(select(.conclusion == "success")) | length')
-            if [ "$passed" = 0 ]; then
-              echo "::error::$workflow has not passed on $GITHUB_SHA; tag a commit of main once both workflows are green"
-              exit 1
-            fi
-          done
+        run: scripts/release_checked.sh
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable

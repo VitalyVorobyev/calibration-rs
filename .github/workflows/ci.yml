@@ -88,7 +88,8 @@ jobs:
         run: echo "The jobs are skipped; the step before names the run that did them."
 
       # The mark counts once the whole run has succeeded. Without it the push to main
-      # runs every job, so a failed upload does no harm.
+      # runs every job and a release waits for that run, so a failed upload does no
+      # harm. `release_checked.sh` reads it too.
       - name: Mark the tree of this pull request
         continue-on-error: true
         if: github.event_name == 'pull_request' && steps.filter.outputs.code == 'true'
@@ -200,6 +201,7 @@ jobs:
         run: |
           python3 scripts/test_checked_tree.py
           python3 scripts/test_gates_scope.py
+          python3 scripts/test_release_checked.py
           python3 scripts/test_uncertainty_gates.py
 
       - name: Cargo fmt
@@ -272,9 +274,10 @@ jobs:
   # so the release type is stated rather than read from the versions.
   #
   # A break the maintainer accepts carries the `semver-break-accepted`
-  # label; the job is then skipped for that pull request alone (re-run it
-  # after labelling), and later pull requests compare against a main that
-  # already has the break. docs/RELEASE-RUNBOOK.md §1.3.
+  # label; the job is then skipped for that pull request alone (close and
+  # reopen it after labelling: a re-run sees the labels of the first run),
+  # and later pull requests compare against a main that already has the
+  # break. docs/RELEASE-RUNBOOK.md §1.3.
   #
   # On a push to main the job compares main with itself: it checks nothing
   # and only fills the cache for the pull requests that branch from it, so
@@ -714,8 +717,7 @@ jobs:
   # `src-tauri`), excluded from the root one so `cargo build --workspace`
   # does not pull in Tauri's build-time dep tree. It gets its own job, gated
   # with `--manifest-path` the same way the release docs already tell
-  # contributors to build it locally. (The job id stays `app-src-tauri` so
-  # branch protection keeps matching it.)
+  # contributors to build it locally.
   app-src-tauri:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -825,3 +827,40 @@ jobs:
           name: studio-e2e-results
           path: apps/studio/test-results
           retention-days: 7
+
+  # The one check that the ruleset on main requires: a skipped matrix job reports
+  # no expanded name, so the jobs cannot be required one by one. It needs every
+  # other job (`test_checked_tree.py`); skipped ones are fine.
+  passed:
+    name: CI passed
+    needs:
+      - changes
+      - test
+      - lint
+      - msrv
+      - semver-rc
+      - wasm32
+      - regression-suite
+      - suite-images-checksums
+      - uncertainty-gates
+      - install-smoke
+      - python-runtime
+      - app-frontend
+      - app-src-tauri
+      - studio-e2e
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: No job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(jq -r 'to_entries[]
+            | select(.value.result != "success" and .value.result != "skipped")
+            | "\(.key): \(.value.result)"' <<<"$NEEDS")
+          if [ -n "$failed" ]; then
+            echo "$failed"
+            echo "::error::jobs failed or were cancelled: ${failed//$'\n'/, }"
+            exit 1
+          fi
