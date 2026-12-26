@@ -34,13 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a prior, a distance as a bundle's scale, `refine_homography` and the
   relative-pose estimates. Native builds keep their dependencies, default
   backend and results.
-- **JavaScript bindings and a calibration in the browser.** The book's page
-  "Calibrating in the Browser" calibrates a synthetic camera on the reader's
-  machine and shows each parameter with its σ. The module behind it
-  (`crates/vision-calibration-wasm`, built from the repository with
-  `wasm-pack`) has `detectTarget`, which finds a target in grey pixels, and
-  `calibratePlanarIntrinsics`, which returns the planar intrinsics export with
-  its uncertainty. Both take and return the library's JSON.
+- **`@vitavision/calibration`, the library on npm.** `npm install
+  @vitavision/calibration` calibrates a camera in a browser or Node:
+  `calibratePlanarIntrinsics` returns the planar intrinsics export with its
+  uncertainty, `defaultPlanarIntrinsicsConfig` the config to start from, and
+  `exportCalibration` the camera as an OpenCV, ROS or Kalibr file. All take and
+  return the library's JSON, with TypeScript types generated from its schemas.
+  The package has no target detection, which makes it a quarter smaller: give
+  it the corners of `@vitavision/calib-targets`, `@vitavision/ringgrid` or a
+  detector of your own.
+- **A calibration in the browser, in the book.** The page "Calibrating in the
+  Browser" calibrates a synthetic camera on the reader's machine and shows each
+  parameter with its σ. The module behind it (`crates/vision-calibration-wasm`,
+  built from the repository with `wasm-pack`) also has `detectTarget`, which
+  finds a target in grey pixels.
 
 ### Changed
 

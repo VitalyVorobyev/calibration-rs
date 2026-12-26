@@ -167,7 +167,9 @@ git push origin vX.Y.Z
 ```
 
 Do not sign or amend after pushing. If a workflow fails mid-release, fix
-forward and re-run it: the crates.io job skips versions already published.
+forward and re-run it: the crates.io and npm jobs skip versions already
+published. The workflows do not wait for each other, so a failure in the npm
+one leaves the crates and the wheels alone.
 
 Workflows fired by the tag push:
 
@@ -175,6 +177,7 @@ Workflows fired by the tag push:
 |---|---|
 | `release.yml` | CI and Full CI passed on the commit, fmt / clippy / test gates, then publishes the §2 crates to crates.io in order, then a GitHub release with generated notes (a pre-release for a tag with a pre-release part, such as `-rc.N`) |
 | `release-pypi.yml` | tag/version check, Python runtime tests, wheels (Linux, macOS, Windows; abi3-py310) and sdist, then PyPI upload |
+| `release-npm.yml` | tag/version check, CI and Full CI passed on the commit, then `@vitavision/calibration` built by `scripts/build_npm.sh`, tested and published to npm (`latest`, or `next` for a pre-release); skipped with a warning while the package is not on npm (§5), and when the version already is |
 | `app-bundle.yml` | called by `release.yml` after the GitHub release exists: unsigned Calibration Studio installers for macOS arm64 (`.dmg`), Windows x64 (`.msi`, `-setup.exe`) and Linux x86_64 (`.deb`, `.rpm`, AppImage), and `calibration-studio-server` for x86_64 and aarch64 Linux, attached to the release with a `SHA256SUMS.txt`; by hand, the files stay on the run unless `tag` names an existing release |
 | `publish-docs.yml` | rebuilds and deploys the docs site |
 
@@ -216,9 +219,10 @@ next minor, a patch may be cut from a branch `release/X.Y` instead:
 8. `vision-calibration` (facade)
 9. `vision-calibration-cli` (facade): the `vcal` program
 
-`vision-calibration-py` ships to PyPI through `release-pypi.yml`; the bench,
-wasm and examples-private crates are not published (`publish-docs.yml` builds
-the wasm crate into the book). Dev-dependencies do not constrain
+`vision-calibration-py` ships to PyPI through `release-pypi.yml` and
+`vision-calibration-wasm` to npm through `release-npm.yml`
+(`publish-docs.yml` also builds it into the book); the bench and
+examples-private crates are not published. Dev-dependencies do not constrain
 the order (`cargo publish` strips them). The job waits 20 s between publishes
 for index propagation.
 
@@ -265,3 +269,35 @@ Until then `release.yml` warns and skips a crate whose index lookup returns
 404, so the crate sits unpublished across the release without failing it. Add
 the new crate to the `crates` array in `release.yml` and to §2 and the dry-run
 loop above.
+
+## 5. The npm package
+
+`@vitavision/calibration` is `crates/vision-calibration-wasm` without its
+feature `detect`, built by `scripts/build_npm.sh` into the crate's `pkg-npm/`.
+Its version is the workspace's: there is no version to bump. After the first
+publish, `release-npm.yml` publishes it over npm Trusted Publishing (OIDC, no
+token), which also attaches the provenance.
+
+npm adds a trusted publisher only to a package that exists, so the first
+version is published by hand, once, by an owner of the `@vitavision` scope.
+Until then `release-npm.yml` warns and succeeds. Do it from the tag of the
+first release that has the package, after that release's workflows are done:
+
+```bash
+git switch --detach vX.Y.Z
+scripts/build_npm.sh
+WASM_PKG=crates/vision-calibration-wasm/pkg-npm \
+  node --test crates/vision-calibration-wasm/tests/package.test.mjs
+npm login
+npm publish ./crates/vision-calibration-wasm/pkg-npm --access public
+npm trust github @vitavision/calibration --file release-npm.yml \
+  --repo VitalyVorobyev/calibration-rs --env npm --allow-publish
+npm trust list @vitavision/calibration
+```
+
+`npm trust` needs npm 11.15 or newer and two-factor authentication; the same
+entry can be made on npmjs.com, in the package's settings under Trusted
+Publisher (GitHub Actions, workflow `release-npm.yml`, environment `npm`).
+This first version has no provenance: npm signs it only in CI. The entry is
+first used by the next release; if it is wrong, only the npm job fails, and it
+can run again once the entry is right.

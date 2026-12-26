@@ -1,8 +1,8 @@
 //! `check-docs`: user-facing documentation carries no internal references.
 //!
 //! User-facing means the root README and CHANGELOG, the app README, the
-//! book, and — for every crate that is published — its
-//! README, its rustdoc (`//!` and `///` lines) and, for the Python package,
+//! book, and — for every crate that is published, to crates.io, PyPI or
+//! npm — its README, its rustdoc (`//!` and `///` lines) and, for the Python package,
 //! its Python sources. Dev-facing material (ADRs, proof notes, the roadmap,
 //! the backlog, agent files) may be cited only from dev-facing docs.
 //!
@@ -172,9 +172,12 @@ fn user_facing_files(root: &Path) -> Result<Vec<DocFile>> {
     }
 
     let mut crates = published_crates(root)?;
-    let py_crate = root.join("crates/vision-calibration-py");
-    if py_crate.is_dir() && !crates.contains(&py_crate) {
-        crates.push(py_crate);
+    // Published to PyPI and npm, not to crates.io.
+    for name in ["vision-calibration-py", "vision-calibration-wasm"] {
+        let krate = root.join("crates").join(name);
+        if krate.is_dir() && !crates.contains(&krate) {
+            crates.push(krate);
+        }
     }
     crates.sort();
     for krate in crates {

@@ -11,11 +11,11 @@ A Rust workspace for **end-to-end camera calibration**: math primitives and
 camera models, closed-form initialization, non-linear refinement with
 parameter uncertainty, calibration workflows, multiple-view geometry, a facade
 crate, Python and JavaScript bindings and an app, Calibration Studio (desktop
-and browser). The published crates, the PyPI package, the JavaScript bindings
-(`vision-calibration-wasm`, not published) and the unpublished tools
-(`vision-calibration-bench`, `xtask`) are the workspace members in the root
-`Cargo.toml`; `vision-calibration-examples-private`
-lives outside the workspace and path-pins the published crates.
+and browser). The published crates, the PyPI package, the npm package
+(`vision-calibration-wasm`, published as `@vitavision/calibration`) and the
+unpublished tools (`vision-calibration-bench`, `xtask`) are the workspace
+members in the root `Cargo.toml`; `vision-calibration-examples-private` lives
+outside the workspace and path-pins the published crates.
 
 Priorities, in order: **correctness and numerical stability**, **determinism**
 (same inputs + seed → same outputs), **clarity of use**, **performance**, and
@@ -38,7 +38,7 @@ The workspace is a strict layered DAG ([ADR 0006](docs/adrs/0006-layered-crate-a
 | `vision-calibration` | all of the above | the facade: re-exports only, no logic |
 | `vision-calibration-cli` | the facade | the `vcal` program: a thin command layer over the facade |
 | `vision-calibration-py` | the facade, the CLI | PyO3/maturin bindings; the `vcal` console script runs the CLI |
-| `vision-calibration-wasm` | the facade | wasm-bindgen bindings for a browser or Node, JSON in and out, no logic; the published book loads the module ([ADR 0040](docs/adrs/0040-webassembly.md)) |
+| `vision-calibration-wasm` | the facade | wasm-bindgen bindings for a browser or Node, JSON in and out, no logic; on npm as `@vitavision/calibration`, without target detection; the published book loads the whole module ([ADR 0040](docs/adrs/0040-webassembly.md)) |
 | `vision-calibration-bench` | facade, pipeline, core, optim, dataset, linear; detect (feature `tier-b`), `vision-metrology` (feature `laser`) | benchmarks, acceptance, the public regression suite |
 | `xtask` | core, optim, dataset, detect, pipeline (their `schemars` features), bench (feature `schema`) | the repository's tasks: `emit-schemas`, `check-docs`, `check-api` |
 
@@ -86,7 +86,12 @@ that could behave differently on it.
   crates/vision-calibration-bench --locked --test wasm`), and the JavaScript
   module does what its test says (`wasm-pack build
   crates/vision-calibration-wasm --target web --profile wasm --locked`, then
-  `node --test crates/vision-calibration-wasm/tests/package.test.mjs`);
+  `node --test crates/vision-calibration-wasm/tests/package.test.mjs`), and so
+  does the npm package, with its TypeScript types (`scripts/build_npm.sh`,
+  then the tests in that folder with
+  `WASM_PKG=crates/vision-calibration-wasm/pkg-npm`). The types are generated:
+  after a change to a planar or interchange schema, `bun run
+  generate:wasm-types` in `apps/studio`;
 * the KUKA detector tests: `data/kuka_1/01.png` (Git LFS, or the pinned
   download in CI), then `cargo test -p vision-calibration-detect --lib --
   --ignored`;
@@ -241,7 +246,7 @@ pinned tests stay; the harness is deleted in the PR that closes it.
 
 ## 8) Versioning
 
-All published crates and the PyPI package share one version.
+All published crates, the PyPI package and the npm package share one version.
 
 * **SemVer from 1.0** — a release that breaks the public API, a JSON schema
   or the meaning of a result is a major; an additive one a minor; a fix a

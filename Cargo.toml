@@ -139,7 +139,7 @@ opt-level = 2
 opt-level = 1
 
 # The JavaScript module that a page downloads (`crates/vision-calibration-wasm`),
-# built for size: 2.0 MB gzipped against 4.6 MB in `release`. Most of it is
+# built for size: 2.1 MB gzipped against 4.6 MB in `release`. Most of it is
 # the solver's residuals, compiled for each number of derivatives. A planar
 # calibration takes 2.3 times as long as in `release`.
 [profile.wasm]
