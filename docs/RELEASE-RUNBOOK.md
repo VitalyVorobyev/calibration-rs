@@ -138,9 +138,10 @@ cargo semver-checks --workspace --baseline-rev origin/main --release-type minor 
 
 A break the maintainer has decided to take (a one-off before 1.0.0, or the
 breaks batched for a major) is merged with the `semver-break-accepted`
-label on its pull request: the job is skipped for that pull request (re-run
-the job after adding the label), and the next pull requests compare against
-a main that already contains it. Nothing else silences the job. Keep its
+label on its pull request: the job is skipped for that pull request (close
+and reopen it after adding the label; a re-run sees the labels of the first
+run), and the next pull requests compare against a main that already
+contains it. Nothing else silences the job. Keep its
 excludes in step with the command above.
 
 Also confirm on crates.io, once per crate in §2, that the crate exists and has
@@ -149,12 +150,25 @@ a Trusted Publisher entry (§4). There is no CLI for this.
 ### 1.4 Tag
 
 The tag is `vX.Y.Z` and must equal the workspace and pyproject versions.
-Tag a commit of main, or for a patch of a `release/X.Y` branch (below), on
-which both CI and Full CI (`ci-full.yml`: Windows and the long uncertainty
-gates) have passed on the push; `release.yml` refuses any other. Neither
-tests on macOS: run `cargo test --workspace --all-features` on a Mac first.
-The release's macOS jobs (wheel, installer) may wait for a runner;
-`gh run rerun <id> --failed` retries them.
+Tag a commit of main, or for a patch a commit of a `release/X.Y` branch
+(below), on whose files both CI and Full CI (`ci-full.yml`: Windows and the
+long uncertainty gates) have passed; `release.yml` refuses any other. For
+each of the two workflows, `scripts/release_checked.sh` accepts
+
+- a green run on the push of the tagged commit itself, or
+- a green run on a pull request from a branch of this repository that tested
+  a merge commit with the same tree and ran its uncertainty gates, all of
+  them green. The run leaves its mark for three days; after that only a push
+  run counts.
+
+So label the release pull request `full-ci`, merge it once CI and Full CI
+are green, and tag the merge commit at once: it need not wait for the runs
+on main. The ruleset on main requires `CI passed` and an up-to-date branch,
+not Full CI, so wait for that one yourself. A run by hand does not count.
+
+Neither workflow tests on macOS: run `cargo test --workspace --all-features`
+on a Mac first. The release's macOS jobs (wheel, installer) may wait for a
+runner; `gh run rerun <id> --failed` retries them.
 
 ```bash
 git tag vX.Y.Z
@@ -170,9 +184,9 @@ Workflows fired by the tag push:
 
 | Workflow | Produces |
 |---|---|
-| `release.yml` | CI and Full CI passed on the commit, fmt / clippy / test gates, then publishes the §2 crates to crates.io in order, then a GitHub release with generated notes (a pre-release for a tag with a pre-release part, such as `-rc.N`) |
+| `release.yml` | CI and Full CI passed on the tagged files, fmt / clippy / test gates, then publishes the §2 crates to crates.io in order, then a GitHub release with generated notes (a pre-release for a tag with a pre-release part, such as `-rc.N`) |
 | `release-pypi.yml` | tag/version check, Python runtime tests, wheels (Linux, macOS, Windows; abi3-py310) and sdist, then PyPI upload |
-| `release-npm.yml` | tag/version check, CI and Full CI passed on the commit, then `@vitavision/calibration` built by `scripts/build_npm.sh`, tested and published to npm (`latest`, or `next` for a pre-release); skipped with a warning while the package is not on npm (§5), and when the version already is |
+| `release-npm.yml` | tag/version check, CI and Full CI passed on the tagged files, then `@vitavision/calibration` built by `scripts/build_npm.sh`, tested and published to npm (`latest`, or `next` for a pre-release); skipped with a warning while the package is not on npm (§5), and when the version already is |
 | `app-bundle.yml` | called by `release.yml` after the GitHub release exists: unsigned Calibration Studio installers for macOS arm64 (`.dmg`), Windows x64 (`.msi`, `-setup.exe`) and Linux x86_64 (`.deb`, `.rpm`, AppImage), and `calibration-studio-server` for x86_64 and aarch64 Linux, attached to the release with a `SHA256SUMS.txt`; by hand, the files stay on the run unless `tag` names an existing release |
 | `publish-docs.yml` | rebuilds and deploys the docs site |
 
@@ -186,11 +200,11 @@ next minor, a patch may be cut from a branch `release/X.Y` instead:
    vX.Y.Z`) and cherry-pick the fix (`git cherry-pick -x`), plus only what
    CI needs to pass. Nothing additive: §1.3's semver check must pass as a
    patch.
-3. The branch needs its own runs. CI and Full CI start on a push only for
-   the branches in their `on.push.branches`, read from the pushed commit, so
-   that list in `ci.yml` and `ci-full.yml` must name `release/**` on the
-   branch itself. A run by hand or on a pull request does not count:
-   `release.yml` looks for push runs of exactly the tagged commit.
+3. The branch needs its own runs. It has no pull request, so `release.yml`
+   looks for push runs of exactly the tagged commit; a run by hand does not
+   count. CI and Full CI start on a push only for the branches in their
+   `on.push.branches`, read from the pushed commit, so that list in `ci.yml`
+   and `ci-full.yml` must name `release/**` on the branch itself.
 4. Bump, changelog and checks as in §1.1 to §1.3 on the branch, then push it
    and tag the pushed commit once both workflows have passed on it. A commit
    added later needs its own runs.

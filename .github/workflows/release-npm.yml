@@ -64,20 +64,11 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
       # As `release.yml` does before the crates.
-      - name: CI and Full CI passed on the tagged commit
+      - name: CI and Full CI passed on the tagged files
         if: steps.npm.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          for workflow in CI "Full CI"; do
-            passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" \
-              --commit "$GITHUB_SHA" --event push --json conclusion \
-              --jq 'map(select(.conclusion == "success")) | length')
-            if [ "$passed" = 0 ]; then
-              echo "::error::$workflow has not passed on $GITHUB_SHA; tag a commit of main once both workflows are green"
-              exit 1
-            fi
-          done
+        run: scripts/release_checked.sh
 
   publish:
     name: Publish to npm

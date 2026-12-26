@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -178,6 +179,18 @@ class CheckedTree(unittest.TestCase):
             self.assertEqual(workflow.count(f"name: {name}\n"), 1, name)
             self.assertIn(f'"{name}"', script)
         self.assertIn("name: checked-tree-${{ steps.tree.outputs.tree }}\n", workflow)
+
+
+class RequiredCheck(unittest.TestCase):
+    def test_it_needs_every_other_job_of_ci(self) -> None:
+        jobs = CI.read_text().split("\njobs:\n", 1)[1]
+        ids = re.findall(r"^  ([\w-]+):\s*$", jobs, re.M)
+        last = jobs.split("\n  passed:\n", 1)[1]
+        self.assertEqual(ids[-1], "passed")
+        self.assertIn("    name: CI passed\n", last)
+        self.assertIn("    if: always()\n", last)
+        needs = re.search(r"^    needs:\n((?:      - [\w-]+\n)+)", last, re.M)
+        self.assertEqual(re.findall(r"- ([\w-]+)", needs[1]), ids[:-1])
 
 
 if __name__ == "__main__":

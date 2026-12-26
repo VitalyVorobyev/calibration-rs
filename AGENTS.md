@@ -73,8 +73,14 @@ also runs heavier jobs; run the ones your change touches locally. Full CI
 (`ci-full.yml`) adds the Windows tests and the long uncertainty
 gates: it runs on every push to main and on a pull request labelled
 `full-ci` (label a platform-specific change, or one that moves a long
-gate), and a release refuses a commit where CI and Full CI have not both
-passed.
+gate), and a release refuses a commit unless CI and Full CI have both
+passed on it, or on a pull request with the same files.
+
+A pull request merges only with `CI passed` (the last job of `ci.yml`,
+which needs all the others) green and up to date with main; the ruleset on
+main enforces both. Label the release pull request `full-ci`: then the tag
+need not wait for the runs on main
+([runbook §1.4](docs/RELEASE-RUNBOOK.md#14-tag)).
 
 No CI job tests on macOS: run `cargo test` there before merging a change
 that could behave differently on it.
@@ -124,12 +130,12 @@ three times the cores. A change to the code of a long gate is labelled
 A push to main skips the CI jobs that a pull request has run on the same
 files: a green CI run that tested a merge commit with the same tree, the
 workflows included (`scripts/checked_tree.sh`). So a green CI run on main
-still means that every check passed on that tree, which `release.yml`
-relies on; the step "Has a pull request checked this tree" names the run.
-The uncertainty gates and Full CI do not follow this rule. Every job
-runs when the pull request was behind main, when a manifest, a lock file or
-`ci.yml` changed, and once in three days, because only main saves the
-caches.
+still means that every check passed on that tree, which the release check
+(`scripts/release_checked.sh`) relies on; the step "Has a pull request
+checked this tree" names the run. The uncertainty gates and Full CI do not
+follow this rule. Every job runs when the pull request was behind main, when
+a manifest, a lock file or `ci.yml` changed, and once in three days, because
+only main saves the caches.
 
 No new warnings; `#[allow(...)]` only with a stated reason.
 

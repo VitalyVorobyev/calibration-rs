@@ -6,8 +6,9 @@ name: Full CI
 # merges; the release still builds for macOS, and macOS is tested locally.
 # It runs on every push to main, by hand, and on a pull request
 # labelled `full-ci` (add the label to a change that is platform-specific or
-# touches the code of a long gate, AGENTS.md §3). A release refuses a
-# commit on which this workflow and CI have not both passed (release.yml).
+# touches the code of a long gate, AGENTS.md §3, and to a release). A release
+# refuses a commit unless this workflow and CI have both passed on it, or on a
+# pull request with the same files (`release_checked.sh`).
 on:
   push:
     branches: [ main ]
@@ -124,3 +125,32 @@ jobs:
 
       - name: Long gates
         run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/7
+
+  # For `release_checked.sh`: this pull request passed Full CI on the tree of
+  # its merge commit. Skipped unless the jobs above all succeeded. The mark
+  # counts once the whole run has; without it a release waits for the run of
+  # the push to main, so a failed upload does no harm.
+  mark:
+    needs: [ platforms, long-gates ]
+    if: github.event_name == 'pull_request'
+    name: Mark the tree of this pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Name the tree
+        id: tree
+        run: |
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tree"
+          echo "tree=$(cat "$RUNNER_TEMP/tree")" >> "$GITHUB_OUTPUT"
+
+      - name: Mark the tree of this pull request
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: full-checked-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tree
+          retention-days: 3
+          overwrite: true
