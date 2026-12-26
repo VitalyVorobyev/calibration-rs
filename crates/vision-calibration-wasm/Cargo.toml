@@ -16,6 +16,12 @@ workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+default = ["detect"]
+# `detectTarget` and with it the detectors, 28 % of the gzipped module. The npm
+# package leaves them out: a page that needs them has a detector of its own.
+detect = []
+
 [dependencies]
 serde_json.workspace = true
 vision-calibration.workspace = true

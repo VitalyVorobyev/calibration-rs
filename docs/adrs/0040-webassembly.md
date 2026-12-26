@@ -53,8 +53,21 @@ exceeds its variable limit.
 - **`crates/vision-calibration-wasm` binds the facade for JavaScript**, with
   no logic of its own. Values cross as JSON strings in the library's own
   serde shapes: a manifest's `target` and `detector`, a workflow's input,
-  config and export. The published book ships the module, built with the
-  `wasm` cargo profile, and one page calibrates with it. It is not on npm.
+  config and export, the interchange files. The default config is a call,
+  because its backend is the build's and a config is read whole. The published
+  book ships the module, built with the `wasm` cargo profile, and one page
+  calibrates with it.
+- **It is on npm as `@vitavision/calibration`, without target detection**, at
+  the workspace's version and from the same tag. A page that finds targets
+  loads a detector (`@vitavision/calib-targets`, `@vitavision/ringgrid`), and
+  a second one inside this module would be 28 % of its download. The crate's
+  feature `detect`, on by default, holds `detectTarget`; the npm build turns
+  it off, the book's does not.
+- **The package's TypeScript types are generated from `schemas/`**, like the
+  Python package's, and a test compiles the module's real output against them.
+- **The npm release is a workflow of its own**, so that it cannot stop the
+  crates or the wheels. It skips a package that npm does not have yet,
+  whose first version is published by hand, and a version that it has.
 
 ## Evidence
 
@@ -72,8 +85,9 @@ on native factrs and 44 ms on tiny-solver, the whole calibration.
 
 ## Consequences
 
-- The module is 7.0 MB (2.0 MB gzipped); in the `release` profile it is
-  16.3 MB (4.6 MB). The factrs residuals, compiled once per number of
+- The module is 7.2 MB (2.1 MB gzipped), and 5.8 MB (1.5 MB) without target
+  detection; in the `release` profile the first is about 16 MB (4.6 MB). The
+  factrs residuals, compiled once per number of
   derivatives, are most of it, and every workflow's are linked because the
   solver chooses them at run time. The size profile costs 2.3 times the solve
   time.
@@ -104,6 +118,10 @@ on native factrs and 44 ms on tiny-solver, the whole calibration.
 - **Leaving `getrandom` to the user**, or behind a facade feature: every wasm
   user needs it, and the failure is a compile error in a crate they do not
   know.
+- **Detection in the npm package**, or a second package with it: the first
+  costs every page the download, the second is a second release for a
+  function the detector packages have.
+- **Hand-written TypeScript types**: they drift from the Rust types unseen.
 - **A detector config as the argument of `detectTarget`**: `DetectorConfig`
   is written as JSON but not read. The manifest's sections are read, and
   Python's `detect_target` takes them too.

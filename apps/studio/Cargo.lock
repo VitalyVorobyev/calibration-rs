@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "calibration-studio"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "dunce",
  "serde_json",
@@ -5533,7 +5533,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "studio-core"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "calib-targets",
  "dirs 5.0.1",
@@ -5553,7 +5553,7 @@ dependencies = [
 
 [[package]]
 name = "studio-server"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6613,7 +6613,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vision-calibration"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "nalgebra 0.34.2",
  "vision-calibration-core",
@@ -6628,7 +6628,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-core"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "nalgebra 0.34.2",
  "rand 0.10.5",
@@ -6639,7 +6639,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-dataset"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -6653,7 +6653,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-detect"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "calib-targets",
  "chess-corners",
@@ -6668,7 +6668,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-linear"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "log",
  "nalgebra 0.34.2",
@@ -6681,7 +6681,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-optim"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "factrs",
  "faer",
@@ -6698,7 +6698,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-pipeline"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "glob",
  "image",
@@ -6723,7 +6723,7 @@ dependencies = [
 
 [[package]]
 name = "vision-geometry"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "nalgebra 0.34.2",
  "thiserror 2.0.24",
@@ -6743,7 +6743,7 @@ dependencies = [
 
 [[package]]
 name = "vision-mvg"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "nalgebra 0.34.2",
  "num-dual 0.12.1",

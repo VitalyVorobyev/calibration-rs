@@ -1,0 +1,127 @@
+name: Release the JavaScript Package to npm
+
+# `@vitavision/calibration`, on the tag that releases the crates and the wheels.
+# A workflow of its own: whatever happens here, theirs do not wait for it.
+#
+# npm adds a trusted publisher only to a package that exists, so the first
+# version is published by hand (docs/RELEASE-RUNBOOK.md §5). Until then this
+# workflow says so and succeeds.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Is there something to publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.npm.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag is the workspace's version
+        id: version
+        run: |
+          version=$(cargo metadata --format-version 1 --no-deps \
+            | jq -r '.packages[] | select(.name == "vision-calibration-wasm") | .version')
+          if [ "$version" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::the workspace has version '$version', the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Only a clear answer skips the job: the package is absent on a 404, a
+      # version when the package's listing lacks it. A registry that fails
+      # fails the job, which can run again.
+      - name: Is the version on npm
+        id: npm
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          package=@vitavision/calibration
+          listing=$RUNNER_TEMP/npm.json
+          code=$(curl -s --retry 3 -o "$listing" -w '%{http_code}' \
+            "https://registry.npmjs.org/${package/\//%2f}")
+          publish=false
+          if [ "$code" = 404 ]; then
+            echo "::warning::$package is not on npm yet: its first version is published by hand (docs/RELEASE-RUNBOOK.md §5). Skipping."
+          elif [ "$code" != 200 ]; then
+            echo "::error::the npm registry answered HTTP $code for $package"
+            exit 1
+          elif jq -e --arg v "$VERSION" '.versions | has($v)' "$listing" > /dev/null; then
+            echo "$package $VERSION is already on npm, skipping."
+          else
+            publish=true
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      # As `release.yml` does before the crates.
+      - name: CI and Full CI passed on the tagged commit
+        if: steps.npm.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for workflow in CI "Full CI"; do
+            passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" \
+              --commit "$GITHUB_SHA" --event push --json conclusion \
+              --jq 'map(select(.conclusion == "success")) | length')
+            if [ "$passed" = 0 ]; then
+              echo "::error::$workflow has not passed on $GITHUB_SHA; tag a commit of main once both workflows are green"
+              exit 1
+            fi
+          done
+
+  publish:
+    name: Publish to npm
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing, which also signs the provenance
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      # Trusted publishing needs npm 11.5.1 or newer, which Node 24 brings.
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Build and test the package
+        env:
+          WASM_PKG: crates/vision-calibration-wasm/pkg-npm
+        run: |
+          scripts/build_npm.sh
+          node --test crates/vision-calibration-wasm/tests/package.test.mjs
+
+      # A pre-release goes to `next`, so that `latest` stays on the last release.
+      - name: Publish
+        working-directory: crates/vision-calibration-wasm/pkg-npm
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          tag=latest
+          case "$VERSION" in *-*) tag=next ;; esac
+          npm publish --access public --provenance --tag "$tag"

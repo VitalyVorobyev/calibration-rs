@@ -113,7 +113,7 @@ Python bindings crate (`maturin`/PyO3) exposing high-level session workflows; pu
 
 ### vision-calibration-wasm
 
-JavaScript bindings crate (`wasm-bindgen`) for the browser and Node: target detection and planar intrinsics, JSON in and out. It is built from the repository; [Calibrating in the Browser](browser.md) uses it.
+JavaScript bindings crate (`wasm-bindgen`) for the browser and Node: planar intrinsics, files for OpenCV, ROS and Kalibr, and target detection behind the feature `detect`; JSON in and out. It is on npm without target detection, as `@vitavision/calibration`; [Calibrating in the Browser](browser.md) uses the whole build.
 
 ## Data Flow
 

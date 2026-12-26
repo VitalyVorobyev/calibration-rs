@@ -34,7 +34,11 @@ The Python package installs the same `vcal` program. It calibrates a folder of i
 
 ### WebAssembly
 
-[Calibrating in the Browser](browser.md) runs a calibration in the page and shows the JavaScript bindings. The Rust crate itself also builds for `wasm32-unknown-unknown`, for a browser or Node:
+```bash
+npm install @vitavision/calibration
+```
+
+The JavaScript package calibrates a camera from the corners of a planar target. [Calibrating in the Browser](browser.md) runs it in the page and describes its functions. The Rust crate itself also builds for `wasm32-unknown-unknown`, for a browser or Node:
 
 ```bash
 rustup target add wasm32-unknown-unknown

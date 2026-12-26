@@ -22,6 +22,7 @@
     "generate:api:schema": "cargo run -q -p studio-core --bin studio-schema",
     "generate:api:schema:check": "cargo run -q -p studio-core --bin studio-schema -- --check",
     "generate:api:ts": "bun scripts/generate-api.mjs && prettier --write src/api/generated",
+    "generate:wasm-types": "bun scripts/generate-wasm-types.mjs && prettier --write ../../crates/vision-calibration-wasm/src/types.d.ts",
     "generate:api": "bun run generate:api:schema && bun run generate:api:ts",
     "test:screens": "playwright test -c playwright.screens.config.ts",
     "serve": "bun scripts/serve.mjs"
