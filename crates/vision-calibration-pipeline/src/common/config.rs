@@ -954,8 +954,8 @@ pub(crate) fn default_true() -> bool {
 /// Check the laser apexes a workflow was given against where its laser
 /// lines scatter, and return the ones the fit uses: `Some` for a line on
 /// the pattern under a cover ([`LaserScatter::Pattern`]), which needs one
-/// apex per camera; `None` on any other surface, where stated apexes are
-/// not used. `field` names the config field in errors; `num_cameras` is
+/// apex per camera; `None` on any other surface, where only a bend uses
+/// them ([`bend_laser_apexes`]). `field` names the config field in errors; `num_cameras` is
 /// checked when known.
 ///
 /// # Errors
@@ -995,6 +995,31 @@ pub(crate) fn pattern_laser_apexes(
              (`laser_scatter: pattern`) needs the apex of each laser's fan, in its camera's \
              frame in metres: the sheet refracts entering the cover and a fan does not stay \
              a plane there. A few millimetres are enough; there is no default"
+        )));
+    }
+    Ok(Some(apexes.to_vec()))
+}
+
+/// The laser apexes a fit of the bend of the lasers' sheets uses:
+/// `apexes`, checked by [`pattern_laser_apexes`], when `estimate_bend` asks
+/// for one, else `None`. `field` names the config field in errors.
+///
+/// # Errors
+///
+/// [`crate::Error::InvalidInput`] for a bend asked without apexes.
+pub(crate) fn bend_laser_apexes(
+    estimate_bend: bool,
+    apexes: &[[f64; 3]],
+    field: &str,
+) -> Result<Option<Vec<[f64; 3]>>, crate::Error> {
+    if !estimate_bend {
+        return Ok(None);
+    }
+    if apexes.is_empty() {
+        return Err(crate::Error::invalid_input(format!(
+            "{field}: estimating the bend of a laser's sheet (`optimize.estimate_bend`) needs \
+             the apex of each laser's fan, in its camera's frame in metres: the bend is an \
+             angle seen from there. A few millimetres are enough; there is no default"
         )));
     }
     Ok(Some(apexes.to_vec()))

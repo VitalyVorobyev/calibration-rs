@@ -510,11 +510,15 @@ def calibrate_lasers(folder, cache):
     return config, result
 
 
-def plane_sigma(uncertainty, camera, point):
-    """σ of the plane's position at `point` (camera frame, metres), metres."""
-    at = [uncertainty.labels.index(f"cam{camera}.plane.{c}") for c in ("nx", "ny", "nz", "d")]
+def plane_sigma(uncertainty, camera, plane, point):
+    """σ of the laser sheet's position at `point` (camera frame, metres), metres."""
+    names, g = ["nx", "ny", "nz", "d"], [*point, 1.0]
+    if plane.bend is not None:  # an estimated bend moves the sheet by |q| - gradient · q
+        n, apex = np.array(plane.normal_xyz), np.array(plane.bend.apex)
+        q = point - (apex - (n @ apex + plane.distance) * n)
+        names, g = [*names, "bend"], [*g, np.dot(plane.bend.gradient, q) - np.linalg.norm(q)]
+    at = [uncertainty.labels.index(f"cam{camera}.plane.{c}") for c in names]
     covariance = np.array(uncertainty.covariance)[np.ix_(at, at)]
-    g = np.append(point, 1.0)
     return float(np.sqrt(g @ covariance @ g))
 
 
@@ -530,11 +534,13 @@ def report_lasers(config, result):
             f"        laser residual: mean {result.per_cam_stats[i].mean_laser_error:.3f} px,"
             f" worst view {max(errors):.3f} px"
         )
-        if abs(n[2]) > 1e-6:
-            on_axis = np.array([0.0, 0.0, -d / n[2]])  # where the plane cuts the optical axis
+        if plane.bend is not None:
+            print(f"        bend {plane.bend.bend_rad * 1e3:+.2f} mrad")
+        on_axis = plane.intersect([0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+        if np.isfinite(on_axis).all():  # the plane cuts the optical axis ahead of the camera
             text = f"        crosses the optical axis at {on_axis[2] * 1e3:.2f} mm"
             if result.uncertainty.available:
-                sigma = plane_sigma(result.uncertainty, i, on_axis)
+                sigma = plane_sigma(result.uncertainty, i, plane, on_axis)
                 text += f", σ of the plane there {sigma * 1e3:.4f} mm"
             print(text)
         if apex is not None:
@@ -656,7 +662,7 @@ a larger angle to the camera's axis, moves them apart.
 
 | Field | Meaning |
 |---|---|
-| `laser_planes_cam` | One plane per camera in its camera frame: unit `normal` $n$ and `distance` $d$ with $n \cdot p + d = 0$, metres. In Python `normal_xyz` and `distance`. The sign of the pair is arbitrary. |
+| `laser_planes_cam` | One plane per camera in its camera frame: unit `normal` $n$ and `distance` $d$ with $n \cdot p + d = 0$, metres. In Python `normal_xyz` and `distance`. The sign of the pair is arbitrary. With [`estimate_bend`](#is-the-lasers-sheet-a-plane) each also holds its `bend`. |
 | `laser_planes_rig` | The same planes in the rig frame, which is camera 0's. |
 | `cameras`, `cam_se3_rig` | The camera models and positions of stage 1. |
 | `uncertainty` | The covariance of the planes with the cameras (`cam0.plane.nx` … `cam0.plane.d`, `cam0.fx`, …), stage 1's share included. Metres and pixels. |
@@ -921,6 +927,29 @@ Stage 2 also reports a reprojection error (`mean_reproj_error`,
 `target.blur_shift` it differs from stage 1's and is usually larger. Judge the
 cameras by stage 1's.
 
+### Is the laser's sheet a plane?
+
+Some line lasers project a slightly bent sheet, and their line on the display is
+an arc: the laser residuals along a line have the same bowl shape in every view
+of a camera, and measured heights are off at both ends of the line. To estimate the
+bend, add to `lasers_config.toml`:
+
+```text
+[optimize]
+estimate_bend = true
+laser_residual_type = "line_dist_normalized"
+laser_loss = { kind = "huber", scale = 1.0 }
+```
+
+It uses the apexes the file has already. Do not keep it because the residual
+falls, which it always does. [Leave a view out](#leaving-a-view-out), calibrate the lasers
+with and without the bend, and compare the heights of the lines in the view
+left out. On one sensor with six lasers, on this kind of target, they fell
+from 113–153 µm to 54–73 µm (root mean square of means over
+60 columns). [A Bent Laser Sheet](laserline.md#a-bent-laser-sheet)
+has the model, the check and what the result holds. Measure with
+`triangulate_laser` as above: it follows the bent sheet.
+
 ### What the plane's sigma contains
 
 On real captures the script may print a σ of 0.2 to 0.5 mm for planes that two
@@ -990,14 +1019,13 @@ lines = a["diagnostics"]["per_feature_residuals"]["laser"]  # the laser pixels o
 for i, (camera, plane_a, plane_b) in enumerate(
     zip(a["cameras"], a["laser_planes_cam"], b["laser_planes_cam"])
 ):
-    n, d = np.array(plane_a["normal"]), plane_a["distance"]
-    m, e = np.array(plane_b["normal"]), plane_b["distance"]
-    if n @ m < 0:
-        m, e = -m, -e  # the same plane with its normal the other way
+    plane_a, plane_b = vc.LaserPlane.from_payload(plane_a), vc.LaserPlane.from_payload(plane_b)
     pixels = np.array([p["observed_px"] for p in lines if p["camera"] == i])
-    _, rays = vc.CameraModel(camera).unproject(pixels)
-    depth = -d / (rays @ n)  # where each pixel's ray meets plane A
-    gap = ((depth[:, None] * rays) @ m + e) * 1e3
+    points = plane_a.intersect(*vc.CameraModel(camera).unproject(pixels))
+    gap = plane_b.point_distance(points) * 1e3
+    if np.dot(plane_a.normal_xyz, plane_b.normal_xyz) < 0:
+        gap = -gap  # the same plane with its normal the other way
+    depth = points[:, 2]
     print(
         f"cam{i}: mean {gap.mean():+.3f} mm, largest {np.abs(gap).max():.3f} mm,"
         f" at {depth.min() * 1e3:.0f} to {depth.max() * 1e3:.0f} mm depth"
@@ -1007,6 +1035,10 @@ for i, (camera, plane_a, plane_b) in enumerate(
 ```bash
 python compare_planes.py capture_a/lasers_export.json capture_b/lasers_export.json
 ```
+
+`intersect` and `point_distance` follow the [bend](#is-the-lasers-sheet-a-plane)
+of the laser's sheet if a plane has one. Comparing the normals and distances
+alone would hide a difference of the bends.
 
 On two synthetic captures of the same rig:
 

@@ -372,6 +372,7 @@ mod tests {
             laser_pixel,
             w,
             surface: LaserSurface::Target,
+            bend: None,
         };
         let line = |chain| FactorKind::LaserLineDistance {
             model: d5s2,
@@ -379,6 +380,7 @@ mod tests {
             laser_pixel,
             w,
             surface: LaserSurface::Target,
+            bend: None,
         };
 
         let cases: Vec<(FactorKind, Vec<f64>)> = vec![

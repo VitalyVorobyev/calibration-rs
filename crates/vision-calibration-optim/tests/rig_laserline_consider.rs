@@ -9,7 +9,7 @@
 //! refitted, and the hand-eye chain's map into the upstream's coordinates
 //! against the chain's own finite differences.
 
-use nalgebra::{DMatrix, Translation3, UnitQuaternion, Vector3};
+use nalgebra::{DMatrix, Translation3, UnitQuaternion, Vector2, Vector3};
 use vision_calibration_core::synthetic::laser::{BoardExtent, laser_stripe_pixels};
 use vision_calibration_core::synthetic::noise::UniformPixelNoise;
 use vision_calibration_core::synthetic::planar::grid_points;
@@ -17,9 +17,9 @@ use vision_calibration_core::synthetic::poses::{
     BoardPoseSpec, centered_board_poses, make_iso, rig_layout,
 };
 use vision_calibration_core::{
-    BrownConrady5, CameraParams, CorrespondenceView, FxFyCxCy, Iso3, LaserPlane,
-    ParameterCovariance, Pt2, TargetCover, Uncertainty, make_pinhole_camera, pinhole_camera_params,
-    se3_adjoint,
+    BrownConrady5, CameraParams, CorrespondenceView, FxFyCxCy, Iso3, LaserBend, LaserPlane,
+    ParameterCovariance, Pt2, Pt3, TargetCover, Uncertainty, make_pinhole_camera,
+    pinhole_camera_params, se3_adjoint,
 };
 use vision_calibration_optim::{
     BackendSolveOptions, HandeyeMode, RigLaserlineDataset, RigLaserlineEstimate,
@@ -69,6 +69,61 @@ fn board_poses() -> Vec<Iso3> {
 /// A noise-free rig laser scene and the upstream it was made with.
 fn scene() -> (RigLaserlineDataset, RigLaserlineUpstream, Vec<LaserPlane>) {
     covered_scene(None)
+}
+
+/// Where the light of a bent sheet spreads from: the apex in the rig frame, on the
+/// laser plane, 0.4 m beside the boards.
+fn apex_rig() -> Vector3<f64> {
+    let n = plane_rig().normal().into_inner();
+    Vector3::new(-0.4, 0.02, (-plane_rig().distance() + 0.4 * n.x) / n.z)
+}
+
+/// [`scene`] with bent sheets, the sheet of camera `c` by `BENDS_RAD[c]`,
+/// and the apexes in the cameras' frames.
+fn bent_scene() -> (
+    RigLaserlineDataset,
+    RigLaserlineUpstream,
+    Vec<LaserPlane>,
+    Vec<[f64; 3]>,
+) {
+    const BENDS_RAD: [f64; CAMERAS] = [0.02, -0.01];
+    let (mut dataset, upstream, planes) = scene();
+    let cam_se3_rig = rig_layout(CAMERAS, 0.10, 0.05);
+    let apexes: Vec<[f64; 3]> = cam_se3_rig
+        .iter()
+        .map(|e| (e * Pt3::from(apex_rig())).into())
+        .collect();
+    for c in 0..CAMERAS {
+        let n = planes[c].normal().into_inner();
+        // The fan's middle: along the rig's x, in the plane.
+        let middle = cam_se3_rig[c].rotation * Vector3::x();
+        let middle = (middle - n * n.dot(&middle)).normalize();
+        let bend = LaserBend::new(apexes[c], (middle * 0.98).into(), BENDS_RAD[c]).unwrap();
+        let sheet = planes[c].clone().with_bend(bend).unwrap();
+        let model = upstream.cameras[c].build().unwrap();
+        for (v, target) in upstream.rig_se3_target.iter().enumerate() {
+            let pose = cam_se3_rig[c] * target;
+            let board_normal = pose.rotation * Vector3::z();
+            // How far off the sheet the light of a pixel meets the board.
+            let off = |px: &Pt2| {
+                let ray = model.backproject_pixel(px).direction;
+                let t = board_normal.dot(&pose.translation.vector) / board_normal.dot(&ray);
+                sheet.point_distance(&Pt3::from(ray * t))
+            };
+            for px in dataset.views[v].laser_pixels[c].as_mut().unwrap() {
+                // Newton along the image gradient onto the sheet.
+                for _ in 0..6 {
+                    let by = |du: f64, dv: f64| {
+                        off(&Pt2::new(px.x + du, px.y + dv)) - off(&Pt2::new(px.x - du, px.y - dv))
+                    };
+                    let g = Vector2::new(by(0.5, 0.0), by(0.0, 0.5));
+                    *px -= g * (off(px) / g.norm_squared());
+                }
+                assert!(off(px).abs() < 1e-12);
+            }
+        }
+    }
+    (dataset, upstream, planes, apexes)
 }
 
 /// [`scene`] with the target under `cover`: the corners seen through it and
@@ -152,6 +207,7 @@ fn solve(
     dataset: &RigLaserlineDataset,
     upstream: &RigLaserlineUpstream,
     initial: &[LaserPlane],
+    apexes: Option<&[[f64; 3]]>,
     backend: SolverBackend,
 ) -> RigLaserlineEstimate {
     let options = BackendSolveOptions {
@@ -171,14 +227,11 @@ fn solve(
             LaserPlane::new(n.normalize(), p.distance() + 0.003).unwrap()
         })
         .collect();
-    optimize_rig_laserline(
-        dataset,
-        upstream,
-        &start,
-        &RigLaserlineSolveOptions::default(),
-        &options,
-    )
-    .unwrap()
+    let solve = RigLaserlineSolveOptions {
+        bend_apexes_cam: apexes.map(<[_]>::to_vec),
+        ..Default::default()
+    };
+    optimize_rig_laserline(dataset, upstream, &start, &solve, &options).unwrap()
 }
 
 /// `pose · Exp(δ)`, to first order the right perturbation a pose's
@@ -202,6 +255,7 @@ fn pose_labels(name: &str) -> Vec<String> {
 enum Coordinate {
     Fx(usize),
     K1(usize),
+    P1(usize),
     Extrinsic(usize, usize),
     Target(usize, usize),
     /// The thickness of the target's cover.
@@ -214,6 +268,7 @@ impl Coordinate {
         match self {
             Self::Fx(c) => (vec![format!("cam{c}.fx")], 0),
             Self::K1(c) => (vec![format!("cam{c}.k1")], 0),
+            Self::P1(c) => (vec![format!("cam{c}.p1")], 0),
             Self::Extrinsic(c, i) => (pose_labels(&format!("cam{c}.cam_se3_rig")), i),
             Self::Target(v, i) => (pose_labels(&format!("view{v}.rig_se3_target")), i),
             Self::Cover => (vec!["target.cover_thickness".to_string()], 0),
@@ -224,6 +279,7 @@ impl Coordinate {
         match self {
             Self::Fx(_) => 1e-1,
             Self::K1(_) => 1e-3,
+            Self::P1(_) => 1e-4,
             Self::Extrinsic(_, i) | Self::Target(_, i) if i < 3 => 1e-4,
             Self::Cover => 1e-5,
             _ => 1e-5,
@@ -238,6 +294,12 @@ impl Coordinate {
             Self::K1(c) => match &mut out.cameras[c].distortion {
                 vision_calibration_core::DistortionParams::BrownConrady5 { params } => {
                     params.k1 += h
+                }
+                other => panic!("unexpected distortion {other:?}"),
+            },
+            Self::P1(c) => match &mut out.cameras[c].distortion {
+                vision_calibration_core::DistortionParams::BrownConrady5 { params } => {
+                    params.p1 += h
                 }
                 other => panic!("unexpected distortion {other:?}"),
             },
@@ -289,7 +351,13 @@ impl Coordinate {
 }
 
 /// The planes `[nx, ny, nz, d]` of every camera, in camera frames, signed
-/// as `reference`'s.
+/// as `reference`'s, each with its bend if it was estimated.
+///
+/// A bent sheet's plane is the one that goes with its gradient, which every
+/// solve takes from its own points and its covariance takes as a constant.
+/// So the sheet is stated with `reference`'s gradient: the plane
+/// `n · p + d = κ (|q| − g · q)` with another `g₀` has the normal
+/// `n + κ (g − g₀)`, about the same tip.
 fn planes(estimate: &RigLaserlineEstimate, reference: &[LaserPlane]) -> Vec<f64> {
     estimate
         .laser_planes_cam
@@ -297,15 +365,28 @@ fn planes(estimate: &RigLaserlineEstimate, reference: &[LaserPlane]) -> Vec<f64>
         .zip(reference)
         .flat_map(|(p, r)| {
             let s = p.normal().dot(&r.normal()).signum();
-            let n = p.normal().into_inner() * s;
-            [n.x, n.y, n.z, s * p.distance()]
+            let (mut n, mut d) = (p.normal().into_inner() * s, s * p.distance());
+            let bend = p.bend().zip(r.bend()).map(|(bend, r)| {
+                let kappa = s * bend.bend_rad();
+                let apex = Vector3::from(bend.apex());
+                let tip = apex - n * (n.dot(&apex) + d);
+                let turn = (Vector3::from(bend.gradient()) - Vector3::from(r.gradient())) * kappa;
+                let length = (n + turn).norm();
+                (n, d) = ((n + turn) / length, (d - turn.dot(&tip)) / length);
+                kappa / length
+            });
+            [n.x, n.y, n.z, d].into_iter().chain(bend)
         })
         .collect()
 }
 
-fn plane_labels() -> Vec<String> {
+fn plane_labels(bend: bool) -> Vec<String> {
     (0..CAMERAS)
-        .flat_map(|c| ["nx", "ny", "nz", "d"].map(|p| format!("cam{c}.plane.{p}")))
+        .flat_map(|c| {
+            ["nx", "ny", "nz", "d", "bend"][..if bend { 5 } else { 4 }]
+                .iter()
+                .map(move |p| format!("cam{c}.plane.{p}"))
+        })
         .collect()
 }
 
@@ -317,6 +398,7 @@ fn plane_labels() -> Vec<String> {
 fn the_upstream_share_is_the_planes_motion() {
     check_upstream_share(
         scene(),
+        None,
         &[
             Coordinate::Fx(0),
             Coordinate::K1(1),
@@ -336,6 +418,7 @@ fn the_upstream_share_includes_the_cover_thickness() {
     let cover = TargetCover::new(0.0015, 1.5).unwrap();
     check_upstream_share(
         covered_scene(Some(cover)),
+        None,
         &[
             Coordinate::Cover,
             Coordinate::Fx(0),
@@ -344,24 +427,46 @@ fn the_upstream_share_includes_the_cover_thickness() {
     );
 }
 
+/// The bend of a sheet moves with the upstream as the plane does, most of all
+/// with the tangential distortion, which bows a line as a bend does.
+#[test]
+fn the_upstream_share_includes_the_bend() {
+    let (dataset, upstream, truth, apexes) = bent_scene();
+    check_upstream_share(
+        (dataset, upstream, truth),
+        Some(&apexes),
+        &[
+            Coordinate::P1(0),
+            Coordinate::K1(1),
+            Coordinate::Fx(0),
+            Coordinate::Target(2, 0),
+        ],
+    );
+}
+
 fn check_upstream_share(
     (dataset, upstream, truth): (RigLaserlineDataset, RigLaserlineUpstream, Vec<LaserPlane>),
+    apexes: Option<&[[f64; 3]]>,
     coordinates: &[Coordinate],
 ) {
-    let held = solve(&dataset, &upstream, &truth, SolverBackend::TinySolver);
-    let held = held
-        .uncertainty
-        .covariance()
-        .expect("the planes' own")
-        .clone();
+    let estimate = solve(
+        &dataset,
+        &upstream,
+        &truth,
+        apexes,
+        SolverBackend::TinySolver,
+    );
+    let reference = estimate.laser_planes_cam;
+    let held = estimate.uncertainty.covariance().expect("the planes' own");
+
     let sigma = 0.1;
     for &coordinate in coordinates {
         let h = coordinate.step();
         let solve_at = |h: f64| {
             let moved = coordinate.moved(&upstream, h);
             planes(
-                &solve(&dataset, &moved, &truth, SolverBackend::TinySolver),
-                &truth,
+                &solve(&dataset, &moved, &truth, apexes, SolverBackend::TinySolver),
+                &reference,
             )
         };
         let (up, down) = (solve_at(h), solve_at(-h));
@@ -375,16 +480,16 @@ fn check_upstream_share(
 
         let mut with = upstream.clone();
         with.uncertainty = coordinate.alone(sigma);
-        let estimate = solve(&dataset, &with, &truth, SolverBackend::TinySolver);
+        let estimate = solve(&dataset, &with, &truth, apexes, SolverBackend::TinySolver);
         let cov = estimate.uncertainty.covariance().expect("covariance");
-        let labels = plane_labels();
+        let labels = plane_labels(apexes.is_some());
         let at = |c: &ParameterCovariance, l: &str| c.index(l).expect(l);
         let scale = largest * largest * sigma * sigma;
         let mut worst: f64 = 0.0;
         for (i, li) in labels.iter().enumerate() {
             for (j, lj) in labels.iter().enumerate() {
                 let share = cov.covariance[at(cov, li)][at(cov, lj)]
-                    - held.covariance[at(&held, li)][at(&held, lj)];
+                    - held.covariance[at(held, li)][at(held, lj)];
                 worst = worst.max((share - sigma * sigma * a[i] * a[j]).abs() / scale);
             }
         }
@@ -447,8 +552,8 @@ fn both_backends_give_the_upstream_share() {
         0,
         0,
     ));
-    let tiny = solve(&dataset, &upstream, &truth, SolverBackend::TinySolver);
-    let factrs = solve(&dataset, &upstream, &truth, SolverBackend::Factrs);
+    let tiny = solve(&dataset, &upstream, &truth, None, SolverBackend::TinySolver);
+    let factrs = solve(&dataset, &upstream, &truth, None, SolverBackend::Factrs);
     let (a, b) = (
         tiny.uncertainty.covariance().unwrap(),
         factrs.uncertainty.covariance().unwrap(),

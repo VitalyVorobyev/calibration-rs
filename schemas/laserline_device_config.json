@@ -144,8 +144,12 @@
       "additionalProperties": false,
       "description": "Bundle-adjustment options for laserline device calibration.",
       "properties": {
+        "estimate_bend": {
+          "description": "Estimate the bend of the laser's sheet\n([`LaserBend`](vision_calibration_core::LaserBend)): one more\nparameter, radians, for a laser whose fan leaves a plane (its line on\na flat target is an arc). Needs `laser_apex`, and excludes\n`fix_plane`. The plane then carries the bend, and the covariance\nlists `plane.bend`. Lines that do not determine a bend, their fan too\nnarrow, are an error.\n\nDefault: `false`, a plane. Turn it on when a check on views the fit\ndid not use shows that it helps: a line's shape can also come from\nthe extraction or the lens, which the bend would then take up.",
+          "type": "boolean"
+        },
         "fix_plane": {
-          "description": "Fix laser plane parameters during optimization.",
+          "description": "Fix laser plane parameters during optimization, with the bend of a\nseeded plane that has one.",
           "type": "boolean"
         },
         "fix_poses": {
@@ -511,7 +515,7 @@
       "description": "Linear-initialization stage settings (`step_init`). The linear stage\nfits only the distortion terms the bundle adjustment estimates\n([`Self::effective_fix`]). A Scheimpflug camera whose tilt is\nestimated and not seeded is solved alone by the staged tilt\nmulti-start before the plane fit, in plain least squares."
     },
     "laser_apex": {
-      "description": "The apex of the laser's fan (the point its rays spread from) in the\ncamera frame, metres. Required when the target's cover declares\n`laser_scatter: pattern`, and used only then: the sheet refracts\nentering the cover, and a fan does not stay a plane inside it, so\nthe fit traces each ray from the apex. Only the apex's position\nwithin the laser plane matters (its foot on the fitted plane is\nused), and weakly: an error of 5 mm at 0.2 m moves the plane by\nabout 5 µm, so a value from the mechanical design serves. No\ndefault: the apex is a property of the device.",
+      "description": "The apex of the laser's fan (the point its rays spread from) in the\ncamera frame, metres. Required when the target's cover declares\n`laser_scatter: pattern`: the sheet refracts\nentering the cover, and a fan does not stay a plane inside it, so\nthe fit traces each ray from the apex. Required too for a bend\n(`optimize.estimate_bend`), whichever surface the line scatters on,\nand used only for these two. Only the apex's position\nwithin the laser plane matters (its foot on the fitted plane is\nused), and weakly: an error of 5 mm at 0.2 m moves the plane by\nabout 5 µm, so a value from the mechanical design serves. No\ndefault: the apex is a property of the device.",
       "items": {
         "format": "double",
         "type": "number"

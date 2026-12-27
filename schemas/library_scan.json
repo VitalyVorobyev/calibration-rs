@@ -873,8 +873,12 @@
       "additionalProperties": false,
       "description": "Bundle-adjustment options for laserline device calibration.",
       "properties": {
+        "estimate_bend": {
+          "description": "Estimate the bend of the laser's sheet\n([`LaserBend`](vision_calibration_core::LaserBend)): one more\nparameter, radians, for a laser whose fan leaves a plane (its line on\na flat target is an arc). Needs `laser_apex`, and excludes\n`fix_plane`. The plane then carries the bend, and the covariance\nlists `plane.bend`. Lines that do not determine a bend, their fan too\nnarrow, are an error.\n\nDefault: `false`, a plane. Turn it on when a check on views the fit\ndid not use shows that it helps: a line's shape can also come from\nthe extraction or the lens, which the bend would then take up.",
+          "type": "boolean"
+        },
         "fix_plane": {
-          "description": "Fix laser plane parameters during optimization.",
+          "description": "Fix laser plane parameters during optimization, with the bend of a\nseeded plane that has one.",
           "type": "boolean"
         },
         "fix_poses": {
@@ -1798,6 +1802,42 @@
       ],
       "type": "object"
     },
+    "LaserBend": {
+      "description": "The bend of a laser's light sheet: how it leaves the plane it is given\nwith.\n\nA line laser projects a cone rather than a plane when its beam does not\nmeet the line optics at a right angle. With the plane `n̂ · p + d = 0`,\nthe foot `a` on it of the laser's apex (the point its fan of rays spreads\nfrom) and `q = p − a`, a point of the sheet satisfies\n\n```text\nn̂ · p + d = κ (|q| − g · q)\n```\n\na circular cone with its tip at `a`. `κ`, the bend, is in radians: the\nangle between the sheet's rays and the plane at a right angle to the\ncone's axis, to first order. At `κ = 0` the sheet is the plane.\n\n`g`, dimensionless, is a vector in the plane that says which plane the\nbend is given with. The term `κ g · q` is linear in `q`, so another `g` tilts the plane\nand leaves the sheet where it is. The calibration takes the\nleast-squares gradient of `|q|` over its laser points, which makes the\nplane the one closest to the sheet there: a reader that knows only the\nplane is then as close to the sheet as a plane can be. `g` is a choice\nof coordinates and not a measured value, so it has no uncertainty.\n\nEvery value is finite, and `κ` is below\n[`MAX_BEND_RAD`](Self::MAX_BEND_RAD) in size.",
+      "properties": {
+        "apex": {
+          "description": "The laser's apex in the plane's frame, metres. Only its foot on the\nplane matters.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "bend_rad": {
+          "description": "The bend `κ`, radians, positive where the sheet leaves the plane to\nthe side its normal points to.",
+          "format": "double",
+          "type": "number"
+        },
+        "gradient": {
+          "description": "The gradient `g` of `|q|` that the plane carries, a vector in the\nplane, dimensionless.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "apex",
+        "gradient",
+        "bend_rad"
+      ],
+      "type": "object"
+    },
     "LaserExtractionSpec": {
       "additionalProperties": false,
       "description": "Laser-line extraction parameters. Consumed by the\nrunner's injected `LaserPixelExtractor`; hashed (canonical JSON)\ninto the detection-cache key so edits re-extract.",
@@ -1836,8 +1876,19 @@
       "type": "object"
     },
     "LaserPlane": {
-      "description": "Laser plane in camera frame: unit normal + signed distance.\n\nThe plane equation is: n̂ · p + d = 0\nwhere p is a point in camera coordinates.\n\nA plane is valid by construction: its normal has unit length (within\n`1e-9`) and every value is finite, and a plane read from JSON is checked\nthe same way.",
+      "description": "Laser plane in camera frame: unit normal + signed distance.\n\nThe plane equation is: n̂ · p + d = 0\nwhere p is a point in camera coordinates.\n\nA plane may carry a [`bend`](Self::bend), when the calibration estimated\none: the laser's sheet then leaves the plane by up to a few tenths of a\nmillimetre. Measure with [`intersect`](Self::intersect) or\n[`point_distance`](Self::point_distance), which follow the bent sheet;\n[`normal`](Self::normal) and [`distance`](Self::distance) are the plane\nclosest to it.\n\nA plane is valid by construction: its normal has unit length (within\n`1e-9`) and every value is finite, and a plane read from JSON is checked\nthe same way.",
       "properties": {
+        "bend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LaserBend"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The bend of the laser's sheet, when one was estimated. Absent: the\nsheet is the plane."
+        },
         "distance": {
           "description": "Signed distance from camera origin",
           "format": "double",
@@ -1911,7 +1962,7 @@
           "description": "Linear-initialization stage settings (`step_init`). The linear stage\nfits only the distortion terms the bundle adjustment estimates\n([`Self::effective_fix`]). A Scheimpflug camera whose tilt is\nestimated and not seeded is solved alone by the staged tilt\nmulti-start before the plane fit, in plain least squares."
         },
         "laser_apex": {
-          "description": "The apex of the laser's fan (the point its rays spread from) in the\ncamera frame, metres. Required when the target's cover declares\n`laser_scatter: pattern`, and used only then: the sheet refracts\nentering the cover, and a fan does not stay a plane inside it, so\nthe fit traces each ray from the apex. Only the apex's position\nwithin the laser plane matters (its foot on the fitted plane is\nused), and weakly: an error of 5 mm at 0.2 m moves the plane by\nabout 5 µm, so a value from the mechanical design serves. No\ndefault: the apex is a property of the device.",
+          "description": "The apex of the laser's fan (the point its rays spread from) in the\ncamera frame, metres. Required when the target's cover declares\n`laser_scatter: pattern`: the sheet refracts\nentering the cover, and a fan does not stay a plane inside it, so\nthe fit traces each ray from the apex. Required too for a bend\n(`optimize.estimate_bend`), whichever surface the line scatters on,\nand used only for these two. Only the apex's position\nwithin the laser plane matters (its foot on the fitted plane is\nused), and weakly: an error of 5 mm at 0.2 m moves the plane by\nabout 5 µm, so a value from the mechanical design serves. No\ndefault: the apex is a property of the device.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2141,6 +2192,10 @@
       "additionalProperties": false,
       "description": "The laser-plane refinement of a rig laserline calibration\n(`step_optimize`): each camera's plane fitted to its laser pixels, the\ncameras and the target poses held at the upstream calibration. The\ntarget corners only place the target; with everything they constrain\nheld, they have no loss or weight here.",
       "properties": {
+        "estimate_bend": {
+          "description": "Estimate the bend of each laser's sheet\n([`LaserBend`](vision_calibration_core::LaserBend)): one more\nparameter per camera, radians, for a laser whose fan leaves a plane\n(its line on a flat target is an arc). Needs\n`laser_apexes_cam`. The planes then carry the\nbend, and their covariance lists `cam<i>.plane.bend`. Lines that do\nnot determine a bend, their fan too narrow, are an error.\n\nDefault: `false`, planes. Turn it on when a check on views the fit\ndid not use shows that it helps: a line's shape can also come from\nthe extraction or the lens, which the bend would then take up.",
+          "type": "boolean"
+        },
         "laser_loss": {
           "$ref": "#/$defs/RobustLoss",
           "description": "Robust loss on the laser residuals, its scale in the residual's unit:\npixels for the line distance, meters for point-to-plane. Default\nHuber at 1, a pixel for the line distance; for point-to-plane a\nscale of 1 m is plain least squares in effect, so state one in\nmeters to robustify it."
@@ -2786,7 +2841,7 @@
       "description": "Configuration for rig laserline calibration.\n\nGrouped by stage. `solver.max_iters` defaults to 200: this stage\nrefines only per-camera laser-plane parameters against an already-frozen\nrig geometry (three parameters per camera), so iterations are nearly\nfree.",
       "properties": {
         "laser_apexes_cam": {
-          "description": "The apex of each camera's laser fan (the point its rays spread from)\nin that camera's frame, metres; one per camera, in camera order.\nRequired when the laser lines scatter on the pattern under the\ntarget's cover (`laser_scatter: pattern`), and used only then: a\nsheet refracts entering the cover, and a fan does not stay a plane\ninside it, so the fit traces each ray from the apex. Only an apex's\nposition within its laser plane matters (its foot on the fitted\nplane is used), and weakly: an error of 5 mm at 0.2 m moves the\nplane by about 5 µm, so values from the mechanical design serve.\nDefault: none; the apexes are properties of the device.",
+          "description": "The apex of each camera's laser fan (the point its rays spread from)\nin that camera's frame, metres; one per camera, in camera order.\nRequired when the laser lines scatter on the pattern under the\ntarget's cover (`laser_scatter: pattern`): a\nsheet refracts entering the cover, and a fan does not stay a plane\ninside it, so the fit traces each ray from the apex. Required too\nfor a bend (`optimize.estimate_bend`), whichever surface the lines\nscatter on, and used only for these two. Only an apex's\nposition within its laser plane matters (its foot on the fitted\nplane is used), and weakly: an error of 5 mm at 0.2 m moves the\nplane by about 5 µm, so values from the mechanical design serve.\nDefault: none; the apexes are properties of the device.",
           "items": {
             "items": {
               "format": "double",

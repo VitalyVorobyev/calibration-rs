@@ -30,6 +30,27 @@ pub enum Error {
     #[error("numerical failure: {0}")]
     Numerical(String),
 
+    /// The laser lines of a camera do not determine the bend of its laser's
+    /// sheet ([`LaserBend`](vision_calibration_core::LaserBend)): their fan
+    /// is too narrow, or the lines are too few or too noisy. Raised before
+    /// the solve.
+    #[error(
+        "camera {camera}: the laser lines do not determine a bend of the laser's sheet: it is \
+         uncertain by {sigma_rad:.3} rad, above {max_rad:.3}. A longer part of the line, or \
+         more views, determine it; else fit planes, without the bend, for all cameras"
+    )]
+    #[non_exhaustive]
+    BendUndetermined {
+        /// The camera, by index in the input (0 for a single camera).
+        camera: usize,
+        /// The bend's standard deviation, radians, each line counted as one
+        /// measurement as uncertain as its pixels scatter; infinite when the
+        /// lines leave it free.
+        sigma_rad: f64,
+        /// The largest such standard deviation an estimate accepts.
+        max_rad: f64,
+    },
+
     /// The run control's token was cancelled; the solve returned no
     /// result.
     #[error("cancelled")]

@@ -88,14 +88,22 @@ impl<'a, T: RealField> Frame<'a, T> {
                 model,
                 chain,
                 surface,
+                bend,
                 ..
             }
             | FactorKind::LaserLineDistance {
                 model,
                 chain,
                 surface,
+                bend,
                 ..
-            } => Self::Laser(LaserFrame::new(*model, chain, params, surface)),
+            } => Self::Laser(LaserFrame::new(
+                *model,
+                chain,
+                params,
+                surface,
+                bend.as_ref(),
+            )),
             FactorKind::ReprojFreePoint { .. } | FactorKind::Se3TangentPrior { .. } => {
                 Self::Blocks(params)
             }

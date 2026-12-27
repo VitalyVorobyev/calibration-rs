@@ -197,9 +197,11 @@ pub struct RigLaserlineDeviceConfig {
     /// The apex of each camera's laser fan (the point its rays spread from)
     /// in that camera's frame, metres; one per camera, in camera order.
     /// Required when the laser lines scatter on the pattern under the
-    /// target's cover (`laser_scatter: pattern`), and used only then: a
+    /// target's cover (`laser_scatter: pattern`): a
     /// sheet refracts entering the cover, and a fan does not stay a plane
-    /// inside it, so the fit traces each ray from the apex. Only an apex's
+    /// inside it, so the fit traces each ray from the apex. Required too
+    /// for a bend (`optimize.estimate_bend`), whichever surface the lines
+    /// scatter on, and used only for these two. Only an apex's
     /// position within its laser plane matters (its foot on the fitted
     /// plane is used), and weakly: an error of 5 mm at 0.2 m moves the
     /// plane by about 5 µm, so values from the mechanical design serve.
@@ -244,6 +246,19 @@ pub struct PlaneOptimizeConfig {
     /// scale of 1 m is plain least squares in effect, so state one in
     /// meters to robustify it.
     pub laser_loss: RobustLoss,
+    /// Estimate the bend of each laser's sheet
+    /// ([`LaserBend`](vision_calibration_core::LaserBend)): one more
+    /// parameter per camera, radians, for a laser whose fan leaves a plane
+    /// (its line on a flat target is an arc). Needs
+    /// `laser_apexes_cam`. The planes then carry the
+    /// bend, and their covariance lists `cam<i>.plane.bend`. Lines that do
+    /// not determine a bend, their fan too narrow, are an error.
+    ///
+    /// Default: `false`, planes. Turn it on when a check on views the fit
+    /// did not use shows that it helps: a line's shape can also come from
+    /// the extraction or the lens, which the bend would then take up.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub estimate_bend: bool,
 }
 
 impl Default for PlaneOptimizeConfig {
@@ -251,6 +266,7 @@ impl Default for PlaneOptimizeConfig {
         Self {
             laser_residual_type: LaserlineResidualType::default(),
             laser_loss: RobustLoss::Huber { scale: 1.0 },
+            estimate_bend: false,
         }
     }
 }
@@ -442,7 +458,13 @@ impl ProblemType for RigLaserlineDeviceProblem {
         crate::common::config::validate_robust_loss(
             config.optimize.laser_loss,
             "optimize.laser_loss",
-        )
+        )?;
+        crate::common::config::bend_laser_apexes(
+            config.optimize.estimate_bend,
+            &config.laser_apexes_cam,
+            "laser_apexes_cam",
+        )?;
+        Ok(())
     }
 
     fn validate_input_config(input: &Self::Input, config: &Self::Config) -> Result<(), Error> {

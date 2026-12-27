@@ -12,6 +12,10 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Mapping, TypeAlias, cast
 
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from . import _vision_calibration as _native
 from .residuals import PerFeatureResiduals
 from ._generated_types import (
     DistortionKind,
@@ -180,17 +184,23 @@ class PlaneOptimizeConfig:
 
     ``laser_residual_type`` picks the laser residual; ``laser_loss`` is the
     robust loss on it, its scale in the residual's unit (pixels for the line
-    distance, metres for point-to-plane).
+    distance, metres for point-to-plane). ``estimate_bend`` also estimates
+    the bend of each laser's sheet (:class:`LaserBend`), and needs the
+    config's ``laser_apexes_cam``; default ``False``, planes.
     """
 
     laser_loss: RobustLoss = field(default_factory=_loss_huber)
     laser_residual_type: LaserlineResidualType = "line_dist_normalized"
+    estimate_bend: bool = False
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "laser_loss": cast(Any, self.laser_loss),
             "laser_residual_type": self.laser_residual_type,
         }
+        if self.estimate_bend:
+            payload["estimate_bend"] = True
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "PlaneOptimizeConfig":
@@ -1745,7 +1755,9 @@ class DeviceOptimizeConfig:
     """Bundle-adjustment options for laserline-device calibration.
 
     The camera's fixed parameters are ``camera.fix`` of
-    :class:`LaserlineDeviceConfig`.
+    :class:`LaserlineDeviceConfig`. ``estimate_bend`` also estimates the bend
+    of the laser's sheet (:class:`LaserBend`), and needs the config's
+    ``laser_apex``; default ``False``, a plane.
     """
 
     reprojection_loss: RobustLoss = field(default_factory=_loss_huber)
@@ -1755,9 +1767,10 @@ class DeviceOptimizeConfig:
     fix_poses: list[int] = field(default_factory=list)
     fix_plane: bool = False
     laser_residual_type: LaserlineResidualType = "line_dist_normalized"
+    estimate_bend: bool = False
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "reprojection_loss": cast(Any, self.reprojection_loss),
             "reprojection_weight": float(self.reprojection_weight),
             "laser_loss": cast(Any, self.laser_loss),
@@ -1766,6 +1779,9 @@ class DeviceOptimizeConfig:
             "fix_plane": bool(self.fix_plane),
             "laser_residual_type": self.laser_residual_type,
         }
+        if self.estimate_bend:
+            payload["estimate_bend"] = True
+        return payload
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "DeviceOptimizeConfig":
@@ -1819,9 +1835,10 @@ class LaserlineDeviceConfig:
     target: TargetConfig = field(default_factory=TargetConfig)
     #: The apex of the laser's fan (the point its rays spread from) in the
     #: camera frame, metres. Required when the target's cover declares
-    #: ``laser_scatter="pattern"``, and used only then: the sheet refracts
-    #: entering the cover and a fan does not stay a plane inside it, so the
-    #: fit traces each ray from the apex. Only the apex's position within the
+    #: ``laser_scatter="pattern"`` (the sheet refracts entering the cover and
+    #: a fan does not stay a plane inside it, so the fit traces each ray from
+    #: the apex) and for a bend (``optimize.estimate_bend``), and used only
+    #: for these two. Only the apex's position within the
     #: laser plane matters, and weakly (5 mm of error at 0.2 m moves the
     #: plane by about 5 µm), so a value from the mechanical design serves.
     #: ``None`` by default: the apex is a property of the device.
@@ -2283,12 +2300,79 @@ class CameraParams:
         )
 
 
+def _rows(values: ArrayLike, dim: int, name: str) -> tuple[NDArray[np.float64], bool]:
+    """``values`` as a contiguous ``(N, dim)`` float64 array, and whether it
+    was a single ``(dim,)`` vector."""
+    array = np.asarray(values, dtype=np.float64)
+    single = array.ndim == 1
+    if single:
+        array = array.reshape(1, -1)
+    if array.ndim != 2 or array.shape[1] != dim:
+        raise ValueError(f"{name} must have shape (N, {dim}) or ({dim},), got {np.shape(values)}")
+    return np.ascontiguousarray(array), single
+
+
+@dataclass(slots=True)
+class LaserBend:
+    """The bend of a laser's light sheet: how it leaves the plane it is given
+    with.
+
+    With the plane ``n · p + d = 0``, the foot ``a`` on it of the laser's
+    ``apex`` (the point its fan of rays spreads from) and ``q = p − a``, a
+    point of the sheet satisfies ``n · p + d = κ (|q| − g · q)``: a circular
+    cone with its tip at ``a``. ``κ`` is ``bend_rad``, in radians and below
+    0.2 in size, positive where the sheet leaves the plane to the side its
+    normal points to. ``g`` is ``gradient``, a dimensionless vector in the
+    plane that says which plane the bend is given with: the one closest to
+    the sheet over the laser points of the calibration.
+
+    Measure with :meth:`LaserPlane.intersect` and
+    :meth:`LaserPlane.point_distance`, which follow the bent sheet.
+    """
+
+    apex: Vec3
+    gradient: Vec3
+    bend_rad: float
+
+    def __post_init__(self) -> None:
+        self.apex = _as_vec3(list(self.apex))
+        self.gradient = _as_vec3(list(self.gradient))
+        self.bend_rad = float(self.bend_rad)
+
+    def to_payload(self) -> dict[str, Any]:
+        """Convert to Rust/serde shape."""
+        return {
+            "apex": list(self.apex),
+            "gradient": list(self.gradient),
+            "bend_rad": self.bend_rad,
+        }
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> "LaserBend":
+        """Parse a bend from serde payload."""
+        return cls(
+            apex=cast(Vec3, tuple(payload["apex"])),
+            gradient=cast(Vec3, tuple(payload["gradient"])),
+            bend_rad=float(payload["bend_rad"]),
+        )
+
+
 @dataclass(slots=True)
 class LaserPlane:
-    """Typed laser plane representation."""
+    """A laser's plane ``n · p + d = 0``: the unit normal ``n`` and the
+    signed distance ``d`` (metres), in the camera's frame or, for a rig's
+    ``laser_planes_rig``, the rig's.
+
+    ``bend`` is set when the calibration estimated one
+    (``optimize.estimate_bend``): the laser's sheet then leaves the plane by
+    up to a few tenths of a millimetre. Measure with :meth:`intersect` or
+    :meth:`point_distance`, which follow the bent sheet; ``normal_xyz`` and
+    ``distance`` alone are the plane closest to it.
+    """
 
     normal_xyz: Vec3
     distance: float
+    bend: LaserBend | None = None
 
     def __post_init__(self) -> None:
         self.normal_xyz = _as_vec3(list(self.normal_xyz))
@@ -2300,10 +2384,49 @@ class LaserPlane:
         Rust's ``LaserPlane`` (``nalgebra::Unit<Vector3<f64>>``) deserializes
         ``normal`` as a plain array ``[x, y, z]``.
         """
-        return {
+        payload: dict[str, Any] = {
             "normal": list(self.normal_xyz),
             "distance": float(self.distance),
         }
+        if self.bend is not None:
+            payload["bend"] = self.bend.to_payload()
+        return payload
+
+    def intersect(self, origins: ArrayLike, directions: ArrayLike) -> NDArray[np.float64]:
+        """The points where rays meet the laser's sheet: the plane, or with a
+        ``bend`` the bent sheet.
+
+        ``directions`` is ``(N, 3)``, of any length, and ``origins``
+        ``(N, 3)`` or one origin for all of them, in the plane's frame, as
+        :meth:`CameraModel.unproject` returns them for the laser's pixels.
+        Returns ``(N, 3)`` points, metres; a NaN row for a ray parallel to
+        the sheet or meeting it behind its origin. One ray ``(3,)`` returns
+        one point.
+        """
+        rays, single = _rows(directions, 3, "directions")
+        starts = np.asarray(origins, dtype=np.float64)
+        if starts.shape not in ((3,), rays.shape):
+            raise ValueError(
+                f"origins must have shape (3,) or {rays.shape}, got {starts.shape}"
+            )
+        starts = np.ascontiguousarray(np.broadcast_to(starts, rays.shape))
+        out = cast(
+            NDArray[np.float64],
+            _native.laser_plane_intersect(self.to_payload(), starts, rays),
+        )
+        return out[0] if single else out
+
+    def point_distance(self, points: ArrayLike) -> NDArray[np.float64]:
+        """The signed distance of ``(N, 3)`` points from the laser's sheet
+        (the plane, or with a ``bend`` the bent sheet), metres, positive on
+        the side the normal points to. One point ``(3,)`` returns one
+        distance.
+        """
+        rows, single = _rows(points, 3, "points")
+        out = cast(
+            NDArray[np.float64], _native.laser_plane_point_distance(self.to_payload(), rows)
+        )
+        return out[0] if single else out
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> "LaserPlane":
@@ -2319,6 +2442,11 @@ class LaserPlane:
         return cls(
             normal_xyz=cast(Vec3, tuple(normal_value)),
             distance=float(payload["distance"]),
+            bend=(
+                None
+                if payload.get("bend") is None
+                else LaserBend.from_payload(cast(Mapping[str, Any], payload["bend"]))
+            ),
         )
 
 
@@ -3612,9 +3740,10 @@ class RigLaserlineDeviceConfig:
     #: One apex per camera, in camera order: the point each camera's laser
     #: fan spreads from, in that camera's frame, metres. Required when the
     #: lines scatter on the pattern under the cover
-    #: (``laser_scatter="pattern"``), and used only then: the sheet refracts
-    #: entering the cover and a fan does not stay a plane inside it, so the
-    #: fit traces each ray from the apex. Only an apex's position within its
+    #: (``laser_scatter="pattern"``: the sheet refracts entering the cover and
+    #: a fan does not stay a plane inside it, so the fit traces each ray from
+    #: the apex) and for a bend (``optimize.estimate_bend``), and used only
+    #: for these two. Only an apex's position within its
     #: laser plane matters, and weakly (5 mm of error at 0.2 m moves the
     #: plane by about 5 µm), so values from the mechanical design serve.
     #: Empty by default.

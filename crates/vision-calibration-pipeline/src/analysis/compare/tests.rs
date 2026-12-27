@@ -6,8 +6,8 @@
 
 use nalgebra::{Translation3, UnitQuaternion, Vector3};
 use vision_calibration_core::{
-    BrownConrady5, CameraParams, DistortionKind, DistortionParams, FxFyCxCy, Iso3, LaserPlane,
-    ParameterCovariance, PerFeatureResiduals, ProjectionParams, SensorParams,
+    BrownConrady5, CameraParams, DistortionKind, DistortionParams, FxFyCxCy, Iso3, LaserBend,
+    LaserPlane, ParameterCovariance, PerFeatureResiduals, ProjectionParams, SensorParams,
     TargetFeatureResidual, Uncertainty, UncertaintyUnavailable,
 };
 use vision_calibration_optim::LaserlineStats;
@@ -756,6 +756,57 @@ fn laser_planes_compare_with_matched_signs() {
         panic!("{:?}", p.distance_test);
     };
     assert!((sigma - (2e-8f64).sqrt()).abs() < 1e-15);
+    // Planes without a bend say nothing about one.
+    assert!(p.bend.is_none());
+    let json = serde_json::to_value(p).unwrap();
+    assert!(json.get("bend").is_none());
+}
+
+/// `export` with the bend `bend_rad` of σ² `variance` in its plane.
+fn with_bend(
+    mut export: LaserlineDeviceExport,
+    bend_rad: f64,
+    variance: f64,
+) -> LaserlineDeviceExport {
+    let bend = LaserBend::new([0.0, 0.3, 0.0], [1.0, 0.0, 0.0], bend_rad).unwrap();
+    export.laser_plane = export.laser_plane.with_bend(bend).unwrap();
+    export.uncertainty = covariance(
+        &labels(&["fx", "plane.d", "plane.bend"]),
+        &[1.0, 1e-8, variance],
+        None,
+    );
+    export
+}
+
+#[test]
+fn bends_compare_with_their_planes_signs() {
+    let n = Vector3::new(0.0, 0.6, 0.8);
+    let a = with_bend(laser(n, -0.30, 1e-8), 0.010, 1e-6);
+    // The same sheet's plane written with the opposite sign: its bend is to
+    // the other side of the normal.
+    let b = with_bend(laser(-n, 0.30, 1e-8), -0.012, 1e-6);
+    let d = compare_two(&a, &b, DataRelation::Independent);
+    let bend = d.laser_planes[0].bend.as_ref().expect("both are bent");
+    assert_eq!(
+        (bend.reference_rad, bend.other_rad),
+        (Some(0.010), Some(0.012))
+    );
+    assert!((bend.delta_rad - 0.002).abs() < 1e-15);
+    assert!((bend.over_reference_sigma.unwrap() - 2.0).abs() < 1e-9);
+    let DifferenceTest::Independent { sigma, .. } = bend.test else {
+        panic!("{:?}", bend.test);
+    };
+    assert!((sigma - 2e-6f64.sqrt()).abs() < 1e-15);
+    let json = serde_json::to_string(&d.laser_planes[0]).unwrap();
+    let back: PlaneDifference = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, d.laser_planes[0]);
+
+    // Against a plane, the bend's size is the difference, untested.
+    let plane = laser(n, -0.30, 1e-8);
+    let d = compare_two(&a, &plane, DataRelation::Independent);
+    let bend = d.laser_planes[0].bend.as_ref().expect("one is bent");
+    assert_eq!((bend.other_rad, bend.delta_rad), (None, -0.010));
+    assert!(matches!(bend.test, DifferenceTest::NotAvailable { .. }));
 }
 
 // ── Configuration, inputs, wire ─────────────────────────────────────────────

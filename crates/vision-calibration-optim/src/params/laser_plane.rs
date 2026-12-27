@@ -20,6 +20,11 @@ pub(crate) fn distance_to_dvec(plane: &LaserPlane) -> DVector<f64> {
     DVector::from_vec(vec![plane.distance()])
 }
 
+/// Name of a single-camera problem's block of the plane's bend, radians
+/// ([`vision_calibration_core::LaserBend`]); present only for a plane that
+/// has one.
+pub(crate) const PLANE_BEND_BLOCK: &str = "plane_bend";
+
 /// Parse from split normal + distance vectors; the normal is renormalized
 /// (the optimizer's iterate is only unit up to its retraction).
 ///

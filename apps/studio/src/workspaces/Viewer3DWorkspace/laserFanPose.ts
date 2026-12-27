@@ -8,7 +8,9 @@
  * emitter sits beside the camera on a laserline device), the fan opens
  * along the camera's optical axis projected into the plane (towards the
  * measurement volume), and it reaches out in proportion to the
- * camera↔plane distance — the natural scale of the device.
+ * camera↔plane distance — the natural scale of the device. The fan is
+ * drawn flat: a bend of the sheet is a few tenths of a millimetre over
+ * its reach, below what the scene shows.
  *
  * Pure and side-effect free so it unit-tests without React. */
 import { invertIso3 } from "@vitavision/three";

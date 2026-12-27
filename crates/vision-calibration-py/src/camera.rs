@@ -1,10 +1,10 @@
 //! `CameraModel`: a calibrated camera built from its `CameraParams`, with
 //! vectorized projection over numpy arrays.
 
-use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray2};
+use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2};
 use pyo3::prelude::*;
 use pythonize::pythonize;
-use vision_calibration::core::{CameraModel, CameraParams, Pt2, Vec3};
+use vision_calibration::core::{CameraModel, CameraParams, LaserPlane, Pt2, Pt3, Vec3};
 
 use crate::validation::{array_rows, reject_non_finite, value_err};
 use crate::{parse_payload, runtime_err};
@@ -96,6 +96,66 @@ impl PyCameraModel {
     }
 }
 
+/// The points where the rays from `origins` along `directions`, both
+/// `(N, 3)`, meet the sheet of the `LaserPlane` payload `plane`; NaN rows for
+/// rays that do not.
+#[pyfunction]
+pub(crate) fn laser_plane_intersect<'py>(
+    py: Python<'py>,
+    plane: &Bound<'_, PyAny>,
+    origins: PyReadonlyArray2<'py, f64>,
+    directions: PyReadonlyArray2<'py, f64>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let plane = parse_plane(plane)?;
+    let n = array_rows(&directions, 3, "directions")?;
+    if array_rows(&origins, 3, "origins")? != n {
+        return Err(value_err(
+            "origins and directions must have the same length",
+        ));
+    }
+    let (origins, directions) = (origins.as_slice()?, directions.as_slice()?);
+    let mut out = vec![0.0; n * 3];
+    run(py, n, || {
+        for ((o, d), p) in origins
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(directions.as_chunks::<3>().0)
+            .zip(out.as_chunks_mut::<3>().0)
+        {
+            *p = plane
+                .intersect(&Pt3::from(*o), &Vec3::from(*d))
+                .map_or([f64::NAN; 3], Into::into);
+        }
+    });
+    to_array(py, out, n, 3)
+}
+
+/// The signed distances of `(N, 3)` points from the sheet of the
+/// `LaserPlane` payload `plane`, metres.
+#[pyfunction]
+pub(crate) fn laser_plane_point_distance<'py>(
+    py: Python<'py>,
+    plane: &Bound<'_, PyAny>,
+    points: PyReadonlyArray2<'py, f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let plane = parse_plane(plane)?;
+    array_rows(&points, 3, "points")?;
+    let distances = points
+        .as_slice()?
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|p| plane.point_distance(&Pt3::from(*p)))
+        .collect();
+    Ok(PyArray1::from_vec(py, distances))
+}
+
+fn parse_plane(plane: &Bound<'_, PyAny>) -> PyResult<LaserPlane> {
+    reject_non_finite("plane", plane)?;
+    parse_payload(plane, "plane")
+}
+
 /// Run `work` over `n` items, releasing the GIL when `n` is large.
 fn run<F: FnOnce() + Send>(py: Python<'_>, n: usize, work: F) {
     if n >= DETACH_MIN_LEN {
@@ -111,7 +171,7 @@ fn to_array<'py>(
     n: usize,
     cols: usize,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    numpy::PyArray1::from_vec(py, data).reshape([n, cols])
+    PyArray1::from_vec(py, data).reshape([n, cols])
 }
 
 /// Project row-major `(N, 3)` camera-frame points into row-major `(N, 2)`

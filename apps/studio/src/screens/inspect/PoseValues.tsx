@@ -48,6 +48,21 @@ const PLANE_COLUMNS: Column<PlaneView>[] = [
   },
 ];
 
+/** Shown when a plane has a bend. */
+const BEND_COLUMN: Column<PlaneView> = {
+  key: "bend",
+  header: "Bend ± σ (mrad)",
+  numeric: true,
+  cell: (r) => r.bend,
+};
+
+/** `PLANE_COLUMNS` with the bend before the note. */
+const BENT_PLANE_COLUMNS = [
+  ...PLANE_COLUMNS.slice(0, -1),
+  BEND_COLUMN,
+  ...PLANE_COLUMNS.slice(-1),
+];
+
 /** The poses the run estimates for the camera (its pose in the rig) and for
  * the rig (the hand-eye): value and the σ of the perturbation the
  * covariance is over. */
@@ -74,8 +89,8 @@ export function PoseValues({ poses }: { poses: readonly PoseParameter[] }) {
   );
 }
 
-/** The camera's laser plane in its own frame: normal and distance, each
- * with its σ. */
+/** The camera's laser plane in its own frame: normal, distance and the bend
+ * of its sheet if one was estimated, each with its σ. */
 export function PlaneValues({ planes }: { planes: readonly PlaneParameter[] }) {
   if (planes.length === 0) return null;
   return (
@@ -83,7 +98,9 @@ export function PlaneValues({ planes }: { planes: readonly PlaneParameter[] }) {
       <h3 className="text-[11px] uppercase tracking-wider text-fg-muted">Laser plane</h3>
       <Table
         caption="Laser plane values"
-        columns={PLANE_COLUMNS}
+        columns={
+          planes.some((p) => p.bend_rad != null) ? BENT_PLANE_COLUMNS : PLANE_COLUMNS
+        }
         rows={planes.map(planeView)}
         rowKey={(r) => r.label}
       />

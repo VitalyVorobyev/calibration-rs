@@ -226,6 +226,7 @@ describe("pose and plane values", () => {
         camera: 1,
         normal: [0, 0.6, 0.8],
         distance_m: 0.5,
+        bend_rad: null,
         sigma: [
           est(0.001),
           est(0.001),
@@ -258,7 +259,18 @@ describe("pose and plane values", () => {
     const v = planeView(reply.planes![0]!);
     expect(v.normal).toBe("0.0000 ± 0.0010, 0.6000 ± 0.0010, 0.8000 ± 0.0010");
     expect(v.distance).toBe("500 ·");
+    expect(v.bend).toBe("—");
     expect(v.reason).toBe("held fixed, not estimated");
+  });
+
+  it("write a bend in milliradians", () => {
+    const plane = reply.planes![0]!;
+    const v = planeView({
+      ...plane,
+      bend_rad: 0.0123,
+      sigma: [...plane.sigma, est(0.0004)],
+    });
+    expect(v.bend).toBe("12.30 ± 0.40");
   });
 
   it("belong to their camera or to none, and cover their labels", () => {

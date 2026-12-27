@@ -279,10 +279,19 @@ camera_residual! {
 
 camera_residual! {
     /// Laser on a cover (its top surface or the pattern under it), `[camera, cam_se3_target, plane,
-    /// cover_thickness]`.
+    /// cover_thickness]`, or of a bent sheet, `[camera, cam_se3_target,
+    /// plane, bend]`: the kernel knows which.
     LaserSinglePoseCovered: Residual4 { residual4, residual4_values, residual4_jacobian },
     out = 1,
     chain = [V2 pose: SE3, V3 plane: PlaneVar, V4 cover: VectorVar<1>]
+}
+
+camera_residual! {
+    /// Laser of a bent sheet on a cover, `[camera, cam_se3_target, plane,
+    /// cover_thickness, bend]`.
+    LaserSinglePoseCoveredBent: Residual5 { residual5, residual5_values, residual5_jacobian },
+    out = 1,
+    chain = [V2 pose: SE3, V3 plane: PlaneVar, V4 cover: VectorVar<1>, V5 bend: VectorVar<1>]
 }
 
 camera_residual! {
@@ -491,6 +500,41 @@ pub(super) fn build_factor(kernel: Kernel, keys: &[Key], loss: RobustLoss) -> Fa
                     .robust(robust)
                     .build(),
                 },
+                // A bent sheet's chain is a single pose: `validate` refuses
+                // another.
+                FactorKind::LaserPointToPlane {
+                    surface,
+                    bend: Some(_),
+                    ..
+                }
+                | FactorKind::LaserLineDistance {
+                    surface,
+                    bend: Some(_),
+                    ..
+                } => {
+                    if surface.on_cover() {
+                        FactorBuilder::new5_unchecked(
+                            LaserSinglePoseCoveredBent::<N, { N + 11 }>::new(model, kernel),
+                            keys[0],
+                            keys[1],
+                            keys[2],
+                            keys[3],
+                            keys[4],
+                        )
+                        .robust(robust)
+                        .build()
+                    } else {
+                        FactorBuilder::new4_unchecked(
+                            LaserSinglePoseCovered::<N, { N + 10 }>::new(model, kernel),
+                            keys[0],
+                            keys[1],
+                            keys[2],
+                            keys[3],
+                        )
+                        .robust(robust)
+                        .build()
+                    }
+                }
                 FactorKind::LaserPointToPlane { chain, surface, .. }
                 | FactorKind::LaserLineDistance { chain, surface, .. }
                     if surface.on_cover() =>

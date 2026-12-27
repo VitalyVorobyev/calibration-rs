@@ -597,6 +597,42 @@
       ],
       "type": "object"
     },
+    "LaserBend": {
+      "description": "The bend of a laser's light sheet: how it leaves the plane it is given\nwith.\n\nA line laser projects a cone rather than a plane when its beam does not\nmeet the line optics at a right angle. With the plane `n̂ · p + d = 0`,\nthe foot `a` on it of the laser's apex (the point its fan of rays spreads\nfrom) and `q = p − a`, a point of the sheet satisfies\n\n```text\nn̂ · p + d = κ (|q| − g · q)\n```\n\na circular cone with its tip at `a`. `κ`, the bend, is in radians: the\nangle between the sheet's rays and the plane at a right angle to the\ncone's axis, to first order. At `κ = 0` the sheet is the plane.\n\n`g`, dimensionless, is a vector in the plane that says which plane the\nbend is given with. The term `κ g · q` is linear in `q`, so another `g` tilts the plane\nand leaves the sheet where it is. The calibration takes the\nleast-squares gradient of `|q|` over its laser points, which makes the\nplane the one closest to the sheet there: a reader that knows only the\nplane is then as close to the sheet as a plane can be. `g` is a choice\nof coordinates and not a measured value, so it has no uncertainty.\n\nEvery value is finite, and `κ` is below\n[`MAX_BEND_RAD`](Self::MAX_BEND_RAD) in size.",
+      "properties": {
+        "apex": {
+          "description": "The laser's apex in the plane's frame, metres. Only its foot on the\nplane matters.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "bend_rad": {
+          "description": "The bend `κ`, radians, positive where the sheet leaves the plane to\nthe side its normal points to.",
+          "format": "double",
+          "type": "number"
+        },
+        "gradient": {
+          "description": "The gradient `g` of `|q|` that the plane carries, a vector in the\nplane, dimensionless.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "apex",
+        "gradient",
+        "bend_rad"
+      ],
+      "type": "object"
+    },
     "LaserFeatureResidual": {
       "description": "Reprojection record for a single laser pixel in a single view.",
       "properties": {
@@ -692,8 +728,19 @@
       "type": "object"
     },
     "LaserPlane": {
-      "description": "Laser plane in camera frame: unit normal + signed distance.\n\nThe plane equation is: n̂ · p + d = 0\nwhere p is a point in camera coordinates.\n\nA plane is valid by construction: its normal has unit length (within\n`1e-9`) and every value is finite, and a plane read from JSON is checked\nthe same way.",
+      "description": "Laser plane in camera frame: unit normal + signed distance.\n\nThe plane equation is: n̂ · p + d = 0\nwhere p is a point in camera coordinates.\n\nA plane may carry a [`bend`](Self::bend), when the calibration estimated\none: the laser's sheet then leaves the plane by up to a few tenths of a\nmillimetre. Measure with [`intersect`](Self::intersect) or\n[`point_distance`](Self::point_distance), which follow the bent sheet;\n[`normal`](Self::normal) and [`distance`](Self::distance) are the plane\nclosest to it.\n\nA plane is valid by construction: its normal has unit length (within\n`1e-9`) and every value is finite, and a plane read from JSON is checked\nthe same way.",
       "properties": {
+        "bend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LaserBend"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The bend of the laser's sheet, when one was estimated. Absent: the\nsheet is the plane."
+        },
         "distance": {
           "description": "Signed distance from camera origin",
           "format": "double",

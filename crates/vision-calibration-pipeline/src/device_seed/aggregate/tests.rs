@@ -1,7 +1,8 @@
 use super::*;
 use nalgebra::Vector3;
 use vision_calibration_core::{
-    BrownConrady5, FxFyCxCy, ScheimpflugParams, make_pinhole_camera, pinhole_camera_params,
+    BrownConrady5, FxFyCxCy, LaserBend, ScheimpflugParams, make_pinhole_camera,
+    pinhole_camera_params,
 };
 
 /// A calibrated Brown-Conrady lens of a 640 × 480 camera.
@@ -284,6 +285,35 @@ fn one_seed_aggregates_to_itself() {
     let truth = nominal_handeye();
     assert!((truth.rotation.inverse() * rig_se3_base.rotation).angle() < 1e-12);
     assert!(aggregate.spread.iter().all(|s| s.mad_sigma == 0.0));
+}
+
+/// The bend is the median too, with its plane's sign, and is left out when
+/// only some seeds have one.
+#[test]
+fn the_bends_of_the_laser_planes_are_aggregated() {
+    let bent = |bend_rad: f64, sign: f64| {
+        let mut unit = unit(800.0, -0.1, UnitQuaternion::identity(), 0.0);
+        let bend = LaserBend::new([0.0, 0.03, 0.0], [0.9, 0.0, 0.0], sign * bend_rad).unwrap();
+        let plane = LaserPlane::new(Vector3::new(0.0, 0.6, 0.8) * sign, 0.3 * sign).unwrap();
+        unit.cameras[0].laser_plane = Some(plane.with_bend(bend).unwrap());
+        unit
+    };
+    let mut units = vec![bent(0.010, 1.0), bent(0.012, -1.0), bent(0.030, 1.0)];
+    let aggregate = DeviceSeed::aggregate(&units).unwrap();
+    let plane = aggregate.seed.cameras[0].laser_plane.as_ref().unwrap();
+    assert!(plane.distance() > 0.0);
+    let bend = plane.bend().expect("every seed has one");
+    assert_eq!(bend.bend_rad(), 0.012);
+    assert_eq!(bend.gradient(), [0.9, 0.0, 0.0]);
+    assert_eq!(spread(&aggregate, "cam0.laser_plane.bend_rad").max, 0.030);
+    assert!(aggregate.omitted.is_empty(), "{:?}", aggregate.omitted);
+
+    let plane = units[2].cameras[0].laser_plane.take().unwrap();
+    units[2].cameras[0].laser_plane = Some(plane.without_bend());
+    let aggregate = DeviceSeed::aggregate(&units).unwrap();
+    assert_eq!(aggregate.omitted, ["cam0.laser_plane.bend"]);
+    let plane = aggregate.seed.cameras[0].laser_plane.as_ref().unwrap();
+    assert!(plane.bend().is_none());
 }
 
 #[test]

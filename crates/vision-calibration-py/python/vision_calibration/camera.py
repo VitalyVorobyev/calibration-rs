@@ -23,21 +23,9 @@ from numpy.typing import ArrayLike, NDArray
 
 from . import _vision_calibration as _native
 from ._generated_types import CameraParams as CameraParamsPayload
-from .models import CameraParams
+from .models import CameraParams, _rows
 
 __all__ = ["CameraModel"]
-
-
-def _rows(values: ArrayLike, dim: int, name: str) -> tuple[NDArray[np.float64], bool]:
-    """``values`` as a contiguous ``(N, dim)`` float64 array, and whether it
-    was a single ``(dim,)`` vector."""
-    array = np.asarray(values, dtype=np.float64)
-    single = array.ndim == 1
-    if single:
-        array = array.reshape(1, -1)
-    if array.ndim != 2 or array.shape[1] != dim:
-        raise ValueError(f"{name} must have shape (N, {dim}) or ({dim},), got {np.shape(values)}")
-    return np.ascontiguousarray(array), single
 
 
 class CameraModel:

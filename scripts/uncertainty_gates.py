@@ -137,6 +137,9 @@ QUICK_GATES: list[Gate] = [
     ("vision-calibration-optim", "blur_shift", (), 30),
     ("vision-mvg", "triangulation_cov", (), 25),
     ("vision-calibration-pipeline", "lib", ("analysis::focus",), 15),
+    # The bend of a laser's sheet, 300 rig laser fits; not yet measured on CI
+    # (8 s locally).
+    ("vision-calibration", "laser_bend", (), 15),
 ]
 
 GATES = LONG_GATES + QUICK_GATES

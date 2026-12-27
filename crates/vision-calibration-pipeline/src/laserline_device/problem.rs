@@ -119,9 +119,11 @@ pub struct LaserlineDeviceConfig {
     pub target: TargetConfig,
     /// The apex of the laser's fan (the point its rays spread from) in the
     /// camera frame, metres. Required when the target's cover declares
-    /// `laser_scatter: pattern`, and used only then: the sheet refracts
+    /// `laser_scatter: pattern`: the sheet refracts
     /// entering the cover, and a fan does not stay a plane inside it, so
-    /// the fit traces each ray from the apex. Only the apex's position
+    /// the fit traces each ray from the apex. Required too for a bend
+    /// (`optimize.estimate_bend`), whichever surface the line scatters on,
+    /// and used only for these two. Only the apex's position
     /// within the laser plane matters (its foot on the fitted plane is
     /// used), and weakly: an error of 5 mm at 0.2 m moves the plane by
     /// about 5 µm, so a value from the mechanical design serves. No
@@ -163,8 +165,22 @@ pub struct DeviceOptimizeConfig {
     /// to outlying corners: holding one keeps the solve off the minimum when
     /// some corners are outliers.
     pub fix_poses: Vec<usize>,
-    /// Fix laser plane parameters during optimization.
+    /// Fix laser plane parameters during optimization, with the bend of a
+    /// seeded plane that has one.
     pub fix_plane: bool,
+    /// Estimate the bend of the laser's sheet
+    /// ([`LaserBend`](vision_calibration_core::LaserBend)): one more
+    /// parameter, radians, for a laser whose fan leaves a plane (its line on
+    /// a flat target is an arc). Needs `laser_apex`, and excludes
+    /// `fix_plane`. The plane then carries the bend, and the covariance
+    /// lists `plane.bend`. Lines that do not determine a bend, their fan too
+    /// narrow, are an error.
+    ///
+    /// Default: `false`, a plane. Turn it on when a check on views the fit
+    /// did not use shows that it helps: a line's shape can also come from
+    /// the extraction or the lens, which the bend would then take up.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub estimate_bend: bool,
     /// Laser residual type.
     pub laser_residual_type: LaserlineResidualType,
 }
@@ -178,6 +194,7 @@ impl Default for DeviceOptimizeConfig {
             laser_weight: 1.0,
             fix_poses: Vec::new(),
             fix_plane: false,
+            estimate_bend: false,
             laser_residual_type: LaserlineResidualType::LineDistNormalized,
         }
     }
@@ -243,6 +260,7 @@ impl LaserlineDeviceConfig {
             fix: self.effective_fix(),
             fix_poses: self.optimize.fix_poses.clone(),
             fix_plane: self.optimize.fix_plane,
+            bend_apex: self.laser_apex.filter(|_| self.optimize.estimate_bend),
             laser_residual_type: self.optimize.laser_residual_type,
         }
     }
@@ -375,6 +393,17 @@ impl ProblemType for LaserlineDeviceProblem {
             Some(1),
             "laser_apex",
         )?;
+        crate::common::config::bend_laser_apexes(
+            config.optimize.estimate_bend,
+            config.laser_apex.as_slice(),
+            "laser_apex",
+        )?;
+        if config.optimize.estimate_bend && config.optimize.fix_plane {
+            return Err(Error::invalid_input(
+                "optimize.estimate_bend with optimize.fix_plane: the bend of a plane that is \
+                 held fixed cannot be estimated",
+            ));
+        }
         check_laser_residual(
             config.optimize.laser_residual_type,
             config.camera.model,

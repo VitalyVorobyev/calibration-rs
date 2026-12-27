@@ -502,6 +502,7 @@ pub fn evaluate_rig_handeye_laserline(
     robot_deltas: Option<&[[Real; 6]]>,
 ) -> Result<(f64, Vec<RigHandeyeLaserlinePerCamStats>), Error> {
     params.handeye.check_mode(dataset.mode)?;
+    refuse_bends(&params.laser_planes_cam)?;
     compute_stats(
         dataset,
         params,
@@ -773,6 +774,18 @@ fn bucket_laser_m(err: f64) -> usize {
     }
 }
 
+/// Check that no laser plane has a bend: the joint problem models every
+/// sheet as a plane, and leaving a bend out silently would move its points.
+fn refuse_bends(planes: &[LaserPlane]) -> Result<(), Error> {
+    match planes.iter().position(|p| p.bend().is_some()) {
+        Some(camera) => Err(Error::invalid_input(format!(
+            "camera {camera}'s laser plane has a bend, which the joint rig hand-eye laserline \
+             problem does not model"
+        ))),
+        None => Ok(()),
+    }
+}
+
 fn build_ir(
     dataset: &RigHandeyeLaserlineDataset,
     initial: &RigHandeyeLaserlineParams,
@@ -792,6 +805,7 @@ fn build_ir(
     if initial.laser_planes_cam.len() != n {
         return Err(Error::invalid_input("planes_cam count mismatch"));
     }
+    refuse_bends(&initial.laser_planes_cam)?;
     if !opts.fix_extrinsics.is_empty() && opts.fix_extrinsics.len() != n {
         return Err(Error::invalid_input(format!(
             "fix_extrinsics length {} must be 0 or match num_cameras {}",
@@ -952,6 +966,7 @@ fn build_ir(
                         laser_pixel: laser_px,
                         w: opts.laser_weight,
                         surface,
+                        bend: None,
                     },
                     LaserlineResidualType::LineDistNormalized => FactorKind::LaserLineDistance {
                         model: specs[cam_idx],
@@ -959,6 +974,7 @@ fn build_ir(
                         laser_pixel: laser_px,
                         w: opts.laser_weight,
                         surface,
+                        bend: None,
                     },
                 };
                 ir.add_residual_block(ResidualBlock {

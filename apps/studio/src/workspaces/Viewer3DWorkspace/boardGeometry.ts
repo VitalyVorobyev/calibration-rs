@@ -56,6 +56,45 @@ export function intersectLaserPlaneWithTarget(
   return clipImplicitLineToBbox(a, b, dTarget, bbox);
 }
 
+/** Points of a bent laser's cut of the target. */
+const BENT_CUT_POINTS = 33;
+
+/** Where a laser's sheet cuts the target: the points of a line strip in the
+ * target frame, clipped to `bbox`. A plane's cut is its segment's two ends; a
+ * sheet with a bend cuts an arc, whose points are the segment's, each moved
+ * across it onto the sheet `n · p + d = κ (|q| − g · q)`, `q` from the
+ * apex's foot on the plane. */
+export function laserCutOnTarget(
+  planeRig: LaserPlaneWire,
+  rigSe3Target: Iso3Wire,
+  bbox: Bbox2,
+): [number, number][] | null {
+  const segment = intersectLaserPlaneWithTarget(planeRig, rigSe3Target, bbox);
+  if (segment === null) return null;
+  const { a, b } = segment;
+  const { bend } = planeRig;
+  if (!bend) return [a, b];
+
+  const rotation = new Quaternion(...rigSe3Target.rotation);
+  const translation = new Vector3(...rigSe3Target.translation);
+  const n = new Vector3(...planeRig.normal).normalize();
+  const apex = new Vector3(...bend.apex);
+  const foot = apex.addScaledVector(n, -(n.dot(apex) + planeRig.distance));
+  const gradient = new Vector3(...bend.gradient);
+  // Across the segment on the target, the plane's distance changes by the
+  // length of the normal's part in the target.
+  const nTarget = n.clone().applyQuaternion(rotation.clone().invert());
+  const slope = Math.hypot(nTarget.x, nTarget.y);
+  return Array.from({ length: BENT_CUT_POINTS }, (_, i) => {
+    const t = i / (BENT_CUT_POINTS - 1);
+    const x = a[0] + (b[0] - a[0]) * t;
+    const y = a[1] + (b[1] - a[1]) * t;
+    const q = new Vector3(x, y, 0).applyQuaternion(rotation).add(translation).sub(foot);
+    const shift = (bend.bend_rad * (q.length() - gradient.dot(q))) / slope;
+    return [x + (nTarget.x / slope) * shift, y + (nTarget.y / slope) * shift];
+  });
+}
+
 function clipImplicitLineToBbox(
   a: number,
   b: number,

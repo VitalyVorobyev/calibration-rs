@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The bend of a laser's sheet, as an option.** A line laser may project a
+  slightly curved sheet instead of a plane, and its line on a flat target is
+  then an arc. `optimize.estimate_bend = true` in the rig laserline device and
+  laserline device workflows estimates one more number per laser, with its
+  uncertainty, given the laser's apex. On five captures of one sensor with
+  six lasers, the height error on views left out of the fit fell from
+  113–153 µm to 54–73 µm (root mean square of means over 60 image columns).
+  The laser plane then carries its `bend`: `mvg::laser::triangulate_laser` and
+  the new `LaserPlane::intersect` measure on the bent sheet, in Python
+  `LaserPlane.intersect` and `LaserPlane.point_distance` too. Off by default, and
+  then every result and file is unchanged. The book says when to use it and how to
+  check that it helps. Lines that do not determine a bend, their fan too
+  narrow, are an error (`Error::BendUndetermined` of the optimization crate).
+  The joint rig hand-eye laserline workflow refuses the option for now. An
+  older version reads a result with bends as planes alone, and rejects a config or
+  a session that has the option on (unknown field `estimate_bend`).
+
 ### Changed
 
 - **Non-linear solves are several times faster on the default backend, with

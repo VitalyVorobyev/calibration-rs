@@ -191,6 +191,38 @@ Each model follows AGENTS.md §10 (a camera model).
   move the planes by micrometres and pass. Report each apex's distance to its
   fitted plane in the export (optional field) and as a quality check. **Done
   when:** each of the three mistakes warns on a synthetic rig.
+- [ ] CAL-LASER-BEND-JOINT - `rig_handeye_laserline` refuses
+  `laserline.optimize.estimate_bend` (ADR 0041). Its factors take the bend
+  only on a single-pose chain: add it to the hand-eye chains, with the bend's
+  covariance beside the hand-eye. **Done when:** recovery and a no-gain test
+  pass on both backends and a joint Monte-Carlo agrees with σ of the bend, the
+  plane and a point in the base frame.
+- [ ] CAL-LASER-BEND-BUILDER - `optim::problem` refuses a plane with a bend in
+  `add_plane` (ADR 0041). **Done when:** a bent plane can be held fixed or
+  estimated there, equal to the laser workflows' result.
+- [ ] CAL-LASER-BEND-COMPARE - `compare_runs` compares the normals and
+  distances of two bent planes as stated, each with its own fit's gradient
+  `g`; for one sheet they differ by `κ Δg`, which its angle and distance test
+  take for a change (ADR 0041). Restate the other plane with the reference's
+  `g` first. **Done when:** two captures of one bent sheet with different
+  coverage pass the test at its stated rate.
+- [ ] CAL-LASER-BEND-PER-CAMERA - `optimize.estimate_bend` covers every camera
+  of a rig, so one narrow fan refuses the bends of all. An additive choice of
+  cameras. **Done when:** a rig fits bends for the named cameras and planes
+  for the others, asked for by a real rig.
+- [ ] CAL-LASER-BEND-CAUSE - Whether the arc is the sheet's or a bias of the
+  line extraction along the image columns: one device, on one display (ADR
+  0041). **Done when:** a flat matte plate at several depths, or the line on a
+  wall, decides it, and a second device's held-out heights with and without
+  the bend are recorded. Reopens the default for a major release.
+- [ ] CAL-LASER-WRONG-SURFACE - With `laser_scatter: pattern` a section of a
+  line that scattered on the cover's top, or was reflected, enters the fit.
+  Fit robustly; per line, drop a section whose median offset over 15 columns
+  exceeds 0.3 of the distance between the two surfaces' predictions; refit.
+  Opt-in, with a list of the dropped sections, and only with a bend: a plane
+  takes the arc for a wrong surface (it dropped 4 to 5 % of good points, with the
+  bend 0.02 %, in the study on one sensor). **Done when:** a synthetic blend of
+  both lines is cleaned and clean data loses nothing.
 - [ ] CAL-COVER-SCATTER-EARLY - A rig hand-eye run accepts a cover without
   `laser_scatter`, and the rig laserline device run built on it then refuses:
   the user has to run stage 1 again. The setting is not needed by a rig

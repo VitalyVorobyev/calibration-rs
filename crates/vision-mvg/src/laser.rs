@@ -22,6 +22,12 @@
 //! `rig_se3_cam = (R, t)`. A perturbation `cam_se3_rig · Exp(ω, v)` of the
 //! camera's extrinsic moves `q` by `[q]ₓ ω − v`.
 //!
+//! A bent sheet ([`LaserBend`](vision_calibration_core::LaserBend)) takes the
+//! plane's place in `F`: `nᵀp + d − κ (|q| − gᵀq) = 0`, `q` from the
+//! apex's foot on the plane. Its gradient is then the last row of `A`, its
+//! derivatives by `n`, `d` and `κ` take the places of `pᵀ`, `1` and add a
+//! column for the bend; the apex and `g` are constants.
+//!
 //! The capture's pose `rig_se3_world` carries `q` into the frame the points
 //! are stated in, `x = rig_se3_world⁻¹ q`, rotating every derivative above;
 //! a perturbation `rig_se3_world · Exp(ξ)` moves `x` by `[x]ₓ ω − v`. On a
@@ -49,8 +55,8 @@ use crate::{Error, Result};
 use nalgebra::{DMatrix, Matrix2, Matrix3, Matrix3x6, Matrix6, Vector2, Vector3};
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CalibratedRig, Mat3, ParameterCovariance, PointCovariance, Pt2, Pt3, Real, Uncertainty,
-    UncertaintyUnavailable,
+    CalibratedRig, Mat3, ParameterCovariance, PointCovariance, Pt2, Pt3, Real, SheetDerivatives,
+    Uncertainty, UncertaintyUnavailable,
 };
 use vision_calibration_optim::CameraJacobian;
 
@@ -102,7 +108,8 @@ pub struct LaserPoint {
     pub point: Pt3,
     /// The camera that saw it.
     pub camera: usize,
-    /// The angle, in degrees, between the viewing ray and the laser plane:
+    /// The angle, in degrees, between the viewing ray and the laser plane
+    /// (a bent sheet's tangent plane at the point):
     /// near 0 the ray grazes the plane and the depth is ill-determined, 90
     /// is head-on.
     pub incidence_deg: Real,
@@ -144,8 +151,9 @@ impl LaserTriangulation {
 /// `captures`, with their joint covariance.
 ///
 /// Each pixel is intersected with its camera's laser plane (the rig's
-/// [`laser_plane`](CalibratedRig::laser_plane)) through the camera's own
-/// model. `captures` states where the rig was at each capture and so the
+/// [`laser_plane`](CalibratedRig::laser_plane)), or the bent sheet of a
+/// plane with a [`bend`](vision_calibration_core::LaserPlane::bend), through
+/// the camera's own model. `captures` states where the rig was at each capture and so the
 /// frame the points are stated in: [`Captures::Rig`] for the rig frame,
 /// [`Captures::World`] with the rig's exact pose at each capture, or, for a
 /// rig calibrated on a robot, its gripper or base frame through the
@@ -250,16 +258,31 @@ fn locate(
             )));
         }
 
-        // Polish p on [π(p) − u; nᵀp + d] = 0 with Newton steps.
+        let start = match plane.bend() {
+            None => t * b,
+            Some(_) => plane
+                .intersect(&Pt3::origin(), &b)
+                .map(|p| p.coords)
+                .ok_or_else(|| {
+                    Error::degenerate(format!(
+                        "{context}: the viewing ray does not meet the laser's bent sheet"
+                    ))
+                })?,
+        };
+
+        // Polish p on [π(p) − u; nᵀp + d] = 0 with Newton steps, the second
+        // equation the bent sheet's for a plane with a bend.
         let u = Vector2::new(obs.pixel.x, obs.pixel.y);
         let no_derivative = || {
             Error::numerical(format!(
                 "{context}: the camera's projection has no usable derivative at the point"
             ))
         };
-        let mut p = t * b;
+        let mut p = start;
         let mut step = 0;
-        let (projected, a_inv) = loop {
+        let (projected, sheet, a_inv) = loop {
+            let sheet = plane.sheet_at(&Pt3::from(p));
+            let nu = &sheet.d_point;
             let projected = jacobian.project(&p).ok_or_else(no_derivative)?;
             let miss = Vector2::new(projected.pixel.x, projected.pixel.y) - u;
             let dp = &projected.d_point;
@@ -270,9 +293,9 @@ fn locate(
                 dp[(1, 0)],
                 dp[(1, 1)],
                 dp[(1, 2)],
-                n.x,
-                n.y,
-                n.z,
+                nu.x,
+                nu.y,
+                nu.z,
             );
             let a_inv = a
                 .try_inverse()
@@ -290,12 +313,16 @@ fn locate(
                         miss.norm()
                     )));
                 }
-                break (projected, a_inv);
+                break (projected, sheet, a_inv);
             }
-            p -= a_inv * Vector3::new(miss.x, miss.y, n.dot(&p) + d);
+            p -= a_inv * Vector3::new(miss.x, miss.y, sheet.value);
             step += 1;
         };
 
+        let along = match plane.bend() {
+            None => along,
+            Some(_) => sheet.d_point.normalize().dot(&b),
+        };
         let world_se3_rig = capture.rig_se3_world.inverse();
         let q = rig.cam_se3_rig()[obs.camera].inverse() * Pt3::from(p);
         let world_se3_cam = world_se3_rig * rig.cam_se3_rig()[obs.camera].inverse();
@@ -306,7 +333,7 @@ fn locate(
                 incidence_deg: along.abs().min(1.0).asin().to_degrees(),
             },
             Sensitivity {
-                p,
+                sheet,
                 q: q.coords,
                 a_inv,
                 d_params: projected.d_params,
@@ -329,8 +356,9 @@ struct Located {
 
 /// What one point's covariance needs, in its camera's frame.
 struct Sensitivity {
-    /// The point in the camera frame.
-    p: Vector3<Real>,
+    /// The derivatives of the laser's sheet at the point, in the camera
+    /// frame.
+    sheet: SheetDerivatives,
     /// The point in the rig frame.
     q: Vector3<Real>,
     /// `A⁻¹`.
@@ -348,8 +376,9 @@ struct Sensitivity {
 struct CameraColumns {
     /// `(column of ∂π/∂θ, column in c)` of each parameter the covariance lists.
     theta: Vec<(usize, usize)>,
-    /// The first of the four plane columns `nx ny nz d`, when the
-    /// calibration estimated the plane.
+    /// The first of the four plane columns `nx ny nz d`, followed by
+    /// `bend` for a plane with one, when the calibration estimated the
+    /// plane.
     plane: Option<usize>,
     /// The first of the six extrinsic columns `rx ry rz tx ty tz`, when the
     /// calibration estimated the camera's pose.
@@ -415,7 +444,10 @@ fn linearize(
             .map(|(j, label, at)| (j, push(label, at)))
             .collect();
         // The plane, whole or held (`CalibratedRig::with_laser_planes` checked).
-        let plane_labels = CalibratedRig::plane_labels(k, multi);
+        let mut plane_labels = CalibratedRig::plane_labels(k, multi).to_vec();
+        if rig.laser_plane(k).is_some_and(|p| p.bend().is_some()) {
+            plane_labels.push(CalibratedRig::bend_label(k, multi));
+        }
         let plane = if plane_labels.iter().all(|l| covariance.index(l).is_some()) {
             let mut first = 0;
             for (i, label) in plane_labels.into_iter().enumerate() {
@@ -499,14 +531,19 @@ fn linearize(
             let column = -(r * (g2 * s.d_params.column(jcol)));
             j_c.fixed_view_mut::<3, 1>(3 * i, ccol).copy_from(&column);
         }
-        // ∂p/∂n = −A⁻¹ [0; pᵀ], ∂p/∂d = −A⁻¹ [0; 1].
+        // ∂p/∂n = −A⁻¹ [0; pᵀ], ∂p/∂d = −A⁻¹ [0; 1] on a plane; on a bent
+        // sheet its own derivatives, and one for the bend.
         if let Some(first) = cols.plane {
             let g3 = g.column(2).into_owned();
-            let d_normal = -(r * (g3 * s.p.transpose()));
+            let d_normal = -(r * (g3 * s.sheet.d_normal.transpose()));
             j_c.fixed_view_mut::<3, 3>(3 * i, first)
                 .copy_from(&d_normal);
             j_c.fixed_view_mut::<3, 1>(3 * i, first + 3)
-                .copy_from(&(-(r * g3)));
+                .copy_from(&(-(r * g3) * s.sheet.d_distance));
+            if let Some(d_bend) = s.sheet.d_bend {
+                j_c.fixed_view_mut::<3, 1>(3 * i, first + 4)
+                    .copy_from(&(-(r * g3) * d_bend));
+            }
         }
         // The extrinsic: q moves by [q]ₓ ω − v, x by its rotation.
         if let Some(first) = cols.extrinsic {

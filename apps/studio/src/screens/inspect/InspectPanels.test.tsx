@@ -92,6 +92,7 @@ describe("Parameters", () => {
             camera: 0,
             normal: [0, 0, 1],
             distance_m: 0.25,
+            bend_rad: null,
             sigma: Array.from({ length: 4 }, () => unlisted),
           },
         ],

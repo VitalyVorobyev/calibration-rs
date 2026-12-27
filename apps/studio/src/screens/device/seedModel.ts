@@ -159,6 +159,15 @@ export function seedValues(seed: DeviceSeed): SeedValueRow[] {
       ] as const) {
         rows.push({ camera: id, label: `laser_plane.${label}`, value, unit: "" });
       }
+      const bend = camera.laser_plane.bend;
+      if (bend) {
+        rows.push({
+          camera: id,
+          label: "laser_plane.bend",
+          value: bend.bend_rad,
+          unit: "rad",
+        });
+      }
     }
   }
   const handeye = seed.handeye;

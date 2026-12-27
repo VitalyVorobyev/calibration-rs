@@ -38,7 +38,7 @@ cameras matched by id:
 | `projection` | the [projection difference](diagnostic_maps.md#comparing-two-calibrations) over the image, fitted on the blocks either run's features cover, for any two models | a σ-scaled quantity: a run's projection σ is not its scale |
 | `rig` | each camera's pose relative to the reference run's rig camera: rotation angle, translation length and components, the tangent, a 6-dof χ² where valid | dependent on which camera each run held fixed: the poses are relative, so they compare whatever the rig frame |
 | `handeye` | the hand-eye expressed for that camera | — |
-| `laser_planes` | the angle between the normals and the change of distance, with a test where valid | — |
+| `laser_planes` | the angle between the normals and the change of distance, with a test where valid; the change of the [bend](laserline.md#a-bent-laser-sheet) (`bend`), in the reference's σ too, where either run estimated one | the distance between two bent sheets: the planes can agree while the bends differ. Compare points [measured with both](covered_laser_rig.md#compare-two-captures) |
 | `model_changes`, `config_changes` | the cameras whose models differ; the settings whose values differ (when both runs' configurations are given) | — |
 
 Parameters are compared only between cameras of one model; across models
