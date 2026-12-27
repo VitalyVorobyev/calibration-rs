@@ -4,6 +4,7 @@
 
 pub mod baseline;
 pub mod basin;
+pub mod ceres;
 pub mod dense;
 #[cfg(feature = "tier-b")]
 pub mod detect;

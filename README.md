@@ -215,6 +215,35 @@ OpenCV has a C++ API and far more than calibration; this library has neither.
 Both libraries' results on the same corners, parameter by parameter, are on the
 [Performance page](https://vitalyvorobyev.github.io/calibration-rs/performance/#opencv).
 
+## Speed compared with Ceres Solver
+
+[Ceres](http://ceres-solver.org) is the usual C++ library for writing a bundle
+adjustment yourself. This library's own solver takes 0.65 to 1.56 times as long
+as Ceres on the same problems, from the same starting values:
+
+<!-- ceres table -->
+| Bundle adjustment | Corners | Parameters | Ceres,<br>1 thread | vision-calibration,<br>1 thread | Ceres,<br>12 threads | vision-calibration,<br>12 threads |
+|---|--:|--:|--:|--:|--:|--:|
+| One camera | 1540 | 128 | 4.2 ms | 4.2 ms | 2.8 ms | 3.8 ms |
+| Two-camera rig | 3080 | 142 | 10.1 ms | 8.7 ms | 5.5 ms | 6.3 ms |
+| One camera on a robot | 14280 | 20 | 43.0 ms | 51.0 ms | 12.7 ms | 19.7 ms |
+| Three-camera rig on a robot | 13440 | 48 | 83.5 ms | 54.6 ms | 29.8 ms | 21.1 ms |
+| Six-camera rig, tilted sensors (synthetic) | 108000 | 438 | 555 ms | 468 ms | 183 ms | 153 ms |
+<!-- end of ceres table -->
+
+Ceres is ahead on the smallest problems with all cores and on one camera on a
+robot; this library is ahead on the larger rigs. These are median times on an
+Apple M4 Pro with macOS and Ceres 2.2, without reading files or computing the
+covariance. Ceres runs with its default tolerances and the fastest of its direct
+linear solvers for each problem. This library runs with its default settings and
+stops closer to the minimum: at most 0.002 σ away, Ceres 0.02 to 0.16 σ. To
+repeat it, with CMake and Ceres installed:
+
+```bash
+cargo run --release -p vision-calibration-bench --bin calib-bench -- \
+    ceres --out target/ceres/ceres.json
+```
+
 ## Calibration Studio
 
 The desktop app runs calibrations and shows what the numbers mean: residuals on

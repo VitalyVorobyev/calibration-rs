@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The book says what to do with laser lines that lie partly on another
   surface**, such as glare on a display's cover: an arctan `laser_loss` together
   with the bend.
+- **The README compares the speed with Ceres Solver**, on five bundle
+  adjustments with one to six cameras: 0.65 to 1.56 times Ceres' time.
+  `calib-bench ceres` in the repository repeats it.
 
 ### Changed
 
