@@ -287,9 +287,7 @@ impl Residual for SqrtShift {
     }
 }
 
-/// On tiny-solver, which zeroes a Jacobian entry that is not finite; factrs
-/// passes it on to the shared loop, which rejects it, and runs only the
-/// library's residuals.
+/// On tiny-solver: factrs runs only the library's residuals.
 #[test]
 fn a_residual_not_differentiable_at_the_start_is_an_error() {
     let mut problem = Problem::new();
@@ -302,4 +300,36 @@ fn a_residual_not_differentiable_at_the_start_is_an_error() {
         matches!(&err, Error::Numerical(message) if message.contains("not differentiable")),
         "{err:?}"
     );
+}
+
+/// `x·√k + x − 1`, with no derivative in `k` at `k = 0`.
+struct HeldSqrt;
+
+impl Residual for HeldSqrt {
+    fn dim(&self) -> usize {
+        1
+    }
+    fn block_dims(&self) -> Vec<usize> {
+        vec![1, 1]
+    }
+    fn eval<T: RealField>(&self, blocks: &[DVector<T>]) -> DVector<T> {
+        let (x, k) = (blocks[0][0].clone(), blocks[1][0].clone());
+        DVector::from_element(1, x.clone() * k.sqrt() + x - T::one())
+    }
+}
+
+/// The derivative of a block held fixed is not needed, so it may not exist.
+#[test]
+fn a_residual_not_differentiable_in_a_fixed_block_solves() {
+    let mut problem = Problem::new();
+    let x = problem.add_block("x", &[0.2], Manifold::Euclidean).unwrap();
+    let k = problem.add_block("k", &[0.0], Manifold::Euclidean).unwrap();
+    problem
+        .add_residual(HeldSqrt, &[x, k], RobustLoss::None, Noise::Stated(1.0))
+        .unwrap();
+    assert!(solve(&problem, &SolveOptions::default()).is_err());
+    problem.fix(k).unwrap();
+    let solution = solve(&problem, &SolveOptions::default()).unwrap();
+    // The solve stops well inside the stated σ of 1.
+    assert!((solution.value(x).unwrap()[0] - 1.0).abs() < 1e-3);
 }

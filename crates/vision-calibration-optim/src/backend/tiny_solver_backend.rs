@@ -1,135 +1,18 @@
 use crate::Error;
-use crate::backend::covariance::{self, RawLinearization};
-use crate::backend::kernels::Kernel;
+use crate::backend::covariance::RawLinearization;
+use crate::backend::linearizer::Linearizer;
 use crate::backend::lm::LinearizationEngine;
-use crate::backend::tiny_solver_manifolds::UnitVector3Manifold;
 use crate::backend::{BackendSolution, BackendSolveOptions, SolveEngine, solve_on};
-use crate::ir::{CustomFactor, FactorKind, ManifoldKind, ParamBlock, ProblemIR, RobustLoss};
+use crate::ir::ProblemIR;
 use faer::sparse::SparseColMat;
 use nalgebra::DVector;
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use tiny_solver::factors::{DualStride, Factor, FactorImpl, STRIDE};
-use tiny_solver::loss_functions::{ArctanLoss, CauchyLoss, HuberLoss, Loss};
-use tiny_solver::manifold::Manifold;
-use tiny_solver::manifold::se3::SE3Manifold;
-use tiny_solver::manifold::so3::QuaternionManifold;
-use tiny_solver::parameter_block::ParameterBlock;
-use tiny_solver::problem::{Problem, SymbolicStructure};
-use tiny_solver::{GaussNewtonOptimizer, Optimizer};
 
-/// tiny-solver backend adapter.
+/// tiny-solver backend adapter: tiny-solver's manifolds, dual numbers and
+/// conventions (column order, fixed coordinates, Triggs correction) under the
+/// shared solver loop, evaluated by [`Linearizer`].
 #[derive(Debug, Clone, Copy)]
 pub struct TinySolverBackend;
-
-impl TinySolverBackend {
-    fn compile(
-        &self,
-        ir: &ProblemIR,
-        initial: &HashMap<String, DVector<f64>>,
-    ) -> Result<Compiled, Error> {
-        ir.validate()?;
-        ir.check_initial(initial)?;
-
-        let mut problem = Problem::new();
-        let non_finite = Arc::new(AtomicBool::new(false));
-
-        for param in &ir.params {
-            let manifold: Option<Arc<dyn Manifold + Sync + Send>> = match param.manifold {
-                ManifoldKind::Euclidean => None,
-                ManifoldKind::SE3 => Some(Arc::new(SE3Manifold)),
-                ManifoldKind::SO3 => Some(Arc::new(QuaternionManifold)),
-                ManifoldKind::S2 => Some(Arc::new(UnitVector3Manifold)),
-            };
-            // A fully fixed manifold block keeps its value without one.
-            if let Some(manifold) = manifold {
-                if param.fixed.is_empty() {
-                    problem.set_variable_manifold(&param.name, manifold);
-                } else if !param.fixed.is_all_fixed(param.dim) {
-                    return Err(Error::invalid_input(format!(
-                        "tiny-solver cannot partially fix {:?} manifold {}",
-                        param.manifold, param.name
-                    )));
-                }
-            }
-
-            for idx in param.fixed.iter() {
-                problem.fix_variable(&param.name, idx);
-            }
-
-            if let Some(bounds) = &param.bounds {
-                for bound in bounds {
-                    problem.set_variable_bounds(&param.name, bound.idx, bound.lower, bound.upper);
-                }
-            }
-        }
-
-        for residual in &ir.residuals {
-            let (factor, loss) = compile_factor(residual);
-            let factor = Box::new(Watched {
-                factor,
-                non_finite: Arc::clone(&non_finite),
-            });
-            let param_names: Vec<&str> = residual
-                .params
-                .iter()
-                .map(|id| ir.params[id.0].name.as_str())
-                .collect();
-            problem.add_residual_block(residual.residual_dim, &param_names, factor, loss);
-        }
-
-        Ok(Compiled {
-            problem,
-            non_finite,
-        })
-    }
-}
-
-/// A compiled problem and the flag its factors raise on a non-finite
-/// derivative ([`Watched`]).
-struct Compiled {
-    problem: Problem,
-    non_finite: Arc<AtomicBool>,
-}
-
-/// A factor that raises `non_finite` when a derivative of its residual is
-/// not finite. tiny-solver replaces such a Jacobian entry with 0 (and logs a
-/// warning), so a solve would stop where a residual is not differentiable
-/// and report a minimum; [`TinySolverEngine::linearize`] reports it instead.
-///
-/// Every lane is checked, a fixed coordinate's too: forward-mode duals scale
-/// all lanes of an operand by the same derivative, so a non-finite one
-/// reaches the free coordinates' lanes as well (`0 · ∞` is NaN), as it does
-/// on factrs.
-struct Watched {
-    factor: Box<dyn FactorImpl + Send>,
-    non_finite: Arc<AtomicBool>,
-}
-
-impl Factor<f64> for Watched {
-    fn residual_func(&self, params: &[DVector<f64>]) -> DVector<f64> {
-        self.factor.residual_func_f64(params)
-    }
-}
-
-impl Factor<DualStride> for Watched {
-    fn residual_func(&self, params: &[DVector<DualStride>]) -> DVector<DualStride> {
-        let residual = self.factor.residual_func_dual(params);
-        let finite = residual.iter().all(|value| {
-            value
-                .eps
-                .unwrap_generic(nalgebra::Const::<STRIDE>, nalgebra::Const::<1>)
-                .iter()
-                .all(|d| d.is_finite())
-        });
-        if !finite {
-            // Read after the linearization's evaluations have joined.
-            self.non_finite.store(true, Ordering::Relaxed);
-        }
-        residual
-    }
-}
 
 impl TinySolverBackend {
     /// Solve `ir` from `initial`, with as much of the covariance as
@@ -141,14 +24,11 @@ impl TinySolverBackend {
         opts: &BackendSolveOptions,
         cov_mode: super::CovarianceMode,
     ) -> Result<BackendSolution, Error> {
-        let compiled = self.compile(ir, initial)?;
-        let blocks = compiled.problem.initialize_parameter_blocks(initial);
-        let engine = TinySolverEngine::new(&compiled.problem, &compiled.non_finite, &blocks);
-        solve_on(ir, &engine, blocks, opts, cov_mode)
+        let engine = TinySolverEngine::new(ir, initial)?;
+        let x0 = engine.0.values(initial);
+        solve_on(ir, &engine, x0, opts, cov_mode)
     }
-}
 
-impl TinySolverBackend {
     /// The loss-free residual and Jacobian of `ir` at `params`, with each
     /// IR block's columns; `None` when every coordinate is fixed.
     pub(super) fn raw_linearization(
@@ -156,191 +36,65 @@ impl TinySolverBackend {
         ir: &ProblemIR,
         params: &HashMap<String, DVector<f64>>,
     ) -> Result<Option<RawLinearization>, Error> {
-        let compiled = self.compile(&ir.without_losses(), params)?;
-        let blocks = compiled.problem.initialize_parameter_blocks(params);
-        let engine = TinySolverEngine::new(&compiled.problem, &compiled.non_finite, &blocks);
-        Ok(raw_from_engine(ir, &engine, &blocks))
+        let engine = TinySolverEngine::new(ir, params)?;
+        Ok(engine.0.raw(&engine.0.values(params)))
     }
 }
 
-/// `engine`'s linearization at `state` with each IR block's columns, for an
-/// engine whose problem has no robust loss; `None` when every coordinate is
-/// fixed.
-fn raw_from_engine(
-    ir: &ProblemIR,
-    engine: &TinySolverEngine<'_>,
-    state: &HashMap<String, ParameterBlock>,
-) -> Option<RawLinearization> {
-    if engine.dim == 0 {
-        return None;
-    }
-    let (residual, jacobian) = engine.linearize(state);
-    let columns = ir
-        .params
-        .iter()
-        .map(|block| block_columns(block, engine.col_idx.get(&block.name).copied()))
-        .collect();
-    Some(RawLinearization {
-        residual,
-        jacobian,
-        columns,
-    })
-}
+/// [`LinearizationEngine`] over a compiled IR. The state holds each block's
+/// value, by index in the IR.
+struct TinySolverEngine<'ir>(Linearizer<'ir>);
 
-/// The Jacobian column of each tangent coordinate of `block`, whose columns
-/// start at `start`: a manifold block's tangent in order (none when fully
-/// fixed), a Euclidean block's free components in order.
-fn block_columns(block: &ParamBlock, start: Option<usize>) -> Vec<Option<usize>> {
-    let tangent = covariance::tangent_dim(block.manifold, block.dim);
-    let Some(start) = start else {
-        return vec![None; tangent];
-    };
-    match block.manifold {
-        ManifoldKind::Euclidean => {
-            let mut next = start;
-            (0..block.dim)
-                .map(|i| {
-                    (!block.fixed.contains(i)).then(|| {
-                        next += 1;
-                        next - 1
-                    })
-                })
-                .collect()
-        }
-        _ if block.fixed.is_all_fixed(block.dim) => vec![None; tangent],
-        _ => (start..start + tangent).map(Some).collect(),
-    }
-}
-
-/// [`LinearizationEngine`] over a compiled tiny-solver [`Problem`]: its
-/// autodiff residual blocks with the Triggs loss correction, manifolds, fixed
-/// indices and bounds.
-struct TinySolverEngine<'p> {
-    problem: &'p Problem,
-    /// Raised by the problem's factors on a non-finite derivative.
-    non_finite: &'p AtomicBool,
-    col_idx: HashMap<String, usize>,
-    /// `None` when every parameter is fixed.
-    symbolic: Option<SymbolicStructure>,
-    dim: usize,
-    /// The names of the blocks the solve can move (used by a residual, with a
-    /// free coordinate), sorted, so float sums over them do not depend on
-    /// hash order.
-    varying: Vec<String>,
-}
-
-impl<'p> TinySolverEngine<'p> {
-    fn new(
-        problem: &'p Problem,
-        non_finite: &'p AtomicBool,
-        blocks: &HashMap<String, ParameterBlock>,
-    ) -> Self {
-        let col_idx = problem.get_variable_name_to_col_idx_dict(blocks);
-        let dim = total_variable_dimension(blocks, &col_idx);
-        let symbolic = (dim > 0).then(|| problem.build_symbolic_structure(blocks, dim, &col_idx));
-        let mut varying: Vec<String> = blocks
-            .iter()
-            .filter(|(name, block)| col_idx.contains_key(*name) && free_dimension(block) > 0)
-            .map(|(name, _)| name.clone())
-            .collect();
-        varying.sort_unstable();
-        Self {
-            problem,
-            non_finite,
-            col_idx,
-            symbolic,
-            dim,
-            varying,
-        }
+impl<'ir> TinySolverEngine<'ir> {
+    /// Compile `ir`, checked together with its initial values.
+    fn new(ir: &'ir ProblemIR, initial: &HashMap<String, DVector<f64>>) -> Result<Self, Error> {
+        ir.validate()?;
+        ir.check_initial(initial)?;
+        Ok(Self(Linearizer::new(ir)?))
     }
 }
 
 impl LinearizationEngine for TinySolverEngine<'_> {
-    type State = HashMap<String, ParameterBlock>;
+    type State = Vec<DVector<f64>>;
 
     fn free_dim(&self) -> usize {
-        self.dim
+        self.0.free_dim()
     }
 
     fn cost(&self, x: &Self::State) -> f64 {
-        self.problem.compute_cost(x)
+        self.0.cost(x)
     }
 
     fn linearize(&self, x: &Self::State) -> (faer::Mat<f64>, SparseColMat<usize, f64>) {
-        let symbolic = self
-            .symbolic
-            .as_ref()
-            .expect("linearize is only called with free parameters");
-        self.non_finite.store(false, Ordering::Relaxed);
-        let (mut residual, jacobian) =
-            self.problem
-                .compute_residual_and_jacobian(x, &self.col_idx, symbolic);
-        if self.non_finite.load(Ordering::Relaxed) {
-            // tiny-solver zeroed the entry; the residual carries it.
-            residual[(0, 0)] = f64::NAN;
-        }
-        (residual, jacobian)
+        self.0.linearize(x, true)
     }
 
-    /// tiny-solver's own step, the inverse of the column layout of
-    /// `get_variable_name_to_col_idx_dict`: each block's tangent step through
-    /// `ParameterBlock::plus_f64` (a Euclidean block's fixed components
-    /// skipped), then `ParameterBlock::update_params`, which clamps the bounds
-    /// and restores the fixed values. It is a provided method of tiny-solver's
-    /// `Optimizer` trait, called on its stateless Gauss-Newton optimizer.
     fn retract(&self, x: &Self::State, dx: &DVector<f64>) -> Self::State {
-        let mut out = x.clone();
-        GaussNewtonOptimizer::new().apply_dx2(dx, &mut out, &self.col_idx);
-        out
+        self.0.step(x, dx)
     }
 
     fn norm(&self, x: &Self::State) -> f64 {
-        self.varying
-            .iter()
-            .map(|name| x[name].params.norm_squared())
-            .sum::<f64>()
-            .sqrt()
+        self.0.norm(x)
     }
 
-    /// The bounds `ParameterBlock::update_params` clamps, on a Euclidean
-    /// block, whose columns are its free components in order (the layout
-    /// `retract` reads).
     fn on_bounds(&self, x: &Self::State) -> Vec<(usize, bool)> {
-        let mut out = Vec::new();
-        for name in &self.varying {
-            let block = &x[name];
-            if block.variable_bounds.is_empty() || block.manifold.is_some() {
-                continue;
-            }
-            let start = self.col_idx[name];
-            let mut column = start;
-            for i in 0..block.tangent_size() {
-                if block.fixed_variables.contains(&i) {
-                    continue;
-                }
-                if let Some(&(lower, upper)) = block.variable_bounds.get(&i) {
-                    if block.params[i] <= lower {
-                        out.push((column, false));
-                    } else if block.params[i] >= upper {
-                        out.push((column, true));
-                    }
-                }
-                column += 1;
-            }
-        }
-        out
+        self.0.on_bounds(x)
     }
 }
 
 impl SolveEngine for TinySolverEngine<'_> {
     const NAME: &'static str = "tiny-solver";
 
-    fn read_back(&self, _ir: &ProblemIR, x: &Self::State) -> HashMap<String, DVector<f64>> {
-        params_from_blocks(x)
+    fn read_back(&self, ir: &ProblemIR, x: &Self::State) -> HashMap<String, DVector<f64>> {
+        ir.params
+            .iter()
+            .zip(x)
+            .map(|(block, value)| (block.name.clone(), value.clone()))
+            .collect()
     }
 
-    fn raw_at(&self, ir: &ProblemIR, x: &Self::State) -> Option<RawLinearization> {
-        raw_from_engine(ir, self, x)
+    fn raw_at(&self, _ir: &ProblemIR, x: &Self::State) -> Option<RawLinearization> {
+        self.0.raw(x)
     }
 
     fn raw_linearization(
@@ -359,147 +113,106 @@ pub(super) fn linearize_at(
     initial: &HashMap<String, DVector<f64>>,
 ) -> (DVector<f64>, nalgebra::DMatrix<f64>, f64) {
     use faer_ext::IntoNalgebra;
-    let compiled = TinySolverBackend.compile(ir, initial).expect("compile IR");
-    let blocks = compiled.problem.initialize_parameter_blocks(initial);
-    let engine = TinySolverEngine::new(&compiled.problem, &compiled.non_finite, &blocks);
-    let (r, j) = engine.linearize(&blocks);
+    let engine = TinySolverEngine::new(ir, initial).expect("compile IR");
+    let x = engine.0.values(initial);
+    let (r, j) = engine.linearize(&x);
     (
         r.as_ref().into_nalgebra().column(0).clone_owned(),
         j.to_dense().as_ref().into_nalgebra().clone_owned(),
-        engine.cost(&blocks),
+        engine.cost(&x),
     )
-}
-
-/// The number of Jacobian columns: the free tangent coordinates of the
-/// blocks that have columns. A block no residual reads gets none (it stays
-/// unchanged), so it is not counted.
-fn total_variable_dimension(
-    parameter_blocks: &HashMap<String, ParameterBlock>,
-    col_idx: &HashMap<String, usize>,
-) -> usize {
-    parameter_blocks
-        .iter()
-        .filter(|(name, _)| col_idx.contains_key(*name))
-        .map(|(_, p)| free_dimension(p))
-        .sum()
-}
-
-/// The free tangent coordinates of `block`: a manifold block is free whole
-/// (a held one has no manifold), a Euclidean one less its fixed components.
-fn free_dimension(block: &ParameterBlock) -> usize {
-    if block.manifold.is_some() {
-        block.tangent_size()
-    } else {
-        block.tangent_size() - block.fixed_variables.len()
-    }
-}
-
-fn params_from_blocks(
-    parameter_blocks: &HashMap<String, ParameterBlock>,
-) -> HashMap<String, DVector<f64>> {
-    parameter_blocks
-        .iter()
-        .map(|(k, v)| (k.to_owned(), v.params.clone()))
-        .collect()
-}
-
-/// The tiny-solver loss for an IR loss; scales are checked by
-/// [`ProblemIR::validate`].
-fn compile_loss(loss: RobustLoss) -> Option<Box<dyn Loss + Send>> {
-    match loss {
-        RobustLoss::None => None,
-        RobustLoss::Huber { scale } => Some(Box::new(HuberLoss::new(scale))),
-        RobustLoss::Cauchy { scale } => Some(Box::new(CauchyLoss::new(scale))),
-        RobustLoss::Arctan { scale } => Some(Box::new(ArctanLoss::new(scale))),
-    }
-}
-
-type CompiledFactor = (
-    Box<dyn tiny_solver::factors::FactorImpl + Send>,
-    Option<Box<dyn Loss + Send>>,
-);
-
-fn compile_factor(residual: &crate::ir::ResidualBlock) -> CompiledFactor {
-    let loss = compile_loss(residual.loss);
-    let factor: Box<dyn tiny_solver::factors::FactorImpl + Send> =
-        match Kernel::new(&residual.factor) {
-            Some(kernel) => Box::new(kernel),
-            None => {
-                let FactorKind::Custom(custom) = &residual.factor else {
-                    unreachable!("only a custom residual has no kernel");
-                };
-                Box::new(TinyCustomFactor(Arc::clone(&custom.factor)))
-            }
-        };
-    (factor, loss)
-}
-
-/// A built-in factor at the two scalar types tiny-solver linearizes with.
-impl<T: nalgebra::RealField> Factor<T> for Kernel {
-    fn residual_func(&self, params: &[DVector<T>]) -> DVector<T> {
-        self.eval(params)
-    }
-}
-
-/// A residual defined outside this crate, evaluated through its
-/// object-safe form at the two scalar types tiny-solver linearizes with.
-struct TinyCustomFactor(Arc<dyn CustomFactor>);
-
-impl Factor<f64> for TinyCustomFactor {
-    fn residual_func(&self, params: &[DVector<f64>]) -> DVector<f64> {
-        self.0.eval_f64(params)
-    }
-}
-
-impl Factor<DualStride> for TinyCustomFactor {
-    fn residual_func(&self, params: &[DVector<DualStride>]) -> DVector<DualStride> {
-        self.0.eval_dual(params)
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::backend::kernels::Kernel;
     use crate::backend::lm;
+    use crate::ir::{
+        CustomFactor, CustomNoise, CustomResidual, FactorKind, ManifoldKind, RobustLoss,
+    };
     use crate::ir::{DistortionKind, SensorKind};
     use crate::ir::{HandeyeMode, LaserChain, LaserSurface, ReprojChain, ReprojSqrtInfo};
-    use faer_ext::IntoNalgebra;
     use nalgebra::RealField;
 
-    /// Run the shared LM on a hand-built problem: the solved parameters and
-    /// the iteration count.
-    fn solve_problem(
-        problem: &Problem,
-        initial: &HashMap<String, DVector<f64>>,
-        opts: &BackendSolveOptions,
-    ) -> Option<(HashMap<String, DVector<f64>>, usize)> {
-        let blocks = problem.initialize_parameter_blocks(initial);
-        let non_finite = AtomicBool::new(false);
-        let engine = TinySolverEngine::new(problem, &non_finite, &blocks);
-        lm::levenberg_marquardt(&engine, blocks, opts)
+    use tiny_solver::factors::DualStride;
+    use vision_calibration_core::ResidualKind;
+
+    /// Run the shared LM on `ir`: the solved `x` and the iteration count.
+    fn solve_scalar(ir: &ProblemIR, x: f64, opts: &BackendSolveOptions) -> Option<(f64, usize)> {
+        let initial = at(x);
+        let engine = TinySolverEngine::new(ir, &initial).expect("compile IR");
+        lm::levenberg_marquardt(&engine, engine.0.values(&initial), opts)
             .ok()
-            .map(|s| (params_from_blocks(&s.state), s.num_iters))
+            .map(|s| (s.state[0][0], s.num_iters))
     }
 
-    #[derive(Debug, Clone)]
-    struct SquareMinusOneFactor;
+    /// The cost of a one-scalar problem at `x`.
+    fn cost_at(ir: &ProblemIR, x: f64) -> f64 {
+        let initial = at(x);
+        let engine = TinySolverEngine::new(ir, &initial).expect("compile IR");
+        engine.cost(&engine.0.values(&initial))
+    }
 
-    impl<T: RealField> Factor<T> for SquareMinusOneFactor {
-        fn residual_func(&self, params: &[DVector<T>]) -> DVector<T> {
-            let x = params[0][0].clone();
-            DVector::from_element(1, x.clone() * x - T::from_f64(1.0).unwrap())
+    fn at(x: f64) -> HashMap<String, DVector<f64>> {
+        HashMap::from([("x".to_owned(), DVector::from_element(1, x))])
+    }
+
+    /// A problem in one scalar `x`: `factors`, each under `loss`.
+    fn scalar_problem(
+        factors: impl IntoIterator<Item = Arc<dyn CustomFactor>>,
+        loss: RobustLoss,
+    ) -> ProblemIR {
+        let mut ir = ProblemIR::new();
+        let x = ir.add_param_block("x", 1, ManifoldKind::Euclidean, FixedMask::all_free(), None);
+        for factor in factors {
+            ir.add_residual_block(ResidualBlock {
+                params: vec![x],
+                loss,
+                residual_dim: 1,
+                factor: FactorKind::Custom(CustomResidual {
+                    factor,
+                    noise: CustomNoise::Family(ResidualKind::Reprojection),
+                }),
+            });
+        }
+        ir
+    }
+
+    /// `r = a x² + b x + c`.
+    struct Quadratic([f64; 3]);
+
+    impl Quadratic {
+        fn eval<T: RealField>(&self, blocks: &[DVector<T>]) -> DVector<T> {
+            let [a, b, c] = self.0.map(|v| T::from_f64(v).unwrap());
+            let x = blocks[0][0].clone();
+            DVector::from_element(1, a * x.clone() * x.clone() + b * x + c)
+        }
+    }
+
+    impl CustomFactor for Quadratic {
+        fn dim(&self) -> usize {
+            1
+        }
+        fn block_dims(&self) -> &[usize] {
+            &[1]
+        }
+        fn eval_f64(&self, blocks: &[DVector<f64>]) -> DVector<f64> {
+            self.eval(blocks)
+        }
+        fn eval_dual(&self, blocks: &[DVector<DualStride>]) -> DVector<DualStride> {
+            self.eval(blocks)
         }
     }
 
     #[test]
     fn lm_retries_rejected_step_instead_of_stopping_at_initial_point() {
-        let mut problem = Problem::new();
-        problem.add_residual_block(1, &["x"], Box::new(SquareMinusOneFactor), None);
-
-        let mut initial = HashMap::new();
-        initial.insert("x".to_owned(), DVector::from_element(1, 0.1));
-        let initial_blocks = problem.initialize_parameter_blocks(&initial);
-        let initial_error = problem.compute_cost(&initial_blocks);
+        // r = x² − 1.
+        let factor: Arc<dyn CustomFactor> = Arc::new(Quadratic([1.0, 0.0, -1.0]));
+        let ir = scalar_problem([factor], RobustLoss::None);
+        let initial_error = cost_at(&ir, 0.1);
 
         let opts = BackendSolveOptions {
             max_iters: 25,
@@ -510,11 +223,9 @@ mod tests {
             min_error: Some(1e-24),
             ..BackendSolveOptions::default()
         };
-        let (params, num_iters) = solve_problem(&problem, &initial, &opts)
-            .expect("LM should recover after increasing damping");
-        let solved_blocks = problem.initialize_parameter_blocks(&params);
-        let solved_error = problem.compute_cost(&solved_blocks);
-        let x = params["x"][0];
+        let (x, num_iters) =
+            solve_scalar(&ir, 0.1, &opts).expect("LM should recover after increasing damping");
+        let solved_error = cost_at(&ir, x);
         assert!(
             num_iters > 0 && num_iters <= opts.max_iters,
             "iteration count should be within bounds, got {num_iters}"
@@ -530,16 +241,6 @@ mod tests {
         );
     }
 
-    /// `r = x - y` for one sample `y`.
-    #[derive(Debug, Clone)]
-    struct OffsetFactor(f64);
-
-    impl<T: RealField> Factor<T> for OffsetFactor {
-        fn residual_func(&self, params: &[DVector<T>]) -> DVector<T> {
-            DVector::from_element(1, params[0][0].clone() - T::from_f64(self.0).unwrap())
-        }
-    }
-
     /// LM must reach the minimum of the robust objective Σρ(‖r‖²), not stop
     /// where the squared norm of the loss-corrected residuals stalls.
     #[test]
@@ -550,20 +251,10 @@ mod tests {
             RobustLoss::Cauchy { scale: 0.5 },
             RobustLoss::Arctan { scale: 0.5 },
         ] {
-            let mut problem = Problem::new();
-            for &y in &samples {
-                problem.add_residual_block(
-                    1,
-                    &["x"],
-                    Box::new(OffsetFactor(y)),
-                    compile_loss(loss),
-                );
-            }
-            let cost_at = |x: f64| {
-                let mut values = HashMap::new();
-                values.insert("x".to_owned(), DVector::from_element(1, x));
-                problem.compute_cost(&problem.initialize_parameter_blocks(&values))
-            };
+            let factors =
+                samples.map(|y| Arc::new(Quadratic([0.0, 1.0, -y])) as Arc<dyn CustomFactor>);
+            let ir = scalar_problem(factors, loss);
+            let cost_at = |x: f64| cost_at(&ir, x);
             // Brute-force reference: a fine grid, then golden-section.
             let mut best = (f64::INFINITY, 0.0);
             for i in 0..=8000 {
@@ -585,8 +276,6 @@ mod tests {
             }
             let x_ref = 0.5 * (lo + hi);
 
-            let mut initial = HashMap::new();
-            initial.insert("x".to_owned(), DVector::from_element(1, 1.5));
             let opts = BackendSolveOptions {
                 max_iters: 200,
                 sigma_tolerance: 0.0,
@@ -595,9 +284,7 @@ mod tests {
                 min_error: Some(0.0),
                 ..BackendSolveOptions::default()
             };
-            let (params, _) =
-                solve_problem(&problem, &initial, &opts).expect("robust LM converges");
-            let x = params["x"][0];
+            let (x, _) = solve_scalar(&ir, 1.5, &opts).expect("robust LM converges");
             assert!(
                 (x - x_ref).abs() < 1e-6,
                 "{loss:?}: LM stopped at {x}, robust minimum is at {x_ref}"
@@ -605,17 +292,7 @@ mod tests {
         }
     }
 
-    use crate::ir::{CameraModelSpec, FixedMask, ParamSlotSpec, ResidualBlock};
-
-    /// Compile an IR and evaluate its stacked residual vector at the initial
-    /// parameter values.
-    fn eval_residuals(ir: &ProblemIR, initial: &HashMap<String, DVector<f64>>) -> DVector<f64> {
-        let backend = TinySolverBackend;
-        let problem = backend.compile(ir, initial).expect("compile IR").problem;
-        let blocks = problem.initialize_parameter_blocks(initial);
-        let residuals = problem.compute_residuals(&blocks, true);
-        residuals.as_ref().into_nalgebra().column(0).clone_owned()
-    }
+    use crate::ir::{CameraModelSpec, FixedMask, ResidualBlock};
 
     fn values_for_role(role: &str) -> DVector<f64> {
         match role {
@@ -646,34 +323,8 @@ mod tests {
         }
     }
 
-    /// Build a 1-residual IR for `factor` whose blocks follow `layout`, plus
-    /// the matching initial-value map.
-    fn one_residual_ir(
-        factor: FactorKind,
-        layout: &[ParamSlotSpec],
-    ) -> (ProblemIR, HashMap<String, DVector<f64>>) {
-        let mut ir = ProblemIR::new();
-        let mut initial = HashMap::new();
-        let params: Vec<_> = layout
-            .iter()
-            .enumerate()
-            .map(|(i, slot)| {
-                let name = format!("{}_{i}", slot.role);
-                initial.insert(name.clone(), values_for_role(slot.role));
-                ir.add_param_block(name, slot.dim, slot.manifold, FixedMask::all_free(), None)
-            })
-            .collect();
-        ir.add_residual_block(ResidualBlock {
-            params,
-            loss: RobustLoss::None,
-            residual_dim: factor.residual_dim(),
-            factor,
-        });
-        (ir, initial)
-    }
-
     /// Golden-value pins for every camera-model combo and chain through the
-    /// backend. The expected values were captured from the enumerated factor
+    /// kernels. The expected values were captured from the enumerated factor
     /// kernels before their removal (bit-identical to the descriptor kernels
     /// on every production path; the no-distortion case differs from the old
     /// z+1e-9 guard by <1e-5 px and was re-captured from the unified kernel).
@@ -776,9 +427,14 @@ mod tests {
         ];
 
         for (factor, expected) in cases {
-            let layout = factor.param_layout();
-            let (ir, init) = one_residual_ir(factor.clone(), &layout);
-            let r = eval_residuals(&ir, &init);
+            let params: Vec<_> = factor
+                .param_layout()
+                .iter()
+                .map(|slot| values_for_role(slot.role))
+                .collect();
+            let r = Kernel::new(&factor)
+                .expect("a built-in factor")
+                .eval(&params);
             assert_eq!(
                 r.as_slice(),
                 expected.as_slice(),

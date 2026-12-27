@@ -428,25 +428,34 @@ NALGEBRA-035), which keeps the tasks.
   translation stepped separately, `x·(Exp(ω), v)`, no `V(ω)`. factrs 0.3
   uses the true SE(3) exp, so the two backends agree only to first order;
   the true exp makes them agree to second order and moves results slightly.
-- **Residual evaluation.** tiny-solver's `ResidualBlock::residual` clones
-  the block values and `Problem::compute_residuals` looks every block up by
-  name, so the second-order `ResidualProbe` keeps its own threaded
-  evaluator: one `compute_residuals` call per step measured 5–6× slower on
-  the regression suite's rigs, 2–2.5× with the steps spread over threads.
-  `Problem::build_symbolic_structure` still argsorts the triplets (the fork
-  builds the Jacobian pattern by counting sort and scatters values in
-  place). On a release: replace `UnitVector3Manifold`
-  (`backend/tiny_solver_manifolds.rs`) with the upstream sphere manifold,
-  rerun `calib-bench solver` for the symbolic structure, and move the probe
-  onto upstream evaluation if it is no slower.
+- **Residual evaluation.** The tiny-solver backend no longer evaluates
+  through tiny-solver's `Problem`, which looks every block up by name,
+  clones it and repeats the pose chain for each residual block and every four
+  derivative directions. `backend/linearizer.rs` shares a camera's and a
+  view's work between its points, with the same bits; the second-order
+  `ResidualProbe` keeps its own evaluator (one step per column, no
+  derivatives). On a release: replace `UnitVector3Manifold`
+  (`backend/tiny_solver_manifolds.rs`) with the upstream sphere manifold.
 - **factrs parallel linearization** (rpl-cmu/fact-rs #56): expected ~3.9×
   over serial factrs on 12 threads, bit-identical (not measured here).
-- **The gap to Ceres.** Planar intrinsics are an estimated 3–4× (12
-  threads) and ~7× (one thread) slower than Ceres 2.2 at matched
-  tolerances, measured against tiny-solver 0.18 and scaled by 0.19's
-  speed-up in `calib-bench solver`, not re-measured. *Hypothesis*: what
-  remains is linearization (per-block library overhead, num-dual against
-  Ceres' `Jet`, differentiation through the SE(3) retraction).
+- **The gap to Ceres.** Measured on one real problem, dumped from a solve
+  and read by both: a six-camera hand-eye bundle adjustment with robot-pose
+  corrections, a cover and tilted sensors, 22 849 corners, Apple M4 Pro.
+  Ceres 2.2 with one static `AutoDiffCostFunction` per corner and sparse
+  Cholesky; both take 12 iterations to the same cost (9 digits).
+
+  | | before the shared frames | after | Ceres |
+  |---|---:|---:|---:|
+  | one linearization, 12 threads | 77 ms | 10 ms | 16 ms |
+  | one linearization, 1 thread | not measured | 81 ms | 140 ms |
+  | the solve, 12 threads | 1249 ms | 200 ms | 329 ms |
+
+  Ours includes the covariance, Ceres' does not. Ceres repeats the chain per
+  corner; a Ceres cost written per view would share it too. Small planar
+  solves were 3–4× slower than Ceres by an older estimate and have not been
+  measured since. *What remains*: num-dual's operations are calls through an
+  `Option` per derivative; a plain array type should vectorize better
+  (*hypothesis*).
 - **nalgebra 0.35.** factrs `main` is on faer 0.24 / faer-ext 0.8 but still
   nalgebra 0.34; the shared LM reads the Jacobian only as pattern and
   values (`backend/normal_equations.rs`), so that side needs a zero-copy

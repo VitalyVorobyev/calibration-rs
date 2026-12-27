@@ -8,7 +8,7 @@
 //! module holds no camera math and a new model needs no change here.
 
 use nalgebra::{DVector, Point2, RealField, Vector3};
-use vision_calibration_core::{CameraModelSpec, Ray};
+use vision_calibration_core::{CameraModelSpec, Ray, SensorMap};
 
 /// A factor's camera: its spec and its parameter blocks.
 #[derive(Debug, Clone, Copy)]
@@ -93,16 +93,17 @@ impl<'a, T: RealField> CameraBlocks<'a, T> {
         self.intrinsics
     }
 
+    /// The camera with what every projection needs of its sensor computed.
+    pub(crate) fn prepare(&self) -> PreparedCamera<'a, T> {
+        PreparedCamera {
+            sensor: self.spec.sensor.map(self.sensor),
+            blocks: Self { ..*self },
+        }
+    }
+
     /// Pixel of a camera-frame point.
     pub(crate) fn project(&self, p_c: &Vector3<T>) -> (T, T) {
-        let n = self.spec.projection.project(self.projection, p_c);
-        let d = self.spec.distortion.distort(self.distortion, &n);
-        let [x, y]: [T; 2] = self.spec.sensor.to_sensor(self.sensor, &d).coords.into();
-        let k = self.intrinsics;
-        (
-            k[0].clone() * x + k[2].clone(),
-            k[1].clone() * y + k[3].clone(),
-        )
+        self.prepare().project(p_c)
     }
 
     /// Undistorted normalized coordinates of a pixel.
@@ -122,6 +123,33 @@ impl<'a, T: RealField> CameraBlocks<'a, T> {
     pub(crate) fn pixel_ray(&self, pixel: [f64; 2]) -> Ray<T> {
         let n = self.pixel_to_normalized(pixel);
         self.spec.projection.unproject(self.projection, &n)
+    }
+}
+
+/// A camera about to project many points: its blocks and the sensor's map.
+#[derive(Debug, Clone)]
+pub(crate) struct PreparedCamera<'a, T: RealField> {
+    blocks: CameraBlocks<'a, T>,
+    sensor: SensorMap<T>,
+}
+
+impl<T: RealField> PreparedCamera<'_, T> {
+    /// Pixel of a camera-frame point.
+    pub(crate) fn project(&self, p_c: &Vector3<T>) -> (T, T) {
+        let CameraBlocks {
+            spec,
+            intrinsics: k,
+            projection,
+            distortion,
+            ..
+        } = &self.blocks;
+        let n = spec.projection.project(projection, p_c);
+        let d = spec.distortion.distort(distortion, &n);
+        let [x, y]: [T; 2] = self.sensor.to_sensor(&d).coords.into();
+        (
+            k[0].clone() * x + k[2].clone(),
+            k[1].clone() * y + k[3].clone(),
+        )
     }
 }
 

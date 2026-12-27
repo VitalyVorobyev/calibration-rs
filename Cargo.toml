@@ -106,10 +106,9 @@ factrs = { version = "0.3", default-features = false }
 # `vision-calibration-optim` turns the defaults on.
 faer = { version = "0.23", default-features = false }
 faer-ext = "0.7"
-# The thread pool tiny-solver linearizes on; `vision-calibration-optim` runs
-# its own parallel residual evaluations on the same pool, so a caller's pool
-# (`ThreadPool::install`, `RAYON_NUM_THREADS`) bounds both. Keep it at the
-# version tiny-solver resolves.
+# The thread pool `vision-calibration-optim` evaluates residuals on, faer's
+# too, so a caller's pool (`ThreadPool::install`, `RAYON_NUM_THREADS`) bounds
+# both. Keep it at the version tiny-solver and faer resolve.
 rayon = "1.12"
 criterion = "0.8"
 

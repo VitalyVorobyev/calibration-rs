@@ -1,6 +1,6 @@
 //! Backend-independent reprojection residual models.
 
-use crate::factors::camera_blocks::CameraBlocks;
+use crate::factors::camera_blocks::{CameraBlocks, PreparedCamera};
 use crate::ir::{CameraModelSpec, HandeyeMode, ReprojChain, ReprojSqrtInfo};
 use nalgebra::{
     DVector, DVectorView, Matrix3, Quaternion, RealField, SVector, UnitQuaternion, Vector3,
@@ -80,24 +80,6 @@ pub(crate) fn se3_from_f64_array<T: RealField>(a: &[f64; 7]) -> (UnitQuaternion<
         T::from_f64(a[6]).unwrap(),
     );
     (q, t)
-}
-
-/// Transform a target-frame point into the camera frame through a
-/// [`ReprojChain`].
-///
-/// `blocks` are the chain's parameter blocks in IR order (camera blocks
-/// already stripped).
-pub(crate) fn reproj_chain_transform<T: RealField>(
-    chain: &ReprojChain,
-    blocks: &[DVector<T>],
-    pw: [f64; 3],
-) -> Vector3<T> {
-    let pw_t = Vector3::new(
-        T::from_f64(pw[0]).unwrap(),
-        T::from_f64(pw[1]).unwrap(),
-        T::from_f64(pw[2]).unwrap(),
-    );
-    ChainPoses::new(chain, blocks).transform(&pw_t)
 }
 
 /// A pose: rotation, then translation.
@@ -219,15 +201,133 @@ fn inverse<T: RealField>((q, t): &Pose<T>, p: Vector3<T>) -> Vector3<T> {
     q.inverse_transform_vector(&(p - t.clone()))
 }
 
-/// Reprojection residual of a camera model and pose chain.
+/// What the reprojection residuals that read the same parameter blocks
+/// through the same chain share: the camera, its blur shift and the chain's
+/// poses, evaluated once for all the points one camera sees in one view.
 ///
-/// `params` is the full IR-ordered block list: the camera blocks of `model`
-/// (`[intrinsics, projection?, distortion?, sensor?]`), the camera's blur
-/// shift `[u, v]` when `blur_sigma` is given, then the chain blocks.
-///
-/// With `blur_sigma = Some(σ)` the prediction is the projection plus
-/// `σ·(u, v)`; without it the residual is the plain reprojection, the same
-/// arithmetic as before the shift existed.
+/// The parameter blocks are the full IR-ordered list: the camera blocks of
+/// the model (`[intrinsics, projection?, distortion?, sensor?]`), the
+/// camera's blur shift `[u, v]` when there is one, the chain blocks, then,
+/// under a cover, its thickness (a 1-D block, metres).
+pub(crate) struct ReprojFrame<'a, T: RealField> {
+    camera: PreparedCamera<'a, T>,
+    /// The blur shift block, px per px of blur width.
+    shift: Option<&'a DVector<T>>,
+    path: TargetPath<T>,
+}
+
+/// How a target point reaches the camera frame.
+// One value per run of residuals, on the stack: boxing would only add a
+// pointer to follow per point.
+#[allow(clippy::large_enum_variant)]
+enum TargetPath<T: RealField> {
+    /// Straight through the chain, step by step.
+    Direct(ChainPoses<T>),
+    /// Seen through a transparent cover. The camera centre in the target
+    /// frame comes from the chain at the current parameters, so the
+    /// refraction is evaluated at the model's own geometry and every pose
+    /// block reaches the residual through it as well as through the
+    /// transform. The chain is affine (`p ↦ R p + o`), so it is read once
+    /// at the origin and the three unit vectors.
+    Covered {
+        rotation: Matrix3<T>,
+        origin: Vector3<T>,
+        centre: Vector3<T>,
+        thickness: T,
+        refractive_index: f64,
+    },
+}
+
+impl<'a, T: RealField> ReprojFrame<'a, T> {
+    /// The frame of `params`; `refractive_index` is the cover's, if any, and
+    /// `blurred` whether the camera has a blur shift.
+    pub(crate) fn new(
+        model: CameraModelSpec,
+        chain: &ReprojChain,
+        refractive_index: Option<f64>,
+        blurred: bool,
+        params: &'a [DVector<T>],
+    ) -> Self {
+        let (camera, blocks) = CameraBlocks::split(model, params);
+        let (shift, blocks) = if blurred {
+            let (shift, rest) = blocks
+                .split_first()
+                .expect("a blur-shifted reprojection has its shift block after the camera");
+            (Some(shift), rest)
+        } else {
+            (None, blocks)
+        };
+        let path = match refractive_index {
+            None => TargetPath::Direct(ChainPoses::new(chain, blocks)),
+            Some(refractive_index) => {
+                let (thickness, chain_blocks) = blocks
+                    .split_last()
+                    .expect("a covered reprojection ends with its cover-thickness block");
+                let poses = ChainPoses::new(chain, chain_blocks);
+                let origin = poses.transform(&Vector3::zeros());
+                let column = |i: usize| {
+                    let mut e = Vector3::zeros();
+                    e[i] = T::one();
+                    poses.transform(&e) - origin.clone()
+                };
+                let rotation = Matrix3::from_columns(&[column(0), column(1), column(2)]);
+                let centre = -(rotation.transpose() * origin.clone());
+                TargetPath::Covered {
+                    rotation,
+                    origin,
+                    centre,
+                    thickness: thickness[0].clone(),
+                    refractive_index,
+                }
+            }
+        };
+        Self {
+            camera: camera.prepare(),
+            shift,
+            path,
+        }
+    }
+
+    /// The residual of the target point `pw` observed at `uv`: under a blur
+    /// of width `blur_sigma` the prediction is the projection plus `σ·(u, v)`.
+    /// Under a cover it is the projection of the ray's exit point.
+    pub(crate) fn residual(
+        &self,
+        pw: [f64; 3],
+        uv: [f64; 2],
+        sqrt_info: &ReprojSqrtInfo,
+        blur_sigma: Option<f64>,
+    ) -> SVector<T, 2> {
+        debug_assert_eq!(self.shift.is_some(), blur_sigma.is_some());
+        let pw = pw.map(|v| T::from_f64(v).unwrap());
+        let pw = Vector3::from(pw);
+        let p_camera = match &self.path {
+            TargetPath::Direct(poses) => poses.transform(&pw),
+            TargetPath::Covered {
+                rotation,
+                origin,
+                centre,
+                thickness,
+                refractive_index,
+            } => {
+                let exit = cover_exit_point(&pw, centre, thickness.clone(), *refractive_index);
+                rotation * exit + origin
+            }
+        };
+        let (mut u, mut v) = self.camera.project(&p_camera);
+        if let (Some(shift), Some(sigma)) = (self.shift, blur_sigma) {
+            let sigma = T::from_f64(sigma).unwrap();
+            u += shift[0].clone() * sigma.clone();
+            v += shift[1].clone() * sigma;
+        }
+        let u_meas = T::from_f64(uv[0]).unwrap();
+        let v_meas = T::from_f64(uv[1]).unwrap();
+        SVector::from(sqrt_info.apply(u_meas - u, v_meas - v))
+    }
+}
+
+/// Reprojection residual of one target point: [`ReprojFrame::residual`] in
+/// the frame of `params`, without a cover.
 pub(crate) fn reproj_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &ReprojChain,
@@ -237,98 +337,8 @@ pub(crate) fn reproj_residual<T: RealField>(
     sqrt_info: &ReprojSqrtInfo,
     blur_sigma: Option<f64>,
 ) -> SVector<T, 2> {
-    let (camera, blocks) = CameraBlocks::split(model, params);
-    let (shift, chain_blocks) = split_blur_shift(blocks, blur_sigma);
-    let p_camera = reproj_chain_transform(chain, chain_blocks, pw);
-    let (u_proj, v_proj) = camera.project(&p_camera);
-    let (u_proj, v_proj) = add_blur_shift(u_proj, v_proj, shift);
-
-    let u_meas = T::from_f64(uv[0]).unwrap();
-    let v_meas = T::from_f64(uv[1]).unwrap();
-    let [r0, r1] = sqrt_info.apply(u_meas - u_proj, v_meas - v_proj);
-    SVector::<T, 2>::new(r0, r1)
-}
-
-/// A blur-shift block with its feature's blur width, px.
-type BlurShiftTerm<'a, T> = Option<(&'a DVector<T>, f64)>;
-
-/// The blur shift block and its feature's width, split off the blocks after
-/// the camera's when the factor has one.
-fn split_blur_shift<T: RealField>(
-    blocks: &[DVector<T>],
-    blur_sigma: Option<f64>,
-) -> (BlurShiftTerm<'_, T>, &[DVector<T>]) {
-    match blur_sigma {
-        None => (None, blocks),
-        Some(sigma) => {
-            let (shift, rest) = blocks
-                .split_first()
-                .expect("a blur-shifted reprojection has its shift block after the camera");
-            (Some((shift, sigma)), rest)
-        }
-    }
-}
-
-/// The projection moved by `σ·(u, v)`; unchanged without a shift.
-fn add_blur_shift<T: RealField>(u: T, v: T, shift: BlurShiftTerm<'_, T>) -> (T, T) {
-    match shift {
-        None => (u, v),
-        Some((c, sigma)) => {
-            let sigma = T::from_f64(sigma).unwrap();
-            (u + c[0].clone() * sigma.clone(), v + c[1].clone() * sigma)
-        }
-    }
-}
-
-/// Reprojection residual of a target point seen through a transparent
-/// cover: `params` is the camera blocks of `model`, the blur shift when
-/// `blur_sigma` is given, the chain blocks, then the cover's thickness (a
-/// 1-D block, metres).
-///
-/// The camera centre in the target frame comes from the chain at the
-/// current parameters, so the refraction is evaluated at the model's own
-/// geometry and every pose block reaches the residual through it as well as
-/// through the transform. The chain is affine (`p ↦ R p + o`), so it is
-/// read once at the origin and the three unit vectors. The blur shift moves
-/// the projection of the exit point.
-#[allow(clippy::too_many_arguments)] // the factor's data, each one value
-pub(crate) fn reproj_covered_residual<T: RealField>(
-    model: CameraModelSpec,
-    chain: &ReprojChain,
-    params: &[DVector<T>],
-    pw: [f64; 3],
-    uv: [f64; 2],
-    sqrt_info: &ReprojSqrtInfo,
-    refractive_index: f64,
-    blur_sigma: Option<f64>,
-) -> SVector<T, 2> {
-    let (camera, blocks) = CameraBlocks::split(model, params);
-    let (shift, blocks) = split_blur_shift(blocks, blur_sigma);
-    let (thickness, chain_blocks) = blocks
-        .split_last()
-        .expect("a covered reprojection ends with its cover-thickness block");
-    let poses = ChainPoses::new(chain, chain_blocks);
-    let origin = poses.transform(&Vector3::zeros());
-    let column = |i: usize| {
-        let mut e = Vector3::zeros();
-        e[i] = T::one();
-        poses.transform(&e) - origin.clone()
-    };
-    let rotation = Matrix3::from_columns(&[column(0), column(1), column(2)]);
-    let centre = -(rotation.transpose() * origin.clone());
-    let pw_t = Vector3::new(
-        T::from_f64(pw[0]).unwrap(),
-        T::from_f64(pw[1]).unwrap(),
-        T::from_f64(pw[2]).unwrap(),
-    );
-    let exit = cover_exit_point(&pw_t, &centre, thickness[0].clone(), refractive_index);
-    let p_camera = rotation * exit + origin;
-    let (u_proj, v_proj) = camera.project(&p_camera);
-    let (u_proj, v_proj) = add_blur_shift(u_proj, v_proj, shift);
-    let u_meas = T::from_f64(uv[0]).unwrap();
-    let v_meas = T::from_f64(uv[1]).unwrap();
-    let [r0, r1] = sqrt_info.apply(u_meas - u_proj, v_meas - v_proj);
-    SVector::<T, 2>::new(r0, r1)
+    ReprojFrame::new(model, chain, None, blur_sigma.is_some(), params)
+        .residual(pw, uv, sqrt_info, blur_sigma)
 }
 
 /// Reprojection residual of a point that is a parameter block: `params` is

@@ -613,10 +613,96 @@ fn undefined_residual<T: RealField>() -> SVector<T, 1> {
     SVector::<T, 1>::new(T::from_f64(1e6).unwrap())
 }
 
-/// Point-to-plane laser residual of a camera model and chain.
+/// What the laser residuals that read the same parameter blocks through the
+/// same chain share: the camera, the pose of the surface the line lies on
+/// and the laser plane, evaluated once for all the pixels of one view.
 ///
-/// `params` is the full IR-ordered block list: the camera blocks of `model`
-/// followed by the chain blocks, then, on a cover, the cover's thickness.
+/// The parameter blocks are the full IR-ordered list: the camera blocks of
+/// the model, the chain blocks, then, on a cover, the cover's thickness.
+pub(crate) struct LaserFrame<'a, T: RealField> {
+    camera: CameraBlocks<'a, T>,
+    pose: ChainPose<'a, T>,
+    plane_normal: &'a DVector<T>,
+    plane_distance: &'a DVector<T>,
+    /// The cover's, for a line on a cover.
+    thickness: Option<T>,
+    surface: LaserSurface,
+}
+
+impl<'a, T: RealField> LaserFrame<'a, T> {
+    /// The frame of `params`.
+    pub(crate) fn new(
+        model: CameraModelSpec,
+        chain: &LaserChain,
+        params: &'a [DVector<T>],
+        surface: &LaserSurface,
+    ) -> Self {
+        let (camera, blocks) = CameraBlocks::split(model, params);
+        let (pose, n_idx, d_idx, thickness) = laser_surface_pose(chain, blocks, surface);
+        Self {
+            camera,
+            pose,
+            plane_normal: &blocks[n_idx],
+            plane_distance: &blocks[d_idx],
+            thickness,
+            surface: *surface,
+        }
+    }
+
+    /// The plane-distance block the laser cores take for `laser_pixel`.
+    fn distance(&self, laser_pixel: [f64; 2]) -> Option<SVector<T, 1>> {
+        surface_plane_distance(
+            &self.camera,
+            self.pose.view(),
+            self.plane_normal.as_view(),
+            self.plane_distance.as_view(),
+            laser_pixel,
+            &self.surface,
+            self.thickness.clone(),
+        )
+    }
+
+    /// Point-to-plane residual of a laser pixel.
+    pub(crate) fn point_to_plane(&self, laser_pixel: [f64; 2], w: f64) -> SVector<T, 1> {
+        let Some(distance) = self.distance(laser_pixel) else {
+            return undefined_residual();
+        };
+        laser_point_to_plane_core(
+            &self.camera,
+            self.pose.view(),
+            self.plane_normal.as_view(),
+            DVectorView::from_slice(distance.as_slice(), 1),
+            laser_pixel,
+            w,
+        )
+    }
+
+    /// Line-distance residual of a laser pixel.
+    ///
+    /// For a line on the pattern under a cover the stripe is not a straight
+    /// line of the image. The residual is the distance to the line the laser
+    /// plane, moved by the pixel's own [`pattern_plane_offset`], draws on
+    /// the cover's top surface: it is zero exactly on the refracted stripe,
+    /// and off it its scale differs from a pixel distance by the offset's
+    /// change across the residual, of the order of the thickness over the
+    /// camera's distance.
+    pub(crate) fn line_distance(&self, laser_pixel: [f64; 2], w: f64) -> SVector<T, 1> {
+        let Some(distance) = self.distance(laser_pixel) else {
+            return undefined_residual();
+        };
+        laser_line_dist_core(
+            &self.camera,
+            self.pose.view(),
+            self.plane_normal.as_view(),
+            DVectorView::from_slice(distance.as_slice(), 1),
+            laser_pixel,
+            w,
+        )
+    }
+}
+
+/// Point-to-plane laser residual of one pixel: [`LaserFrame::point_to_plane`]
+/// in the frame of `params`.
 pub(crate) fn laser_point_to_plane_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &LaserChain,
@@ -625,40 +711,11 @@ pub(crate) fn laser_point_to_plane_residual<T: RealField>(
     w: f64,
     surface: &LaserSurface,
 ) -> SVector<T, 1> {
-    let (camera, blocks) = CameraBlocks::split(model, params);
-    let (pose, n_idx, d_idx, thickness) = laser_surface_pose(chain, blocks, surface);
-    let Some(distance) = surface_plane_distance(
-        &camera,
-        pose.view(),
-        blocks[n_idx].as_view(),
-        blocks[d_idx].as_view(),
-        laser_pixel,
-        surface,
-        thickness,
-    ) else {
-        return undefined_residual();
-    };
-    laser_point_to_plane_core(
-        &camera,
-        pose.view(),
-        blocks[n_idx].as_view(),
-        DVectorView::from_slice(distance.as_slice(), 1),
-        laser_pixel,
-        w,
-    )
+    LaserFrame::new(model, chain, params, surface).point_to_plane(laser_pixel, w)
 }
 
-/// Line-distance laser residual of a camera model and chain.
-///
-/// `params` is the full IR-ordered block list: the camera blocks of `model`
-/// followed by the chain blocks, then, on a cover, the cover's thickness.
-///
-/// For a line on the pattern under a cover the stripe is not a straight
-/// line of the image. The residual is the distance to the line the laser
-/// plane, moved by the pixel's own [`pattern_plane_offset`], draws on the
-/// cover's top surface: it is zero exactly on the refracted stripe, and off
-/// it its scale differs from a pixel distance by the offset's change across
-/// the residual, of the order of the thickness over the camera's distance.
+/// Line-distance laser residual of one pixel: [`LaserFrame::line_distance`]
+/// in the frame of `params`.
 pub(crate) fn laser_line_distance_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &LaserChain,
@@ -667,27 +724,7 @@ pub(crate) fn laser_line_distance_residual<T: RealField>(
     w: f64,
     surface: &LaserSurface,
 ) -> SVector<T, 1> {
-    let (camera, blocks) = CameraBlocks::split(model, params);
-    let (pose, n_idx, d_idx, thickness) = laser_surface_pose(chain, blocks, surface);
-    let Some(distance) = surface_plane_distance(
-        &camera,
-        pose.view(),
-        blocks[n_idx].as_view(),
-        blocks[d_idx].as_view(),
-        laser_pixel,
-        surface,
-        thickness,
-    ) else {
-        return undefined_residual();
-    };
-    laser_line_dist_core(
-        &camera,
-        pose.view(),
-        blocks[n_idx].as_view(),
-        DVectorView::from_slice(distance.as_slice(), 1),
-        laser_pixel,
-        w,
-    )
+    LaserFrame::new(model, chain, params, surface).line_distance(laser_pixel, w)
 }
 
 #[cfg(test)]

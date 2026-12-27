@@ -40,7 +40,7 @@ fn se3(rotvec: [f64; 3], t: [f64; 3]) -> DVector<f64> {
 
 /// Fixture values for a slot, chosen so every chain puts the target point in
 /// front of the camera.
-fn fixture(role: &str, dim: usize) -> DVector<f64> {
+pub(super) fn fixture(role: &str, dim: usize) -> DVector<f64> {
     match (role, dim) {
         ("intrinsics", 4) => DVector::from_row_slice(&[812.3, 798.7, 645.2, 357.9]),
         ("distortion", 1) => DVector::from_row_slice(&[-0.21]),
@@ -100,7 +100,7 @@ fn one_residual_ir(
 }
 
 /// Every factor kind × camera model × chain.
-fn all_factors() -> Vec<FactorKind> {
+pub(super) fn all_factors() -> Vec<FactorKind> {
     let robot = [0.024, 0.011, 0.032, 0.999_15, 0.08, -0.04, 0.06];
     let norm = (robot[..4].iter().map(|v| v * v).sum::<f64>()).sqrt();
     let robot = [
@@ -181,7 +181,7 @@ fn all_factors() -> Vec<FactorKind> {
 /// Every laser factor on a cover, with the line on its top surface and on
 /// the pattern under it, but the one factrs cannot take (a robot-pose
 /// correction: seven variables).
-fn covered_laser_factors() -> Vec<FactorKind> {
+pub(super) fn covered_laser_factors() -> Vec<FactorKind> {
     let robot = [0.0, 0.0, 0.0, 1.0, 0.08, -0.04, 0.06];
     let mut out = Vec::new();
     for model in MODELS {

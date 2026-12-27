@@ -797,9 +797,8 @@ Design: ADR 0035.
 ## Solver backends and performance (phase 3)
 
 - [ ] TS-UPSTREAM - Propose the remaining tiny-solver fork branches upstream:
-  a sphere manifold, the nalgebra 0.35 / faer 0.24 bump, the sort-free
-  symbolic structure, a true SE(3) exponential map, and a residual
-  evaluation that borrows the block values. **Done when:** each is upstream
+  a sphere manifold, the nalgebra 0.35 / faer 0.24 bump and a true SE(3)
+  exponential map. **Done when:** each is upstream
   or declined and the released ones are adopted, the true exp measured on
   both backends first (it moves results). Evidence: `notes/lm-stopping.md` §
   Open questions: solver backends.
@@ -808,14 +807,12 @@ Design: ADR 0035.
   ships; then, in one commit, require it with `features = ["rayon"]`, take
   its Jacobian as a faer-0.23 view (NALGEBRA-035), rerun `calib-bench solver`.
   Evidence: `notes/lm-stopping.md` § Open questions: solver backends.
-- [ ] PERF-ROBOT-REFINE - Profile the single-camera hand-eye with robot-pose
-  refinement (two weighted solves plus covariance) and cut the repeated
-  work. **Done when:** it is faster with results bit-identical. Evidence:
-  `notes/hand-eye.md` § Method comparison under rotation-poor motion.
-- [ ] PERF-ANALYTIC - Close the gap to Ceres with an analytic `ReprojPoint`
-  Jacobian. **Done when:** it matches autodiff in tests and the gap is
-  re-measured against Ceres, the new `calib-bench solver` numbers committed.
-  Evidence: `notes/lm-stopping.md` § Open questions: solver backends.
+- [ ] PERF-ANALYTIC - Cheaper derivatives in the shared frames: a plain
+  array dual in place of `num-dual`'s, or an analytic `ReprojPoint` Jacobian.
+  Hand-eye solves are already faster than Ceres; measure small planar solves
+  against it first. **Done when:** it matches autodiff in tests and both are
+  re-measured against Ceres, or dropped with the numbers. Evidence:
+  `notes/lm-stopping.md` § Open questions: solver backends.
 - [ ] BENCH-COMPARE - The OpenCV harness on stereo rectification;
   `camera-intrinsic-calibration` (Rust) for KB4 and EUCM; PoseLib and
   pycolmap for MVG; a Ceres timing harness where it builds everywhere.

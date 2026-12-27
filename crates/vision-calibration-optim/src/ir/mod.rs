@@ -11,6 +11,4 @@ pub(crate) use types::{
 };
 pub use types::{CameraModelSpec, DistortionKind, FixedMask, HandeyeMode, RobustLoss, SensorKind};
 
-#[cfg(test)]
-pub(crate) use types::ParamSlotSpec;
 pub(crate) use types::{CameraSpecLayout, ParamBlock, ParamId};

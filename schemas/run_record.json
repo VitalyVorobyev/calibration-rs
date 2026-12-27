@@ -3661,7 +3661,7 @@
       "oneOf": [
         {
           "const": "tiny_solver",
-          "description": "`tiny-solver`: forward-mode dual numbers on the stack, each residual\nblock differentiated in passes of four directions; a robust loss\nenters through the Triggs correction (second-order exact) where\n`ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.\nThe default, except in a WebAssembly build, which does not have it.",
+          "description": "`tiny-solver`: forward-mode dual numbers on the stack, each residual\nblock differentiated in passes of eight directions (four for a\nresidual of your own); a robust loss enters through the Triggs correction (second-order exact) where\n`ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.\nThe default, except in a WebAssembly build, which does not have it.",
           "type": "string"
         },
         {

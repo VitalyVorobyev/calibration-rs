@@ -7797,8 +7797,8 @@ default there; asking for `TinySolver` in one is an
 error, never a silent change of backend.
 
 - ``"tiny_solver"``: `tiny-solver`: forward-mode dual numbers on the stack, each residual
-  block differentiated in passes of four directions; a robust loss
-  enters through the Triggs correction (second-order exact) where
+  block differentiated in passes of eight directions (four for a
+  residual of your own); a robust loss enters through the Triggs correction (second-order exact) where
   `ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.
   The default, except in a WebAssembly build, which does not have it.
 - ``"factrs"``: `factrs`: static-size forward-mode dual numbers; a robust loss enters

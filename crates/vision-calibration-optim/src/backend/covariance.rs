@@ -56,6 +56,7 @@ use crate::Error;
 use crate::backend::normal_equations::NormalEquations;
 use crate::backend::s2;
 use crate::ir::{CustomNoise, FactorKind, ManifoldKind, ProblemIR, ReprojSqrtInfo};
+use rayon::prelude::*;
 use vision_calibration_core::ResidualKind;
 use vision_calibration_core::stats::chi_square_quantile;
 
@@ -1270,9 +1271,8 @@ fn view_scatter(
     let marginal = DMatrix::from_fn(s, s, |a, b| h_inverse[(shared[a], shared[b])]);
     let l = marginal.cholesky()?.inverse().cholesky()?.l();
     let l_inv = l.try_inverse()?;
-    let mut jackknife = DMatrix::<f64>::zeros(s, s);
-    let mut null = NullStepMoments::new(s);
-    for slot in 0..views.len() {
+    // Per view, its eigenvectors, leverages, their inflation and its step.
+    let step = |slot: usize| {
         let j = &jac[slot];
         let weighted = DMatrix::from_fn(j.nrows(), j.ncols(), |r, c| kappa[slot][r] * j[(r, c)]);
         let h = j.transpose() * weighted;
@@ -1306,13 +1306,20 @@ fn view_scatter(
         });
         let u = &eigen.eigenvectors;
         let leverage = eigen.eigenvalues.map(|lambda| lambda.clamp(0.0, 1.0));
-        null.add_view(u, &leverage, &inflation);
         let delta = l_inv.transpose()
             * u
             * DMatrix::from_diagonal(&inflation)
             * u.transpose()
             * &l_inv
             * score;
+        Some((eigen.eigenvectors, leverage, inflation, delta))
+    };
+    let steps: Vec<_> = (0..views.len()).into_par_iter().map(step).collect();
+    let mut jackknife = DMatrix::<f64>::zeros(s, s);
+    let mut null = NullStepMoments::new(s);
+    for view in steps {
+        let (u, leverage, inflation, delta) = view?;
+        null.add_view(&u, &leverage, &inflation);
         jackknife += &delta * delta.transpose();
     }
     let v = views.len() as f64;

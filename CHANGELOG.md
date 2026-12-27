@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Non-linear solves are several times faster on the default backend, with
+  the same results to the last bit.** The points one camera sees in one view
+  share their camera and their pose chain, which is now evaluated once for all
+  of them instead of once per point and derivative pass. A hand-eye bundle
+  adjustment of six tilted cameras behind a display cover takes a fifth of
+  the time (22 800 corners, 12 cores: 5.8 to 1.0 s), a complete calibration
+  with its laser planes a quarter (8.0 to 1.9 s).
+
+### Fixed
+
+- **A residual of your own that has no derivative in a block held fixed
+  solves** on the default backend. The derivative is not needed, and asking
+  for it made the solve fail with "not differentiable".
+
 ## [1.7.0] - 2026-12-26
 
 The library runs in the browser and is on npm as `@vitavision/calibration`,
