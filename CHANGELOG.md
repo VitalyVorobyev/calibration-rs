@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The joint rig hand-eye laserline workflow refuses the option for now. An
   older version reads a result with bends as planes alone, and rejects a config or
   a session that has the option on (unknown field `estimate_bend`).
+- **The book says what to do with laser lines that lie partly on another
+  surface**, such as glare on a display's cover: an arctan `laser_loss` together
+  with the bend.
 
 ### Changed
 

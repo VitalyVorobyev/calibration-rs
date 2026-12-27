@@ -610,6 +610,45 @@ fn the_plane_beside_a_bend_is_the_plane_only_fit() {
     }
 }
 
+/// A third of the line in three of ten views is a mix of the pattern's line and
+/// the one on the cover's top. The default Huber loss is pulled along; an
+/// arctan loss with a scale near the lines' noise is not, once the bend
+/// is estimated.
+#[test]
+fn an_arctan_loss_leaves_out_a_section_on_another_surface() {
+    let fans = fans(0.012);
+    let mut data = rig_dataset(&fans, Surface::Pattern, 0..VIEWS, 0.1, 5);
+    for v in [1, 4, 7] {
+        for (c, fan) in fans.iter().enumerate() {
+            let (_, pattern) = laser_line(fan, c, v, Surface::Pattern);
+            let (_, top) = laser_line(fan, c, v, Surface::CoverTop);
+            assert_eq!(pattern.len(), top.len());
+            let pixels = data.views[v].laser_pixels[c].as_mut().unwrap();
+            for i in 0..pixels.len() / 3 {
+                pixels[i] += (top[i] - pattern[i]) * 0.6;
+            }
+        }
+    }
+    let error = |loss: Option<RobustLoss>| {
+        let mut config = rig_config(true);
+        if let Some(loss) = loss {
+            config.optimize.laser_loss = loss;
+        }
+        let views = upstream(Surface::Pattern, 0..VIEWS);
+        let export = calibrate_rig(data.clone(), views, config).unwrap();
+        [0, 1].map(|c| {
+            let points = sheet_points(&fans[c], c, Surface::Pattern);
+            distance_rms(&export.laser_planes_cam[c], &points)
+        })
+    };
+    let huber = error(None);
+    let arctan = error(Some(RobustLoss::Arctan { scale: 0.09 }));
+    for c in 0..CAMERAS {
+        assert!(arctan[c] < 12e-6, "camera {c}: {:e}", arctan[c]);
+        assert!(huber[c] > 3.0 * arctan[c], "camera {c}: {:e}", huber[c]);
+    }
+}
+
 /// An apex wrong by 5 mm in any direction moves the measured points by
 /// micrometres.
 #[test]
