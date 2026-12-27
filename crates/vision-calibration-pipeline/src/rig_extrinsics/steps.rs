@@ -194,14 +194,17 @@ pub(crate) fn run_seeded(
 
 #[cfg(test)]
 mod tests {
-    use super::super::problem::RigExtrinsicsInput;
+    use super::super::problem::{RigExtrinsicsConfig, RigExtrinsicsInput};
     use super::*;
+    use crate::common::config::CameraConfig;
     use vision_calibration_core::synthetic::poses::make_iso;
     use vision_calibration_core::{
         BrownConrady5, CorrespondenceView, FxFyCxCy, PinholeCamera, Pt2, Pt3, RigDataset, RigView,
         RigViewObs, make_pinhole_camera,
     };
-    use vision_calibration_core::{Iso3, NoMeta};
+    use vision_calibration_core::{
+        CameraModelSpec, DistortionKind, Iso3, NoMeta, Progress, RunControl, SensorKind,
+    };
 
     fn make_test_camera(offset: f64) -> PinholeCamera {
         make_pinhole_camera(
@@ -391,6 +394,92 @@ mod tests {
         assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
         assert_eq!(steps.len(), 4);
         assert!(!session.has_output());
+    }
+
+    /// `step_intrinsics_optimize_all` on `num_cameras` cameras and a pool of
+    /// `threads`, the cameras in `broken` started at a focal that is not a
+    /// number: what it returned, the state it left and what it reported.
+    fn optimize_all_on(
+        threads: usize,
+        num_cameras: usize,
+        sensor: SensorKind,
+        broken: &[usize],
+    ) -> (String, String, Vec<Progress>) {
+        use std::sync::{Arc, Mutex};
+
+        let pair = make_test_input();
+        let views = pair
+            .views
+            .iter()
+            .map(|view| {
+                let cameras = (0..num_cameras).map(|c| view.obs.cameras[c % 2].clone());
+                RigView::new(RigViewObs::new(cameras.collect()), NoMeta)
+            })
+            .collect();
+        let config = RigExtrinsicsConfig {
+            camera: CameraConfig::new(CameraModelSpec::pinhole(
+                DistortionKind::BrownConrady5,
+                sensor,
+            )),
+            ..Default::default()
+        };
+        let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
+        session.set_config(config).unwrap();
+        session
+            .set_input(RigDataset::new(views, num_cameras).unwrap())
+            .unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        session.set_control(
+            RunControl::new().with_observer(move |progress| log.lock().unwrap().push(progress)),
+        );
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        let result = pool.install(|| {
+            step_intrinsics_init_all(&mut session, None).unwrap();
+            for &cam in broken {
+                session.state.rig.cameras.as_mut().unwrap()[cam]
+                    .intrinsics
+                    .fx = f64::NAN;
+            }
+            step_intrinsics_optimize_all(&mut session, None)
+        });
+        // Debug prints an f64 with every digit it needs, so equal text is
+        // equal bits.
+        let seen = seen.lock().unwrap().clone();
+        (
+            format!("{result:?}"),
+            format!("{:?}", session.state.rig),
+            seen,
+        )
+    }
+
+    /// The cameras are refined in parallel; the outcome is a loop's (a pool
+    /// of one thread runs one): the same bits and the same reports in the
+    /// same order.
+    #[test]
+    fn step_intrinsics_optimize_all_is_the_one_of_a_loop() {
+        for sensor in [SensorKind::Identity, SensorKind::Scheimpflug] {
+            let a_loop = optimize_all_on(1, 4, sensor, &[]);
+            assert!(a_loop.0.starts_with("Ok"), "{sensor:?}: {}", a_loop.0);
+            assert!(!a_loop.2.is_empty());
+            assert_eq!(optimize_all_on(4, 4, sensor, &[]), a_loop, "{sensor:?}");
+        }
+    }
+
+    /// With two cameras failing, the error is the first one's, and the
+    /// cameras after it report nothing.
+    #[test]
+    fn step_intrinsics_optimize_all_returns_the_first_cameras_error() {
+        let a_loop = optimize_all_on(1, 4, SensorKind::Identity, &[1, 2]);
+        assert!(
+            a_loop.0.starts_with("Err") && a_loop.0.contains("camera 1"),
+            "{}",
+            a_loop.0
+        );
+        assert_eq!(optimize_all_on(4, 4, SensorKind::Identity, &[1, 2]), a_loop);
     }
 
     #[test]

@@ -26,7 +26,7 @@ use nalgebra::DVector;
 use crate::Error;
 use crate::backend::covariance::RawLinearization;
 use crate::backend::lm::LinearizationEngine;
-use crate::backend::{BackendSolution, BackendSolveOptions, SolveEngine, solve_on};
+use crate::backend::{BackendSolveOptions, DeferredSolution, SolveEngine, solve_on};
 use crate::ir::ProblemIR;
 use compile::Compiled;
 
@@ -35,18 +35,18 @@ use compile::Compiled;
 pub(crate) struct FactrsBackend;
 
 impl FactrsBackend {
-    /// Solve `ir` from `initial`, with as much of the covariance as
-    /// `cov_mode` asks for.
+    /// Solve `ir` from `initial`, linearizing at the solution for a
+    /// covariance when `linearize` says so.
     pub(super) fn solve_with(
         &self,
         ir: &ProblemIR,
         initial: &HashMap<String, DVector<f64>>,
         opts: &BackendSolveOptions,
-        cov_mode: super::CovarianceMode,
-    ) -> Result<BackendSolution, Error> {
+        linearize: bool,
+    ) -> Result<DeferredSolution, Error> {
         let compiled = compile::compile(ir, initial)?;
         let engine = FactrsEngine::new(&compiled);
-        solve_on(ir, &engine, compiled.values.clone(), opts, cov_mode)
+        solve_on(ir, &engine, compiled.values.clone(), opts, linearize)
     }
 }
 

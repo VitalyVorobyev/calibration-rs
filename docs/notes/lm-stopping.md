@@ -451,11 +451,25 @@ NALGEBRA-035), which keeps the tasks.
   | the solve, 12 threads | 1249 ms | 200 ms | 329 ms |
 
   Ours includes the covariance, Ceres' does not. Ceres repeats the chain per
-  corner; a Ceres cost written per view would share it too. Small planar
-  solves were 3–4× slower than Ceres by an older estimate and have not been
-  measured since. *What remains*: num-dual's operations are calls through an
-  `Option` per derivative; a plain array type should vectorize better
-  (*hypothesis*).
+  corner; a Ceres cost written per view would share it too.
+
+  The two smaller stages of the same rig, median of 5, in ms at 1 / 12
+  threads, both without the covariance:
+
+  | | ours | Ceres |
+  |---|---:|---:|
+  | one camera's final intrinsics solve | 43.6 / 9.6 | 49.4 / 12.0 |
+  | the same, Ceres given no bounds | | 27.8 / 9.2 |
+  | the rig extrinsics solve | 411 / 63 | 310 / 72 |
+
+  One linearization in these two is still 1.4–2.2× Ceres'. The cover is the
+  largest part: its four Newton steps, run in dual numbers, are 40–43 % of
+  our linearization (13–20 % of Ceres'), and `cover_exit_point` is 42 %
+  inclusive in a one-thread profile. *What remains* (*hypotheses*, not
+  measured): converge Newton in `f64` and differentiate one step, which
+  changes the last bits of every covered solve; and a plain array type in
+  place of num-dual's, whose operations are calls through an `Option` per
+  derivative.
 - **nalgebra 0.35.** factrs `main` is on faer 0.24 / faer-ext 0.8 but still
   nalgebra 0.34; the shared LM reads the Jacobian only as pattern and
   values (`backend/normal_equations.rs`), so that side needs a zero-copy

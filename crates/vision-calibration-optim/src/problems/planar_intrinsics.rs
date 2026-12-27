@@ -12,8 +12,8 @@ use crate::Error;
 use crate::backend::{self, BackendSolveOptions, SolveReport};
 use crate::ir::ReprojSqrtInfo;
 use crate::ir::{
-    FactorKind, FixedMask, ManifoldKind, ParamId, ProblemIR, ReprojChain, ResidualBlock,
-    RobustLoss, SensorKind,
+    CameraModelSpec, FactorKind, FixedMask, ManifoldKind, ParamId, ProblemIR, ReprojChain,
+    ResidualBlock, RobustLoss, SensorKind,
 };
 use crate::params::blur_shift::{
     BLUR_SHIFT_BLOCK, add_blur_shift_block, check_blur_shift_views, coupling, solved_blur_shift,
@@ -364,11 +364,29 @@ pub fn optimize_planar_intrinsics(
     opts: PlanarIntrinsicsSolveOptions,
     backend_opts: BackendSolveOptions,
 ) -> Result<PlanarIntrinsicsEstimate, Error> {
-    optimize_planar_intrinsics_with_cov(dataset, initial, opts, backend_opts, true)
+    Ok(
+        optimize_planar_intrinsics_deferred(dataset, initial, opts, backend_opts)?
+            .with_uncertainty(),
+    )
+}
+
+/// [`optimize_planar_intrinsics`] leaving the covariance to
+/// [`DeferredPlanarEstimate::with_uncertainty`], for a solve that may be
+/// discarded or whose covariance nothing reads. It fails exactly where
+/// [`optimize_planar_intrinsics`] does.
+#[doc(hidden)]
+pub fn optimize_planar_intrinsics_deferred(
+    dataset: &PlanarDataset,
+    initial: &PlanarIntrinsicsParams,
+    opts: PlanarIntrinsicsSolveOptions,
+    backend_opts: BackendSolveOptions,
+) -> Result<DeferredPlanarEstimate, Error> {
+    solve_planar(dataset, initial, opts, backend_opts, true)
 }
 
 /// Intermediate warm-start variant of [`optimize_planar_intrinsics`] that skips
-/// covariance estimation.
+/// covariance estimation and the check that the problem is differentiable at
+/// the solution.
 #[doc(hidden)]
 pub fn optimize_planar_intrinsics_warm_start(
     dataset: &PlanarDataset,
@@ -376,16 +394,78 @@ pub fn optimize_planar_intrinsics_warm_start(
     opts: PlanarIntrinsicsSolveOptions,
     backend_opts: BackendSolveOptions,
 ) -> Result<PlanarIntrinsicsEstimate, Error> {
-    optimize_planar_intrinsics_with_cov(dataset, initial, opts, backend_opts, false)
+    Ok(solve_planar(dataset, initial, opts, backend_opts, false)?.without_uncertainty())
 }
 
-pub(crate) fn optimize_planar_intrinsics_with_cov(
+/// A finished planar solve whose covariance is computed only when asked for.
+#[doc(hidden)]
+pub struct DeferredPlanarEstimate {
+    ir: ProblemIR,
+    solution: backend::DeferredSolution,
+    spec: CameraModelSpec,
+    params: PlanarIntrinsicsParams,
+    mean_reproj_error: f64,
+}
+
+impl DeferredPlanarEstimate {
+    /// The solver's report.
+    pub fn report(&self) -> &SolveReport {
+        &self.solution.solve_report
+    }
+
+    /// The solved camera and poses.
+    pub fn params(&self) -> &PlanarIntrinsicsParams {
+        &self.params
+    }
+
+    /// The estimate with its covariance.
+    pub fn with_uncertainty(self) -> PlanarIntrinsicsEstimate {
+        let Self {
+            ir,
+            solution,
+            spec,
+            params,
+            mean_reproj_error,
+        } = self;
+        let solution = solution.finish(&ir, true);
+        let labels: Vec<_> = ir
+            .params
+            .iter()
+            .map(|block| uncertainty::planar_block_labels(block, spec))
+            .collect();
+        PlanarIntrinsicsEstimate {
+            last_iterate_covariance: uncertainty::labelled_last_iterate(&ir, &solution, &labels),
+            uncertainty: uncertainty::labelled(
+                &ir,
+                &solution.uncertainty,
+                &solution.noise,
+                &labels,
+            ),
+            params,
+            report: solution.solve_report,
+            mean_reproj_error,
+        }
+    }
+
+    /// The estimate without its covariance (unavailable, not computed).
+    pub fn without_uncertainty(self) -> PlanarIntrinsicsEstimate {
+        Self {
+            solution: self.solution.without_covariance(),
+            ..self
+        }
+        .with_uncertainty()
+    }
+}
+
+/// The planar solve, its covariance deferred; without `linearize` it has
+/// none, and the solution is not checked to be differentiable.
+fn solve_planar(
     dataset: &PlanarDataset,
     initial: &PlanarIntrinsicsParams,
     opts: PlanarIntrinsicsSolveOptions,
     backend_opts: BackendSolveOptions,
-    compute_covariance: bool,
-) -> Result<PlanarIntrinsicsEstimate, Error> {
+    linearize: bool,
+) -> Result<DeferredPlanarEstimate, Error> {
     let spec = camera_spec(&initial.camera)?;
     let fixed = opts.fix.resolve(spec)?;
     let (ir, initial_map) = build_planar_reprojection_ir(
@@ -401,11 +481,7 @@ pub(crate) fn optimize_planar_intrinsics_with_cov(
             blur_shift: blur_shift_opts(initial, &opts)?,
         },
     )?;
-    let solution = if compute_covariance {
-        backend::solve(&ir, &initial_map, &backend_opts)?
-    } else {
-        backend::solve_without_covariance(&ir, &initial_map, &backend_opts)?
-    };
+    let solution = backend::solve_deferred(&ir, &initial_map, &backend_opts, linearize)?;
 
     let camera = unpack_camera(&solution.params, spec, None)?;
     let mut poses = Vec::with_capacity(dataset.num_views());
@@ -463,20 +539,14 @@ pub(crate) fn optimize_planar_intrinsics_with_cov(
         ));
     }
 
-    let labels: Vec<_> = ir
-        .params
-        .iter()
-        .map(|block| uncertainty::planar_block_labels(block, spec))
-        .collect();
-    let last_iterate_covariance = uncertainty::labelled_last_iterate(&ir, &solution, &labels);
-    Ok(PlanarIntrinsicsEstimate {
+    Ok(DeferredPlanarEstimate {
+        ir,
+        solution,
+        spec,
         params: PlanarIntrinsicsParams::new(camera, poses)?
             .with_target_cover(initial.target_cover)
             .with_blur_shift(blur_shift),
-        report: solution.solve_report,
         mean_reproj_error,
-        uncertainty: uncertainty::labelled(&ir, &solution.uncertainty, &solution.noise, &labels),
-        last_iterate_covariance,
     })
 }
 

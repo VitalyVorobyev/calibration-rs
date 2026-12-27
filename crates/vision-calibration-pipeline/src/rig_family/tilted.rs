@@ -26,11 +26,11 @@ use vision_calibration_linear::extrinsics::{
 };
 use vision_calibration_linear::prelude::*;
 use vision_calibration_optim::{
-    BackendSolveOptions, CameraBounds, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
-    PlanarIntrinsicsSolveOptions, RigExtrinsicsParams, RigExtrinsicsSolveOptions, RobustLoss,
-    ScheimpflugStagedInitOptions, SolveReport, SolveTermination,
-    optimize_planar_intrinsics_warm_start, optimize_rig_extrinsics_warm_start,
-    optimize_scheimpflug_intrinsics_staged,
+    BackendSolveOptions, CameraBounds, DeferredPlanarEstimate, PlanarIntrinsicsEstimate,
+    PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions, RigExtrinsicsParams,
+    RigExtrinsicsSolveOptions, RobustLoss, ScheimpflugStagedInitOptions, SolveReport,
+    SolveTermination, optimize_planar_intrinsics_warm_start, optimize_rig_extrinsics_warm_start,
+    optimize_scheimpflug_intrinsics_staged_deferred,
 };
 
 use super::{rig_distortion, rig_tilt, tilted_planar_params};
@@ -40,8 +40,9 @@ use super::{rig_distortion, rig_tilt, tilted_planar_params};
 const TILTED_BROWN_CONRADY: CameraModelSpec =
     CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Scheimpflug);
 
+/// One tilted camera's solve, kept for [`recover_tilted_cameras`].
 #[derive(Debug, Clone)]
-struct ScheimpflugCameraWork {
+pub(super) struct ScheimpflugCameraWork {
     cam_idx: usize,
     dataset: PlanarDataset,
     valid_indices: Vec<usize>,
@@ -171,78 +172,41 @@ struct GoodRigContext {
     rig_se3_target: Vec<Iso3>,
 }
 
-/// The tilted cameras of one rig intrinsics stage: each solved as it comes
-/// ([`Self::solve`]), then the badly fitted ones recovered together
-/// ([`Self::recover`]).
-#[derive(Debug, Default)]
-pub(super) struct TiltedRecovery {
-    work_items: Vec<ScheimpflugCameraWork>,
-}
-
-impl TiltedRecovery {
-    /// Solve tilted camera `cam_idx` after a full auto-init, by the wide
-    /// multi-start over linear tilt seeds, and keep a
-    /// [`TILTED_BROWN_CONRADY`] camera for [`Self::recover`].
-    ///
-    /// `valid_indices` maps `dataset`'s views to the rig's.
-    #[allow(clippy::too_many_arguments)] // one camera's whole solve context
-    pub(super) fn solve(
-        &mut self,
-        cam_idx: usize,
-        dataset: &PlanarDataset,
-        valid_indices: &[usize],
-        initial: &PlanarIntrinsicsParams,
-        camera: &CameraConfig,
-        reprojection_loss: RobustLoss,
-        intrinsics: &IntrinsicsInitConfig,
-        backend_opts: BackendSolveOptions,
-    ) -> Result<PlanarIntrinsicsEstimate, Error> {
-        let solve_opts = camera_solve_opts(camera, reprojection_loss);
-        if camera.model == TILTED_BROWN_CONRADY {
-            self.work_items.push(ScheimpflugCameraWork {
-                cam_idx,
-                dataset: dataset.clone(),
-                valid_indices: valid_indices.to_vec(),
-                initial: initial.clone(),
-                solve_opts: solve_opts.clone(),
-            });
-        }
-        optimize_scheimpflug_intrinsics_auto_multistart(
-            cam_idx,
-            dataset,
-            initial,
-            solve_opts,
-            backend_opts,
-            intrinsics.iterations,
-            intrinsics.distortion_fit_opts(camera),
-        )
-    }
-
-    /// Re-solve each kept camera that fits badly from a nominal seed of the
-    /// well-fitted ones, replacing its parameters, error, solve termination
-    /// and target poses (`[view][cam]`) when the result fits better.
-    pub(super) fn recover(
-        self,
-        cameras: &mut [CameraParams],
-        per_cam_reproj_errors: &mut [f64],
-        per_cam_terminations: &mut [Option<SolveTermination>],
-        cam_se3_target: &mut [Vec<Option<Iso3>>],
-        backend_opts: BackendSolveOptions,
-        reference_camera_idx: usize,
-    ) -> Result<(), Error> {
-        if self.work_items.is_empty() {
-            return Ok(());
-        }
-        recover_bad_scheimpflug_cameras_from_nominal(
-            &self.work_items,
-            cameras,
-            per_cam_reproj_errors,
-            per_cam_terminations,
-            cam_se3_target,
-            backend_opts,
-            reference_camera_idx,
-        )
-    }
+/// Solve tilted camera `cam_idx` after a full auto-init, by the wide
+/// multi-start over linear tilt seeds. A [`TILTED_BROWN_CONRADY`] camera's
+/// solve is also returned, for [`recover_tilted_cameras`].
+///
+/// `valid_indices` maps `dataset`'s views to the rig's. The estimate has no
+/// covariance.
+#[allow(clippy::too_many_arguments)] // one camera's whole solve context
+pub(super) fn solve_tilted_camera(
+    cam_idx: usize,
+    dataset: &PlanarDataset,
+    valid_indices: &[usize],
+    initial: &PlanarIntrinsicsParams,
+    camera: &CameraConfig,
+    reprojection_loss: RobustLoss,
+    intrinsics: &IntrinsicsInitConfig,
+    backend_opts: BackendSolveOptions,
+) -> Result<(PlanarIntrinsicsEstimate, Option<ScheimpflugCameraWork>), Error> {
+    let solve_opts = camera_solve_opts(camera, reprojection_loss);
+    let work = (camera.model == TILTED_BROWN_CONRADY).then(|| ScheimpflugCameraWork {
+        cam_idx,
+        dataset: dataset.clone(),
+        valid_indices: valid_indices.to_vec(),
+        initial: initial.clone(),
+        solve_opts: solve_opts.clone(),
+    });
+    let estimate = optimize_scheimpflug_intrinsics_auto_multistart(
+        cam_idx,
+        dataset,
+        initial,
+        solve_opts,
+        backend_opts,
+        intrinsics.iterations,
+        intrinsics.distortion_fit_opts(camera),
+    )?;
+    Ok((estimate, work))
 }
 
 /// Tilts about x, radians, of the multi-start's linear seeds: ±9° in steps
@@ -329,13 +293,15 @@ fn optimize_scheimpflug_intrinsics_auto_multistart(
             sweep_max_iters: backend_opts.max_iters.clamp(1, 20),
             ..Default::default()
         };
-        match optimize_scheimpflug_intrinsics_staged(
+        match optimize_scheimpflug_intrinsics_staged_deferred(
             dataset,
             &params,
             solve_opts.clone(),
             &staged,
             backend_opts.clone(),
-        ) {
+        )
+        .map(DeferredPlanarEstimate::without_uncertainty)
+        {
             Ok(candidate) if candidate.mean_reproj_error.is_finite() => {
                 let better = best
                     .as_ref()
@@ -378,11 +344,13 @@ const SCHEIMPFLUG_NOMINAL_TOP_LOCAL_CANDIDATES: usize = 10;
 const SCHEIMPFLUG_NOMINAL_RIG_EXPAND_SOURCE: usize = 80;
 const SCHEIMPFLUG_NOMINAL_TOP_RIG_CANDIDATES: usize = 6;
 
-/// Re-solve each badly fitted tilted camera from a nominal seed built from
-/// the well-fitted ones (and, failing that, against their rig). The
-/// recovery is a Brown-Conrady heuristic: it serves cameras of
-/// [`TILTED_BROWN_CONRADY`] only.
-fn recover_bad_scheimpflug_cameras_from_nominal(
+/// Re-solve each camera of `work_items` that fits badly from a nominal seed
+/// built from the well-fitted ones (and, failing that, against their rig),
+/// replacing its parameters, error, solve termination and target poses
+/// (`[view][cam]`) when the result fits better. The recovery is a
+/// Brown-Conrady heuristic: it serves cameras of [`TILTED_BROWN_CONRADY`]
+/// only.
+pub(super) fn recover_tilted_cameras(
     work_items: &[ScheimpflugCameraWork],
     cameras: &mut [CameraParams],
     per_cam_reproj_errors: &mut [f64],
@@ -391,6 +359,9 @@ fn recover_bad_scheimpflug_cameras_from_nominal(
     backend_opts: BackendSolveOptions,
     reference_camera_idx: usize,
 ) -> Result<(), Error> {
+    if work_items.is_empty() {
+        return Ok(());
+    }
     let good_indices = good_nominal_scheimpflug_indices(cameras, per_cam_reproj_errors);
     if good_indices.len() < 2 {
         return Ok(());

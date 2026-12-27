@@ -4,14 +4,15 @@
 //! distortion, so a plain solve from `tilt = 0` settles biased or runs
 //! `fx → 0`. [`optimize_scheimpflug_intrinsics_staged`] breaks that
 //! degeneracy with a cheap multi-start tilt sweep followed by staged
-//! refinement, every stage a [`optimize_planar_intrinsics`] solve.
+//! refinement, every stage a planar intrinsics solve.
 
 use crate::Error;
 use crate::backend::BackendSolveOptions;
 use crate::ir::SensorKind;
 use crate::problems::planar_intrinsics::{
-    CameraBounds, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions,
-    optimize_planar_intrinsics,
+    CameraBounds, DeferredPlanarEstimate, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
+    PlanarIntrinsicsSolveOptions, optimize_planar_intrinsics_deferred,
+    optimize_planar_intrinsics_warm_start,
 };
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
@@ -134,8 +135,8 @@ fn solve_stage(
     opts: PlanarIntrinsicsSolveOptions,
     backend_opts: &BackendSolveOptions,
     iters: usize,
-) -> Result<PlanarIntrinsicsEstimate, Error> {
-    optimize_planar_intrinsics(
+) -> Result<DeferredPlanarEstimate, Error> {
+    optimize_planar_intrinsics_deferred(
         dataset,
         params,
         opts,
@@ -153,7 +154,7 @@ fn solve_stage_warm(
     backend_opts: &BackendSolveOptions,
     iters: usize,
 ) -> Result<PlanarIntrinsicsEstimate, Error> {
-    super::planar_intrinsics::optimize_planar_intrinsics_with_cov(
+    optimize_planar_intrinsics_warm_start(
         dataset,
         params,
         opts,
@@ -161,7 +162,6 @@ fn solve_stage_warm(
             max_iters: iters,
             ..backend_opts.clone()
         },
-        false,
     )
 }
 
@@ -252,6 +252,27 @@ pub fn optimize_scheimpflug_intrinsics_staged(
     staged_opts: &ScheimpflugStagedInitOptions,
     backend_opts: BackendSolveOptions,
 ) -> Result<PlanarIntrinsicsEstimate, Error> {
+    let solved = optimize_scheimpflug_intrinsics_staged_deferred(
+        dataset,
+        initial,
+        final_opts,
+        staged_opts,
+        backend_opts,
+    )?;
+    Ok(solved.with_uncertainty())
+}
+
+/// [`optimize_scheimpflug_intrinsics_staged`] leaving the covariance to
+/// [`DeferredPlanarEstimate::with_uncertainty`]. It fails exactly where
+/// [`optimize_scheimpflug_intrinsics_staged`] does.
+#[doc(hidden)]
+pub fn optimize_scheimpflug_intrinsics_staged_deferred(
+    dataset: &PlanarDataset,
+    initial: &PlanarIntrinsicsParams,
+    final_opts: PlanarIntrinsicsSolveOptions,
+    staged_opts: &ScheimpflugStagedInitOptions,
+    backend_opts: BackendSolveOptions,
+) -> Result<DeferredPlanarEstimate, Error> {
     let spec = initial
         .camera
         .spec()
@@ -263,7 +284,7 @@ pub fn optimize_scheimpflug_intrinsics_staged(
     // No tilt to estimate ⇒ no degeneracy ⇒ a single direct solve suffices.
     let held_tilt = final_opts.fix.resolve(spec)?.sensor;
     if held_tilt.len() == spec.sensor.dim() {
-        return optimize_planar_intrinsics(dataset, initial, final_opts, backend_opts);
+        return optimize_planar_intrinsics_deferred(dataset, initial, final_opts, backend_opts);
     }
     // A held tilt component is not swept: its one seed is its initial value.
     let initial_tilt = match initial.camera.sensor {
@@ -331,6 +352,9 @@ pub fn optimize_scheimpflug_intrinsics_staged(
     // pull the tilt and focal toward a degenerate basin; robust loss keeps the
     // optimization within the correct basin until distortion can absorb the
     // large residuals.
+    //
+    // It is Stage 3's start and its fallback, so its covariance waits until
+    // it is the result.
     let r1 = solve_stage(
         dataset,
         &best.params,
@@ -363,11 +387,11 @@ pub fn optimize_scheimpflug_intrinsics_staged(
         bounds: Some(init_bounds),
         ..final_opts
     };
-    match solve_stage(dataset, &r1.params, refine_opts, &backend_opts, max_iters) {
+    match solve_stage(dataset, r1.params(), refine_opts, &backend_opts, max_iters) {
         Ok(refined)
-            if refined.report.final_cost.is_finite()
-                && refined.report.final_cost
-                    <= r1.report.final_cost * (1.0 + OBJECTIVE_REL_TOL) =>
+            if refined.report().final_cost.is_finite()
+                && refined.report().final_cost
+                    <= r1.report().final_cost * (1.0 + OBJECTIVE_REL_TOL) =>
         {
             Ok(refined)
         }
@@ -574,6 +598,48 @@ mod tests {
                     "{loss:?} {label}: error {error:.3e}, σ {sigma:.3e}"
                 );
             }
+        }
+    }
+
+    /// The covariance of the stage that is the result is computed when asked
+    /// for, also when that is the one with the principal point frozen, which
+    /// is otherwise only the last stage's start; without it the solution is
+    /// the same.
+    #[test]
+    fn staged_solve_defers_the_covariance_of_its_result() {
+        let (k, dist, sensor) = gt_camera();
+        let poses = gt_poses();
+        let dataset = build_dataset(k, dist, sensor, &poses);
+        for refine_principal_point in [true, false] {
+            let staged = ScheimpflugStagedInitOptions {
+                refine_principal_point,
+                ..Default::default()
+            };
+            let solve = || {
+                optimize_scheimpflug_intrinsics_staged_deferred(
+                    &dataset,
+                    &cold_start(&poses),
+                    PlanarIntrinsicsSolveOptions::default(),
+                    &staged,
+                    BackendSolveOptions {
+                        max_iters: 80,
+                        ..Default::default()
+                    },
+                )
+                .unwrap()
+            };
+            let with = solve().with_uncertainty();
+            let covariance = with.uncertainty.covariance().expect("a covariance");
+            assert!(covariance.std_dev("tilt_x").is_some());
+            assert_eq!(covariance.std_dev("cx").is_some(), refine_principal_point);
+
+            let without = solve().without_uncertainty();
+            assert!(without.uncertainty.covariance().is_none());
+            assert_eq!(
+                format!("{:?}", (&without.params, &without.report)),
+                format!("{:?}", (&with.params, &with.report)),
+            );
+            assert_eq!(without.mean_reproj_error, with.mean_reproj_error);
         }
     }
 

@@ -16,12 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adjustment of six tilted cameras behind a display cover takes a fifth of
   the time (22 800 corners, 12 cores: 5.8 to 1.0 s), a complete calibration
   with its laser planes a quarter (8.0 to 1.9 s).
+- **A rig's cameras are refined in parallel in the per-camera intrinsics
+  step**, which no longer computes covariances it does not report (six tilted
+  cameras, 12 cores: 0.36 to 0.14 s). The results, the error returned and the
+  order of the progress reports are the same.
 
 ### Fixed
 
 - **A residual of your own that has no derivative in a block held fixed
   solves** on the default backend. The derivative is not needed, and asking
   for it made the solve fail with "not differentiable".
+- **Cancelling a rig calibration while it estimates the blur shift** returns
+  the cancelled error, not a numerical one.
 
 ## [1.7.0] - 2026-12-26
 

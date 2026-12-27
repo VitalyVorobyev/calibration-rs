@@ -300,23 +300,95 @@ trait SolveEngine: lm::LinearizationEngine {
     ) -> Result<Option<covariance::RawLinearization>, Error>;
 }
 
-/// How much post-solve linearization/covariance work `solve_on` performs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CovarianceMode {
-    None,
-    FirstOrder,
-    Full,
+/// A finished solve whose covariance is still to be computed, if at all
+/// ([`solve_deferred`]).
+pub(crate) struct DeferredSolution {
+    /// Optimized parameter vectors keyed by block name.
+    pub params: HashMap<String, DVector<f64>>,
+    /// The solve's report.
+    pub solve_report: SolveReport,
+    linearization: AtSolution,
 }
 
-/// Solve `ir` on `engine` from `x0` with the shared LM, then read the
-/// solution back and compute its noise/covariance according to `cov_mode`.
+/// The loss-free linearization at a solution, all a covariance needs of it.
+enum AtSolution {
+    /// Not evaluated: the solve's covariance is never wanted.
+    Skipped,
+    /// Evaluated and finite; `None` when every coordinate is fixed.
+    Linearized(Option<covariance::RawLinearization>),
+}
+
+impl DeferredSolution {
+    /// The solution of `ir` with its noise levels and covariance, the
+    /// second-order prediction only when `second_order` says so; without
+    /// either when the solution was not linearized.
+    pub(crate) fn finish(self, ir: &ProblemIR, second_order: bool) -> BackendSolution {
+        let Self {
+            params,
+            solve_report,
+            linearization,
+        } = self;
+        let AtSolution::Linearized(raw) = linearization else {
+            return BackendSolution {
+                noise: Vec::new(),
+                uncertainty: covariance::ParamUncertainty::Unavailable(
+                    covariance::UnavailableReason::NotComputed,
+                ),
+                last_iterate: None,
+                params,
+                solve_report,
+            };
+        };
+        let converged = solve_report
+            .termination
+            .is_some_and(SolveTermination::is_converged);
+        let noise = covariance::noise(ir, raw.as_ref());
+        let (uncertainty, last_iterate) = if converged {
+            let uncertainty = covariance::estimate(ir, &params, raw, true, second_order);
+            (uncertainty, None)
+        } else {
+            // The same estimate at the last iterate, kept apart: a diagnostic of
+            // conditioning for a solve that did not reach its minimum.
+            let at_last = match covariance::estimate(ir, &params, raw, true, false) {
+                covariance::ParamUncertainty::Available(estimate) => Some(estimate),
+                covariance::ParamUncertainty::Unavailable(_) => None,
+            };
+            (
+                covariance::ParamUncertainty::Unavailable(
+                    covariance::UnavailableReason::NotConverged,
+                ),
+                at_last,
+            )
+        };
+        BackendSolution {
+            noise,
+            uncertainty,
+            last_iterate,
+            params,
+            solve_report,
+        }
+    }
+
+    /// This solution without its linearization: [`Self::finish`] then
+    /// computes no covariance.
+    pub(crate) fn without_covariance(self) -> Self {
+        Self {
+            linearization: AtSolution::Skipped,
+            ..self
+        }
+    }
+}
+
+/// Solve `ir` on `engine` from `x0` with the shared LM and read the solution
+/// back; with `linearize`, also linearize there for a covariance, which
+/// fails when the problem is not differentiable at the solution.
 fn solve_on<E: SolveEngine>(
     ir: &ProblemIR,
     engine: &E,
     x0: E::State,
     opts: &BackendSolveOptions,
-    cov_mode: CovarianceMode,
-) -> Result<BackendSolution, Error> {
+    linearize: bool,
+) -> Result<DeferredSolution, Error> {
     let lm::LmSolution {
         state,
         cost,
@@ -340,70 +412,39 @@ fn solve_on<E: SolveEngine>(
     })?;
 
     let params = engine.read_back(ir, &state);
-    if cov_mode == CovarianceMode::None {
-        return Ok(BackendSolution {
-            noise: Vec::new(),
-            uncertainty: covariance::ParamUncertainty::Unavailable(
-                covariance::UnavailableReason::NotComputed,
-            ),
-            last_iterate: None,
-            params,
-            solve_report: SolveReport {
-                final_cost: 0.5 * cost,
-                num_iters,
-                termination: Some(termination),
-            },
-        });
-    }
-
-    // Without a robust loss the solve's own linearization is the raw one.
-    let raw = if ir.has_robust_loss() {
-        E::raw_linearization(ir, &params)?
-    } else {
-        engine.raw_at(ir, &state)
-    };
-    if let Some(raw) = &raw
-        && !raw
-            .residual
-            .col(0)
-            .iter()
-            .chain(raw.jacobian.val())
-            .all(|v| v.is_finite())
-    {
-        return Err(Error::numerical(format!(
-            "{}: a residual or its Jacobian is not finite at the solution; a residual is \
-             not differentiable there",
-            E::NAME
-        )));
-    }
-    let second_order = cov_mode == CovarianceMode::Full;
-    let converged = termination.is_converged();
-    let noise = covariance::noise(ir, raw.as_ref());
-    let (uncertainty, last_iterate) = if converged {
-        let uncertainty = covariance::estimate(ir, &params, raw, true, second_order);
-        (uncertainty, None)
-    } else {
-        // The same estimate at the last iterate, kept apart: a diagnostic of
-        // conditioning for a solve that did not reach its minimum.
-        let at_last = match covariance::estimate(ir, &params, raw, true, false) {
-            covariance::ParamUncertainty::Available(estimate) => Some(estimate),
-            covariance::ParamUncertainty::Unavailable(_) => None,
+    let linearization = if linearize {
+        // Without a robust loss the solve's own linearization is the raw one.
+        let raw = if ir.has_robust_loss() {
+            E::raw_linearization(ir, &params)?
+        } else {
+            engine.raw_at(ir, &state)
         };
-        (
-            covariance::ParamUncertainty::Unavailable(covariance::UnavailableReason::NotConverged),
-            at_last,
-        )
+        if let Some(raw) = &raw
+            && !raw
+                .residual
+                .col(0)
+                .iter()
+                .chain(raw.jacobian.val())
+                .all(|v| v.is_finite())
+        {
+            return Err(Error::numerical(format!(
+                "{}: a residual or its Jacobian is not finite at the solution; a residual is \
+                 not differentiable there",
+                E::NAME
+            )));
+        }
+        AtSolution::Linearized(raw)
+    } else {
+        AtSolution::Skipped
     };
-    Ok(BackendSolution {
-        noise,
-        uncertainty,
-        last_iterate,
+    Ok(DeferredSolution {
         params,
         solve_report: SolveReport {
             final_cost: 0.5 * cost,
             num_iters,
             termination: Some(termination),
         },
+        linearization,
     })
 }
 
@@ -439,7 +480,7 @@ pub(crate) fn solve_first_order(
     initial: &HashMap<String, DVector<f64>>,
     opts: &BackendSolveOptions,
 ) -> Result<BackendSolution, Error> {
-    solve_with(ir, initial, opts, CovarianceMode::FirstOrder)
+    Ok(solve_deferred(ir, initial, opts, true)?.finish(ir, false))
 }
 
 /// [`solve`] skipping linearization and covariance completely, for intermediate
@@ -449,7 +490,7 @@ pub(crate) fn solve_without_covariance(
     initial: &HashMap<String, DVector<f64>>,
     opts: &BackendSolveOptions,
 ) -> Result<BackendSolution, Error> {
-    solve_with(ir, initial, opts, CovarianceMode::None)
+    Ok(solve_deferred(ir, initial, opts, false)?.finish(ir, false))
 }
 
 /// Adds the second-order prediction to a [`solve_first_order`] solution of
@@ -484,24 +525,28 @@ pub(crate) fn solve(
     initial: &HashMap<String, DVector<f64>>,
     opts: &BackendSolveOptions,
 ) -> Result<BackendSolution, Error> {
-    solve_with(ir, initial, opts, CovarianceMode::Full)
+    Ok(solve_deferred(ir, initial, opts, true)?.finish(ir, true))
 }
 
-/// Run the backend `opts.backend` selects, or fail when this build does not
-/// have it.
-fn solve_with(
+/// [`solve`] leaving the covariance to [`DeferredSolution::finish`], for a
+/// solve that may be discarded or whose covariance nothing reads.
+///
+/// With `linearize` it fails exactly where [`solve`] does. Without, there is
+/// no covariance to finish, and the problem is not checked to be
+/// differentiable at the solution.
+pub(crate) fn solve_deferred(
     ir: &ProblemIR,
     initial: &HashMap<String, DVector<f64>>,
     opts: &BackendSolveOptions,
-    cov_mode: CovarianceMode,
-) -> Result<BackendSolution, Error> {
+    linearize: bool,
+) -> Result<DeferredSolution, Error> {
     opts.backend.ensure_available()?;
     match opts.backend {
         #[cfg(not(target_family = "wasm"))]
-        SolverBackend::TinySolver => TinySolverBackend.solve_with(ir, initial, opts, cov_mode),
+        SolverBackend::TinySolver => TinySolverBackend.solve_with(ir, initial, opts, linearize),
         #[cfg(target_family = "wasm")]
         SolverBackend::TinySolver => unreachable!("ensure_available rejects it"),
-        SolverBackend::Factrs => FactrsBackend.solve_with(ir, initial, opts, cov_mode),
+        SolverBackend::Factrs => FactrsBackend.solve_with(ir, initial, opts, linearize),
     }
 }
 

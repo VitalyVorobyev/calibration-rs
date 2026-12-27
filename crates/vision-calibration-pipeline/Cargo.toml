@@ -45,7 +45,8 @@ saphyr-parser = { workspace = true }
 # The content digests of a project's files and of a run's inputs.
 sha2 = { workspace = true }
 nalgebra = { workspace = true }
-# The cameras of a rig are initialized in parallel, on the pool the solvers use.
+# The cameras of a rig are initialized and refined in parallel, on the pool the
+# solvers use.
 rayon = { workspace = true }
 image = { workspace = true }
 glob = { workspace = true }
