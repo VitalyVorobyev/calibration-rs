@@ -8,16 +8,21 @@
 //!
 //! - each parameter block is retracted once per linearization ([`Lifted`]:
 //!   its value and the Jacobian of its retraction, as Ceres does);
-//! - what a run's residuals share (the camera and the composed poses,
+//! - what a run's residuals share (the camera and the composed pose,
 //!   [`Frame`]) is evaluated once per run;
 //! - only free coordinates get a derivative direction, [`LANES`] of them per
-//!   pass ([`CUSTOM_LANES`] for a residual from outside the crate).
+//!   pass ([`CUSTOM_LANES`] for a residual from outside the crate);
+//! - a chain of poses reaches a run's residuals only through the one pose it
+//!   composes, so where that saves passes they are differentiated by the six
+//!   coordinates of that pose, and the chain rule gives the columns of the
+//!   chain's blocks ([`Run::direct`]).
 //!
 //! Forward-mode derivatives are computed direction by direction with the same
-//! operations whatever the other directions are, so the result is, bit for
-//! bit, that of evaluating each block on its own. The conventions (column
-//! order, retractions, fixed coordinates, loss correction) are tiny-solver's,
-//! whose own evaluation is the independent reference in `tests`.
+//! operations whatever the other directions are, so but for the chain rule's
+//! rounding the result is, bit for bit, that of evaluating each block on its
+//! own. The conventions (column order, retractions, fixed coordinates, loss
+//! correction) are tiny-solver's, whose own evaluation is the independent
+//! reference in `tests`.
 //!
 //! [`SolverBackend::TinySolver`]: crate::SolverBackend::TinySolver
 
@@ -25,18 +30,22 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use faer::sparse::{SparseColMat, SymbolicSparseColMat};
-use nalgebra::{Const, DMatrix, DVector, DVectorView, SVector, U1};
+use nalgebra::{
+    Const, DMatrix, DVector, DVectorView, Quaternion, SVector, U1, UnitQuaternion, Vector3, Vector4,
+};
 use num_dual::{Derivative, DualSVec64};
 use rayon::prelude::*;
 
 use crate::Error;
 use crate::backend::covariance::{RawLinearization, tangent_dim};
-use crate::backend::kernels::Frame;
+use crate::backend::kernels::{Frame, cam_se3_target};
 use crate::backend::lm::LinearizationEngine;
 use crate::backend::retraction::retract;
 use crate::backend::{BackendSolveOptions, DeferredSolution, SolveEngine, solve_on};
+use crate::factors::chain::Pose;
 use crate::ir::{
-    CUSTOM_LANES, CustomDual, FactorKind, ManifoldKind, ParamBlock, ProblemIR, RobustLoss,
+    CUSTOM_LANES, CustomDual, FactorKind, ManifoldKind, ParamBlock, ProblemIR, ResidualBlock,
+    RobustLoss,
 };
 
 /// Derivative directions per pass over a run of built-in residuals. Fewer
@@ -46,6 +55,10 @@ const LANES: usize = 8;
 
 /// Residual blocks in a run at most: the unit of work a thread takes.
 const MAX_RUN: usize = 64;
+
+/// Coordinates of a chain's composed pose: a small rotation and a small
+/// translation in the camera frame, `Exp(ω)·R` and `t + τ`.
+const POSE_DIM: usize = 6;
 
 /// Solve `ir` from `initial`, linearizing at the solution for a covariance
 /// when `linearize` says so.
@@ -99,6 +112,10 @@ struct Run {
     /// The free coordinates its blocks read, in column order within each
     /// parameter block.
     lanes: Vec<Lane>,
+    /// The first `direct` lanes are derivative directions of the residuals
+    /// themselves; the others, all of the chain's pose blocks, are directions
+    /// of the composed pose. All are direct unless this saves a pass.
+    direct: usize,
 }
 
 /// One derivative direction of a run: a free tangent coordinate.
@@ -219,11 +236,13 @@ impl<'ir> Linearizer<'ir> {
                         }
                     }
                 }
+                let direct = split_chain(residual, &mut lanes);
                 runs.push(Run {
                     blocks: b..b + 1,
                     row: rows,
                     dim: residual.residual_dim,
                     lanes,
+                    direct,
                 });
             }
             rows += residual.residual_dim;
@@ -309,7 +328,8 @@ impl<'ir> Linearizer<'ir> {
             f(custom.factor.eval_f64(params).as_slice(), blocks[0].loss);
             return;
         }
-        let frame = Frame::new(&blocks[0].factor, params);
+        let pose = cam_se3_target(&blocks[0].factor, params);
+        let frame = Frame::new(&blocks[0].factor, params, pose);
         let mut residual = Vec::with_capacity(run.dim);
         for block in blocks {
             residual.clear();
@@ -365,7 +385,10 @@ impl<'ir> Linearizer<'ir> {
         let blocks = &self.ir.residuals[run.blocks.clone()];
         let height = blocks.len() * run.dim;
         let mut residual = vec![0.0; height];
-        let mut jacobian = vec![0.0; height * run.lanes.len()];
+        // The columns of the direct lanes, then those of the pose's coordinates.
+        let (direct, chain) = run.lanes.split_at(run.direct);
+        let columns = direct.len() + if chain.is_empty() { 0 } else { POSE_DIM };
+        let mut jacobian = vec![0.0; height * columns];
 
         // One pass always runs, for the residual: also at dual numbers, whose
         // real part may round differently from plain numbers' (a quotient is a
@@ -391,21 +414,35 @@ impl<'ir> Linearizer<'ir> {
                 );
             }
         } else {
+            let moves = (!chain.is_empty()).then(|| self.chain_pose(run, chain, x, lifted));
             let mut r = Vec::with_capacity(run.dim);
-            for (pass, lanes) in passes::<LANES>(&run.lanes).enumerate() {
+            for first in (0..columns.max(1)).step_by(LANES) {
+                let used = LANES.min(columns - first);
+                let lanes = &direct[first.min(direct.len())..(first + used).min(direct.len())];
                 let inputs: Vec<DVector<DualSVec64<LANES>>> =
                     self.dual_inputs(run, lanes, x, lifted);
-                let at = pass * LANES * height;
+                let at = first * height;
                 beside_dual_ops::<LANES, _>(|| {
-                    let frame = Frame::new(&blocks[0].factor, &inputs);
+                    let factor = &blocks[0].factor;
+                    let pose = match &moves {
+                        Some((pose, _)) => Some(moving_pose(pose, first, direct.len())),
+                        None => cam_se3_target(factor, &inputs),
+                    };
+                    let frame = Frame::new(factor, &inputs, pose);
                     for (k, block) in blocks.iter().enumerate() {
                         r.clear();
                         frame.eval(&block.factor, &mut r);
                         let row = k * run.dim;
-                        let columns = &mut jacobian[at..];
-                        store(&r, lanes.len(), height, row, &mut residual, columns);
+                        store(&r, used, height, row, &mut residual, &mut jacobian[at..]);
                     }
                 });
+            }
+            if let Some((_, moves)) = moves {
+                if moves.iter().flatten().any(|d| !d.is_finite()) {
+                    residual.fill(f64::NAN);
+                }
+                let by_pose = jacobian.split_off(direct.len() * height);
+                jacobian.extend(chain_columns(&by_pose, &moves, height));
             }
         }
 
@@ -428,6 +465,40 @@ impl<'ir> Linearizer<'ir> {
             }
         }
         (residual, jacobian)
+    }
+
+    /// The pose the run's chain composes at `x`, and how it moves with each
+    /// of `lanes`: the derivative of its [`POSE_DIM`] coordinates.
+    fn chain_pose(
+        &self,
+        run: &Run,
+        lanes: &[Lane],
+        x: &[DVector<f64>],
+        lifted: &[Option<Lifted>],
+    ) -> (Pose<f64>, Vec<[f64; POSE_DIM]>) {
+        let factor = &self.ir.residuals[run.blocks.start].factor;
+        let mut value = None;
+        let mut moves = Vec::with_capacity(lanes.len());
+        for lanes in lanes.chunks(LANES) {
+            let inputs: Vec<DVector<DualSVec64<LANES>>> = self.dual_inputs(run, lanes, x, lifted);
+            let (q, t) = beside_dual_ops::<LANES, _>(|| cam_se3_target(factor, &inputs))
+                .expect("a factor with a chain");
+            let q = q.into_inner().coords;
+            let eps = |v: DualSVec64<LANES>| v.eps.unwrap_generic(Const::<LANES>, U1);
+            let (dq, dt) = (q.map(eps), t.map(eps));
+            let pose = value.get_or_insert_with(|| {
+                let q = Quaternion::from(q.map(|v| v.re));
+                (UnitQuaternion::new_unchecked(q), t.map(|v| v.re))
+            });
+            for lane in 0..lanes.len() {
+                // Exp(ω)·q moves q by (0, ω/2)·q, so ω is twice the
+                // imaginary part of dq·q⁻¹.
+                let dq = Quaternion::from(Vector4::from_fn(|i, _| dq[i][lane]));
+                let w = (dq * pose.0.conjugate().into_inner()).imag() * 2.0;
+                moves.push([w.x, w.y, w.z, dt[0][lane], dt[1][lane], dt[2][lane]]);
+            }
+        }
+        (value.expect("a lane"), moves)
     }
 
     /// The run's blocks as dual numbers with the directions `lanes`.
@@ -477,6 +548,82 @@ impl<'ir> Linearizer<'ir> {
             columns: self.columns.clone(),
         })
     }
+}
+
+/// `pose` with its [`POSE_DIM`] coordinates as the derivative directions
+/// `at..at + POSE_DIM`, those of the pass that starts at direction `first`.
+#[inline]
+fn moving_pose<const N: usize>(
+    (rotation, translation): &Pose<f64>,
+    first: usize,
+    at: usize,
+) -> Pose<DualSVec64<N>> {
+    let lane = |coordinate: usize| (at + coordinate).checked_sub(first).filter(|&l| l < N);
+    let along = |lane: usize, d: f64| {
+        Derivative::some(SVector::<f64, N>::from_fn(
+            |i, _| if i == lane { d } else { 0.0 },
+        ))
+    };
+    let mut dq = [Derivative::none(); 4];
+    let mut dt = [Derivative::none(); 3];
+    for (axis, dt) in dt.iter_mut().enumerate() {
+        if let Some(lane) = lane(axis) {
+            let half = Quaternion::from_imag(Vector3::ith(axis, 0.5));
+            let moved = half * rotation.quaternion();
+            for (dq, &d) in dq.iter_mut().zip(moved.coords.iter()) {
+                *dq += along(lane, d);
+            }
+        }
+        if let Some(lane) = lane(3 + axis) {
+            *dt = along(lane, 1.0);
+        }
+    }
+    let q = Vector4::from_fn(|i, _| DualSVec64::new(rotation.coords[i], dq[i]));
+    let t = Vector3::from_fn(|i, _| DualSVec64::new(translation[i], dt[i]));
+    (UnitQuaternion::new_unchecked(Quaternion::from(q)), t)
+}
+
+/// The columns, `height` rows each, of the coordinates that move a chain's
+/// pose by `moves`, from its own [`POSE_DIM`] columns `by_pose`.
+fn chain_columns(by_pose: &[f64], moves: &[[f64; POSE_DIM]], height: usize) -> Vec<f64> {
+    let mut columns = vec![0.0; height * moves.len()];
+    for (column, step) in columns.chunks_exact_mut(height).zip(moves) {
+        for (by_coordinate, step) in by_pose.chunks_exact(height).zip(step) {
+            for (out, d) in column.iter_mut().zip(by_coordinate) {
+                *out += step * d;
+            }
+        }
+    }
+    columns
+}
+
+/// Moves the lanes of the pose blocks of `residual`'s chain behind the others,
+/// where differentiating by the pose they compose takes fewer passes, and
+/// returns how many stay in front ([`Run::direct`]).
+fn split_chain(residual: &ResidualBlock, lanes: &mut [Lane]) -> usize {
+    let shares_pose = matches!(
+        residual.factor,
+        FactorKind::ReprojPoint { .. }
+            | FactorKind::LaserPointToPlane { .. }
+            | FactorKind::LaserLineDistance { .. }
+    );
+    if !shares_pose {
+        return lanes.len();
+    }
+    // The chain's blocks are the poses and the correction of the robot's.
+    let slots = residual.factor.param_layout();
+    let in_chain = |lane: &Lane| {
+        let mut read = residual.params.iter().zip(&slots);
+        read.any(|(id, slot)| {
+            id.0 == lane.param && (slot.manifold == ManifoldKind::SE3 || slot.role == "robot_delta")
+        })
+    };
+    let direct = lanes.iter().filter(|lane| !in_chain(lane)).count();
+    if (direct + POSE_DIM).div_ceil(LANES) >= lanes.len().div_ceil(LANES) {
+        return lanes.len();
+    }
+    lanes.sort_by_key(|lane| in_chain(lane));
+    direct
 }
 
 /// Runs `f`, which computes with [`DualSVec64<N>`], compiled where the
@@ -784,9 +931,13 @@ mod tests {
     use nalgebra::RealField;
     use vision_calibration_core::ResidualKind;
 
+    /// The kernel in a frame of its own, as the linearizer evaluates it.
     impl<T: RealField> Factor<T> for Kernel {
         fn residual_func(&self, params: &[DVector<T>]) -> DVector<T> {
-            self.eval(params)
+            let pose = cam_se3_target(self.factor(), params);
+            let mut residual = Vec::new();
+            Frame::new(self.factor(), params, pose).eval(self.factor(), &mut residual);
+            DVector::from_vec(residual)
         }
     }
 
@@ -869,8 +1020,14 @@ mod tests {
     }
 
     /// The cost, residual, Jacobian and step of `ir` are tiny-solver's own,
-    /// to the last bit (but for the sign of a zero).
-    fn assert_as_tiny_solver(ir: &ProblemIR, initial: &HashMap<String, DVector<f64>>, what: &str) {
+    /// to the last bit (but for the sign of a zero); the Jacobian only to
+    /// rounding when a run takes its chain's columns by the chain rule, which
+    /// the result tells.
+    fn assert_as_tiny_solver(
+        ir: &ProblemIR,
+        initial: &HashMap<String, DVector<f64>>,
+        what: &str,
+    ) -> bool {
         let ours = Linearizer::new(ir, initial).expect("compile the IR");
         let x = ours.values(initial);
         let problem = tiny_problem(ir);
@@ -887,7 +1044,19 @@ mod tests {
         );
         assert_eq!(j.symbolic().col_ptr(), j_ref.symbolic().col_ptr(), "{what}");
         assert_eq!(j.symbolic().row_idx(), j_ref.symbolic().row_idx(), "{what}");
-        assert_eq!(bits(j.val()), bits(j_ref.val()), "Jacobian: {what}");
+        let by_pose = ours.runs.iter().any(|run| run.direct < run.lanes.len());
+        if !by_pose {
+            assert_eq!(bits(j.val()), bits(j_ref.val()), "Jacobian: {what}");
+        } else {
+            let largest = j_ref.val().iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+            for (ours, theirs) in j.val().iter().zip(j_ref.val()) {
+                let error = (ours - theirs).abs();
+                assert!(
+                    error <= 1e-13 * largest,
+                    "Jacobian: {error:e} of {largest:e}, {what}"
+                );
+            }
+        }
 
         let dx = DVector::from_fn(ours.free_dim(), |i, _| 0.03 * ((i * 7 % 11) as f64 - 5.0));
         let mut moved = blocks;
@@ -895,6 +1064,7 @@ mod tests {
         for (block, value) in ir.params.iter().zip(ours.retract(&x, &dx)) {
             assert_eq!(value, moved[&block.name].params, "{} {what}", block.name);
         }
+        by_pose
     }
 
     /// `factor` with its own point or pixel moved by `k`.
@@ -991,6 +1161,8 @@ mod tests {
             RobustLoss::Cauchy { scale: 0.7 },
             RobustLoss::Arctan { scale: 0.9 },
         ];
+        let mut by_pose = 0;
+        let count = factors.len();
         for factor in factors {
             let mut ir = ProblemIR::new();
             let mut initial = HashMap::new();
@@ -1007,8 +1179,9 @@ mod tests {
                     });
                 }
             }
-            assert_as_tiny_solver(&ir, &initial, &format!("{factor:?}"));
+            by_pose += usize::from(assert_as_tiny_solver(&ir, &initial, &format!("{factor:?}")));
         }
+        assert!(0 < by_pose && by_pose < count, "{by_pose} of {count}");
     }
 
     /// `factor` with one thing its frame depends on changed, for each such

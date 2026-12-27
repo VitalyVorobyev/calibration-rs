@@ -40,5 +40,6 @@
 //! - [`laserline`] - Laser plane residuals for laserline calibration
 
 pub(crate) mod camera_blocks;
+pub(crate) mod chain;
 pub mod laserline;
 pub mod reprojection_model;

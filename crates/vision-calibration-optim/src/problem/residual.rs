@@ -3,7 +3,7 @@
 
 use nalgebra::{DVector, Isometry3, Quaternion, RealField, Translation3, UnitQuaternion};
 
-use crate::factors::reprojection_model::se3_from_block;
+use crate::factors::chain::se3_from_block;
 #[cfg(not(target_family = "wasm"))]
 use crate::ir::CustomDual;
 use crate::ir::CustomFactor;

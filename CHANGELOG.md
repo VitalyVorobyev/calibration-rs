@@ -34,10 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Non-linear solves are several times faster on the default backend.** In
   an application built with Cargo's default `release` profile, a complete
   calibration of six tilted cameras behind a display cover, laser planes
-  included, takes 1.0 s instead of 7.8 s on 12 threads, and 3.9 s instead of 43 s
+  included, takes 0.9 s instead of 7.8 s on 12 threads, and 3.3 s instead of 43 s
   on one.
   - The points one camera sees in one view share their camera and their pose
     chain, which are now evaluated once for all of them.
+  - A long pose chain is differentiated by the one pose it composes instead
+    of by every pose in it.
   - The inverses that take an iteration, of a lens distortion and of the
     refraction in a cover, iterate on plain numbers; one more step gives
     their derivatives.
