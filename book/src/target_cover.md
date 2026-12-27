@@ -27,7 +27,7 @@ For a pattern point $P$ (on the plane $z = 0$ of the target frame) and a
 camera centre $C$, the ray from $C$ refracts at the cover's top surface,
 $z = \pm t$ on the camera's side, and leaves it at the exit point $Q$ that
 satisfies Snell's law, $\sin\theta_\text{air} = n \sin\theta_\text{cover}$.
-The camera projects $Q$ instead of $P$. $Q$ is found by four Newton steps in a
+The camera projects $Q$ instead of $P$. $Q$ is found by Newton's method in a
 variable that is smooth at normal incidence; the camera centre comes from the
 current target pose, so the term is evaluated at the model's own geometry,
 never at the observed pixel.

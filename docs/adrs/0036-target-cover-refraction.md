@@ -35,12 +35,13 @@ with known motion (a hand-eye chain over one target pose).
 - **A value type `core::TargetCover { thickness_m, refractive_index }`** with
   the exit-point map. The cover is evaluated at the model's own geometry: the
   camera centre from the current pose chain, never the observed pixel.
-- **The exit point is solved by four fixed Newton steps** on Snell's law in
-  a parametrization that is smooth at normal incidence and continues to a
-  negative thickness (so a fit can cross zero), generic over `RealField` so
-  autodiff differentiates through it. Measured: agrees with bisection to
-  < 1e-15 m over 1–5 mm, n 1.33–2.0, 0.05–1 m and 0–80°; the dual-number
-  derivative matches finite differences.
+- **The exit point is solved by Newton's method**, at most four steps, on
+  Snell's law in a parametrization that is smooth at normal incidence and
+  continues to a negative thickness (so a fit can cross zero), generic over
+  `RealField`: the iteration runs on the real parts, and one more step at the
+  full scalar type gives autodiff the derivative of the implicit function.
+  Measured: agrees with bisection to < 1e-15 m over 1–5 mm, n 1.33–2.0,
+  0.05–1 m and 0–80°; the dual-number derivative matches finite differences.
 - **In the IR the cover is an option of the reprojection factor**, not a new
   factor kind: `ReprojPoint` takes an optional refraction (the index as factor
   data) and then one more parameter, a shared 1-D thickness block. The

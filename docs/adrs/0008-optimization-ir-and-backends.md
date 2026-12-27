@@ -89,31 +89,36 @@ the tiny-solver crate. A WebAssembly build has factrs only (ADR 0040).
 
 A backend must allocate one parameter per block keyed by name, apply its
 manifold, fixed mask and bounds, evaluate every residual through the shared
-kernel set with its loss, drive the shared loop, and report
-`final_cost = ½ Σ ρ(‖r‖²)` with the loop's `SolveTermination`; the
-covariance is estimated only when that is a stopping rule, not the
-iteration budget. `free_dim` counts free coordinates only, so a problem with
-nothing free returns before the first iteration on every engine. The kernel
-set is `backend/kernels.rs`: per built-in factor, generic over the scalar
-type, a `Frame` (what factors over the same parameter blocks and chain
-share: the camera and the composed poses) and the factor's own arithmetic in
-it. The default backend is `backend/linearizer.rs`: consecutive residual
-blocks with one frame form a run, a run's frame is evaluated once per pass
-of eight derivative directions, each block is retracted once per
-linearization, and only free coordinates get a direction. The operations are
-those of a block-by-block evaluation, so the results are the same bits. A
-step has one definition, `backend/retraction.rs`, generic over the scalar:
-at `f64` it moves a block, at a dual number it gives the block's retraction
-Jacobian. The column order, the retractions of SE(3) and SO(3) and the loss
-correction are tiny-solver's, and tiny-solver, a dev-dependency, is the
-independent reference: the tests build the same problem in it and compare
-cost, residual, Jacobian and step to the last bit. factrs adapts `Kernel`, a
-frame for a single factor, with one residual type per variable layout, since
-it sizes its duals at compile time. The solve itself is shared too:
-`solve_on` runs the loop on a backend's engine, reads the solution back and
-estimates its covariance. It is accepted when every factor kind linearizes
-like the existing backend (`backend/parity_tests.rs`) and it reproduces the
-optim problem tests from the same initial values.
+kernel set with its loss, drive the shared loop, and report `final_cost = ½
+Σ ρ(‖r‖²)` with the loop's `SolveTermination`; the covariance is estimated
+only when that is a stopping rule, not the iteration budget. `free_dim`
+counts free coordinates only, so a problem with nothing free returns before
+the first iteration on every engine. The kernel set is `backend/kernels.rs`:
+per built-in factor, generic over the scalar type, a `Frame` (what factors
+over the same parameter blocks and chain share: the camera and the pose its
+chain composes) and the factor's own arithmetic in it. The default backend
+is `backend/linearizer.rs`: consecutive residual blocks with one frame form
+a run, a run's frame is evaluated once per pass of eight derivative
+directions, each block is retracted once per linearization, and only free
+coordinates get a direction. A chain reaches the residuals only through the
+pose it composes, so where that saves passes a run is differentiated by that
+pose's six coordinates, and the chain rule gives the columns of the chain's
+blocks. But for its rounding the results are the bits of a block-by-block
+evaluation. A step has one definition, `backend/retraction.rs`, generic over
+the scalar: at `f64` it moves a block, at a dual number it gives the block's
+retraction Jacobian. The column order, the retractions of SE(3) and SO(3)
+and the loss correction are tiny-solver's, and tiny-solver, a
+dev-dependency, is the independent reference: the tests build the same
+problem in it and compare cost, residual, Jacobian and step to the last bit
+(the columns from the chain rule to 1e-13 of the largest entry). factrs
+adapts `Kernel`, which evaluates a single factor (a corner without a cover
+goes through the chain itself, for one point cheaper than composing the
+pose), with one residual type per variable layout, since it sizes its duals
+at compile time. The solve itself is shared too: `solve_on` runs the loop on
+a backend's engine, reads the solution back and estimates its covariance. It
+is accepted when every factor kind linearizes like the existing backend
+(`backend/parity_tests.rs`) and it reproduces the optim problem tests from
+the same initial values.
 
 The factrs backend adapts the IR to factrs' limits: a camera's
 intrinsics, projection, distortion and sensor blocks fuse into one vector

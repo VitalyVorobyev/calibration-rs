@@ -386,6 +386,18 @@ pub fn iso_from_rotation(r: &Mat3, t: &Vec3) -> Iso3 {
     )
 }
 
+/// The real part of `x`: `x` itself for a float, the value without its
+/// derivatives for a dual number, whose conversion to `f64` is that by
+/// definition (it takes a dual number for a real one).
+///
+/// An iterative solve converges on it at the cost of plain numbers; one step
+/// at the full type from the solution then has the derivatives of the exact
+/// solution.
+#[inline]
+pub(crate) fn real_part<T: RealField>(x: &T) -> f64 {
+    x.to_subset_unchecked()
+}
+
 /// `m · v`, nalgebra's product to the last bit, for the scalars of automatic
 /// differentiation: nalgebra's own is compiled out of line, where the
 /// operators of a dual number are calls, and takes several times as long.

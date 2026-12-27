@@ -31,27 +31,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Non-linear solves are several times faster on the default backend, with
-  the same results to the last bit.** The points one camera sees in one view
-  share their camera and their pose chain, which is now evaluated once for all
-  of them instead of once per point and derivative pass. A hand-eye bundle
-  adjustment of six tilted cameras behind a display cover takes a fifth of
-  the time (22 800 corners, 12 cores: 5.8 to 1.0 s), a complete calibration
-  with its laser planes a quarter (8.0 to 1.9 s).
-- **The default backend is up to 2.4 times faster in an application built with
-  Cargo's default `release` profile**, with the same results to the last bit.
-  The compiler left the arithmetic of the derivatives out of line unless the
-  application set `codegen-units = 1`; the setting is no longer needed. The
-  gain is largest for a target behind a display cover and tilted cameras (a
-  complete calibration of six, one thread: 9.9 to 4.0 s; 12 cores: 1.7 to
-  1.0 s); on plain synthetic targets a solve is 1.1 to 1.7 times faster at one
-  thread. The crates take longer to compile. The setting still helps the
-  factrs backend, as the book says.
+- **Non-linear solves are several times faster on the default backend.** In
+  an application built with Cargo's default `release` profile, a complete
+  calibration of six tilted cameras behind a display cover, laser planes
+  included, takes 0.9 s instead of 7.8 s on 12 threads, and 3.3 s instead of 43 s
+  on one.
+  - The points one camera sees in one view share their camera and their pose
+    chain, which are now evaluated once for all of them.
+  - A long pose chain is differentiated by the one pose it composes instead
+    of by every pose in it.
+  - The inverses that take an iteration, of a lens distortion and of the
+    refraction in a cover, iterate on plain numbers; one more step gives
+    their derivatives.
+  - An application needs no `codegen-units = 1` any more: with the default
+    profile the compiler left the arithmetic of the derivatives out of line,
+    which alone cost up to 2.4 times. The crates take longer to compile. The
+    setting still helps the factrs backend, as the book says.
+
+  Results change by rounding only: on five captures and the regression suite
+  no estimated parameter moved by more than a billionth of its σ.
 - **`tiny-solver` is no longer a dependency.** The default solver backend is
   the library's own code. It keeps its name, `tiny_solver`
-  (`SolverBackend::TinySolver`), its conventions and its results to the last
-  bit; the library's tests compare it with the crate. A native build
-  compiles nine crates fewer, `rand` 0.8 and 0.9 among them.
+  (`SolverBackend::TinySolver`), and its conventions; the library's tests
+  compare it with the crate. A native build compiles nine crates fewer,
+  `rand` 0.8 and 0.9 among them.
 - **A rig's cameras are refined in parallel in the per-camera intrinsics
   step**, which no longer computes covariances it does not report (six tilted
   cameras, 12 cores: 0.36 to 0.14 s). The results, the error returned and the

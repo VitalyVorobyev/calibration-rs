@@ -2,18 +2,21 @@
 //! the one kernel set both backends evaluate.
 //!
 //! Factors over the same parameter blocks and chain share a [`Frame`]: the
-//! camera and the composed poses, evaluated once. The default backend
+//! camera and the composed pose, evaluated once. The default backend
 //! evaluates a run of factors in one frame; factrs adapts [`Kernel`], one
 //! factor in a frame of its own, at its static-size dual after unpacking its
 //! fused variables into the IR's parameter blocks. A new built-in factor adds
-//! its arms to [`Frame::new`] and [`Frame::eval`] here, its variable layout to
-//! the factrs adapter and, if it has work to share, an arm to `share_frame` in
-//! the linearizer.
+//! its arms to [`cam_se3_target`], [`Frame::new`] and [`Frame::eval`] here, its
+//! variable layout to the factrs adapter and, if it has work to share, an arm
+//! to `share_frame` in the linearizer.
 
 use nalgebra::{DVector, RealField};
 
-use crate::factors::laserline::LaserFrame;
-use crate::factors::reprojection_model::{ReprojFrame, reproj_free_point_residual};
+use crate::factors::chain::Pose;
+use crate::factors::laserline::{LaserFrame, laser_pose};
+use crate::factors::reprojection_model::{
+    ReprojFrame, reproj_free_point_residual, reproj_pose, reproj_residual,
+};
 use crate::ir::{CameraModelSpec, FactorKind};
 
 /// A built-in IR factor, ready to evaluate.
@@ -52,14 +55,60 @@ impl Kernel {
     #[inline]
     pub(super) fn eval<T: RealField>(&self, params: &[DVector<T>]) -> DVector<T> {
         let mut residual = Vec::with_capacity(self.0.residual_dim());
-        Frame::new(&self.0, params).eval(&self.0, &mut residual);
+        if let FactorKind::ReprojPoint {
+            model,
+            chain,
+            pw,
+            uv,
+            sqrt_info,
+            cover: None,
+            blur,
+        } = &self.0
+        {
+            // For one point a frame costs more than it saves.
+            let sigma = blur.map(|b| b.sigma_px);
+            let r = reproj_residual(*model, chain, params, *pw, *uv, sqrt_info, sigma);
+            residual.extend(r.data.0.into_iter().flatten());
+        } else {
+            let pose = cam_se3_target(&self.0, params);
+            Frame::new(&self.0, params, pose).eval(&self.0, &mut residual);
+        }
         DVector::from_vec(residual)
+    }
+}
+
+/// The pose `cam_se3_target` that the chain of `factor` composes at its
+/// parameter blocks: all that a [`Frame`] takes from them. `None` for a factor
+/// that has nothing to share in one.
+#[inline]
+pub(super) fn cam_se3_target<T: RealField>(
+    factor: &FactorKind,
+    params: &[DVector<T>],
+) -> Option<Pose<T>> {
+    match factor {
+        FactorKind::ReprojPoint {
+            model,
+            chain,
+            cover,
+            blur,
+            ..
+        } => {
+            let (covered, blurred) = (cover.is_some(), blur.is_some());
+            Some(reproj_pose(*model, chain, covered, blurred, params))
+        }
+        FactorKind::LaserPointToPlane { model, chain, .. }
+        | FactorKind::LaserLineDistance { model, chain, .. } => {
+            Some(laser_pose(*model, chain, params))
+        }
+        FactorKind::ReprojFreePoint { .. }
+        | FactorKind::Se3TangentPrior { .. }
+        | FactorKind::Custom(_) => None,
     }
 }
 
 /// What built-in factors that read the same parameter blocks through the
 /// same model and chain share, evaluated once at those blocks: a camera and
-/// the poses of its chain. Each factor's own data (its point, pixel and
+/// the pose its chain composes. Each factor's own data (its point, pixel and
 /// weight) then costs only its own arithmetic.
 pub(super) enum Frame<'a, T: RealField> {
     Reproj(ReprojFrame<'a, T>),
@@ -69,47 +118,49 @@ pub(super) enum Frame<'a, T: RealField> {
 }
 
 impl<'a, T: RealField> Frame<'a, T> {
-    /// The frame of `factor`, a built-in one, at its parameter blocks.
+    /// The frame of `factor`, a built-in one, at its parameter blocks and at
+    /// `pose`, its [`cam_se3_target`]: the chain's blocks themselves are not
+    /// read again.
     #[inline]
-    pub(super) fn new(factor: &FactorKind, params: &'a [DVector<T>]) -> Self {
-        match factor {
-            FactorKind::ReprojPoint {
-                model,
-                chain,
-                cover,
-                blur,
-                ..
-            } => Self::Reproj(ReprojFrame::new(
-                *model,
-                chain,
-                cover.map(|c| c.refractive_index),
-                blur.is_some(),
-                params,
-            )),
-            FactorKind::LaserPointToPlane {
-                model,
-                chain,
-                surface,
-                bend,
-                ..
+    pub(super) fn new(
+        factor: &FactorKind,
+        params: &'a [DVector<T>],
+        pose: Option<Pose<T>>,
+    ) -> Self {
+        match (factor, pose) {
+            (
+                FactorKind::ReprojPoint {
+                    model, cover, blur, ..
+                },
+                Some(pose),
+            ) => {
+                let index = cover.map(|c| c.refractive_index);
+                let blurred = blur.is_some();
+                Self::Reproj(ReprojFrame::new(*model, index, blurred, params, pose))
             }
-            | FactorKind::LaserLineDistance {
-                model,
-                chain,
-                surface,
-                bend,
-                ..
-            } => Self::Laser(LaserFrame::new(
-                *model,
-                chain,
-                params,
-                surface,
-                bend.as_ref(),
-            )),
-            FactorKind::ReprojFreePoint { .. } | FactorKind::Se3TangentPrior { .. } => {
-                Self::Blocks(params)
+            (
+                FactorKind::LaserPointToPlane {
+                    model,
+                    chain,
+                    surface,
+                    bend,
+                    ..
+                }
+                | FactorKind::LaserLineDistance {
+                    model,
+                    chain,
+                    surface,
+                    bend,
+                    ..
+                },
+                Some(pose),
+            ) => {
+                let bend = bend.as_ref();
+                let frame = LaserFrame::at_pose(*model, chain, params, surface, bend, pose);
+                Self::Laser(frame)
             }
-            FactorKind::Custom(_) => unreachable!("a custom residual has no kernel"),
+            (FactorKind::Custom(_), _) => unreachable!("a custom residual has no kernel"),
+            _ => Self::Blocks(params),
         }
     }
 
@@ -201,8 +252,8 @@ mod tests {
         }
     }
 
-    /// Golden-value pins for every camera-model combo and chain through the
-    /// kernels. The expected values were captured from the enumerated factor
+    /// Golden-value pins, to rounding, for every camera-model combo and chain
+    /// through the kernels. The expected values were captured from the enumerated factor
     /// kernels before their removal (bit-identical to the descriptor kernels
     /// on every production path; the no-distortion case differs from the old
     /// z+1e-9 guard by <1e-5 px and was re-captured from the unified kernel).
@@ -315,11 +366,13 @@ mod tests {
             let r = Kernel::new(&factor)
                 .expect("a built-in factor")
                 .eval(&params);
-            assert_eq!(
-                r.as_slice(),
-                expected.as_slice(),
-                "golden residual mismatch for {factor:?}"
-            );
+            assert_eq!(r.len(), expected.len());
+            for (value, expected) in r.iter().zip(&expected) {
+                assert!(
+                    (value - expected).abs() <= 1e-13 * expected.abs(),
+                    "golden residual mismatch for {factor:?}: {value} {expected}"
+                );
+            }
         }
     }
 }

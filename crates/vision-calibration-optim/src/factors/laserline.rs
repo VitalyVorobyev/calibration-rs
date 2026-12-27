@@ -18,8 +18,8 @@
 //!   a single cost with the laser geometry constraint.
 
 use crate::factors::camera_blocks::CameraBlocks;
-use crate::factors::reprojection_model::{se3_exp, se3_from_block};
-use crate::ir::{CameraModelSpec, HandeyeMode, LaserChain, LaserSurface, SheetBend};
+use crate::factors::chain::{Pose, laser_chain_pose, laser_plane_slots, se3_from_view};
+use crate::ir::{CameraModelSpec, LaserChain, LaserSurface, SheetBend};
 use nalgebra::{DVector, DVectorView, Quaternion, RealField, SVector, UnitQuaternion, Vector3};
 use vision_calibration_core::{cover_laser_entry_point, cover_top_surface_z};
 
@@ -230,274 +230,24 @@ pub(crate) fn laser_line_distance<T: RealField>(
     Some(dist_norm * (fx * fy).sqrt())
 }
 
-/// Build `cam_se3_target` from the hand-eye chain for a rig-level laser factor.
-///
-/// Inputs are the SE3 param blocks, the per-view robot pose, and an optional
-/// 6D se(3) robot-pose correction (applied as `T_B_G * exp(delta)`); output
-/// is the composed `(rotation, translation)` that maps points in the target
-/// frame into the camera frame, identical to the pose the single-camera laser
-/// cores consume directly.
-///
-/// The chain matches the hand-eye reprojection chains so a rig-level
-/// target-corner reprojection and a rig-level laser residual share the exact
-/// same chain semantics.
-///
-/// - `rig_se3_cam`: 7D SE3 `T_rig_from_cam`.
-/// - `handeye`:   7D SE3 — `gripper_se3_rig` (EyeInHand) or `rig_se3_base`
-///   (EyeToHand).
-/// - `target_ref`: 7D SE3 — `base_se3_target` (EyeInHand) or
-///   `gripper_se3_target` (EyeToHand).
-/// - `robot_se3`: known `base_se3_gripper` for this view.
+/// `pose` as the block `[qx, qy, qz, qw, tx, ty, tz]` the residual cores take.
 #[inline]
-fn compose_cam_se3_target_with_delta_generic<T: RealField>(
-    rig_se3_cam: DVectorView<'_, T>,
-    handeye: DVectorView<'_, T>,
-    target_ref: DVectorView<'_, T>,
-    robot_se3: [f64; 7],
-    robot_delta: Option<DVectorView<'_, T>>,
-    mode: HandeyeMode,
-) -> (UnitQuaternion<T>, Vector3<T>) {
-    debug_assert!(rig_se3_cam.len() == 7, "rig_se3_cam must be 7 SE3");
-    debug_assert!(handeye.len() == 7, "handeye must be 7 SE3");
-    debug_assert!(target_ref.len() == 7, "target_ref must be 7 SE3");
-
-    let extr_q = UnitQuaternion::from_quaternion(Quaternion::new(
-        rig_se3_cam[3].clone(),
-        rig_se3_cam[0].clone(),
-        rig_se3_cam[1].clone(),
-        rig_se3_cam[2].clone(),
-    ));
-    let extr_t = Vector3::new(
-        rig_se3_cam[4].clone(),
-        rig_se3_cam[5].clone(),
-        rig_se3_cam[6].clone(),
-    );
-    let handeye_q = UnitQuaternion::from_quaternion(Quaternion::new(
-        handeye[3].clone(),
-        handeye[0].clone(),
-        handeye[1].clone(),
-        handeye[2].clone(),
-    ));
-    let handeye_t = Vector3::new(handeye[4].clone(), handeye[5].clone(), handeye[6].clone());
-    let target_q = UnitQuaternion::from_quaternion(Quaternion::new(
-        target_ref[3].clone(),
-        target_ref[0].clone(),
-        target_ref[1].clone(),
-        target_ref[2].clone(),
-    ));
-    let target_t = Vector3::new(
-        target_ref[4].clone(),
-        target_ref[5].clone(),
-        target_ref[6].clone(),
-    );
-    let robot_q: UnitQuaternion<T> = UnitQuaternion::from_quaternion(Quaternion::new(
-        T::from_f64(robot_se3[3]).unwrap(),
-        T::from_f64(robot_se3[0]).unwrap(),
-        T::from_f64(robot_se3[1]).unwrap(),
-        T::from_f64(robot_se3[2]).unwrap(),
-    ));
-    let robot_t = Vector3::new(
-        T::from_f64(robot_se3[4]).unwrap(),
-        T::from_f64(robot_se3[5]).unwrap(),
-        T::from_f64(robot_se3[6]).unwrap(),
-    );
-    let (robot_q, robot_t) = if let Some(delta) = robot_delta {
-        // Gripper-frame correction: T_B_G · exp(δ).
-        let (delta_q, delta_t) = se3_exp(delta);
-        (
-            robot_q.clone() * delta_q,
-            robot_q.transform_vector(&delta_t) + robot_t,
-        )
-    } else {
-        (robot_q, robot_t)
-    };
-
-    // Compute (R_net, t_net) such that p_cam = R_net * p_target + t_net, by
-    // pushing the origin of the target frame through each stage of the chain.
-    match mode {
-        HandeyeMode::EyeInHand => {
-            // p_cam = extr^-1 ( handeye^-1 ( robot^-1 ( target * p_t ) ) )
-            //
-            // Composing R: R_net = extr^-1 * handeye^-1 * robot^-1 * target
-            let r_net = extr_q.inverse() * handeye_q.inverse() * robot_q.inverse() * target_q;
-
-            // Translation: apply chain to origin (p_t = 0):
-            // p_base   = target_t
-            // p_grip   = robot_q^-1 * (p_base - robot_t)
-            // p_rig    = handeye_q^-1 * (p_grip - handeye_t)
-            // p_cam    = extr_q^-1 * (p_rig - extr_t)
-            let p_base = target_t;
-            let p_grip = robot_q.inverse_transform_vector(&(p_base - robot_t));
-            let p_rig = handeye_q.inverse_transform_vector(&(p_grip - handeye_t));
-            let t_net = extr_q.inverse_transform_vector(&(p_rig - extr_t));
-            (r_net, t_net)
-        }
-        HandeyeMode::EyeToHand => {
-            // p_cam = extr^-1 ( handeye * ( robot * ( target * p_t ) ) )
-            //
-            // Composing R: R_net = extr^-1 * handeye * robot * target
-            let r_net = extr_q.inverse() * handeye_q.clone() * robot_q.clone() * target_q;
-
-            // Translation: origin propagation:
-            // p_grip   = target_t
-            // p_base   = robot_q * p_grip + robot_t
-            // p_rig    = handeye_q * p_base + handeye_t
-            // p_cam    = extr_q^-1 * (p_rig - extr_t)
-            let p_grip = target_t;
-            let p_base = robot_q.transform_vector(&p_grip) + robot_t;
-            let p_rig = handeye_q.transform_vector(&p_base) + handeye_t;
-            let t_net = extr_q.inverse_transform_vector(&(p_rig - extr_t));
-            (r_net, t_net)
-        }
-    }
+fn se3_block<T: RealField>((rotation, t): Pose<T>) -> SVector<T, 7> {
+    let [i, j, k, w]: [T; 4] = rotation.into_inner().coords.into();
+    let [x, y, z]: [T; 3] = t.into();
+    SVector::from([i, j, k, w, x, y, z])
 }
 
-/// The `cam_se3_target` pose a laser residual reads: the chain's own pose
-/// block, or one composed from several blocks, on the stack.
-enum ChainPose<'a, T: RealField> {
-    /// The chain's `cam_se3_target` block itself.
-    Block(&'a DVector<T>),
-    /// A pose composed from the chain's blocks.
-    Composed(SVector<T, 7>),
-}
-
-impl<T: RealField> ChainPose<'_, T> {
-    /// The pose as the 7D SE3 view `[qx, qy, qz, qw, tx, ty, tz]` the
-    /// residual cores take.
-    #[inline]
-    fn view(&self) -> DVectorView<'_, T> {
-        match self {
-            Self::Block(block) => block.as_view(),
-            Self::Composed(pose) => DVectorView::from_slice(pose.as_slice(), 7),
-        }
-    }
-}
-
-/// Pack `(rotation, translation)` into a 7D SE3 vector on the stack.
-#[inline]
-fn se3_from_rot_trans<T: RealField>(
-    rot: &UnitQuaternion<T>,
-    t: &Vector3<T>,
-) -> ChainPose<'static, T> {
-    let q = rot.quaternion();
-    // Layout matches params::pose_se3::iso3_to_se3_dvec: [qx, qy, qz, qw, tx, ty, tz]
-    ChainPose::Composed(SVector::<T, 7>::from([
-        q.i.clone(),
-        q.j.clone(),
-        q.k.clone(),
-        q.w.clone(),
-        t.x.clone(),
-        t.y.clone(),
-        t.z.clone(),
-    ]))
-}
-
-/// Resolve a [`LaserChain`]'s pose and plane blocks against the IR-ordered
-/// chain block slice, composing the rig/hand-eye pose when needed.
-///
-/// Returns `(pose, plane_normal_index, plane_distance_index)` where the
-/// indices are into `blocks`. A residual evaluates this once per call at
-/// dual-number types, so nothing here allocates.
-#[inline]
-fn resolve_laser_chain_pose<'a, T: RealField>(
-    chain: &LaserChain,
-    blocks: &'a [DVector<T>],
-) -> (ChainPose<'a, T>, usize, usize) {
-    match chain {
-        LaserChain::SinglePose => {
-            debug_assert!(blocks.len() == 3, "SinglePose laser chain expects 3 blocks");
-            (ChainPose::Block(&blocks[0]), 1, 2)
-        }
-        LaserChain::Rig => {
-            debug_assert!(blocks.len() == 4, "Rig laser chain expects 4 blocks");
-            let (cam_q, cam_t) = se3_from_block(&blocks[0]);
-            let (rig_q, rig_t) = se3_from_block(&blocks[1]);
-            // cam_se3_target = cam_se3_rig · rig_se3_target.
-            let rot = cam_q.clone() * rig_q;
-            let t = cam_q.transform_vector(&rig_t) + cam_t;
-            (se3_from_rot_trans(&rot, &t), 2, 3)
-        }
-        LaserChain::RigHandeye {
-            base_se3_gripper,
-            mode,
-        } => {
-            debug_assert!(blocks.len() == 5, "RigHandeye laser chain expects 5 blocks");
-            let (rot, t) = compose_cam_se3_target_with_delta_generic(
-                blocks[0].as_view(),
-                blocks[1].as_view(),
-                blocks[2].as_view(),
-                *base_se3_gripper,
-                None,
-                *mode,
-            );
-            (se3_from_rot_trans(&rot, &t), 3, 4)
-        }
-        LaserChain::RigHandeyeRobotDelta {
-            base_se3_gripper,
-            mode,
-        } => {
-            debug_assert!(
-                blocks.len() == 6,
-                "RigHandeyeRobotDelta laser chain expects 6 blocks"
-            );
-            let (rot, t) = compose_cam_se3_target_with_delta_generic(
-                blocks[0].as_view(),
-                blocks[1].as_view(),
-                blocks[2].as_view(),
-                *base_se3_gripper,
-                Some(blocks[5].as_view()),
-                *mode,
-            );
-            (se3_from_rot_trans(&rot, &t), 3, 4)
-        }
-    }
-}
-
-/// The pose the laser residual intersects with: the chain's target pose, or
-/// for a line on a cover the cover's top surface, the target frame moved by
-/// the thickness (the last block of `blocks`, metres) along its normal
-/// toward the camera
+/// The pose of a cover's top surface: the target frame at `cam_se3_target`
+/// moved by the thickness along its normal toward the camera
 /// ([`TargetCover::top_surface_in_view`](vision_calibration_core::TargetCover::top_surface_in_view)).
-/// Returns the pose, the plane-block indices and, on a cover, its thickness.
 #[inline]
-fn laser_surface_pose<'a, T: RealField>(
-    chain: &LaserChain,
-    blocks: &'a [DVector<T>],
-    surface: &LaserSurface,
-) -> (ChainPose<'a, T>, usize, usize, Option<T>) {
-    if !surface.on_cover() {
-        let (pose, n_idx, d_idx) = resolve_laser_chain_pose(chain, blocks);
-        return (pose, n_idx, d_idx, None);
-    }
-    let (thickness, chain_blocks) = blocks
-        .split_last()
-        .expect("a laser residual on a cover ends with its cover-thickness block");
-    let (pose, n_idx, d_idx) = resolve_laser_chain_pose(chain, chain_blocks);
-    let (rotation, translation) = se3_from_block_view(pose.view());
+fn top_surface_pose<T: RealField>((rotation, translation): Pose<T>, thickness: &T) -> Pose<T> {
     // The camera centre in the target frame, -Rᵀt, picks the cover's side.
     let centre = -rotation.inverse_transform_vector(&translation);
-    let height = cover_top_surface_z(&centre, thickness[0].clone());
+    let height = cover_top_surface_z(&centre, thickness.clone());
     let normal = rotation.transform_vector(&Vector3::z());
-    let surface_t = translation + normal * height;
-    (
-        se3_from_rot_trans(&rotation, &surface_t),
-        n_idx,
-        d_idx,
-        Some(thickness[0].clone()),
-    )
-}
-
-/// `(rotation, translation)` of a 7D SE3 view `[qx, qy, qz, qw, tx, ty, tz]`.
-#[inline]
-fn se3_from_block_view<T: RealField>(pose: DVectorView<'_, T>) -> (UnitQuaternion<T>, Vector3<T>) {
-    let rotation = UnitQuaternion::from_quaternion(Quaternion::new(
-        pose[3].clone(),
-        pose[0].clone(),
-        pose[1].clone(),
-        pose[2].clone(),
-    ));
-    let translation = Vector3::new(pose[4].clone(), pose[5].clone(), pose[6].clone());
-    (rotation, translation)
+    (rotation, translation + normal * height)
 }
 
 /// A laser line that scatters on the pattern under a cover: what the
@@ -623,7 +373,7 @@ pub(crate) fn sheet_point<T: RealField>(
     laser_pixel: [f64; 2],
     scatter: Option<&PatternScatter<T>>,
 ) -> Option<SheetPoint<T>> {
-    let (rotation, translation) = se3_from_block_view(surface_pose);
+    let (rotation, translation) = se3_from_view(surface_pose);
     let ray = camera.pixel_ray(laser_pixel);
     // The ray in the surface's frame, where the top surface is z = 0.
     let direction = rotation.inverse_transform_vector(&ray.direction);
@@ -694,7 +444,9 @@ fn undefined_residual<T: RealField>() -> SVector<T, 1> {
 /// then, for a bent sheet, its bend.
 pub(crate) struct LaserFrame<'a, T: RealField> {
     camera: CameraBlocks<'a, T>,
-    pose: ChainPose<'a, T>,
+    /// The pose of the surface the line lies on, as a block: the target's,
+    /// or on a cover that of its top surface.
+    pose: SVector<T, 7>,
     plane_normal: &'a DVector<T>,
     plane_distance: &'a DVector<T>,
     /// The cover's, for a line on a cover.
@@ -714,27 +466,56 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
         surface: &LaserSurface,
         bend: Option<&SheetBend>,
     ) -> Self {
-        let (camera, blocks) = CameraBlocks::split(model, params);
-        let (blocks, bend) = match bend {
-            None => (blocks, None),
-            Some(data) => {
-                let (kappa, blocks) = blocks
-                    .split_last()
-                    .expect("a bent sheet's laser residual ends with its bend block");
-                let kappa = kappa[0].clone();
-                (blocks, Some(BendTerm { kappa, data: *data }))
+        let pose = laser_pose(model, chain, params);
+        Self::at_pose(model, chain, params, surface, bend, pose)
+    }
+
+    /// [`Self::new`] with `pose` in place of the one the chain's blocks of
+    /// `params` compose.
+    #[inline]
+    pub(crate) fn at_pose(
+        model: CameraModelSpec,
+        chain: &LaserChain,
+        params: &'a [DVector<T>],
+        surface: &LaserSurface,
+        bend: Option<&SheetBend>,
+        mut pose: Pose<T>,
+    ) -> Self {
+        let (camera, mut blocks) = CameraBlocks::split(model, params);
+        let bend = bend.map(|data| {
+            let kappa = blocks
+                .split_off_last()
+                .expect("a bent sheet's laser residual ends with its bend block");
+            BendTerm {
+                kappa: kappa[0].clone(),
+                data: *data,
             }
-        };
-        let (pose, n_idx, d_idx, thickness) = laser_surface_pose(chain, blocks, surface);
+        });
+        let thickness = surface.on_cover().then(|| {
+            let thickness = blocks
+                .last()
+                .expect("a laser residual on a cover ends with its cover-thickness block");
+            thickness[0].clone()
+        });
+        if let Some(thickness) = &thickness {
+            pose = top_surface_pose(pose, thickness);
+        }
+        let [plane_normal, plane_distance] = laser_plane_slots(chain).map(|slot| &blocks[slot]);
         Self {
             camera,
-            pose,
-            plane_normal: &blocks[n_idx],
-            plane_distance: &blocks[d_idx],
+            pose: se3_block(pose),
+            plane_normal,
+            plane_distance,
             thickness,
             surface: *surface,
             bend,
         }
+    }
+
+    /// The surface's pose as the residual cores take it.
+    #[inline]
+    fn pose(&self) -> DVectorView<'_, T> {
+        DVectorView::from_slice(self.pose.as_slice(), 7)
     }
 
     /// The plane-distance block the laser cores take for `laser_pixel`: the
@@ -763,7 +544,7 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
         }
         let offset = sheet_plane_offset(
             &self.camera,
-            self.pose.view(),
+            self.pose(),
             self.plane_normal.as_view(),
             self.plane_distance.as_view(),
             laser_pixel,
@@ -781,7 +562,7 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
         };
         laser_point_to_plane_core(
             &self.camera,
-            self.pose.view(),
+            self.pose(),
             self.plane_normal.as_view(),
             DVectorView::from_slice(distance.as_slice(), 1),
             laser_pixel,
@@ -805,13 +586,23 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
         };
         laser_line_dist_core(
             &self.camera,
-            self.pose.view(),
+            self.pose(),
             self.plane_normal.as_view(),
             DVectorView::from_slice(distance.as_slice(), 1),
             laser_pixel,
             w,
         )
     }
+}
+
+/// `cam_se3_target` at the full IR-ordered list `params` of a laser residual.
+#[inline]
+pub(crate) fn laser_pose<T: RealField>(
+    model: CameraModelSpec,
+    chain: &LaserChain,
+    params: &[DVector<T>],
+) -> Pose<T> {
+    laser_chain_pose(chain, CameraBlocks::split(model, params).1)
 }
 
 /// Point-to-plane laser residual of one pixel: [`LaserFrame::point_to_plane`]
@@ -845,7 +636,8 @@ pub(crate) fn laser_line_distance_residual<T: RealField>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DistortionKind, SensorKind};
+    use crate::factors::reprojection_model::se3_exp;
+    use crate::ir::{DistortionKind, HandeyeMode, SensorKind};
     use nalgebra::Point2;
 
     const SPEC: CameraModelSpec =
@@ -997,93 +789,6 @@ mod tests {
 
         assert!((x_u - x_norm).abs() < 1e-8, "x_u mismatch: {}", x_u);
         assert!((y_u - y_norm).abs() < 1e-8, "y_u mismatch: {}", y_u);
-    }
-
-    /// Compose ground-truth `cam_se3_target` via the hand-eye chain in each
-    /// mode and check that `compose_cam_se3_target_with_delta_generic`
-    /// produces the same transform. This pins down chain semantics and guards
-    /// against flipped inverses.
-    ///
-    /// Conventions (mirror the hand-eye reprojection chains):
-    /// - `rig_se3_cam` param ≡ T_rig_from_cam (forward maps cam→rig).
-    /// - EyeInHand: `handeye` = T_gripper_from_rig; `target_ref` = T_base_from_target.
-    /// - EyeToHand: `handeye` = T_rig_from_base;    `target_ref` = T_gripper_from_target.
-    /// - Robot data: `robot_se3` = T_base_from_gripper (as published by the robot).
-    #[test]
-    fn compose_cam_se3_target_matches_explicit_chain() {
-        use nalgebra::Vector3 as V3;
-
-        let rot_xyz = |rx: f64, ry: f64, rz: f64| -> UQ<f64> {
-            UQ::from_axis_angle(&Vector3::x_axis(), rx)
-                * UQ::from_axis_angle(&Vector3::y_axis(), ry)
-                * UQ::from_axis_angle(&Vector3::z_axis(), rz)
-        };
-
-        let t_rig_from_cam: Isometry3<f64> = Isometry3::from_parts(
-            Translation3::new(0.10, -0.05, 0.20),
-            rot_xyz(0.1, -0.2, 0.3),
-        );
-        let handeye_iso: Isometry3<f64> = Isometry3::from_parts(
-            Translation3::new(-0.02, 0.03, 0.15),
-            rot_xyz(-0.05, 0.04, 0.08),
-        );
-        let target_ref_iso: Isometry3<f64> =
-            Isometry3::from_parts(Translation3::new(0.30, 0.20, 0.40), rot_xyz(0.3, 0.0, -0.1));
-        let t_base_from_gripper: Isometry3<f64> =
-            Isometry3::from_parts(Translation3::new(0.50, 0.10, 0.20), rot_xyz(0.2, 0.2, 0.2));
-
-        let rig_se3_cam = pack(&t_rig_from_cam);
-        let handeye = pack(&handeye_iso);
-        let target_ref = pack(&target_ref_iso);
-        let robot_arr = pack_arr(&t_base_from_gripper);
-
-        // --- EyeInHand --- T_C_T = T_C_R * T_R_G * T_G_B * T_B_T
-        let t_ct_eih: Isometry3<f64> = t_rig_from_cam.inverse()
-            * handeye_iso.inverse()
-            * t_base_from_gripper.inverse()
-            * target_ref_iso;
-        let (r, t) = compose_cam_se3_target_with_delta_generic::<f64>(
-            rig_se3_cam.as_view(),
-            handeye.as_view(),
-            target_ref.as_view(),
-            robot_arr,
-            None,
-            HandeyeMode::EyeInHand,
-        );
-        for pw in [[0.01, 0.02, 0.0], [-0.03, 0.04, 0.1], [0.0, 0.0, 0.0]] {
-            let p = V3::new(pw[0], pw[1], pw[2]);
-            let expected = t_ct_eih * nalgebra::Point3::from(p);
-            let actual = r.transform_vector(&p) + t;
-            assert!(
-                (expected.coords - actual).norm() < 1e-12,
-                "EyeInHand chain mismatch: expected={:?} actual={:?}",
-                expected.coords,
-                actual
-            );
-        }
-
-        // --- EyeToHand --- T_C_T = T_C_R * T_R_B * T_B_G * T_G_T
-        let t_ct_eth: Isometry3<f64> =
-            t_rig_from_cam.inverse() * handeye_iso * t_base_from_gripper * target_ref_iso;
-        let (r2, t2) = compose_cam_se3_target_with_delta_generic::<f64>(
-            rig_se3_cam.as_view(),
-            handeye.as_view(),
-            target_ref.as_view(),
-            robot_arr,
-            None,
-            HandeyeMode::EyeToHand,
-        );
-        for pw in [[0.01, 0.02, 0.0], [-0.03, 0.04, 0.1], [0.0, 0.0, 0.0]] {
-            let p = V3::new(pw[0], pw[1], pw[2]);
-            let expected = t_ct_eth * nalgebra::Point3::from(p);
-            let actual = r2.transform_vector(&p) + t2;
-            assert!(
-                (expected.coords - actual).norm() < 1e-12,
-                "EyeToHand chain mismatch: expected={:?} actual={:?}",
-                expected.coords,
-                actual
-            );
-        }
     }
 
     /// The rig/hand-eye chain residual must equal the single-pose residual
