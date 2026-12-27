@@ -1,8 +1,7 @@
 //! The unit-sphere S² retraction both backends use for laser-plane normals.
 //!
 //! Tangent coordinates are expressed in a deterministic orthonormal basis
-//! `(b1, b2)` at the base point; `plus` is the exponential map and `minus`
-//! its inverse.
+//! `(b1, b2)` at the base point; `plus` is the exponential map.
 
 use nalgebra as na;
 
@@ -74,51 +73,28 @@ pub(crate) fn plus<T: na::RealField>(x: &na::Vector3<T>, delta: &na::Vector2<T>)
     x1.normalize()
 }
 
-/// The S² logarithm at `x`: the tangent step (in [`tangent_basis`]) that
-/// [`plus`] maps to `y`.
-// Only tiny-solver's manifold trait asks for it.
-#[cfg(not(target_family = "wasm"))]
-pub(crate) fn minus<T: na::RealField>(y: &na::Vector3<T>, x: &na::Vector3<T>) -> na::Vector2<T> {
-    const EPS: f64 = 1e-6;
-    let x0 = x.normalize();
-    let y0 = y.normalize();
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let (b1, b2) = tangent_basis(&x0);
-
-    // Log map on S² at x0.
-    //
-    // sinθ = ||x×y||, cosθ = x·y, θ = atan2(sinθ, cosθ)
-    // u = y - (x·y)x is the tangent direction with ||u|| = sinθ
-    // w = (θ / sinθ) u   (if sinθ != 0)
-    let dot = x0.dot(&y0);
-    let cross = x0.cross(&y0);
-    let sin2 = cross.norm_squared();
-    let eps = T::from_f64(EPS).unwrap();
-    let w = if sin2 < eps.clone() * eps {
-        // Near-parallel: first-order exact tangent projection avoids sqrt(0)
-        // under dual numbers while preserving the identity derivative at x = y.
-        // Antipodal: direction is not unique; pick deterministic b1 * π.
-        if dot > T::zero() {
-            y0 - x0 * dot
-        } else {
-            b1.clone() * T::from_f64(std::f64::consts::PI).unwrap()
+    /// A step `delta` moves a unit vector by the angle `‖delta‖` along its
+    /// direction in the tangent basis, on both sides of the series' bound.
+    #[test]
+    fn a_step_is_an_arc_of_its_length() {
+        for x in [[0.4, 0.1, 0.91], [0.95, -0.2, 0.1], [0.0, 0.0, -1.0]] {
+            let x = na::Vector3::from(x).normalize();
+            let (b1, b2) = tangent_basis(&x);
+            assert_eq!(plus(&x, &na::Vector2::zeros()), x.normalize());
+            for scale in [1e-8_f64, 1e-3, 0.7, 2.5] {
+                let direction = na::Vector2::new(0.6, -0.8);
+                let moved = plus(&x, &(direction * scale));
+                let along = b1 * direction.x + b2 * direction.y;
+                let expected = x * scale.cos() + along * scale.sin();
+                assert!(
+                    (moved - expected).norm() < 1e-15,
+                    "{x} by {scale}: {moved} is not {expected}"
+                );
+            }
         }
-    } else {
-        let sin_t = sin2.sqrt();
-        // Split atan around |dot| < sin_t so quotient never divides by zero under dual numbers.
-        let theta = if dot.clone().abs() < sin_t {
-            T::from_f64(std::f64::consts::FRAC_PI_2).unwrap() - (dot.clone() / sin_t.clone()).atan()
-        } else if dot > T::zero() {
-            (sin_t.clone() / dot.clone()).atan()
-        } else {
-            T::from_f64(std::f64::consts::PI).unwrap() - (sin_t.clone() / (-dot.clone())).atan()
-        };
-        let u = y0 - x0 * dot;
-        u * (theta / sin_t)
-    };
-
-    let d0 = b1.dot(&w);
-    let d1 = b2.dot(&w);
-
-    na::Vector2::new(d0, d1)
+    }
 }

@@ -85,7 +85,7 @@ impl From<MathError> for Error {
 }
 
 /// Fails, before any work, where `what` cannot run: its residual is defined
-/// in this crate, so it solves on the tiny-solver backend only.
+/// in this crate, so it solves on `SolverBackend::TinySolver` only.
 pub(crate) fn ensure_own_residual(what: &str) -> Result<()> {
     SolverBackend::TinySolver.ensure_available().map_err(|_| {
         Error::invalid_input(format!(

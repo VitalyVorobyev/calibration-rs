@@ -1180,8 +1180,8 @@ fn add_consider_share(
 /// # Errors
 ///
 /// [`Error::InvalidInput`] for non-finite or negative stopping tolerances, for
-/// a problem with a residual you wrote and the factrs backend, or for the
-/// tiny-solver backend in a WebAssembly build;
+/// a problem with a residual you wrote and the factrs backend, or for
+/// [`SolverBackend::TinySolver`] in a WebAssembly build;
 /// [`Error::Numerical`] when the solve fails, among others
 /// when a residual or its Jacobian is not finite where the solver
 /// linearizes (a residual not differentiable there);

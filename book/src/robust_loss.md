@@ -120,12 +120,9 @@ The backend applies the loss function during residual evaluation, modifying both
 
 ## How the Solver Applies a Loss
 
-The Levenberg–Marquardt loop always measures progress with $F$ itself. To build each step's linear model, a backend folds the loss into the residual block and its Jacobian:
+The Levenberg–Marquardt loop always measures progress with $F$ itself. To build each step's linear model, both backends scale the residual block and its Jacobian by $\sqrt{\rho'(s_i)}$, evaluated at the current residual (iterative reweighting). The correction of [Triggs et al. (2000)](references.md#triggs-2000) also has a term in $\rho''$, which can make the model's curvature indefinite where $\rho'' < 0$. Every loss above has $\rho'' \le 0$, and there the term is left out, as in Ceres.
 
-- **tiny-solver** uses the Triggs correction ([Triggs et al., 2000](references.md#triggs-2000)), which matches $\rho$ to second order.
-- **factrs** uses iterative reweighting: the block and its Jacobian are scaled by $\sqrt{\rho'(s_i)}$.
-
-Both models have the same first-order change as $F$, so both converge to the same minimum; see [Solver Backends](solver_backends.md).
+The model has the same first-order change as $F$, so the solve converges to its minimum; see [Solver Backends](solver_backends.md).
 
 ## Interaction with RANSAC
 

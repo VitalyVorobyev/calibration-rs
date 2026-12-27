@@ -27,7 +27,7 @@ where $\exp$ is the SE(3) exponential map (see [Rigid Transformations](rigid_tra
 
 $$\exp(\boldsymbol{\xi}^\wedge) = \begin{bmatrix} \exp([\boldsymbol{\omega}]_\times) & V\mathbf{v} \\ \mathbf{0}^T & 1 \end{bmatrix}$$
 
-The factrs backend applies this map as written. The tiny-solver backend composes $T$ with $(\exp([\boldsymbol{\omega}]_\times), \mathbf{v})$, taking the translation step without $V$; the two retractions agree to first order, so a step of zero is a step of zero in both and they reach the same minimizer. A pose's covariance is expressed in this right-perturbation tangent.
+The factrs backend applies this map as written. The `tiny_solver` backend, the default, composes $T$ with $(\exp([\boldsymbol{\omega}]_\times), \mathbf{v})$, taking the translation step without $V$; the two retractions agree to first order, so a step of zero is a step of zero in both and they reach the same minimizer. A pose's covariance is expressed in this right-perturbation tangent.
 
 **Minus operation** ($\ominus$): The inverse — compute the tangent vector between two poses — uses the SE(3) logarithm.
 

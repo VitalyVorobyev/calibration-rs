@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adjustment of six tilted cameras behind a display cover takes a fifth of
   the time (22 800 corners, 12 cores: 5.8 to 1.0 s), a complete calibration
   with its laser planes a quarter (8.0 to 1.9 s).
+- **`tiny-solver` is no longer a dependency.** The default solver backend is
+  the library's own code. It keeps its name, `tiny_solver`
+  (`SolverBackend::TinySolver`), its conventions and its results to the last
+  bit; the library's tests compare it with the crate. A native build
+  compiles nine crates fewer, `rand` 0.8 and 0.9 among them.
 - **A rig's cameras are refined in parallel in the per-camera intrinsics
   step**, which no longer computes covariances it does not report (six tilted
   cameras, 12 cores: 0.36 to 0.14 s). The results, the error returned and the

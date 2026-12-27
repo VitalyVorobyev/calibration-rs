@@ -33,17 +33,17 @@ rayon = { workspace = true }
 serde = { workspace = true }
 schemars = { workspace = true, optional = true }
 
-# tiny-solver needs faer's `rayon` feature and reads the clock, neither of
-# which exists on wasm32-unknown-unknown: a WebAssembly build solves with
-# factrs alone, and `SolverBackend::TinySolver` is a typed error there.
+# Threads for the sparse Cholesky. faer's `rayon` feature does not build for
+# wasm32-unknown-unknown (its `atomic-wait` has no implementation there).
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-tiny-solver = { workspace = true }
-faer = { workspace = true, features = ["default"] }
+faer = { workspace = true, features = ["rayon"] }
 
 [dev-dependencies]
 vision-calibration-core = { workspace = true, features = ["synthetic", "test-utils"] }
 serde_json = { workspace = true }
 criterion = { workspace = true }
+# The independent reference of the default backend's tests: only there.
+tiny-solver = { workspace = true }
 
 [[bench]]
 name = "ba_iter"

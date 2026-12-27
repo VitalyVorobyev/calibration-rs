@@ -10,7 +10,7 @@
 [advisories]
 ignore = [
     # `paste` is unmaintained. Build-time proc-macro only, pulled in via
-    # gemm -> faer -> tiny-solver, simba -> nalgebra, and rav1e -> image.
+    # gemm -> faer, factrs, simba -> nalgebra, and rav1e -> image.
     # Re-check when those upstreams move to `pastey`.
     "RUSTSEC-2024-0436",
     # Desktop app, Linux only: Tauri 2's GTK3 stack pins `glib` 0.18

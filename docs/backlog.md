@@ -17,12 +17,15 @@ references live in the notes (`notes/`), not here.
   stated on the page.
 - [ ] WASM-OWN-RESIDUALS - On WebAssembly a user's `Residual`, `Use::Prior`,
   `Scale::Distance`, `refine_homography` and the relative-pose estimates are
-  errors, because only tiny-solver runs them and it does not build there.
-  Propose upstream that its rayon is optional and its clock is not read on
-  wasm (faer's `rayon` pulls `atomic-wait`, which has no wasm
-  implementation). **Done when:** a tiny-solver release builds there, the
-  wasm test solves with both backends, and the target cfgs of ADR 0040 are
-  gone, or upstream declines and an own engine is decided on.
+  errors, because only the `tiny_solver` backend runs them and it is compiled
+  out there. Nothing blocks it any more: with the cfgs of ADR 0040 removed it
+  builds, and every test of `bench/tests/wasm.rs` passes on it but the two
+  that expect the refusal; the module grows from 7.38 to 7.53 MB, 2.09 to
+  2.13 MB gzipped (measured 2026-12-27). First step: compile it and accept an
+  explicit `tiny_solver`, factrs staying the default, which is additive.
+  **Done when:** the wasm test solves with both backends and the target cfgs
+  are gone. A new wasm default moves results (AGENTS.md §8) and is a separate
+  decision.
 - [ ] BOOK-DEMOS - Interactive pages: triangulation σ against baseline,
   planar calibration with a noise slider and covariance ellipses, a
   distortion and camera-model explorer; then view placement, DLT
@@ -675,8 +678,8 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
 - [ ] OPTIM-BUILDER-GAPS - What a study of a new camera or target term
   cannot say through `optim::problem`: `add_reprojection` carries neither the
   cover nor the blur shift, a user residual cannot reference a camera added
-  with `add_camera`, and custom residuals run on tiny-solver only. **Done
-  when:** each is possible, additively, or recorded as a limit in the builder's
+  with `add_camera`, and custom residuals run on the default backend only.
+  **Done when:** each is possible, additively, or recorded as a limit in the builder's
   rustdoc. Evidence: `notes/display-targets.md` § Terms studied for tilted
   rigs.
 - [ ] OPTIM-FIXED-ON-BUILDER - Give the `optim::problem` builder the hand-eye
@@ -828,12 +831,11 @@ Design: ADR 0035.
 
 ## Solver backends and performance (phase 3)
 
-- [ ] TS-UPSTREAM - Propose the remaining tiny-solver fork branches upstream:
-  a sphere manifold, the nalgebra 0.35 / faer 0.24 bump and a true SE(3)
-  exponential map. **Done when:** each is upstream
-  or declined and the released ones are adopted, the true exp measured on
-  both backends first (it moves results). Evidence: `notes/lm-stopping.md` §
-  Open questions: solver backends.
+- [ ] SE3-TRUE-EXP - The true SE(3) exponential map as the default backend's
+  retraction (`backend/retraction.rs`), so that both backends agree to second
+  order; it moves results and departs from the tests' reference. **Done
+  when:** measured on both backends and adopted or dropped with the numbers.
+  Evidence: `notes/lm-stopping.md` § Open questions: solver backends.
 - [~] O-FACTRS-PARALLEL - Parallel linearization for factrs (rpl-cmu/fact-rs
   #56, merged, unreleased; a breaking 0.4.0). **Reopen when:** that release
   ships; then, in one commit, require it with `features = ["rayon"]`, take
@@ -860,13 +862,16 @@ Design: ADR 0035.
   six-camera `scheimpflug_rig` acceptance run exceeds about 5 min.
 - [~] NALGEBRA-035 - Move to `nalgebra` 0.35 / `faer` 0.24 / `faer-ext` 0.8,
   a major release (AGENTS.md §7), batched with other breaks. **Reopen
-  when:** tiny-solver (a TS-UPSTREAM branch) and factrs both release on
-  nalgebra 0.35. Evidence: `notes/lm-stopping.md` § Open questions: solver
+  when:** factrs releases on nalgebra 0.35; the tests' reference
+  (tiny-solver) then needs a release on it too, or its frozen outputs in its
+  place. Evidence: `notes/lm-stopping.md` § Open questions: solver
   backends. The move clears only part of the advisory noise a downstream
   build sees (issue 543, checked 2026-12-22): `paste` also comes through
-  `gemm` (0.19 still takes it) and directly through `factrs` 0.3.0, and
-  `rand` 0.9 through `faer` (0.24.4 still declares it).
+  `gemm` (0.19 still takes it) and directly through `factrs` 0.3.0.
 - [~] API-2-BREAKS - The breaks a 2.0 would take, listed here as they are
   found, with what each buys and why it cannot land additively. So far:
-  NALGEBRA-035. **Reopen when:** NALGEBRA-035 reopens, or a wanted change
+  NALGEBRA-035; `SolverBackend::TinySolver` (`"tiny_solver"` in configs,
+  schemas and exports) renamed to what it is, the library's own engine: a
+  variant and a serde value cannot be renamed additively.
+  **Reopen when:** NALGEBRA-035 reopens, or a wanted change
   cannot land additively (AGENTS.md §8).

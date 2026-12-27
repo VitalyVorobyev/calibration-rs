@@ -162,7 +162,7 @@ and, if it reads a camera, to `Kernel::camera`. If the new family is
 camera-model-aware, carry a `CameraModelSpec` in the factor and evaluate the
 camera through `CameraBlocks`, the way the reprojection kernels do.
 
-The tiny-solver backend needs nothing more: it evaluates every kind through
+The `tiny_solver` backend needs nothing more: it evaluates every kind through
 the same kernels. If the residuals of one view share work (a pose chain),
 give the kind a `Frame` variant that holds it, evaluated once for all of
 them, and an arm in `share_frame`, which says when two factors share one. factrs fixes each variable's size and

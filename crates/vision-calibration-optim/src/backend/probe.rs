@@ -29,12 +29,7 @@ const PROBE_CHUNK: usize = 256;
 ///
 /// It needs no solver backend, only the kernels and the [`retract`] both
 /// backends' tangent coordinates are defined by, so the prediction is the
-/// same function whichever backend solved. tiny-solver's
-/// `Problem::compute_residuals` gives the same residuals, but
-/// per call it looks each block up by name and clones its values for every
-/// residual block: one call per step made the prediction 5–6× slower on the
-/// regression suite's rigs (2–2.5× with the steps spread over threads), so
-/// the factors are evaluated here, over buffers reused across the steps.
+/// same function whichever backend solved.
 pub(crate) struct ResidualProbe<'ir> {
     ir: &'ir ProblemIR,
     /// Per IR block, its values at the solution.

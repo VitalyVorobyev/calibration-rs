@@ -239,10 +239,11 @@ pinned tests stay; the harness is deleted in the PR that closes it.
   `vision_calibration::nalgebra`; `serde` derives appear on every config and
   export type; nothing else reaches a facade signature
   ([ADR 0006](docs/adrs/0006-layered-crate-architecture.md)). optim passes
-  nalgebra and faer types across both solver backends, so `nalgebra`, `faer`
-  and `faer-ext` follow what tiny-solver and factrs are built against (the
-  root `Cargo.toml` records the versions), a bump waits for both backends,
-  and it is a major release of ours. 1.0 ships on nalgebra 0.34; the move to
+  nalgebra and faer types to factrs, so `nalgebra`, `faer` and `faer-ext`
+  follow what it is built against (the root `Cargo.toml` records the
+  versions), a bump waits for it, and it is a major release of ours.
+  `tiny-solver`, the reference of optim's tests, is a dev-dependency and stays
+  one. 1.0 ships on nalgebra 0.34; the move to
   0.35 is backlog NALGEBRA-035.
 * **MSRV** — `rust-version` in the root `Cargo.toml` is the single source;
   the `MSRV` CI job checks every target and feature on it with `--locked`.

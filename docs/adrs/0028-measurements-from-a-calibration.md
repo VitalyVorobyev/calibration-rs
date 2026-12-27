@@ -10,7 +10,7 @@ matching. It does not yet measure with error bars:
   and Scheimpflug cameras reach it only through a caller's own
   undistortion, and rectification wants undistorted pixels;
 - no result carries a covariance, against the results contract (ADR 0026);
-- bundle adjustment and point refinement run their own tiny-solver
+- bundle adjustment and point refinement run their own solver
   problems outside the optimization IR, and `vision-geometry` and
   `vision-mvg` each have a triangulator and a `refine_point`;
 - bundle adjustment leaves the scale gauge to LM damping.
@@ -31,8 +31,8 @@ not have.
 `vision-mvg` depends on `vision-calibration-optim` and does all its
 refinement and covariance through `optim::problem`, the API a user has.
 The crate boundary enforces this: MVG cannot reach the private IR, so
-what it needs from the builder, a user gets too. `vision-mvg` drops its
-direct tiny-solver dependency and its `refine` feature; its deterministic
+what it needs from the builder, a user gets too. `vision-mvg` has no solver
+dependency of its own and no `refine` feature; its deterministic
 parts (RANSAC, pose recovery, rectification maps, dense matching) are
 unchanged. The facade keeps every `mvg` path.
 

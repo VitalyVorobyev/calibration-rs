@@ -8,7 +8,7 @@ use vision_calibration_core::Iso3;
 
 /// Convert an `Iso3` into a 7D SE(3) parameter vector `[qx, qy, qz, qw, tx, ty, tz]`.
 ///
-/// The quaternion is stored in `(x, y, z, w)` order to match tiny-solver.
+/// The quaternion is stored in `(x, y, z, w)` order.
 pub fn iso3_to_se3_dvec(pose: &Iso3) -> DVector<f64> {
     let q = pose.rotation.into_inner();
     let t = pose.translation.vector;

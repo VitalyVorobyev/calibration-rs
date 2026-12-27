@@ -6,7 +6,7 @@
 # The `cargo` and `npm` ecosystems are deliberately NOT enabled:
 #
 #   * Cargo versions here are chosen by hand against real constraints —
-#     `tiny-solver` and `factrs` dictate the `nalgebra`/`faer`/`faer-ext`
+#     `factrs` dictates the `nalgebra`/`faer`/`faer-ext`
 #     trio, and `chess-corners` must stay at the version `calib-targets`
 #     resolves (see the comments in the root `Cargo.toml`). Bot PRs would
 #     mostly be un-mergeable noise.

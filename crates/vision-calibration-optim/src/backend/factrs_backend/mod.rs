@@ -30,24 +30,17 @@ use crate::backend::{BackendSolveOptions, DeferredSolution, SolveEngine, solve_o
 use crate::ir::ProblemIR;
 use compile::Compiled;
 
-/// factrs backend adapter.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct FactrsBackend;
-
-impl FactrsBackend {
-    /// Solve `ir` from `initial`, linearizing at the solution for a
-    /// covariance when `linearize` says so.
-    pub(super) fn solve_with(
-        &self,
-        ir: &ProblemIR,
-        initial: &HashMap<String, DVector<f64>>,
-        opts: &BackendSolveOptions,
-        linearize: bool,
-    ) -> Result<DeferredSolution, Error> {
-        let compiled = compile::compile(ir, initial)?;
-        let engine = FactrsEngine::new(&compiled);
-        solve_on(ir, &engine, compiled.values.clone(), opts, linearize)
-    }
+/// Solve `ir` from `initial`, linearizing at the solution for a covariance
+/// when `linearize` says so.
+pub(super) fn solve_with(
+    ir: &ProblemIR,
+    initial: &HashMap<String, DVector<f64>>,
+    opts: &BackendSolveOptions,
+    linearize: bool,
+) -> Result<DeferredSolution, Error> {
+    let compiled = compile::compile(ir, initial)?;
+    let engine = FactrsEngine::new(&compiled);
+    solve_on(ir, &engine, compiled.values.clone(), opts, linearize)
 }
 
 /// The loss-free residual and Jacobian of `ir` at `params`, with each IR
