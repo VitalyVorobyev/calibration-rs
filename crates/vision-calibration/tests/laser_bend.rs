@@ -612,7 +612,7 @@ fn the_plane_beside_a_bend_is_the_plane_only_fit() {
 
 /// A third of the line in three of ten views is a mix of the pattern's line and
 /// the one on the cover's top. The default Huber loss is pulled along; an
-/// arctan loss with a scale near the lines' noise is not, once the bend
+/// arctan loss that turns at 0.3 px (its scale is squared) is not, once the bend
 /// is estimated.
 #[test]
 fn an_arctan_loss_leaves_out_a_section_on_another_surface() {
