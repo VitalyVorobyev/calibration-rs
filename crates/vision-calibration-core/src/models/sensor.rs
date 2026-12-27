@@ -133,7 +133,7 @@ impl<T: RealField> SensorModel<T> for ScheimpflugParams<T> {
 
 /// `H·[p, 1]` dehomogenized, with the depth clamped to at least `1e-12` so a
 /// point at or behind the sensor plane stays finite (and differentiable).
-fn apply_homography<T: RealField>(h: &Matrix3<T>, p: &Point2<T>) -> Point2<T> {
+pub(super) fn apply_homography<T: RealField>(h: &Matrix3<T>, p: &Point2<T>) -> Point2<T> {
     let q = h * Vector3::new(p.x.clone(), p.y.clone(), T::one());
     let eps = T::from_f64(1e-12).unwrap();
     let z = if q.z.clone() > eps.clone() {

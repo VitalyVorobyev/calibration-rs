@@ -91,11 +91,21 @@ kernel set with its loss, drive the shared loop, and report
 `final_cost = ½ Σ ρ(‖r‖²)` with the loop's `SolveTermination`; the
 covariance is estimated only when that is a stopping rule, not the
 iteration budget. `free_dim` counts free coordinates only, so a problem with
-nothing free returns before the first iteration on every engine. The kernel set is `backend/kernels.rs`: one
-`Kernel` per built-in factor, generic over the scalar type, which each
-backend adapts to its own factor trait (tiny-solver implements its
-`Factor<T>` on it once; factrs has one residual type per variable layout,
-since it sizes its duals at compile time). The solve itself is shared too:
+nothing free returns before the first iteration on every engine. The kernel
+set is `backend/kernels.rs`: per built-in factor, generic over the scalar
+type, a `Frame` (what factors over the same parameter blocks and chain
+share: the camera and the composed poses) and the factor's own arithmetic in
+it. The tiny-solver backend evaluates it in `backend/linearizer.rs`, not
+through tiny-solver's `Problem`: consecutive residual blocks with one frame
+form a run, a run's frame is evaluated once per pass of eight derivative
+directions, each block is retracted once per linearization, and only free
+coordinates get a direction. The operations are those of a block-by-block
+evaluation, so the results are the same bits; tiny-solver's own evaluation
+is the reference in the tests. tiny-solver supplies the manifolds'
+derivatives and the dual number; the column order, the step
+(`backend/retraction.rs`) and the loss correction follow its conventions. factrs adapts `Kernel`, a frame for a single
+factor, with one residual type per variable layout, since it sizes its duals
+at compile time. The solve itself is shared too:
 `solve_on` runs the loop on a backend's engine, reads the solution back and
 estimates its covariance. It is accepted when every factor kind
 linearizes like the existing backend (`backend/parity_tests.rs`) and it

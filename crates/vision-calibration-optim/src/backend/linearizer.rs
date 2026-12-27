@@ -1,0 +1,1099 @@
+//! Residuals and Jacobians of an IR by forward-mode automatic
+//! differentiation: what the tiny-solver backend's solves spend their time
+//! in.
+//!
+//! tiny-solver's `Problem` evaluates each residual block on its own: it looks
+//! the block's parameters up by name, clones them, retracts each through its
+//! manifold and pushes them through the whole pose chain, once per four
+//! derivative directions, fixed ones included. A calibration's residual
+//! blocks come in runs that read the same parameter blocks through the same
+//! chain (the corners one camera sees in one view), so here
+//!
+//! - each parameter block is retracted once per linearization ([`Lifted`]:
+//!   its value and the Jacobian of its retraction, as Ceres does);
+//! - what a run's residuals share (the camera and the composed poses,
+//!   [`Frame`]) is evaluated once per run;
+//! - only free coordinates get a derivative direction, [`LANES`] of them per
+//!   pass.
+//!
+//! Forward-mode derivatives are computed direction by direction with the same
+//! operations whatever the other directions are, so none of this changes a
+//! bit of the result: `tests` compares against tiny-solver's own evaluation.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use faer::sparse::{SparseColMat, SymbolicSparseColMat};
+use nalgebra::{Const, DMatrix, DVector, DVectorView, SVector};
+use num_dual::{Derivative, DualSVec64};
+use rayon::prelude::*;
+use tiny_solver::factors::{DualStride, STRIDE};
+use tiny_solver::manifold::Manifold;
+use tiny_solver::manifold::se3::SE3Manifold;
+use tiny_solver::manifold::so3::QuaternionManifold;
+
+use crate::Error;
+use crate::backend::covariance::{RawLinearization, tangent_dim};
+use crate::backend::kernels::Frame;
+use crate::backend::retraction::retract;
+use crate::backend::tiny_solver_manifolds::UnitVector3Manifold;
+use crate::ir::{FactorKind, ManifoldKind, ParamBlock, ProblemIR, RobustLoss};
+
+/// Derivative directions per pass over a run. Fewer repeat the values more
+/// often; 12 and 16 measured half as fast, as the compiler no longer keeps
+/// the lanes in vector registers.
+const LANES: usize = 8;
+
+/// Residual blocks in a run at most: the unit of work a thread takes.
+const MAX_RUN: usize = 64;
+
+/// Consecutive residual blocks that read the same parameter blocks through
+/// the same [`Frame`].
+struct Run {
+    /// Its residual blocks, by index in the IR.
+    blocks: Range<usize>,
+    /// First row of its first block.
+    row: usize,
+    /// Residual dimension of each block.
+    dim: usize,
+    /// The free coordinates its blocks read, in column order within each
+    /// parameter block.
+    lanes: Vec<Lane>,
+}
+
+/// One derivative direction of a run: a free tangent coordinate.
+struct Lane {
+    /// Parameter block, by index in the IR.
+    param: usize,
+    /// Tangent coordinate within it.
+    tangent: usize,
+    /// Position in the Jacobian's values of the run's first row in this
+    /// coordinate's column; its other rows follow.
+    start: usize,
+}
+
+/// A parameter block's value and the Jacobian (ambient × tangent) of its
+/// retraction there; no Jacobian for a block whose tangent coordinates are
+/// its components.
+struct Lifted {
+    value: DVector<f64>,
+    jacobian: Option<DMatrix<f64>>,
+}
+
+/// An IR compiled for repeated evaluation.
+pub(super) struct Linearizer<'ir> {
+    ir: &'ir ProblemIR,
+    runs: Vec<Run>,
+    rows: usize,
+    /// Per parameter block, the Jacobian column of each tangent coordinate:
+    /// `None` for a fixed one, and for every one of a block no residual reads.
+    columns: Vec<Vec<Option<usize>>>,
+    /// Number of free coordinates.
+    free: usize,
+    /// The blocks the solve can move, by name: the order their norms are
+    /// summed in.
+    by_name: Vec<usize>,
+    pattern: SymbolicSparseColMat<usize>,
+}
+
+/// Whether `block` moves on its manifold: a manifold block is free whole or
+/// held whole, and a held one keeps its stored value.
+fn on_manifold(block: &ParamBlock) -> bool {
+    block.manifold != ManifoldKind::Euclidean && block.fixed.is_empty()
+}
+
+impl<'ir> Linearizer<'ir> {
+    /// Plan the evaluation of `ir`, which must be valid.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidInput`] for a partly fixed manifold block.
+    pub(super) fn new(ir: &'ir ProblemIR) -> Result<Self, Error> {
+        for param in &ir.params {
+            if param.manifold != ManifoldKind::Euclidean
+                && !param.fixed.is_empty()
+                && !param.fixed.is_all_fixed(param.dim)
+            {
+                return Err(Error::invalid_input(format!(
+                    "tiny-solver cannot partially fix {:?} manifold {}",
+                    param.manifold, param.name
+                )));
+            }
+        }
+
+        // Columns in the order the residuals first read each block.
+        let mut columns: Vec<Vec<Option<usize>>> = ir
+            .params
+            .iter()
+            .map(|block| vec![None; tangent_dim(block.manifold, block.dim)])
+            .collect();
+        let mut seen = vec![false; ir.params.len()];
+        let mut free = 0;
+        for id in ir.residuals.iter().flat_map(|r| &r.params) {
+            if std::mem::replace(&mut seen[id.0], true) {
+                continue;
+            }
+            let block = &ir.params[id.0];
+            let held = block.manifold != ManifoldKind::Euclidean && !on_manifold(block);
+            for (i, column) in columns[id.0].iter_mut().enumerate() {
+                if !held && !block.fixed.contains(i) {
+                    *column = Some(free);
+                    free += 1;
+                }
+            }
+        }
+
+        // Runs, and per run the free coordinates it reads.
+        let mut runs: Vec<Run> = Vec::new();
+        let mut rows = 0;
+        for (b, residual) in ir.residuals.iter().enumerate() {
+            let continues = runs.last().is_some_and(|run| {
+                let first = &ir.residuals[run.blocks.start];
+                run.blocks.len() < MAX_RUN
+                    && first.params == residual.params
+                    && share_frame(&first.factor, &residual.factor)
+            });
+            if continues {
+                runs.last_mut().expect("a run to continue").blocks.end = b + 1;
+            } else {
+                let mut lanes: Vec<Lane> = Vec::new();
+                for (slot, id) in residual.params.iter().enumerate() {
+                    // A block read twice has one set of columns.
+                    if residual.params[..slot].contains(id) {
+                        continue;
+                    }
+                    for (tangent, column) in columns[id.0].iter().enumerate() {
+                        if column.is_some() {
+                            lanes.push(Lane {
+                                param: id.0,
+                                tangent,
+                                start: 0,
+                            });
+                        }
+                    }
+                }
+                runs.push(Run {
+                    blocks: b..b + 1,
+                    row: rows,
+                    dim: residual.residual_dim,
+                    lanes,
+                });
+            }
+            rows += residual.residual_dim;
+        }
+
+        // The pattern, column by column: the runs are in row order.
+        let column_of =
+            |lane: &Lane| columns[lane.param][lane.tangent].expect("a lane is a free coordinate");
+        let mut col_ptr = vec![0_usize; free + 1];
+        for run in &runs {
+            for lane in &run.lanes {
+                col_ptr[column_of(lane) + 1] += run.blocks.len() * run.dim;
+            }
+        }
+        for c in 0..free {
+            col_ptr[c + 1] += col_ptr[c];
+        }
+        let mut row_idx = vec![0_usize; col_ptr[free]];
+        let mut next = col_ptr.clone();
+        for run in &mut runs {
+            let height = run.blocks.len() * run.dim;
+            for lane in &mut run.lanes {
+                let column = column_of(lane);
+                lane.start = next[column];
+                next[column] += height;
+                for (i, row) in row_idx[lane.start..next[column]].iter_mut().enumerate() {
+                    *row = run.row + i;
+                }
+            }
+        }
+        let pattern = SymbolicSparseColMat::new_checked(rows, free, col_ptr, None, row_idx);
+
+        let mut by_name: Vec<usize> = (0..ir.params.len())
+            .filter(|&p| columns[p].iter().any(Option::is_some))
+            .collect();
+        by_name.sort_unstable_by_key(|&p| &ir.params[p].name);
+
+        Ok(Self {
+            ir,
+            runs,
+            rows,
+            columns,
+            free,
+            by_name,
+            pattern,
+        })
+    }
+
+    /// The number of free tangent coordinates, the Jacobian's columns.
+    pub(super) fn free_dim(&self) -> usize {
+        self.free
+    }
+
+    /// Whether the solve can move parameter block `p`.
+    fn varies(&self, p: usize) -> bool {
+        self.columns[p].iter().any(Option::is_some)
+    }
+
+    /// The block values of `params`, by index in the IR.
+    pub(super) fn values(&self, params: &HashMap<String, DVector<f64>>) -> Vec<DVector<f64>> {
+        self.ir
+            .params
+            .iter()
+            .map(|block| params[&block.name].clone())
+            .collect()
+    }
+
+    /// `x ⊕ dx`, clamped to the bounds; fixed components keep their value.
+    pub(super) fn step(&self, x: &[DVector<f64>], dx: &DVector<f64>) -> Vec<DVector<f64>> {
+        self.ir
+            .params
+            .iter()
+            .zip(x)
+            .zip(&self.columns)
+            .map(|((block, x), columns)| {
+                if columns.iter().all(Option::is_none) {
+                    return x.clone();
+                }
+                let tangent = DVector::from_iterator(
+                    columns.len(),
+                    columns.iter().map(|c| c.map_or(0.0, |c| dx[c])),
+                );
+                let mut moved = retract(block.manifold, x, &tangent);
+                for bound in block.bounds.iter().flatten() {
+                    moved[bound.idx] = moved[bound.idx].max(bound.lower).min(bound.upper);
+                }
+                for i in block.fixed.iter() {
+                    moved[i] = x[i];
+                }
+                moved
+            })
+            .collect()
+    }
+
+    /// `‖x‖` over the blocks the solve can move, summed in name order.
+    pub(super) fn norm(&self, x: &[DVector<f64>]) -> f64 {
+        self.by_name
+            .iter()
+            .map(|&p| x[p].norm_squared())
+            .sum::<f64>()
+            .sqrt()
+    }
+
+    /// The free coordinates of `x` on a bound, by Jacobian column, each with
+    /// `true` for its upper bound. Bounds count on a Euclidean block, whose
+    /// tangent coordinates are its components.
+    pub(super) fn on_bounds(&self, x: &[DVector<f64>]) -> Vec<(usize, bool)> {
+        let mut out = Vec::new();
+        for &p in &self.by_name {
+            let block = &self.ir.params[p];
+            if block.manifold != ManifoldKind::Euclidean {
+                continue;
+            }
+            for (i, column) in self.columns[p].iter().enumerate() {
+                // The last bound given for a component is the one that holds.
+                let bound = block.bounds.iter().flatten().rfind(|b| b.idx == i);
+                if let (Some(column), Some(bound)) = (*column, bound) {
+                    if x[p][i] <= bound.lower {
+                        out.push((column, false));
+                    } else if x[p][i] >= bound.upper {
+                        out.push((column, true));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The robust objective `Σᵢ ρᵢ(‖rᵢ‖²)` at `x`, summed in block order.
+    pub(super) fn cost(&self, x: &[DVector<f64>]) -> f64 {
+        let per_run: Vec<Vec<f64>> = self
+            .runs
+            .par_iter()
+            .map(|run| {
+                let params = self.inputs(run, x);
+                let mut costs = Vec::with_capacity(run.blocks.len());
+                self.each_residual(run, &params, |residual, loss| {
+                    costs.push(loss.rho(squared_norm(residual)));
+                });
+                costs
+            })
+            .collect();
+        per_run.iter().flatten().sum()
+    }
+
+    /// The values a run's blocks read, in slot order.
+    fn inputs(&self, run: &Run, x: &[DVector<f64>]) -> Vec<DVector<f64>> {
+        self.ir.residuals[run.blocks.start]
+            .params
+            .iter()
+            .map(|id| x[id.0].clone())
+            .collect()
+    }
+
+    /// Calls `f` with each of the run's residuals at `params`, in order, and
+    /// its loss.
+    fn each_residual(
+        &self,
+        run: &Run,
+        params: &[DVector<f64>],
+        mut f: impl FnMut(&[f64], RobustLoss),
+    ) {
+        let blocks = &self.ir.residuals[run.blocks.clone()];
+        if let FactorKind::Custom(custom) = &blocks[0].factor {
+            debug_assert_eq!(blocks.len(), 1);
+            f(custom.factor.eval_f64(params).as_slice(), blocks[0].loss);
+            return;
+        }
+        let frame = Frame::new(&blocks[0].factor, params);
+        let mut residual = Vec::with_capacity(run.dim);
+        for block in blocks {
+            residual.clear();
+            frame.eval(&block.factor, &mut residual);
+            f(&residual, block.loss);
+        }
+    }
+
+    /// The residual and Jacobian at `x`, with the robust losses folded in
+    /// (Triggs' correction, as Ceres applies it) when `losses` is set. A
+    /// residual with a derivative that is not finite is NaN.
+    pub(super) fn linearize(
+        &self,
+        x: &[DVector<f64>],
+        losses: bool,
+    ) -> (faer::Mat<f64>, SparseColMat<usize, f64>) {
+        let lifted: Vec<Option<Lifted>> = self
+            .ir
+            .params
+            .iter()
+            .zip(x)
+            .enumerate()
+            .map(|(p, (block, x))| self.varies(p).then(|| lift(block, x)))
+            .collect();
+        let per_run: Vec<(Vec<f64>, Vec<f64>)> = self
+            .runs
+            .par_iter()
+            .map(|run| self.linearize_run(run, x, &lifted, losses))
+            .collect();
+
+        let mut residual = faer::Mat::<f64>::zeros(self.rows, 1);
+        let mut values = vec![0.0; self.pattern.row_idx().len()];
+        let rows = residual.col_as_slice_mut(0);
+        for (run, (r, j)) in self.runs.iter().zip(&per_run) {
+            rows[run.row..run.row + r.len()].copy_from_slice(r);
+            for (lane, column) in run.lanes.iter().zip(j.chunks_exact(r.len())) {
+                values[lane.start..lane.start + r.len()].copy_from_slice(column);
+            }
+        }
+        let jacobian = SparseColMat::new(self.pattern.clone(), values);
+        (residual, jacobian)
+    }
+
+    /// The run's stacked residual and its dense Jacobian, one column of the
+    /// run's rows per lane.
+    fn linearize_run(
+        &self,
+        run: &Run,
+        x: &[DVector<f64>],
+        lifted: &[Option<Lifted>],
+        losses: bool,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let blocks = &self.ir.residuals[run.blocks.clone()];
+        let height = blocks.len() * run.dim;
+        let mut residual = vec![0.0; height];
+        let mut jacobian = vec![0.0; height * run.lanes.len()];
+
+        // One pass always runs, for the residual: also at dual numbers, whose
+        // real part may round differently from plain numbers' (a quotient is a
+        // product with the reciprocal).
+        if let FactorKind::Custom(custom) = &blocks[0].factor {
+            debug_assert_eq!(blocks.len(), 1);
+            for (pass, lanes) in passes::<STRIDE>(&run.lanes).enumerate() {
+                let inputs: Vec<DVector<DualStride>> = self.dual_inputs(run, lanes, x, lifted);
+                let r = custom.factor.eval_dual(&inputs);
+                assert_eq!(
+                    r.len(),
+                    run.dim,
+                    "a custom residual returns as many values as it declares"
+                );
+                let at = pass * STRIDE * height;
+                store(
+                    r.as_slice(),
+                    lanes.len(),
+                    height,
+                    0,
+                    &mut residual,
+                    &mut jacobian[at..],
+                );
+            }
+        } else {
+            let mut r = Vec::with_capacity(run.dim);
+            for (pass, lanes) in passes::<LANES>(&run.lanes).enumerate() {
+                let inputs: Vec<DVector<DualSVec64<LANES>>> =
+                    self.dual_inputs(run, lanes, x, lifted);
+                let frame = Frame::new(&blocks[0].factor, &inputs);
+                let at = pass * LANES * height;
+                for (k, block) in blocks.iter().enumerate() {
+                    r.clear();
+                    frame.eval(&block.factor, &mut r);
+                    let row = k * run.dim;
+                    let columns = &mut jacobian[at..];
+                    store(&r, lanes.len(), height, row, &mut residual, columns);
+                }
+            }
+        }
+
+        if losses {
+            for (k, block) in blocks.iter().enumerate() {
+                if block.loss == RobustLoss::None {
+                    continue;
+                }
+                let rows = k * run.dim..(k + 1) * run.dim;
+                // The losses have `ρ″ ≤ 0`, where the clamped correction
+                // scales the residual and its Jacobian by `√ρ′` alone.
+                let scale = block
+                    .loss
+                    .rho_prime(squared_norm(&residual[rows.clone()]))
+                    .sqrt();
+                for column in jacobian.chunks_exact_mut(height) {
+                    column[rows.clone()].iter_mut().for_each(|v| *v *= scale);
+                }
+                residual[rows].iter_mut().for_each(|v| *v *= scale);
+            }
+        }
+        (residual, jacobian)
+    }
+
+    /// The run's blocks as dual numbers with the directions `lanes`.
+    fn dual_inputs<const N: usize>(
+        &self,
+        run: &Run,
+        lanes: &[Lane],
+        x: &[DVector<f64>],
+        lifted: &[Option<Lifted>],
+    ) -> Vec<DVector<DualSVec64<N>>> {
+        self.ir.residuals[run.blocks.start]
+            .params
+            .iter()
+            .map(|id| {
+                let Some(lift) = &lifted[id.0] else {
+                    return x[id.0].map(DualSVec64::from_re);
+                };
+                if lanes.iter().all(|lane| lane.param != id.0) {
+                    return lift.value.map(DualSVec64::from_re);
+                }
+                DVector::from_fn(lift.value.len(), |i, _| {
+                    let mut eps = SVector::<f64, N>::zeros();
+                    for (lane, eps) in lanes.iter().zip(eps.iter_mut()) {
+                        if lane.param == id.0 {
+                            *eps = match &lift.jacobian {
+                                Some(jacobian) => jacobian[(i, lane.tangent)],
+                                None => f64::from(u8::from(i == lane.tangent)),
+                            };
+                        }
+                    }
+                    DualSVec64::new(lift.value[i], Derivative::some(eps))
+                })
+            })
+            .collect()
+    }
+
+    /// The loss-free linearization at `x` with each block's columns; `None`
+    /// when every coordinate is fixed.
+    pub(super) fn raw(&self, x: &[DVector<f64>]) -> Option<RawLinearization> {
+        if self.free == 0 {
+            return None;
+        }
+        let (residual, jacobian) = self.linearize(x, false);
+        Some(RawLinearization {
+            residual,
+            jacobian,
+            columns: self.columns.clone(),
+        })
+    }
+}
+
+/// Whether two factors over the same parameter blocks have the same
+/// [`Frame`].
+fn share_frame(a: &FactorKind, b: &FactorKind) -> bool {
+    match (a, b) {
+        (
+            FactorKind::ReprojPoint {
+                model: model_a,
+                chain: chain_a,
+                cover: cover_a,
+                blur: blur_a,
+                ..
+            },
+            FactorKind::ReprojPoint {
+                model: model_b,
+                chain: chain_b,
+                cover: cover_b,
+                blur: blur_b,
+                ..
+            },
+        ) => {
+            model_a == model_b
+                && chain_a == chain_b
+                && cover_a == cover_b
+                && blur_a.is_some() == blur_b.is_some()
+        }
+        (
+            FactorKind::LaserPointToPlane {
+                model: model_a,
+                chain: chain_a,
+                surface: surface_a,
+                ..
+            },
+            FactorKind::LaserPointToPlane {
+                model: model_b,
+                chain: chain_b,
+                surface: surface_b,
+                ..
+            },
+        )
+        | (
+            FactorKind::LaserLineDistance {
+                model: model_a,
+                chain: chain_a,
+                surface: surface_a,
+                ..
+            },
+            FactorKind::LaserLineDistance {
+                model: model_b,
+                chain: chain_b,
+                surface: surface_b,
+                ..
+            },
+        ) => model_a == model_b && chain_a == chain_b && surface_a == surface_b,
+        _ => false,
+    }
+}
+
+/// `lanes`, `N` at a time; one empty pass for none.
+fn passes<const N: usize>(lanes: &[Lane]) -> impl Iterator<Item = &[Lane]> {
+    let empty: Option<&[Lane]> = lanes.is_empty().then_some(&[]);
+    lanes.chunks(N).chain(empty)
+}
+
+fn squared_norm(r: &[f64]) -> f64 {
+    DVectorView::from_slice(r, r.len()).norm_squared()
+}
+
+/// Write one block's residual to `residual[row..]` and its first `lanes`
+/// derivatives to the same rows of `columns`, `height` apart; NaN where a
+/// derivative is not finite.
+fn store<const N: usize>(
+    r: &[DualSVec64<N>],
+    lanes: usize,
+    height: usize,
+    row: usize,
+    residual: &mut [f64],
+    columns: &mut [f64],
+) {
+    for (i, value) in r.iter().enumerate() {
+        let eps = value.eps.unwrap_generic(Const::<N>, Const::<1>);
+        let finite = eps.iter().take(lanes).all(|d| d.is_finite());
+        if finite {
+            // A NaN of an earlier pass stays.
+            if !residual[row + i].is_nan() {
+                residual[row + i] = value.re;
+            }
+        } else {
+            residual[row + i] = f64::NAN;
+        }
+        for (lane, &d) in eps.iter().take(lanes).enumerate() {
+            columns[lane * height + row + i] = d;
+        }
+    }
+}
+
+/// `block`'s value at `x` and its retraction's Jacobian, taken through
+/// tiny-solver's manifolds.
+fn lift(block: &ParamBlock, x: &DVector<f64>) -> Lifted {
+    let manifold: &dyn Manifold = match block.manifold {
+        _ if !on_manifold(block) => {
+            return Lifted {
+                value: x.clone(),
+                jacobian: None,
+            };
+        }
+        ManifoldKind::Euclidean => unreachable!("a Euclidean block is not on a manifold"),
+        ManifoldKind::SE3 => &SE3Manifold,
+        ManifoldKind::SO3 => &QuaternionManifold,
+        ManifoldKind::S2 => &UnitVector3Manifold,
+    };
+    let tangent = manifold.tangent_size().get();
+    let base = x.map(DualStride::from_re);
+    let mut value = x.clone();
+    let mut jacobian = DMatrix::zeros(x.len(), tangent);
+    for first in (0..tangent).step_by(STRIDE) {
+        let delta = DVector::from_fn(tangent, |i, _| {
+            if (first..first + STRIDE).contains(&i) {
+                let direction =
+                    Derivative::derivative_generic(Const::<STRIDE>, Const::<1>, i - first);
+                DualStride::new(0.0, direction)
+            } else {
+                DualStride::from_re(0.0)
+            }
+        });
+        let moved = manifold.plus_dual(base.as_view(), delta.as_view());
+        for (i, dual) in moved.iter().enumerate() {
+            value[i] = dual.re;
+            let eps = dual.eps.unwrap_generic(Const::<STRIDE>, Const::<1>);
+            for (lane, &d) in eps.iter().take(tangent - first).enumerate() {
+                jacobian[(i, first + lane)] = d;
+            }
+        }
+    }
+    Lifted {
+        value,
+        jacobian: Some(jacobian),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use tiny_solver::factors::{Factor, FactorImpl};
+    use tiny_solver::loss_functions::{ArctanLoss, CauchyLoss, HuberLoss, Loss};
+    use tiny_solver::problem::Problem;
+    use tiny_solver::{GaussNewtonOptimizer, Optimizer};
+
+    use super::*;
+    use crate::backend::kernels::Kernel;
+    use crate::backend::parity_tests::{all_factors, covered_laser_factors, fixture};
+    use crate::ir::{
+        BlurCoupling, Bound, CoverRefraction, CustomFactor, CustomNoise, CustomResidual, FixedMask,
+        HandeyeMode, LaserChain, LaserSurface, ParamId, ReprojChain, ResidualBlock,
+    };
+    use nalgebra::RealField;
+    use vision_calibration_core::ResidualKind;
+
+    impl<T: RealField> Factor<T> for Kernel {
+        fn residual_func(&self, params: &[DVector<T>]) -> DVector<T> {
+            self.eval(params)
+        }
+    }
+
+    struct Custom(Arc<dyn CustomFactor>);
+    impl Factor<f64> for Custom {
+        fn residual_func(&self, params: &[DVector<f64>]) -> DVector<f64> {
+            self.0.eval_f64(params)
+        }
+    }
+    impl Factor<DualStride> for Custom {
+        fn residual_func(&self, params: &[DVector<DualStride>]) -> DVector<DualStride> {
+            self.0.eval_dual(params)
+        }
+    }
+
+    /// `ir` as a tiny-solver problem, whose own evaluation is the reference.
+    fn tiny_problem(ir: &ProblemIR) -> Problem {
+        let mut problem = Problem::new();
+        for param in &ir.params {
+            let manifold: Option<Arc<dyn Manifold + Sync + Send>> = match param.manifold {
+                ManifoldKind::Euclidean => None,
+                ManifoldKind::SE3 => Some(Arc::new(SE3Manifold)),
+                ManifoldKind::SO3 => Some(Arc::new(QuaternionManifold)),
+                ManifoldKind::S2 => Some(Arc::new(UnitVector3Manifold)),
+            };
+            if let Some(manifold) = manifold.filter(|_| param.fixed.is_empty()) {
+                problem.set_variable_manifold(&param.name, manifold);
+            }
+            for i in param.fixed.iter() {
+                problem.fix_variable(&param.name, i);
+            }
+            for bound in param.bounds.iter().flatten() {
+                problem.set_variable_bounds(&param.name, bound.idx, bound.lower, bound.upper);
+            }
+        }
+        for residual in &ir.residuals {
+            let names: Vec<&str> = residual
+                .params
+                .iter()
+                .map(|id| ir.params[id.0].name.as_str())
+                .collect();
+            let factor: Box<dyn FactorImpl + Send> = match &residual.factor {
+                FactorKind::Custom(custom) => Box::new(Custom(Arc::clone(&custom.factor))),
+                factor => Box::new(Kernel::new(factor).expect("a built-in factor")),
+            };
+            let loss: Option<Box<dyn Loss + Send>> = match residual.loss {
+                RobustLoss::None => None,
+                RobustLoss::Huber { scale } => Some(Box::new(HuberLoss::new(scale))),
+                RobustLoss::Cauchy { scale } => Some(Box::new(CauchyLoss::new(scale))),
+                RobustLoss::Arctan { scale } => Some(Box::new(ArctanLoss::new(scale))),
+            };
+            problem.add_residual_block(residual.residual_dim, &names, factor, loss);
+        }
+        problem
+    }
+
+    /// The bits of `values`, but for the sign of a zero: a pass with other
+    /// neighbours in it may write `-0` where tiny-solver's writes `0`.
+    fn bits(values: &[f64]) -> Vec<u64> {
+        values.iter().map(|v| (v + 0.0).to_bits()).collect()
+    }
+
+    /// The cost, residual, Jacobian and step of `ir` are tiny-solver's own,
+    /// to the last bit (but for the sign of a zero).
+    fn assert_as_tiny_solver(ir: &ProblemIR, initial: &HashMap<String, DVector<f64>>, what: &str) {
+        ir.validate().expect("a valid IR");
+        let ours = Linearizer::new(ir).expect("compile the IR");
+        let x = ours.values(initial);
+        let problem = tiny_problem(ir);
+        let blocks = problem.initialize_parameter_blocks(initial);
+        let columns = problem.get_variable_name_to_col_idx_dict(&blocks);
+        assert_eq!(ours.cost(&x), problem.compute_cost(&blocks), "cost: {what}");
+        let symbolic = problem.build_symbolic_structure(&blocks, ours.free_dim(), &columns);
+        let (r, j) = ours.linearize(&x, true);
+        let (r_ref, j_ref) = problem.compute_residual_and_jacobian(&blocks, &columns, &symbolic);
+        assert_eq!(
+            bits(r.col_as_slice(0)),
+            bits(r_ref.col_as_slice(0)),
+            "residual: {what}"
+        );
+        assert_eq!(j.symbolic().col_ptr(), j_ref.symbolic().col_ptr(), "{what}");
+        assert_eq!(j.symbolic().row_idx(), j_ref.symbolic().row_idx(), "{what}");
+        assert_eq!(bits(j.val()), bits(j_ref.val()), "Jacobian: {what}");
+
+        let dx = DVector::from_fn(ours.free_dim(), |i, _| 0.03 * ((i * 7 % 11) as f64 - 5.0));
+        let mut moved = blocks;
+        GaussNewtonOptimizer::new().apply_dx2(&dx, &mut moved, &columns);
+        for (block, value) in ir.params.iter().zip(ours.step(&x, &dx)) {
+            assert_eq!(value, moved[&block.name].params, "{} {what}", block.name);
+        }
+    }
+
+    /// `factor` with its own point or pixel moved by `k`.
+    fn nudged(factor: &FactorKind, k: usize) -> FactorKind {
+        let mut factor = factor.clone();
+        let d = k as f64;
+        match &mut factor {
+            FactorKind::ReprojPoint { pw, uv, blur, .. } => {
+                pw[0] += 0.003 * d;
+                uv[1] -= 1.7 * d;
+                if let Some(blur) = blur {
+                    blur.sigma_px += 0.1 * d;
+                }
+            }
+            FactorKind::LaserPointToPlane { laser_pixel, .. }
+            | FactorKind::LaserLineDistance { laser_pixel, .. } => laser_pixel[0] += 2.3 * d,
+            _ => {}
+        }
+        factor
+    }
+
+    /// The blocks of `factor` in `ir`, their values moved a little by `view`;
+    /// blocks after the first `shared` ones are the view's own.
+    fn view_blocks(
+        ir: &mut ProblemIR,
+        initial: &mut HashMap<String, DVector<f64>>,
+        factor: &FactorKind,
+        view: usize,
+        shared: usize,
+    ) -> Vec<ParamId> {
+        factor
+            .param_layout()
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| {
+                let own = if i < shared { 0 } else { view };
+                let name = format!("{}_{i}/{own}", slot.role);
+                if let Some(known) = ir.param_by_name(&name) {
+                    return known;
+                }
+                let mut value = match slot.role {
+                    "blur_shift" => DVector::from_row_slice(&[0.2, -0.1]),
+                    role => fixture(role, slot.dim),
+                };
+                if slot.manifold == ManifoldKind::Euclidean {
+                    value *= 1.0 + 0.01 * own as f64;
+                }
+                // Hold some components, one manifold block and the thickness.
+                let fixed = match slot.role {
+                    "distortion" if slot.dim > 2 => FixedMask::fix_indices(&[1, slot.dim - 1]),
+                    "extrinsics" | "cover_thickness" => FixedMask::all_fixed(slot.dim),
+                    _ => FixedMask::all_free(),
+                };
+                let bounds = (slot.role == "intrinsics").then(|| {
+                    vec![Bound {
+                        idx: 2,
+                        lower: value[2] - 0.01,
+                        upper: value[2] + 0.01,
+                    }]
+                });
+                initial.insert(name.clone(), value);
+                ir.add_param_block(name, slot.dim, slot.manifold, fixed, bounds)
+            })
+            .collect()
+    }
+
+    /// Covered and blur-shifted variants of the plain reprojections.
+    fn covered_and_blurred(factors: &[FactorKind]) -> Vec<FactorKind> {
+        let mut out = Vec::new();
+        for factor in factors {
+            for (thick, blurred) in [(true, false), (false, true), (true, true)] {
+                let mut factor = factor.clone();
+                if let FactorKind::ReprojPoint { cover, blur, .. } = &mut factor {
+                    *cover = thick.then_some(CoverRefraction {
+                        refractive_index: 1.5,
+                    });
+                    *blur = blurred.then_some(BlurCoupling { sigma_px: 0.8 });
+                    out.push(factor);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_factor_evaluates_as_in_tiny_solver() {
+        let mut factors = all_factors();
+        factors.extend(covered_and_blurred(&factors));
+        factors.extend(covered_laser_factors());
+        let losses = [
+            RobustLoss::None,
+            RobustLoss::Huber { scale: 0.5 },
+            RobustLoss::Cauchy { scale: 0.7 },
+            RobustLoss::Arctan { scale: 0.9 },
+        ];
+        for factor in factors {
+            let mut ir = ProblemIR::new();
+            let mut initial = HashMap::new();
+            // Two views, visited twice, so runs end and start again; the
+            // loss changes inside a run.
+            for (visit, view) in [0, 1, 0, 1].into_iter().enumerate() {
+                let params = view_blocks(&mut ir, &mut initial, &factor, view, 2);
+                for k in 0..5 {
+                    ir.add_residual_block(ResidualBlock {
+                        params: params.clone(),
+                        loss: losses[(visit + k) % losses.len()],
+                        residual_dim: factor.residual_dim(),
+                        factor: nudged(&factor, 5 * visit + k),
+                    });
+                }
+            }
+            assert_as_tiny_solver(&ir, &initial, &format!("{factor:?}"));
+        }
+    }
+
+    /// `factor` with one thing its frame depends on changed, for each such
+    /// thing: the robot pose, the hand-eye mode, the cover's index, the
+    /// laser's surface, index and apex.
+    fn other_frames(factor: &FactorKind) -> Vec<FactorKind> {
+        let mut out = Vec::new();
+        let mut vary = |change: &dyn Fn(&mut FactorKind)| {
+            let mut other = factor.clone();
+            change(&mut other);
+            if format!("{other:?}") != format!("{factor:?}") {
+                out.push(other);
+            }
+        };
+        let flip = |mode: &mut HandeyeMode| {
+            *mode = match mode {
+                HandeyeMode::EyeInHand => HandeyeMode::EyeToHand,
+                _ => HandeyeMode::EyeInHand,
+            }
+        };
+        vary(&|f| {
+            if let Some((pose, _)) = robot(f) {
+                pose[4] += 0.01;
+            }
+        });
+        vary(&|f| {
+            if let Some((_, mode)) = robot(f) {
+                flip(mode);
+            }
+        });
+        vary(&|f| {
+            if let FactorKind::ReprojPoint {
+                cover: Some(cover), ..
+            } = f
+            {
+                cover.refractive_index = 1.4;
+            }
+        });
+        vary(&|f| {
+            if let Some(surface @ (LaserSurface::CoverTop | LaserSurface::CoverPattern { .. })) =
+                surface(f)
+            {
+                *surface = match surface {
+                    LaserSurface::CoverTop => LaserSurface::CoverPattern {
+                        refractive_index: 1.5,
+                        apex: [0.04, -0.02, 0.01],
+                    },
+                    _ => LaserSurface::CoverTop,
+                };
+            }
+        });
+        vary(&|f| {
+            if let Some(LaserSurface::CoverPattern {
+                refractive_index, ..
+            }) = surface(f)
+            {
+                *refractive_index = 1.4;
+            }
+        });
+        vary(&|f| {
+            if let Some(LaserSurface::CoverPattern { apex, .. }) = surface(f) {
+                apex[0] += 0.02;
+            }
+        });
+        out
+    }
+
+    fn robot(factor: &mut FactorKind) -> Option<(&mut [f64; 7], &mut HandeyeMode)> {
+        match factor {
+            FactorKind::ReprojPoint {
+                chain:
+                    ReprojChain::Handeye {
+                        base_se3_gripper,
+                        mode,
+                    }
+                    | ReprojChain::HandeyeRobotDelta {
+                        base_se3_gripper,
+                        mode,
+                    },
+                ..
+            }
+            | FactorKind::LaserPointToPlane {
+                chain:
+                    LaserChain::RigHandeye {
+                        base_se3_gripper,
+                        mode,
+                    }
+                    | LaserChain::RigHandeyeRobotDelta {
+                        base_se3_gripper,
+                        mode,
+                    },
+                ..
+            }
+            | FactorKind::LaserLineDistance {
+                chain:
+                    LaserChain::RigHandeye {
+                        base_se3_gripper,
+                        mode,
+                    }
+                    | LaserChain::RigHandeyeRobotDelta {
+                        base_se3_gripper,
+                        mode,
+                    },
+                ..
+            } => Some((base_se3_gripper, mode)),
+            _ => None,
+        }
+    }
+
+    fn surface(factor: &mut FactorKind) -> Option<&mut LaserSurface> {
+        match factor {
+            FactorKind::LaserPointToPlane { surface, .. }
+            | FactorKind::LaserLineDistance { surface, .. } => Some(surface),
+            _ => None,
+        }
+    }
+
+    /// Neighbours over the same parameter blocks that differ in the robot
+    /// pose, the cover or the surface are evaluated each in its own frame.
+    #[test]
+    fn factors_that_differ_in_their_frame_do_not_share_one() {
+        let mut factors = all_factors();
+        factors.extend(covered_and_blurred(&factors));
+        factors.extend(covered_laser_factors());
+        let mut tested = 0;
+        for factor in factors {
+            for other in other_frames(&factor) {
+                let mut ir = ProblemIR::new();
+                let mut initial = HashMap::new();
+                let params = view_blocks(&mut ir, &mut initial, &factor, 0, 0);
+                for (k, f) in [&factor, &factor, &other, &other, &factor]
+                    .into_iter()
+                    .enumerate()
+                {
+                    ir.add_residual_block(ResidualBlock {
+                        params: params.clone(),
+                        loss: RobustLoss::None,
+                        residual_dim: f.residual_dim(),
+                        factor: nudged(f, k),
+                    });
+                }
+                let what = format!("{factor:?} beside {other:?}");
+                let runs = Linearizer::new(&ir).expect("compile the IR").runs.len();
+                assert_eq!(runs, 3, "{what}");
+                assert_as_tiny_solver(&ir, &initial, &what);
+                tested += 1;
+            }
+        }
+        assert!(tested > 100, "{tested} pairs");
+    }
+
+    /// `rᵢ = aᵢ b₀ − b₁ a₀`, over any two blocks.
+    #[derive(Clone)]
+    struct Mixed([usize; 2]);
+    impl Mixed {
+        fn eval<T: RealField>(&self, b: &[DVector<T>]) -> DVector<T> {
+            let last = b[1][self.0[1] - 1].clone();
+            b[0].map(|v| v * b[1][0].clone() - last.clone() * b[0][0].clone())
+        }
+    }
+    impl CustomFactor for Mixed {
+        fn dim(&self) -> usize {
+            self.0[0]
+        }
+        fn block_dims(&self) -> &[usize] {
+            &self.0
+        }
+        fn eval_f64(&self, blocks: &[DVector<f64>]) -> DVector<f64> {
+            self.eval(blocks)
+        }
+        fn eval_dual(&self, blocks: &[DVector<DualStride>]) -> DVector<DualStride> {
+            self.eval(blocks)
+        }
+    }
+
+    #[test]
+    fn a_custom_residual_and_a_long_run_evaluate_as_in_tiny_solver() {
+        let factor = all_factors()
+            .into_iter()
+            .find(|f| matches!(f, FactorKind::ReprojPoint { .. }))
+            .expect("a reprojection factor");
+        let mut ir = ProblemIR::new();
+        let mut initial = HashMap::new();
+        let params = view_blocks(&mut ir, &mut initial, &factor, 0, 0);
+        for k in 0..2 * MAX_RUN + 3 {
+            ir.add_residual_block(ResidualBlock {
+                params: params.clone(),
+                loss: RobustLoss::Huber { scale: 100.0 },
+                residual_dim: 2,
+                factor: nudged(&factor, k),
+            });
+        }
+        let pose = *params.last().expect("the pose block");
+        ir.add_residual_block(ResidualBlock {
+            params: vec![pose, params[0]],
+            loss: RobustLoss::Cauchy { scale: 2.0 },
+            residual_dim: 7,
+            factor: FactorKind::Custom(CustomResidual {
+                factor: Arc::new(Mixed([7, 4])),
+                noise: CustomNoise::Family(ResidualKind::Reprojection),
+            }),
+        });
+        let runs = Linearizer::new(&ir).expect("compile the IR").runs.len();
+        assert_eq!(runs, 4, "three runs of corners and the custom residual");
+        assert_as_tiny_solver(&ir, &initial, "a long run and a custom residual");
+    }
+
+    #[test]
+    fn a_partly_fixed_manifold_block_is_refused() {
+        let mut ir = ProblemIR::new();
+        ir.add_param_block(
+            "pose",
+            7,
+            ManifoldKind::SE3,
+            FixedMask::fix_indices(&[4]),
+            None,
+        );
+        assert!(Linearizer::new(&ir).is_err());
+    }
+}

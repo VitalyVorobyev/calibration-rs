@@ -8,7 +8,7 @@ manifold. Two backends are available:
 
 - **tiny-solver** (the default, except in
   [WebAssembly](getting_started.md#webassembly)): forward-mode autodiff with stack dual
-  numbers, four tangent directions per pass; a robust loss enters through
+  numbers, eight tangent directions per pass; a robust loss enters through
   the Triggs correction.
 - **factrs**: forward-mode autodiff with static-size dual numbers; a robust
   loss enters through iterative reweighting.
@@ -151,7 +151,7 @@ results run to run.
 
 | | tiny-solver | factrs |
 |---|---|---|
-| Dual numbers | four directions, on the stack; a block takes one pass per four tangent coordinates | static size: the factor's tangent dimension, one pass |
+| Dual numbers | eight directions (four for a residual of your own), on the stack; a residual takes one pass per eight free tangent coordinates | static size: the factor's tangent dimension, one pass |
 | Robust loss | Triggs correction where $\rho'' > 0$ (second-order exact there); where $\rho'' \le 0$, as Ceres, the block scaled by $\sqrt{\rho'}$ | iterative reweighting: block scaled by $\sqrt{\rho'}$ |
 | Variables | one per parameter block | a camera's intrinsics, distortion and sensor fuse into one vector; a laser plane's normal and distance into one plane variable |
 | Fixed parameters | removed from the system | kept, with their Jacobian columns zeroed |

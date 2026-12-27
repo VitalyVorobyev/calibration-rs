@@ -13,14 +13,18 @@
 //! columns: every residual of a view touches the same intrinsics and the
 //! same pose. [`NormalEquations::assemble`] walks those runs (segments) and
 //! accumulates each into a small dense block, instead of a general sparse
-//! product. Every entry still sums its products in ascending row order, so
-//! the result is bit-for-bit that of the general product.
+//! product. Threads share the work by matrix entry, not by row: every entry
+//! still sums its products in ascending row order, so the result is
+//! bit-for-bit that of the general product.
+
+use std::ops::Range;
 
 use faer::linalg::solvers::Solve;
 use faer::sparse::linalg::solvers::{Llt, SymbolicLlt};
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMat, SymbolicSparseColMatRef};
 use faer::{Mat, Side};
 use nalgebra::DVector;
+use rayon::prelude::*;
 
 /// Bounds on the Marquardt diagonal `D`.
 const MIN_DIAGONAL: f64 = 1e-6;
@@ -45,7 +49,7 @@ struct Segment {
     len: usize,
     /// Range of the segment's columns in [`NormalEquations::seg_cols`] and
     /// [`NormalEquations::seg_start`].
-    cols: std::ops::Range<usize>,
+    cols: Range<usize>,
     /// Start of the segment's lower-triangle slots in
     /// [`NormalEquations::seg_slots`], pairs `(a, b ≤ a)` row by row.
     slots: usize,
@@ -65,6 +69,9 @@ pub(super) struct NormalEquations {
     seg_start: Vec<usize>,
     /// Position in `hessian` of each (segment, lower-triangle pair).
     seg_slots: Vec<usize>,
+    /// The matrix rows split into ranges of about equal assembly work, one
+    /// per task.
+    shares: Vec<Range<usize>>,
     /// Pattern of the lower triangle of `J̃ᵀJ̃`, diagonal included.
     pattern: SymbolicSparseColMat<usize>,
     /// Position of each diagonal entry in `hessian`.
@@ -76,6 +83,39 @@ pub(super) struct NormalEquations {
     gradient: Mat<f64>,
     /// `J̃ᵀJ̃ + λD` for the step attempt in flight.
     damped: Vec<f64>,
+}
+
+/// Products per task of the assembly: below it, spreading the work over
+/// threads costs more than it saves.
+const TASK_PRODUCTS: usize = 1 << 21;
+/// Tasks of the assembly at most: each reads every row again.
+const MAX_TASKS: usize = 8;
+
+/// Assembly work per matrix row (an entry's row is its larger column):
+/// products summed into it.
+fn row_work(segments: &[Segment], seg_cols: &[usize], ncols: usize) -> Vec<usize> {
+    let mut work = vec![0_usize; ncols];
+    for seg in segments {
+        for (a, &c) in seg_cols[seg.cols.clone()].iter().enumerate() {
+            work[c] += seg.len * (a + 1);
+        }
+    }
+    work
+}
+
+/// The matrix rows cut into at most `tasks` ranges of about equal `work`.
+fn split_rows(work: &[usize], tasks: usize) -> Vec<Range<usize>> {
+    let total: usize = work.iter().sum();
+    let mut shares = Vec::with_capacity(tasks);
+    let (mut first, mut done) = (0, 0);
+    for (c, w) in work.iter().enumerate() {
+        done += w;
+        if done * tasks >= total * (shares.len() + 1) || c + 1 == work.len() {
+            shares.push(first..c + 1);
+            first = c + 1;
+        }
+    }
+    shares
 }
 
 impl NormalEquations {
@@ -181,6 +221,10 @@ impl NormalEquations {
             }
         }
 
+        // The split depends on the problem alone, not on the threads there are.
+        let work = row_work(&segments, &seg_cols, ncols);
+        let tasks = (work.iter().sum::<usize>() / TASK_PRODUCTS + 1).min(MAX_TASKS);
+        let shares = split_rows(&work, tasks);
         let nnz = row_idx.len();
         let pattern = SymbolicSparseColMat::new_checked(ncols, ncols, col_ptr, None, row_idx);
         let llt = SymbolicLlt::try_new(pattern.as_ref(), Side::Lower).ok()?;
@@ -193,6 +237,7 @@ impl NormalEquations {
             seg_cols,
             seg_start,
             seg_slots,
+            shares,
             pattern,
             diag,
             llt,
@@ -219,9 +264,35 @@ impl NormalEquations {
     ) {
         debug_assert!(self.fits(jac.symbolic()));
         let values = jac.val();
+        let shares: Vec<(Vec<f64>, Vec<f64>)> = self
+            .shares
+            .par_iter()
+            .map(|rows| self.share(rows, values, residual, scaling))
+            .collect();
         self.hessian.fill(0.0);
         self.gradient.fill(0.0);
+        // An entry is summed in one share and zero in the others.
+        for (hessian, gradient) in &shares {
+            for (h, share) in self.hessian.iter_mut().zip(hessian) {
+                *h += share;
+            }
+            for (c, share) in gradient.iter().enumerate() {
+                self.gradient[(c, 0)] += share;
+            }
+        }
+    }
 
+    /// The entries of `J̃ᵀJ̃` in the matrix rows `rows` and those of
+    /// `J̃ᵀ(−r)`; zero elsewhere.
+    fn share(
+        &self,
+        rows: &Range<usize>,
+        values: &[f64],
+        residual: &Mat<f64>,
+        scaling: &[f64],
+    ) -> (Vec<f64>, Vec<f64>) {
+        let mut hessian = vec![0.0; self.hessian.len()];
+        let mut gradient = vec![0.0; scaling.len()];
         let max_cols = self
             .segments
             .iter()
@@ -234,17 +305,24 @@ impl NormalEquations {
 
         for seg in &self.segments {
             let cols = &self.seg_cols[seg.cols.clone()];
-            let start = &self.seg_start[seg.cols.clone()];
-            let k = cols.len();
-            let pairs = k * (k + 1) / 2;
-            let slots = &self.seg_slots[seg.slots..seg.slots + pairs];
-            let (row, grad, acc) = (&mut row[..k], &mut grad[..k], &mut acc[..pairs]);
+            // The segment's columns in `rows`: they ascend, and a pair's
+            // matrix row is the larger column of the two.
+            let own =
+                cols.partition_point(|&c| c < rows.start)..cols.partition_point(|&c| c < rows.end);
+            if own.is_empty() {
+                continue;
+            }
+            let k = own.end;
+            let start = &self.seg_start[seg.cols.clone()][..k];
+            let pairs = own.start * (own.start + 1) / 2..k * (k + 1) / 2;
+            let slots = &self.seg_slots[seg.slots..][pairs.clone()];
+            let (row, grad, acc) = (&mut row[..k], &mut grad[..k], &mut acc[..pairs.len()]);
 
             for (a, &s) in acc.iter_mut().zip(slots) {
-                *a = self.hessian[s];
+                *a = hessian[s];
             }
-            for (g, &c) in grad.iter_mut().zip(cols) {
-                *g = self.gradient[(c, 0)];
+            for a in own.clone() {
+                grad[a] = gradient[cols[a]];
             }
             for t in 0..seg.len {
                 let neg_r = -residual[(seg.row + t, 0)];
@@ -252,7 +330,7 @@ impl NormalEquations {
                     row[a] = values[start[a] + t] * scaling[cols[a]];
                 }
                 let mut p = 0;
-                for a in 0..k {
+                for a in own.clone() {
                     let xa = row[a];
                     for (h, &xb) in acc[p..=p + a].iter_mut().zip(&row[..=a]) {
                         *h += xa * xb;
@@ -262,12 +340,13 @@ impl NormalEquations {
                 }
             }
             for (&a, &s) in acc.iter().zip(slots) {
-                self.hessian[s] = a;
+                hessian[s] = a;
             }
-            for (&g, &c) in grad.iter().zip(cols) {
-                self.gradient[(c, 0)] = g;
+            for a in own {
+                gradient[cols[a]] = grad[a];
             }
         }
+        (hessian, gradient)
     }
 
     /// The lower-triangle pattern of `J̃ᵀJ̃`, diagonal included: each
@@ -472,6 +551,34 @@ mod tests {
         let ours = normal.solve_damped(damping).unwrap();
         assert_eq!(bits(&ours), bits(&step));
         assert_eq!(normal.model_decrease(&ours).to_bits(), decrease.to_bits());
+    }
+
+    /// Splitting the entries over tasks changes no bit: each is summed in
+    /// one task, in row order.
+    #[test]
+    fn every_split_assembles_the_same_bits() {
+        let mut rng = Lcg(19);
+        let jac = calibration_like_jacobian(&mut rng);
+        let residual = Mat::from_fn(jac.nrows(), 1, |_, _| rng.next());
+        let scaling = jacobi_scaling(jac.as_ref());
+        let mut whole = NormalEquations::new(jac.symbolic()).unwrap();
+        assert_eq!(whole.shares, std::slice::from_ref(&(0..jac.ncols())));
+        whole.assemble(jac.as_ref(), &residual, &scaling);
+        for tasks in 2..=MAX_TASKS {
+            let mut split = NormalEquations::new(jac.symbolic()).unwrap();
+            let work = row_work(&split.segments, &split.seg_cols, jac.ncols());
+            split.shares = split_rows(&work, tasks);
+            assert_eq!(split.shares.len(), tasks);
+            assert_eq!(split.shares[0].start, 0);
+            assert_eq!(split.shares[tasks - 1].end, jac.ncols());
+            assert!(split.shares.windows(2).all(|w| w[0].end == w[1].start));
+            split.assemble(jac.as_ref(), &residual, &scaling);
+            let entries = |n: &NormalEquations| -> Vec<u64> {
+                n.hessian.iter().map(|x| x.to_bits()).collect()
+            };
+            assert_eq!(entries(&split), entries(&whole), "{tasks} tasks");
+            assert_eq!(bits(&split.gradient), bits(&whole.gradient));
+        }
     }
 
     #[test]

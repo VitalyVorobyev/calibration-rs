@@ -139,20 +139,22 @@ pub fn build_my_problem_ir(
 
 ## Step 4: Backend Integration
 
-Both backends evaluate the same kernel set: `Kernel` in
-`crates/vision-calibration-optim/src/backend/kernels.rs` wraps a built-in
-`FactorKind` and evaluates it, generic over the scalar type, on the IR's
-parameter blocks in slot order. Add the new kind's arm to `Kernel::eval`:
+Both backends evaluate the same kernel set, in
+`crates/vision-calibration-optim/src/backend/kernels.rs`. A `Frame` holds
+what the residuals over the same parameter blocks share, and `Frame::eval`
+appends one factor's residual, generic over the scalar type. A kind with
+nothing to share takes `Frame::Blocks`, the parameter blocks in slot order:
+add it to that arm of `Frame::new`, and its own arm to `Frame::eval`:
 
 ```rust,ignore
-FactorKind::MyNewFactor { constant_data, w } => {
+(Self::Blocks(params), FactorKind::MyNewFactor { constant_data, w }) => {
     let r = my_residual_generic(
         params[0].as_view(),
         params[1].as_view(),
         *constant_data,
         *w,
     );
-    DVector::from_column_slice(r.as_slice())
+    residual.extend(r.iter().cloned());
 }
 ```
 
@@ -160,8 +162,10 @@ and, if it reads a camera, to `Kernel::camera`. If the new family is
 camera-model-aware, carry a `CameraModelSpec` in the factor and evaluate the
 camera through `CameraBlocks`, the way the reprojection kernels do.
 
-The tiny-solver backend needs nothing more: it implements its `Factor<T>`
-for `Kernel` once, for every kind. factrs fixes each variable's size and
+The tiny-solver backend needs nothing more: it evaluates every kind through
+the same kernels. If the residuals of one view share work (a pose chain),
+give the kind a `Frame` variant that holds it, evaluated once for all of
+them, and an arm in `share_frame`, which says when two factors share one. factrs fixes each variable's size and
 each residual's tangent dimension at compile time, so its adapter in
 `backend/factrs_backend/residuals.rs` has one residual type per variable
 layout. Declare the new layout with the `camera_residual!` macro (or by hand,
@@ -206,6 +210,6 @@ fn my_problem_converges() {
 - [ ] Generic residual function with `T: RealField`
 - [ ] `FactorKind` variant with its `param_layout()`, `residual_dim()` and `name()` arms
 - [ ] Problem builder producing `ProblemIR` + initial values
-- [ ] The `Kernel::eval` arm, the factrs variable layout, the cross-backend parity case and the covariance family arm
+- [ ] The `Frame::new` and `Frame::eval` arms, the factrs variable layout, the cross-backend parity case and the covariance family arm
 - [ ] Synthetic ground truth test verifying convergence
 - [ ] (Optional) Pipeline integration with session framework

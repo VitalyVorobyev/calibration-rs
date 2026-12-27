@@ -8,11 +8,15 @@ pub(crate) mod covariance;
 mod covariance_tests;
 mod factrs_backend;
 mod kernels;
+// Differentiates with tiny-solver's manifolds and dual numbers.
+#[cfg(not(target_family = "wasm"))]
+mod linearizer;
 mod lm;
 mod normal_equations;
 #[cfg(test)]
 mod parity_tests;
 mod probe;
+mod retraction;
 mod s2;
 // tiny-solver does not build for WebAssembly: the dependency is absent there.
 #[cfg(not(target_family = "wasm"))]
@@ -47,8 +51,8 @@ use tiny_solver_backend::TinySolverBackend;
 #[non_exhaustive]
 pub enum SolverBackend {
     /// `tiny-solver`: forward-mode dual numbers on the stack, each residual
-    /// block differentiated in passes of four directions; a robust loss
-    /// enters through the Triggs correction (second-order exact) where
+    /// block differentiated in passes of eight directions (four for a
+    /// residual of your own); a robust loss enters through the Triggs correction (second-order exact) where
     /// `ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.
     /// The default, except in a WebAssembly build, which does not have it.
     TinySolver,

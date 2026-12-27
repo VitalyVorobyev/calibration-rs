@@ -2,12 +2,13 @@
 //! parameter metadata every consumer derives from (block layout, covariance
 //! labels, fix-list validation).
 
-use nalgebra::{Point2, RealField, Vector3};
+use nalgebra::{Matrix3, Point2, RealField, Vector3};
 use serde::{Deserialize, Serialize};
 
 use super::{
     BrownConrady5, DistortionModel, Division, Equidistant, KannalaBrandt4, Pinhole,
     ProjectionModel, RationalPolynomial, Ray, ScheimpflugParams, SensorModel, ThinPrism,
+    sensor::{apply_homography, tilt_projection_matrix},
 };
 
 /// Names of the intrinsics parameters, in block order.
@@ -285,10 +286,20 @@ impl SensorKind {
     /// Map distorted normalized coordinates onto the sensor plane with
     /// parameters `s` (in [`param_names`](Self::param_names) order).
     pub fn to_sensor<T: RealField>(self, s: &[T], n: &Point2<T>) -> Point2<T> {
-        match self {
-            SensorKind::Identity => n.clone(),
-            SensorKind::Scheimpflug => scheimpflug(s).normalized_to_sensor(n),
-        }
+        self.map(s).to_sensor(n)
+    }
+
+    /// The map of [`to_sensor`](Self::to_sensor) at parameters `s`, to apply
+    /// to many points.
+    #[doc(hidden)]
+    pub fn map<T: RealField>(self, s: &[T]) -> SensorMap<T> {
+        SensorMap(match self {
+            SensorKind::Identity => None,
+            SensorKind::Scheimpflug => {
+                debug_assert!(s.len() >= 2, "sensor block too short");
+                Some(tilt_projection_matrix(s[0].clone(), s[1].clone()))
+            }
+        })
     }
 
     /// Invert [`to_sensor`](Self::to_sensor).
@@ -296,6 +307,22 @@ impl SensorKind {
         match self {
             SensorKind::Identity => p.clone(),
             SensorKind::Scheimpflug => scheimpflug(s).sensor_to_normalized(p),
+        }
+    }
+}
+
+/// [`SensorKind::to_sensor`] with its homography computed: the identity
+/// without one.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct SensorMap<T: RealField>(Option<Matrix3<T>>);
+
+impl<T: RealField> SensorMap<T> {
+    /// Map distorted normalized coordinates onto the sensor plane.
+    pub fn to_sensor(&self, n: &Point2<T>) -> Point2<T> {
+        match &self.0 {
+            None => n.clone(),
+            Some(h) => apply_homography(h, n),
         }
     }
 }
