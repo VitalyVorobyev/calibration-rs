@@ -941,6 +941,10 @@ laser_residual_type = "line_dist_normalized"
 laser_loss = { kind = "huber", scale = 1.0 }
 ```
 
+If some views show glare, or a line that runs over the display's frame, use
+`laser_loss = { kind = "arctan", scale = 0.09 }` instead, only together with the bend:
+[Lines partly on another surface](laserline.md#lines-partly-on-another-surface).
+
 It uses the apexes the file has already. Do not keep it because the residual
 falls, which it always does. [Leave a view out](#leaving-a-view-out), calibrate the lasers
 with and without the bend, and compare the heights of the lines in the view

@@ -135,5 +135,7 @@ regardless of its scatter refused a real camera whose κ repeated to about
   at 29°. The book says so.
 - The option covers every camera of a rig: one camera with a narrow fan refuses
   it for all (backlog).
-- The joint workflow, the problem builder and the rejection of line sections on
-  a wrong surface are open (backlog).
+- With the bend a redescending `laser_loss` becomes usable: without it the arc's
+  ends count as outliers. It replaces a rule that rejects line sections on a
+  wrong surface (backlog CAL-LASER-WRONG-SURFACE, parked).
+- The joint workflow and the problem builder are open (backlog).

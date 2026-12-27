@@ -218,14 +218,15 @@ Each model follows AGENTS.md §10 (a camera model).
   0041). **Done when:** a flat matte plate at several depths, or the line on a
   wall, decides it, and a second device's held-out heights with and without
   the bend are recorded. Reopens the default for a major release.
-- [ ] CAL-LASER-WRONG-SURFACE - With `laser_scatter: pattern` a section of a
-  line that scattered on the cover's top, or was reflected, enters the fit.
-  Fit robustly; per line, drop a section whose median offset over 15 columns
-  exceeds 0.3 of the distance between the two surfaces' predictions; refit.
-  Opt-in, with a list of the dropped sections, and only with a bend: a plane
-  takes the arc for a wrong surface (it dropped 4 to 5 % of good points, with the
-  bend 0.02 %, in the study on one sensor). **Done when:** a synthetic blend of
-  both lines is cleaned and clean data loses nothing.
+- [~] CAL-LASER-WRONG-SURFACE - Leave out line sections that scattered on
+  another surface by a rule: per line, the median offset over 15 points against
+  0.3 of the distance between the two surfaces' lines, then refit. Built,
+  reviewed and not merged (2026-12-27): with the bend an arctan `laser_loss` gives
+  the same sheets (heights −1 µm, 95 % interval −4 to 6; the book and
+  `an_arctan_loss_leaves_out_a_section_on_another_surface`), and the rule can accept
+  sheets 0.2 mm off without an error when one end of the line is wrong in every
+  view. **Reopen when:** a rig needs planes without a bend on lines with glare:
+  there the rule helps and arctan does harm.
 - [ ] CAL-COVER-SCATTER-EARLY - A rig hand-eye run accepts a cover without
   `laser_scatter`, and the rig laserline device run built on it then refuses:
   the user has to run stage 1 again. The setting is not needed by a rig
