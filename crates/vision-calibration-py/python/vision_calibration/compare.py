@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AvailableCovariance",
+    "BendDifference",
     "CameraDifference",
     "CameraEvidence",
     "ComparedProjection",
@@ -1052,6 +1053,44 @@ class PoseDifference:
 
 
 @dataclass(frozen=True, slots=True)
+class BendDifference:
+    """The bend of a laser's sheet in two runs. A plane without a bend counts
+    as exactly flat."""
+
+    reference_rad: float | None
+    """The reference's bend, radians; ``None`` for a plane without one."""
+    other_rad: float | None
+    """The other run's bend, its plane's sign matched to the reference's
+    normal, radians; ``None`` for a plane without one."""
+    delta_rad: float
+    """``other − reference``, radians."""
+    over_reference_sigma: float | None
+    """``delta_rad`` over the reference's σ of the bend. Not a test."""
+    test: DifferenceTest
+    """The test of the difference, when the data relation supports one;
+    between two runs that both estimated a bend."""
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> BendDifference:
+        return cls(
+            reference_rad=_opt_float(payload.get("reference_rad")),
+            other_rad=_opt_float(payload.get("other_rad")),
+            delta_rad=float(payload["delta_rad"]),
+            over_reference_sigma=_opt_float(payload.get("over_reference_sigma")),
+            test=_difference_test_from_payload(payload["test"]),
+        )
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "reference_rad": self.reference_rad,
+            "other_rad": self.other_rad,
+            "delta_rad": self.delta_rad,
+            "over_reference_sigma": self.over_reference_sigma,
+            "test": self.test.to_payload(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class PlaneDifference:
     """A camera's laser plane in two runs, in the camera's frame."""
 
@@ -1071,9 +1110,12 @@ class PlaneDifference:
     distance_test: DifferenceTest
     """The test of the distance difference, when the data relation supports
     one."""
+    bend: BendDifference | None = None
+    """The bends of the laser's sheet; ``None`` when neither plane has one."""
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> PlaneDifference:
+        bend = payload.get("bend")
         return cls(
             camera=str(payload["camera"]),
             normal_angle_deg=float(payload["normal_angle_deg"]),
@@ -1082,10 +1124,11 @@ class PlaneDifference:
             distance_delta_m=float(payload["distance_delta_m"]),
             distance_over_reference_sigma=_opt_float(payload.get("distance_over_reference_sigma")),
             distance_test=_difference_test_from_payload(payload["distance_test"]),
+            bend=None if bend is None else BendDifference.from_payload(bend),
         )
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload = {
             "camera": self.camera,
             "normal_angle_deg": self.normal_angle_deg,
             "distance_reference_m": self.distance_reference_m,
@@ -1094,6 +1137,9 @@ class PlaneDifference:
             "distance_over_reference_sigma": self.distance_over_reference_sigma,
             "distance_test": self.distance_test.to_payload(),
         }
+        if self.bend is not None:
+            payload["bend"] = self.bend.to_payload()
+        return payload
 
 
 @dataclass(frozen=True, slots=True)

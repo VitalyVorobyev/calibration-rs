@@ -369,6 +369,13 @@ impl ProblemType for RigHandeyeLaserlineProblem {
                  blur shift",
             ));
         }
+        if config.laserline.optimize.estimate_bend {
+            return Err(Error::invalid_input(
+                "laserline.optimize.estimate_bend: the joint laser calibration does not estimate \
+                 the bend of a laser's sheet; calibrate the rig's hand-eye first and the lasers \
+                 against it (rig laserline device), which does",
+            ));
+        }
         RigLaserlineDeviceProblem::validate_config(&config.laserline)?;
         config.solver.validate()?;
         crate::common::config::validate_robust_loss(

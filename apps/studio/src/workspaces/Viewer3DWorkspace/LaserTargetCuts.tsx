@@ -2,11 +2,7 @@ import { useMemo } from "react";
 import { iso3FromWire } from "../../lib/se3";
 import type { Iso3Wire, LaserPlaneWire } from "../../store/types";
 import type { TargetFeatureResidual } from "../../types";
-import {
-  computeBoardBbox,
-  intersectLaserPlaneWithTarget,
-  type Segment2,
-} from "./boardGeometry";
+import { computeBoardBbox, laserCutOnTarget } from "./boardGeometry";
 
 interface LaserTargetCutsProps {
   /** Active pose `rig_se3_target` (T_R_T). */
@@ -26,37 +22,25 @@ export function LaserTargetCuts({
 }: LaserTargetCutsProps) {
   const matrix = useMemo(() => iso3FromWire(rigSe3Target), [rigSe3Target]);
   const bbox = useMemo(() => computeBoardBbox(residuals), [residuals]);
-  const segments = useMemo(
+  const cuts = useMemo(
     () =>
-      planesRig
-        .map((plane, idx) => ({
-          idx,
-          segment: intersectLaserPlaneWithTarget(plane, rigSe3Target, bbox),
-        }))
-        .filter((v): v is { idx: number; segment: Segment2 } => v.segment != null),
+      planesRig.flatMap((plane, idx) => {
+        const points = laserCutOnTarget(plane, rigSe3Target, bbox);
+        return points === null ? [] : [{ idx, points }];
+      }),
     [planesRig, rigSe3Target, bbox],
   );
 
-  if (segments.length === 0) return null;
+  if (cuts.length === 0) return null;
 
   return (
     <group matrix={matrix} matrixAutoUpdate={false}>
-      {segments.map(({ idx, segment }) => (
+      {cuts.map(({ idx, points }) => (
         <line key={`laser-cut-${idx}`}>
           <bufferGeometry>
             <bufferAttribute
               attach="attributes-position"
-              args={[
-                new Float32Array([
-                  segment.a[0],
-                  segment.a[1],
-                  0.0004,
-                  segment.b[0],
-                  segment.b[1],
-                  0.0004,
-                ]),
-                3,
-              ]}
+              args={[new Float32Array(points.flatMap(([x, y]) => [x, y, 0.0004])), 3]}
             />
           </bufferGeometry>
           <lineBasicMaterial

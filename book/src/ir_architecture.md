@@ -71,6 +71,7 @@ The problem builders name their blocks as follows; `{i}` is a camera index, `{v}
 | `robot_delta/{v}` | 6 | Euclidean | per-view se(3) correction of the measured robot pose |
 | `plane_n`, `plane_n/{i}` | 3 | S2 | laser-plane unit normal, one or per camera |
 | `plane_d`, `plane_d/{i}` | 1 | Euclidean | laser-plane distance, one or per camera |
+| `plane_bend` | 1 | Euclidean | the bend of the laser's sheet, when it is estimated |
 
 A problem with several cameras indexes the camera blocks per camera: `cam/{i}`, `proj/{i}`, `dist/{i}`, `sensor/{i}`.
 

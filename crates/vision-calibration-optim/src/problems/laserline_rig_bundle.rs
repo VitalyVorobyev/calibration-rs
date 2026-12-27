@@ -209,6 +209,11 @@ pub struct RigLaserlineSolveOptions {
     pub laserline: LaserlineSolveOptions,
     /// Laser residual type (propagated to the per-camera solver).
     pub laser_residual_type: LaserlineResidualType,
+    /// Estimate the bend of each laser's sheet, camera `i`'s fan starting at
+    /// `bend_apexes_cam[i]` in its frame, metres
+    /// ([`LaserlineSolveOptions::bend_apex`], which this overrides); one apex
+    /// per camera. `None`: planes.
+    pub bend_apexes_cam: Option<Vec<[f64; 3]>>,
 }
 
 /// Compute per-pixel laser residual records for every laser observation in a
@@ -346,7 +351,7 @@ pub struct RigLaserlineEstimate {
     /// the planes; without one it is conditional on the upstream
     /// calibration, and planes of different cameras are uncorrelated. Each
     /// camera's plane is solved on its own, so each camera has its own noise
-    /// levels.
+    /// levels. A plane with an estimated bend also lists `cam<i>.plane.bend`.
     #[serde(default)]
     pub uncertainty: Uncertainty,
 }
@@ -408,6 +413,15 @@ pub fn optimize_rig_laserline(
         upstream.target_cover.as_ref(),
         n,
     )?;
+    if let Some(apexes) = &opts.bend_apexes_cam
+        && apexes.len() != n
+    {
+        return Err(Error::invalid_input(format!(
+            "{} laser apexes for {n} cameras: estimating the bend of the lasers' sheets needs \
+             one per camera",
+            apexes.len()
+        )));
+    }
     if upstream.rig_se3_target.len() != dataset.num_views() {
         return Err(Error::invalid_input(format!(
             "rig_se3_target has {} entries, expected {} (one per view)",
@@ -476,6 +490,7 @@ pub fn optimize_rig_laserline(
         let mut per_cam_opts = laser_opts.clone();
         per_cam_opts.fix = frozen[cam_idx].clone();
         per_cam_opts.fix_poses = (0..views.len()).collect();
+        per_cam_opts.bend_apex = opts.bend_apexes_cam.as_ref().map(|apexes| apexes[cam_idx]);
 
         let initial = LaserlineParams::new(
             upstream.cameras[cam_idx].clone(),
@@ -493,7 +508,18 @@ pub fn optimize_rig_laserline(
         // A struct literal, not `LaserlineDataset::new`: the rig's per-camera
         // views keep the rig problem's own rules.
         let views = LaserlineDataset { views };
-        let est = optimize_laserline(&views, &initial, &per_cam_opts, backend_opts)?;
+        let est = optimize_laserline(&views, &initial, &per_cam_opts, backend_opts).map_err(
+            |e| match e {
+                Error::BendUndetermined {
+                    sigma_rad, max_rad, ..
+                } => Error::BendUndetermined {
+                    camera: cam_idx,
+                    sigma_rad,
+                    max_rad,
+                },
+                e => e,
+            },
+        )?;
         let stats = compute_laserline_stats(&views, &est.params, opts.laser_residual_type)?;
         if let Some(share) = share.as_mut()
             && matches!(est.uncertainty, Uncertainty::Available(_))
@@ -683,8 +709,8 @@ impl<'a> UpstreamShare<'a> {
         self.find(COVER_THICKNESS).is_some()
     }
 
-    /// `A = ∂plane/∂u` of camera `camera`'s plane, 4 × the columns of `u`
-    /// so far, from its sensitivity to what its solve held (`view_of[k]` is
+    /// `A = ∂plane/∂u` of camera `camera`'s plane, 4 rows (5 with a bend) ×
+    /// the columns of `u` so far, from its sensitivity to what its solve held (`view_of[k]` is
     /// the rig view of the solve's view `k`).
     fn plane_columns(
         &mut self,
@@ -729,10 +755,11 @@ impl<'a> UpstreamShare<'a> {
             }
             terms.push(term);
         }
-        let mut a = DMatrix::zeros(4, self.labels.len());
+        let rows = sensitivity.matrix.nrows();
+        let mut a = DMatrix::zeros(rows, self.labels.len());
         for (j, term) in terms.iter().enumerate() {
             for &(column, weight) in term {
-                for row in 0..4 {
+                for row in 0..rows {
                     a[(row, column)] += weight * sensitivity.matrix[(row, j)];
                 }
             }
@@ -764,13 +791,19 @@ impl<'a> UpstreamShare<'a> {
     fn with_planes(self, planes: ParameterCovariance, planes_of: &[DMatrix<f64>]) -> Uncertainty {
         let n = self.labels.len();
         let p = planes.labels.len();
-        debug_assert_eq!(p, 4 * planes_of.len(), "four plane coordinates per camera");
+        debug_assert_eq!(
+            p,
+            planes_of.iter().map(DMatrix::nrows).sum::<usize>(),
+            "each plane's own coordinates"
+        );
         // `A` over every plane, in the order of `planes.labels`.
         let mut a = DMatrix::zeros(p, n);
         for (camera, plane) in planes_of.iter().enumerate() {
-            for (row, local) in ["plane.nx", "plane.ny", "plane.nz", "plane.d"]
+            // The last only for a plane with a bend, whose `A` has its row.
+            for (row, local) in ["plane.nx", "plane.ny", "plane.nz", "plane.d", "plane.bend"]
                 .iter()
                 .enumerate()
+                .take(plane.nrows())
             {
                 let at = planes
                     .index(&self.camera_label(camera, local))

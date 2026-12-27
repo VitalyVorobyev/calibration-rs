@@ -44,6 +44,7 @@ them; layouts, commands and component wiring go to rustdoc or
 - [0035 — Comparing calibrations reports evidence, and a test only where one is valid](0035-comparing-calibrations.md)
 - [0036 — A transparent cover over the target is a refraction term of the target observation](0036-target-cover-refraction.md)
 - [0037 — A blur-coupled centre shift is a per-camera term of the target observation](0037-blur-coupled-centre-shift.md)
+- [0041 — A laser plane may carry a bend](0041-bent-laser-sheet.md)
 
 ## Data and tools
 

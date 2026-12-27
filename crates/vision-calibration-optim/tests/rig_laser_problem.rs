@@ -14,8 +14,8 @@ use vision_calibration_core::synthetic::laser::{BoardExtent, laser_stripe_pixels
 use vision_calibration_core::synthetic::noise::UniformPixelNoise;
 use vision_calibration_core::{
     BrownConrady5, CalibratedRig, CameraFix, CameraParams, DistortionParams, FxFyCxCy, Iso3,
-    LaserPlane, ProjectionParams, Pt2, Pt3, ResidualKind, ScheimpflugParams, SensorParams,
-    Uncertainty, UncertaintyUnavailable, Vec2,
+    LaserBend, LaserPlane, ProjectionParams, Pt2, Pt3, ResidualKind, ScheimpflugParams,
+    SensorParams, Uncertainty, UncertaintyUnavailable, Vec2,
 };
 use vision_calibration_optim::problem::{
     BlockId, CameraId, LaserNoise, PixelNoise, PlaneId, PoseChain, Problem, Solution, SolveOptions,
@@ -866,6 +866,17 @@ fn the_line_distance_residual_converges_too() {
             .iter()
             .any(|n| n.kind == ResidualKind::LaserLine)
     );
+}
+
+#[test]
+fn a_plane_with_a_bend_is_refused() {
+    let plane = &truth().planes[0];
+    let bend = LaserBend::new([0.0, 0.05, 0.0], [0.0; 3], 0.01).unwrap();
+    let bent = plane.clone().with_bend(bend).unwrap();
+    let mut problem = Problem::new();
+    let err = problem.add_plane("laser", &bent).unwrap_err().to_string();
+    assert!(err.contains("without_bend"), "{err}");
+    problem.add_plane("laser", &bent.without_bend()).unwrap();
 }
 
 #[test]

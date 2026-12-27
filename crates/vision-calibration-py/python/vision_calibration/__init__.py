@@ -79,6 +79,7 @@ from .models import (
     LaserlineDeviceConfig,
     DeviceOptimizeConfig,
     LaserlineDeviceExport,
+    LaserBend,
     LaserPlane,
     LaserlineStats,
     LaserlineView,
@@ -169,6 +170,7 @@ from .models import (
 from .camera import CameraModel
 from .compare import (
     AvailableCovariance,
+    BendDifference,
     CameraDifference,
     CameraEvidence,
     ComparedProjection,
@@ -323,6 +325,7 @@ __all__ = [
     "ScheimpflugSensor",
     "Sensor",
     "CameraParams",
+    "LaserBend",
     "LaserPlane",
     "LaserlineStats",
     "RigHandeyeLaserlinePerCamStats",
@@ -467,6 +470,7 @@ __all__ = [
     "OverlappingRelation",
     "ParameterComparison",
     "ParameterDifference",
+    "BendDifference",
     "PlaneDifference",
     "PoseDifference",
     "ProjectionComparison",

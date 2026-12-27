@@ -543,12 +543,14 @@ fn share_frame(a: &FactorKind, b: &FactorKind) -> bool {
                 model: model_a,
                 chain: chain_a,
                 surface: surface_a,
+                bend: bend_a,
                 ..
             },
             FactorKind::LaserPointToPlane {
                 model: model_b,
                 chain: chain_b,
                 surface: surface_b,
+                bend: bend_b,
                 ..
             },
         )
@@ -557,15 +559,17 @@ fn share_frame(a: &FactorKind, b: &FactorKind) -> bool {
                 model: model_a,
                 chain: chain_a,
                 surface: surface_a,
+                bend: bend_a,
                 ..
             },
             FactorKind::LaserLineDistance {
                 model: model_b,
                 chain: chain_b,
                 surface: surface_b,
+                bend: bend_b,
                 ..
             },
-        ) => model_a == model_b && chain_a == chain_b && surface_a == surface_b,
+        ) => model_a == model_b && chain_a == chain_b && surface_a == surface_b && bend_a == bend_b,
         _ => false,
     }
 }
@@ -663,10 +667,12 @@ mod tests {
 
     use super::*;
     use crate::backend::kernels::Kernel;
-    use crate::backend::parity_tests::{all_factors, covered_laser_factors, fixture};
+    use crate::backend::parity_tests::{
+        all_factors, bent_laser_factors, covered_laser_factors, fixture,
+    };
     use crate::ir::{
         BlurCoupling, Bound, CoverRefraction, CustomFactor, CustomNoise, CustomResidual, FixedMask,
-        HandeyeMode, LaserChain, LaserSurface, ParamId, ReprojChain, ResidualBlock,
+        HandeyeMode, LaserChain, LaserSurface, ParamId, ReprojChain, ResidualBlock, SheetBend,
     };
     use nalgebra::RealField;
     use vision_calibration_core::ResidualKind;
@@ -853,6 +859,7 @@ mod tests {
         let mut factors = all_factors();
         factors.extend(covered_and_blurred(&factors));
         factors.extend(covered_laser_factors());
+        factors.extend(bent_laser_factors());
         let losses = [
             RobustLoss::None,
             RobustLoss::Huber { scale: 0.5 },
@@ -941,6 +948,22 @@ mod tests {
                 apex[0] += 0.02;
             }
         });
+        for change in [
+            |bend: &mut SheetBend| bend.apex[0] += 0.02,
+            |bend: &mut SheetBend| bend.gradient[1] += 0.1,
+        ] {
+            vary(&|f| {
+                if let FactorKind::LaserPointToPlane {
+                    bend: Some(bend), ..
+                }
+                | FactorKind::LaserLineDistance {
+                    bend: Some(bend), ..
+                } = f
+                {
+                    change(bend);
+                }
+            });
+        }
         out
     }
 
@@ -1001,6 +1024,7 @@ mod tests {
         let mut factors = all_factors();
         factors.extend(covered_and_blurred(&factors));
         factors.extend(covered_laser_factors());
+        factors.extend(bent_laser_factors());
         let mut tested = 0;
         for factor in factors {
             for other in other_frames(&factor) {

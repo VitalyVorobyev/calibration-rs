@@ -586,6 +586,20 @@ impl LaserSurface {
     }
 }
 
+/// The bend of a laser's sheet, as factor data: the sheet leaves the plane
+/// by `κ (|q| − g · q)`, `q` from the apex's foot on the plane
+/// ([`vision_calibration_core::LaserBend`]). The bend `κ` (radians) is the
+/// factor's last parameter block, a 1-D Euclidean block.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SheetBend {
+    /// The laser's apex in the camera frame, metres; its foot on the
+    /// current plane is the tip of the cone.
+    pub apex: [f64; 3],
+    /// The gradient `g` of `|q|` that the plane carries: a constant of the
+    /// solve, which fixes the plane the bend is given with.
+    pub gradient: [f64; 3],
+}
+
 /// A feature whose observed centre is shifted by its blur: the
 /// reprojection predicts `π(…) + σ·c`, with `σ` the feature's blur width
 /// (data) and `c` the camera's blur shift (a 2-D Euclidean block placed
@@ -669,7 +683,8 @@ pub(crate) enum FactorKind {
     ///
     /// Parameters: the camera blocks implied by `model`, then the chain
     /// blocks implied by `chain` (which include the laser-plane blocks),
-    /// then, on a cover, the cover's thickness.
+    /// then, on a cover, the cover's thickness, then, with a
+    /// [`bend`](SheetBend), the bend.
     ///
     /// Residual: 1D signed distance in meters, scaled by `√w`.
     LaserPointToPlane {
@@ -682,10 +697,13 @@ pub(crate) enum FactorKind {
         /// Residual weight.
         w: f64,
         /// The surface the line lies on. On a cover
-        /// ([`LaserSurface::on_cover`]) the cover's thickness `t` is the
-        /// factor's last parameter block, the 1-D block the covered
+        /// ([`LaserSurface::on_cover`]) the cover's thickness `t` is a
+        /// parameter block after the chain's, the 1-D block the covered
         /// reprojections share.
         surface: LaserSurface,
+        /// The bend of the laser's sheet, if any; only with
+        /// [`LaserChain::SinglePose`].
+        bend: Option<SheetBend>,
     },
     /// Line-distance laser residual generic over camera model and chain.
     ///
@@ -708,6 +726,9 @@ pub(crate) enum FactorKind {
         /// The surface the line lies on, as
         /// [`LaserPointToPlane`](Self::LaserPointToPlane)'s `surface`.
         surface: LaserSurface,
+        /// The bend of the laser's sheet, as
+        /// [`LaserPointToPlane`](Self::LaserPointToPlane)'s `bend`.
+        bend: Option<SheetBend>,
     },
     /// Zero-mean prior on a 6D se(3) tangent vector: the residual
     /// `sqrt_info ⊙ δ`.
@@ -798,12 +819,14 @@ impl FactorKind {
                 model,
                 chain,
                 surface,
+                bend,
                 ..
             }
             | FactorKind::LaserLineDistance {
                 model,
                 chain,
                 surface,
+                bend,
                 ..
             } => {
                 let mut slots = model.param_slots();
@@ -813,6 +836,13 @@ impl FactorKind {
                         dim: 1,
                         manifold: ManifoldKind::Euclidean,
                         role: "cover_thickness",
+                    });
+                }
+                if bend.is_some() {
+                    slots.push(ParamSlotSpec {
+                        dim: 1,
+                        manifold: ManifoldKind::Euclidean,
+                        role: "laser_bend",
                     });
                 }
                 slots
@@ -1088,6 +1118,35 @@ impl ProblemIR {
                 if !apex.iter().all(|v| v.is_finite()) {
                     return Err(Error::invalid_input(format!(
                         "residual {r_idx}: a laser's apex must be finite, got {apex:?}"
+                    )));
+                }
+            }
+            if let FactorKind::LaserPointToPlane {
+                chain,
+                bend: Some(bend),
+                ..
+            }
+            | FactorKind::LaserLineDistance {
+                chain,
+                bend: Some(bend),
+                ..
+            } = &residual.factor
+            {
+                if !bend
+                    .apex
+                    .iter()
+                    .chain(&bend.gradient)
+                    .all(|v| v.is_finite())
+                {
+                    return Err(Error::invalid_input(format!(
+                        "residual {r_idx}: a laser's bend needs a finite apex and gradient, \
+                         got {bend:?}"
+                    )));
+                }
+                if *chain != LaserChain::SinglePose {
+                    return Err(Error::invalid_input(format!(
+                        "residual {r_idx}: a laser's bend is estimated against a single pose \
+                         only"
                     )));
                 }
             }
@@ -1376,6 +1435,7 @@ mod tests {
                     laser_pixel: [0.0; 2],
                     w: 1.0,
                     surface: LaserSurface::Target,
+                    bend: None,
                 };
                 let layout = factor.param_layout();
                 let roles: Vec<_> = layout.iter().map(|s| s.role).collect();
@@ -1426,6 +1486,7 @@ mod tests {
                         laser_pixel: [100.0, 200.0],
                         w: 1.0,
                         surface: LaserSurface::Target,
+                        bend: None,
                     },
                     FactorKind::LaserLineDistance {
                         model,
@@ -1433,6 +1494,7 @@ mod tests {
                         laser_pixel: [100.0, 200.0],
                         w: 1.0,
                         surface: LaserSurface::Target,
+                        bend: None,
                     },
                 ] {
                     let mut ir = ProblemIR::new();
@@ -1559,6 +1621,7 @@ mod tests {
             laser_pixel: [0.0; 2],
             w: 1.0,
             surface: LaserSurface::Target,
+            bend: None,
         };
         let mut ir = ProblemIR::new();
         let layout = factor.param_layout();

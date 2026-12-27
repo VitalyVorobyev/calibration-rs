@@ -633,6 +633,30 @@ pub struct PlaneDifference {
     /// The test of the distance difference, when the data relation
     /// supports one.
     pub distance_test: DifferenceTest,
+    /// The bends of the laser's sheet, when either plane has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bend: Option<BendDifference>,
+}
+
+/// The bend of a laser's sheet
+/// ([`LaserBend`](vision_calibration_core::LaserBend)) in two runs. A plane
+/// without a bend counts as exactly flat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct BendDifference {
+    /// The reference's bend, radians; `None` for a plane without one.
+    pub reference_rad: Option<f64>,
+    /// The other run's bend, its plane's sign matched to the reference's
+    /// normal, radians; `None` for a plane without one.
+    pub other_rad: Option<f64>,
+    /// `other − reference`, radians.
+    pub delta_rad: f64,
+    /// `delta_rad` over the reference's σ of the bend. Not a test.
+    pub over_reference_sigma: Option<f64>,
+    /// The test of the difference, when the data relation supports one;
+    /// between two runs that both estimated a bend.
+    pub test: DifferenceTest,
 }
 
 /// Where two calibrations of a camera project the same rays.
@@ -1506,6 +1530,25 @@ fn plane_differences(
             let var_a = variance(ref_p, &label_a[3]);
             let var_b = variance(oth_p, &label_b[3]);
             let delta = db - da;
+            let bend_a = pa.bend().map(|bend| bend.bend_rad());
+            // The sheet stays where it is when the plane's sign flips, so
+            // its bend, to the side of the normal, flips with it.
+            let bend_b = pb.bend().map(|bend| sign * bend.bend_rad());
+            let bend = (bend_a.is_some() || bend_b.is_some()).then(|| {
+                let label = |i, p: &Prepared| {
+                    vision_calibration_core::CalibratedRig::bend_label(i, p.multi_camera())
+                };
+                let var_a = variance(ref_p, &label(i, ref_p));
+                let var_b = variance(oth_p, &label(j, oth_p));
+                let delta = bend_b.unwrap_or(0.0) - bend_a.unwrap_or(0.0);
+                BendDifference {
+                    reference_rad: bend_a,
+                    other_rad: bend_b,
+                    delta_rad: delta,
+                    over_reference_sigma: ratio(delta, var_a.map(f64::sqrt)),
+                    test: scale.scalar_test(delta, var_a, var_b),
+                }
+            });
             Some(PlaneDifference {
                 camera: ref_run.camera_ids[i].clone(),
                 normal_angle_deg: angle_between(&na, &nb).to_degrees(),
@@ -1514,6 +1557,7 @@ fn plane_differences(
                 distance_delta_m: delta,
                 distance_over_reference_sigma: ratio(delta, var_a.map(f64::sqrt)),
                 distance_test: scale.scalar_test(delta, var_a, var_b),
+                bend,
             })
         })
         .collect()

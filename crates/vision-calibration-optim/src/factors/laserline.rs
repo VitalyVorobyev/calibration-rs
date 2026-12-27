@@ -19,7 +19,7 @@
 
 use crate::factors::camera_blocks::CameraBlocks;
 use crate::factors::reprojection_model::{se3_exp, se3_from_block};
-use crate::ir::{CameraModelSpec, HandeyeMode, LaserChain, LaserSurface};
+use crate::ir::{CameraModelSpec, HandeyeMode, LaserChain, LaserSurface, SheetBend};
 use nalgebra::{DVector, DVectorView, Quaternion, RealField, SVector, UnitQuaternion, Vector3};
 use vision_calibration_core::{cover_laser_entry_point, cover_top_surface_z};
 
@@ -503,9 +503,95 @@ pub(crate) struct PatternScatter<T> {
     pub apex: [f64; 3],
 }
 
-/// How far, along the laser plane's normal, the light seen at a pixel
-/// entered the cover from where the pixel's ray leaves it, for a line that
-/// scatters on the pattern under the cover: `n · (E − X)`.
+/// The bend of a laser's sheet in a residual: its value and its data.
+#[derive(Debug, Clone)]
+pub(crate) struct BendTerm<T> {
+    /// The bend `κ`, radians.
+    pub kappa: T,
+    /// The apex and the gradient the plane carries.
+    pub data: SheetBend,
+}
+
+/// The point of the laser's sheet that a pixel shows.
+pub(crate) struct SheetPoint<T: RealField> {
+    /// Where the pixel's ray meets the surface (`X`), in the surface's
+    /// frame.
+    seen: Vector3<T>,
+    /// Where the light entered the cover (`E`), in the surface's frame, for
+    /// a line that scatters on the pattern under it; else the light
+    /// scattered at `X`.
+    entry: Option<Vector3<T>>,
+    rotation: UnitQuaternion<T>,
+    translation: Vector3<T>,
+}
+
+impl<T: RealField> SheetPoint<T> {
+    /// The point in the camera frame.
+    pub(crate) fn in_camera(&self) -> Vector3<T> {
+        let point = self.entry.as_ref().unwrap_or(&self.seen);
+        self.rotation.transform_vector(point) + self.translation.clone()
+    }
+}
+
+/// How far to move the laser plane's distance for the laser cores, which
+/// measure the point `X` where a pixel's ray meets the surface against the
+/// plane, to measure the point of the sheet the pixel shows against the
+/// sheet. It is the sum of
+///
+/// - `n · (E − X)` for a line that scatters on the pattern under a cover
+///   (`scatter`): how far, along the plane's normal, the light seen at the
+///   pixel entered the cover from where the pixel's ray leaves it;
+/// - `−κ (|q| − g · q)` for a bent sheet (`bend`), `q` that point from the
+///   apex's foot on the plane.
+///
+/// `None` as for [`sheet_point`].
+pub(crate) fn sheet_plane_offset<T: RealField>(
+    camera: &CameraBlocks<'_, T>,
+    surface_pose: DVectorView<'_, T>,
+    plane_normal: DVectorView<'_, T>,
+    plane_distance: DVectorView<'_, T>,
+    laser_pixel: [f64; 2],
+    scatter: Option<&PatternScatter<T>>,
+    bend: Option<&BendTerm<T>>,
+) -> Option<T> {
+    let point = sheet_point(
+        camera,
+        surface_pose,
+        plane_normal.as_view(),
+        plane_distance.as_view(),
+        laser_pixel,
+        scatter,
+    )?;
+    let normal = Vector3::new(
+        plane_normal[0].clone(),
+        plane_normal[1].clone(),
+        plane_normal[2].clone(),
+    );
+    let refracted = point.entry.as_ref().map(|entry| {
+        normal.dot(
+            &point
+                .rotation
+                .transform_vector(&(entry - point.seen.clone())),
+        )
+    });
+    let Some(bend) = bend else {
+        return Some(refracted.unwrap_or_else(T::zero));
+    };
+    let constant = |v: [f64; 3]| Vector3::from(v.map(|c| T::from_f64(c).unwrap()));
+    let apex = constant(bend.data.apex);
+    let foot = apex.clone() - normal.clone() * (normal.dot(&apex) + plane_distance[0].clone());
+    let q = point.in_camera() - foot;
+    let excess = q.norm() - constant(bend.data.gradient).dot(&q);
+    let bent = -(bend.kappa.clone() * excess);
+    Some(match refracted {
+        Some(refracted) => refracted + bent,
+        None => bent,
+    })
+}
+
+/// The point of the laser's sheet that `laser_pixel` shows, on the surface
+/// of pose `surface_pose` or, with `scatter`, where the light that lit the
+/// pattern under a cover entered it.
 ///
 /// `X` is the point of the cover's top surface on the pixel's ray
 /// (`surface_pose` is that surface's `cam_se3_surface`). The ray refracts to
@@ -513,21 +599,18 @@ pub(crate) struct PatternScatter<T> {
 /// through the entry point `E` on the top surface
 /// ([`cover_laser_entry_point`]). The apex is the stated one moved along
 /// the plane's normal onto the plane, so the ray from it to `E` lies in the
-/// plane exactly when `E` does. The laser plane holds `E`, hence
-/// `n · E + d = (n · X + d) + n · (E − X)`: the laser cores, which measure
-/// `X` against the plane, measure `E` against it when the plane's distance
-/// is moved by this offset.
+/// plane exactly when `E` does. The laser plane holds `E`.
 ///
 /// `None` if the ray does not meet the surface in front of the camera or
 /// the apex is not on the camera's side of it.
-pub(crate) fn pattern_plane_offset<T: RealField>(
+pub(crate) fn sheet_point<T: RealField>(
     camera: &CameraBlocks<'_, T>,
     surface_pose: DVectorView<'_, T>,
     plane_normal: DVectorView<'_, T>,
     plane_distance: DVectorView<'_, T>,
     laser_pixel: [f64; 2],
-    scatter: &PatternScatter<T>,
-) -> Option<T> {
+    scatter: Option<&PatternScatter<T>>,
+) -> Option<SheetPoint<T>> {
     let (rotation, translation) = se3_from_block_view(surface_pose);
     let ray = camera.pixel_ray(laser_pixel);
     // The ray in the surface's frame, where the top surface is z = 0.
@@ -542,6 +625,14 @@ pub(crate) fn pattern_plane_offset<T: RealField>(
         return None;
     }
     let seen = origin.clone() + direction.clone() * s;
+    let Some(scatter) = scatter else {
+        return Some(SheetPoint {
+            seen,
+            entry: None,
+            rotation,
+            translation,
+        });
+    };
 
     let normal = Vector3::new(
         plane_normal[0].clone(),
@@ -556,7 +647,7 @@ pub(crate) fn pattern_plane_offset<T: RealField>(
     // The apex's foot on the plane.
     let off_plane = normal.dot(&apex) + plane_distance[0].clone();
     let apex = apex - normal.clone() * off_plane;
-    let apex = rotation.inverse_transform_vector(&(apex - translation));
+    let apex = rotation.inverse_transform_vector(&(apex - translation.clone()));
     // The laser lights the face the camera sees.
     if apex.z.clone() * origin.z.clone() <= T::zero() {
         return None;
@@ -568,44 +659,12 @@ pub(crate) fn pattern_plane_offset<T: RealField>(
         scatter.thickness.clone(),
         scatter.refractive_index,
     );
-    Some(normal.dot(&rotation.transform_vector(&(entry - seen))))
-}
-
-/// The plane-distance block the laser cores take for `laser_pixel` on
-/// `surface`: the plane's own, or for a line on the pattern under a cover
-/// the distance moved by [`pattern_plane_offset`]. `None` where that is
-/// undefined.
-fn surface_plane_distance<T: RealField>(
-    camera: &CameraBlocks<'_, T>,
-    surface_pose: DVectorView<'_, T>,
-    plane_normal: DVectorView<'_, T>,
-    plane_distance: DVectorView<'_, T>,
-    laser_pixel: [f64; 2],
-    surface: &LaserSurface,
-    thickness: Option<T>,
-) -> Option<SVector<T, 1>> {
-    let distance = plane_distance[0].clone();
-    let LaserSurface::CoverPattern {
-        refractive_index,
-        apex,
-    } = surface
-    else {
-        return Some(SVector::<T, 1>::new(distance));
-    };
-    let scatter = PatternScatter {
-        thickness: thickness.expect("a line on a cover's pattern has the cover's thickness"),
-        refractive_index: *refractive_index,
-        apex: *apex,
-    };
-    let offset = pattern_plane_offset(
-        camera,
-        surface_pose,
-        plane_normal,
-        plane_distance,
-        laser_pixel,
-        &scatter,
-    )?;
-    Some(SVector::<T, 1>::new(distance + offset))
+    Some(SheetPoint {
+        seen,
+        entry: Some(entry),
+        rotation,
+        translation,
+    })
 }
 
 /// The residual where the laser geometry is undefined, as the cores return.
@@ -618,7 +677,8 @@ fn undefined_residual<T: RealField>() -> SVector<T, 1> {
 /// and the laser plane, evaluated once for all the pixels of one view.
 ///
 /// The parameter blocks are the full IR-ordered list: the camera blocks of
-/// the model, the chain blocks, then, on a cover, the cover's thickness.
+/// the model, the chain blocks, then, on a cover, the cover's thickness,
+/// then, for a bent sheet, its bend.
 pub(crate) struct LaserFrame<'a, T: RealField> {
     camera: CameraBlocks<'a, T>,
     pose: ChainPose<'a, T>,
@@ -627,6 +687,8 @@ pub(crate) struct LaserFrame<'a, T: RealField> {
     /// The cover's, for a line on a cover.
     thickness: Option<T>,
     surface: LaserSurface,
+    /// The bend of the laser's sheet, if any.
+    bend: Option<BendTerm<T>>,
 }
 
 impl<'a, T: RealField> LaserFrame<'a, T> {
@@ -636,8 +698,19 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
         chain: &LaserChain,
         params: &'a [DVector<T>],
         surface: &LaserSurface,
+        bend: Option<&SheetBend>,
     ) -> Self {
         let (camera, blocks) = CameraBlocks::split(model, params);
+        let (blocks, bend) = match bend {
+            None => (blocks, None),
+            Some(data) => {
+                let (kappa, blocks) = blocks
+                    .split_last()
+                    .expect("a bent sheet's laser residual ends with its bend block");
+                let kappa = kappa[0].clone();
+                (blocks, Some(BendTerm { kappa, data: *data }))
+            }
+        };
         let (pose, n_idx, d_idx, thickness) = laser_surface_pose(chain, blocks, surface);
         Self {
             camera,
@@ -646,20 +719,43 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
             plane_distance: &blocks[d_idx],
             thickness,
             surface: *surface,
+            bend,
         }
     }
 
-    /// The plane-distance block the laser cores take for `laser_pixel`.
+    /// The plane-distance block the laser cores take for `laser_pixel`: the
+    /// plane's own, or for a line on the pattern under a cover and for a
+    /// bent sheet the distance moved by [`sheet_plane_offset`]. `None` where
+    /// that is undefined.
     fn distance(&self, laser_pixel: [f64; 2]) -> Option<SVector<T, 1>> {
-        surface_plane_distance(
+        let distance = self.plane_distance[0].clone();
+        let scatter = match &self.surface {
+            LaserSurface::CoverPattern {
+                refractive_index,
+                apex,
+            } => Some(PatternScatter {
+                thickness: self
+                    .thickness
+                    .clone()
+                    .expect("a line on a cover's pattern has the cover's thickness"),
+                refractive_index: *refractive_index,
+                apex: *apex,
+            }),
+            LaserSurface::Target | LaserSurface::CoverTop => None,
+        };
+        if scatter.is_none() && self.bend.is_none() {
+            return Some(SVector::<T, 1>::new(distance));
+        }
+        let offset = sheet_plane_offset(
             &self.camera,
             self.pose.view(),
             self.plane_normal.as_view(),
             self.plane_distance.as_view(),
             laser_pixel,
-            &self.surface,
-            self.thickness.clone(),
-        )
+            scatter.as_ref(),
+            self.bend.as_ref(),
+        )?;
+        Some(SVector::<T, 1>::new(distance + offset))
     }
 
     /// Point-to-plane residual of a laser pixel.
@@ -679,13 +775,13 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
 
     /// Line-distance residual of a laser pixel.
     ///
-    /// For a line on the pattern under a cover the stripe is not a straight
-    /// line of the image. The residual is the distance to the line the laser
-    /// plane, moved by the pixel's own [`pattern_plane_offset`], draws on
-    /// the cover's top surface: it is zero exactly on the refracted stripe,
-    /// and off it its scale differs from a pixel distance by the offset's
-    /// change across the residual, of the order of the thickness over the
-    /// camera's distance.
+    /// For a line on the pattern under a cover, and for a bent sheet, the
+    /// stripe is not a straight line of the image. The residual is the
+    /// distance to the line the laser plane, moved by the pixel's own
+    /// [`sheet_plane_offset`], draws on the surface: it is zero exactly on
+    /// the stripe, and off it its scale differs from a pixel distance by the
+    /// offset's change across the residual, of the order of the thickness
+    /// over the camera's distance, or of the bend.
     pub(crate) fn line_distance(&self, laser_pixel: [f64; 2], w: f64) -> SVector<T, 1> {
         let Some(distance) = self.distance(laser_pixel) else {
             return undefined_residual();
@@ -711,7 +807,7 @@ pub(crate) fn laser_point_to_plane_residual<T: RealField>(
     w: f64,
     surface: &LaserSurface,
 ) -> SVector<T, 1> {
-    LaserFrame::new(model, chain, params, surface).point_to_plane(laser_pixel, w)
+    LaserFrame::new(model, chain, params, surface, None).point_to_plane(laser_pixel, w)
 }
 
 /// Line-distance laser residual of one pixel: [`LaserFrame::line_distance`]
@@ -724,7 +820,7 @@ pub(crate) fn laser_line_distance_residual<T: RealField>(
     w: f64,
     surface: &LaserSurface,
 ) -> SVector<T, 1> {
-    LaserFrame::new(model, chain, params, surface).line_distance(laser_pixel, w)
+    LaserFrame::new(model, chain, params, surface, None).line_distance(laser_pixel, w)
 }
 
 #[cfg(test)]

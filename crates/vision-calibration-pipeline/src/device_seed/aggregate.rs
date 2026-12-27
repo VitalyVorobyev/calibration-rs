@@ -9,7 +9,7 @@ use nalgebra::{
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
     CameraModelSpec, CameraParams, DistortionParams, FxFyCxCy, INTRINSICS_PARAM_NAMES, ImageGrid,
-    Iso3, LaserPlane, ProjectionParams, SensorParams, distortion_map,
+    Iso3, LaserBend, LaserPlane, ProjectionParams, SensorParams, distortion_map,
 };
 
 use super::{DeviceSeed, DeviceSeedError, SeedCamera, SeedHandeye, SeedLens};
@@ -201,6 +201,10 @@ impl DeviceSeed {
             match planes {
                 Some(planes) => {
                     seed_camera.laser_plane = Some(median_plane(id, &planes, &mut spread)?);
+                    let bent = planes.iter().filter(|p| p.bend().is_some()).count();
+                    if bent > 0 && bent < planes.len() {
+                        omitted.push(format!("{id}.laser_plane.bend"));
+                    }
                 }
                 None if of_units.iter().any(|c| c.laser_plane.is_some()) => {
                     omitted.push(format!("{id}.laser_plane"));
@@ -444,7 +448,8 @@ fn canonical(q: Vector4<f64>) -> Vector4<f64> {
 }
 
 /// The median of camera `id`'s laser planes, each first given the sign
-/// `distance > 0`.
+/// `distance > 0`, with the median bend of their sheets when every plane
+/// has one.
 fn median_plane(
     id: &str,
     planes: &[&LaserPlane],
@@ -477,7 +482,44 @@ fn median_plane(
             "the laser planes of camera `{id}` have no common orientation"
         )));
     }
-    LaserPlane::new(normal / length, distance).map_err(|e| mismatch(format!("camera `{id}`: {e}")))
+    let invalid = |e| mismatch(format!("camera `{id}`: {e}"));
+    let normal = normal / length;
+    let plane = LaserPlane::new(normal, distance).map_err(invalid)?;
+    let bends: Option<Vec<&LaserBend>> = planes.iter().map(|p| p.bend()).collect();
+    let Some(bends) = bends else {
+        return Ok(plane);
+    };
+    // A bend is to the side of the normal: it flips with the plane's sign.
+    let bend_rad = median_of(
+        format!("{id}.laser_plane.bend_rad"),
+        planes
+            .iter()
+            .zip(&bends)
+            .map(|(p, bend)| {
+                if p.distance() < 0.0 {
+                    -bend.bend_rad()
+                } else {
+                    bend.bend_rad()
+                }
+            })
+            .collect(),
+        spread,
+    );
+    // The apex and the gradient place the bend and are not measured; the
+    // median plane carries the gradient's part in it.
+    let axis_median = |value: fn(&LaserBend) -> [f64; 3]| {
+        Vector3::from_fn(|axis, _| {
+            let mut values: Vec<f64> = bends.iter().map(|bend| value(bend)[axis]).collect();
+            values.sort_by(f64::total_cmp);
+            middle(&values)
+        })
+    };
+    let apex = axis_median(LaserBend::apex);
+    let gradient = axis_median(LaserBend::gradient);
+    let gradient = gradient - normal * normal.dot(&gradient);
+    LaserBend::new(apex.into(), gradient.into(), bend_rad)
+        .and_then(|bend| plane.with_bend(bend))
+        .map_err(invalid)
 }
 
 /// The median hand-eye of `handeyes` (one mode), each re-expressed in the

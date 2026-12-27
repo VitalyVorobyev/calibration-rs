@@ -63,7 +63,9 @@ In JSON the field is `{"status": "available", "labels": [...], "covariance":
     camera) and the target pose (`base_se3_target` or `gripper_se3_target`);
   - a laser plane `n · p + d = 0` in its camera's frame: `plane.nx`,
     `plane.ny`, `plane.nz` and `plane.d` (metres). The normal is a unit
-    vector, so its three components have a covariance of rank 2.
+    vector, so its three components have a covariance of rank 2. With
+    [`estimate_bend`](laserline.md#a-bent-laser-sheet) the bend of the
+    laser's sheet follows as `plane.bend` (radians).
 
   In a result with several cameras, each camera's labels carry its index:
   `cam1.fx`, `cam1.k1`, `cam1.cam_se3_rig.tx`. `std_dev(label)` is the square

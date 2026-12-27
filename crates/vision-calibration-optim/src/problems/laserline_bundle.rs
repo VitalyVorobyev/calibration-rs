@@ -12,30 +12,32 @@ use crate::Error;
 use crate::backend::SolverBackend;
 use crate::backend::{self, BackendSolveOptions, SolveReport};
 use crate::factors::camera_blocks::CameraBlocks;
-use crate::factors::laserline::{PatternScatter, pattern_plane_offset};
+use crate::factors::laserline::{BendTerm, PatternScatter, sheet_plane_offset, sheet_point};
 use crate::factors::laserline::{
     laser_line_dist_core, laser_line_distance, laser_point_to_plane_core,
 };
 use crate::ir::ReprojSqrtInfo;
 use crate::ir::{
     FactorKind, FixedMask, LaserChain, LaserSurface, ManifoldKind, ProblemIR, ReprojChain,
-    ResidualBlock, RobustLoss,
+    ResidualBlock, RobustLoss, SheetBend,
 };
 use crate::params::camera::{
     CameraBlockInput, add_camera_blocks, camera_block_values, camera_spec, unpack_camera,
 };
 use crate::params::cover::{COVER_BLOCK, add_cover_block};
-use crate::params::laser_plane::{distance_to_dvec, normal_to_dvec, plane_from_split_dvec};
+use crate::params::laser_plane::{
+    PLANE_BEND_BLOCK, distance_to_dvec, normal_to_dvec, plane_from_split_dvec,
+};
 use crate::params::pose_se3::{iso3_to_se3_dvec, se3_dvec_to_iso3};
 use crate::uncertainty;
-use nalgebra::DVector;
+use nalgebra::{DVector, Matrix2, Matrix4, Vector2, Vector3, Vector4};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use vision_calibration_core::LaserPlane;
 use vision_calibration_core::{
     CameraFix, CameraModel, CameraModelSpec, CameraParams, Iso3, Pt2, TargetCover, Uncertainty,
     View,
 };
+use vision_calibration_core::{LaserBend, LaserPlane};
 
 /// Metadata for a laserline view (laser pixels + optional weights).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -185,7 +187,8 @@ pub struct LaserlineParams {
         schemars(with = "Vec<vision_calibration_core::Iso3Schema>")
     )]
     pub cam_se3_target: Vec<Iso3>,
-    /// Laser plane parameters in camera frame.
+    /// Laser plane parameters in camera frame, with the bend of the
+    /// laser's sheet when it was estimated.
     pub laser_plane: LaserPlane,
     /// The transparent cover over the target, if any, held at its value: the
     /// corners are seen through it, and the laser line lies on its top
@@ -329,7 +332,8 @@ pub struct LaserlineEstimate {
     pub report: SolveReport,
     /// Covariance of the refined parameters: the camera's free parameters
     /// (intrinsics, distortion and, for a tilted sensor, the tilt) and the
-    /// laser plane (`plane.nx … plane.d`, in the camera frame), with each
+    /// laser plane (`plane.nx … plane.d`, in the camera frame, and
+    /// `plane.bend` with an estimated bend), with each
     /// view's target pose as a per-view block.
     #[serde(default)]
     pub uncertainty: Uncertainty,
@@ -422,8 +426,14 @@ pub struct LaserlineSolveOptions {
     /// to outlying corners: holding one keeps the solve off the minimum when
     /// some corners are outliers.
     pub fix_poses: Vec<usize>,
-    /// Hold the laser plane fixed.
+    /// Hold the laser plane fixed, with the bend of its sheet when the
+    /// initial one has it.
     pub fix_plane: bool,
+    /// Estimate the bend of the laser's sheet, whose fan starts at this
+    /// apex (camera frame, metres). `None`: the sheet is fitted as a plane,
+    /// and a bend of the initial plane is dropped with the plane's other
+    /// initial values.
+    pub bend_apex: Option<[f64; 3]>,
     /// Laser residual type: point-to-plane distance or line-distance in normalized plane
     pub laser_residual_type: LaserlineResidualType,
 }
@@ -440,6 +450,7 @@ impl Default for LaserlineSolveOptions {
             fix: CameraFix::default(),
             fix_poses: Vec::new(),
             fix_plane: false,
+            bend_apex: None,
             laser_residual_type: LaserlineResidualType::LineDistNormalized, // New default
         }
     }
@@ -514,15 +525,11 @@ pub fn compute_laserline_stats(
         let mut view_laser_count = 0usize;
         for laser_pixel in &view.meta.laser_pixels {
             let pixel = [laser_pixel.x, laser_pixel.y];
-            // A line on the pattern under a cover moves the plane's
-            // distance per pixel; undefined, it scores as the cores do.
-            let offset = camera.pattern_offset(
-                &surface,
-                pose_vec.as_view(),
-                plane_normal.as_view(),
-                plane_distance.as_view(),
-                pixel,
-            );
+            // A line on the pattern under a cover, or of a bent sheet,
+            // moves the plane's distance per pixel; undefined, it scores as
+            // the cores do.
+            let offset =
+                camera.sheet_offset(&surface, pose_vec.as_view(), &params.laser_plane, pixel);
             let residual = match offset {
                 None => 1.0e6,
                 Some(offset) => {
@@ -597,7 +604,7 @@ pub struct LaserResidualRecords {
 ///   back-projected ray's target-plane point and the laser plane (`None`
 ///   when the ray does not meet the target plane); for a line on the
 ///   pattern under a cover, of the point where the light seen at the pixel
-///   entered the cover.
+///   entered the cover; from the bent sheet when the plane has a bend.
 /// - `residual_px`: the line-distance residual the laser solve minimizes
 ///   (`None` when the laser and target planes have no line in common).
 ///
@@ -669,29 +676,33 @@ impl LaserCameraModel {
         CameraBlocks::split(self.spec, &self.blocks).0
     }
 
-    /// How far along the plane's normal the light seen at `pixel` entered
-    /// the cover from where the pixel's ray leaves it
-    /// ([`pattern_plane_offset`]): zero unless the line scatters on the
-    /// pattern under a cover, `None` where that is undefined.
-    fn pattern_offset(
+    /// How far the laser plane's distance moves for the point of the sheet
+    /// seen at `pixel` ([`sheet_plane_offset`]): zero unless the line
+    /// scatters on the pattern under a cover or the sheet is bent, `None`
+    /// where that is undefined.
+    fn sheet_offset(
         &self,
         surface: &LaserLineSurface,
         surface_pose: nalgebra::DVectorView<'_, f64>,
-        normal: nalgebra::DVectorView<'_, f64>,
-        distance: nalgebra::DVectorView<'_, f64>,
+        plane: &LaserPlane,
         pixel: [f64; 2],
     ) -> Option<f64> {
-        match &surface.pattern {
-            None => Some(0.0),
-            Some(scatter) => pattern_plane_offset(
-                &self.blocks(),
-                surface_pose,
-                normal,
-                distance,
-                pixel,
-                scatter,
-            ),
+        let bend = plane.bend().map(|bend| BendTerm {
+            kappa: bend.bend_rad(),
+            data: sheet_bend(bend),
+        });
+        if surface.pattern.is_none() && bend.is_none() {
+            return Some(0.0);
         }
+        sheet_plane_offset(
+            &self.blocks(),
+            surface_pose,
+            normal_to_dvec(plane).as_view(),
+            distance_to_dvec(plane).as_view(),
+            pixel,
+            surface.pattern.as_ref(),
+            bend.as_ref(),
+        )
     }
 
     /// Append the records of one view's laser pixels and its projected laser
@@ -713,23 +724,20 @@ impl LaserCameraModel {
         let distance = distance_to_dvec(plane);
         let mut points = Vec::with_capacity(pixels.len());
         let mut offsets = Vec::new();
+        let mut moved = Vec::new();
         for (feature, px) in pixels.iter().enumerate() {
             let point = target_plane_point(&self.camera, cam_se3_target, px);
-            let offset = self.pattern_offset(
-                surface,
-                pose_vec.as_view(),
-                normal.as_view(),
-                distance.as_view(),
-                [px.x, px.y],
-            );
+            let offset = self.sheet_offset(surface, pose_vec.as_view(), plane, [px.x, px.y]);
             let mut residual = vision_calibration_core::LaserFeatureResidual::default();
             residual.view = pose;
             residual.camera = camera;
             residual.feature = feature;
             residual.observed_px = [px.x, px.y];
+            // The offset carries the bend: the point is measured against
+            // the plane alone.
             residual.residual_m = point
                 .zip(offset)
-                .map(|(p, offset)| plane.point_distance(&p) + offset);
+                .map(|(p, offset)| plane.normal().dot(&p.coords) + plane.distance() + offset);
             // The solver's residual is signed (smooth through zero); the
             // exported record is its magnitude.
             residual.residual_px = offset.and_then(|offset| {
@@ -746,6 +754,13 @@ impl LaserCameraModel {
             out.features.push(residual);
             points.extend(point);
             offsets.extend(offset);
+            moved.extend(point.zip(offset));
+        }
+        if plane.bend().is_some() {
+            if let Some(points_px) = self.bent_line_px(cam_se3_target, plane, moved) {
+                out.lines.push(line_trace(pose, camera, points_px));
+            }
+            return;
         }
         // The traced line: the plane's on the surface. Under a cover the
         // stripe is seen where the plane, moved by the view's mean offset,
@@ -758,12 +773,56 @@ impl LaserCameraModel {
             });
         let plane = seen_plane.as_ref().unwrap_or(plane);
         if let Some(points_px) = self.laser_line_px(cam_se3_target, plane, &points) {
-            let mut line = vision_calibration_core::LaserLineTrace::default();
-            line.view = pose;
-            line.camera = camera;
-            line.points_px = points_px;
-            out.lines.push(line);
+            out.lines.push(line_trace(pose, camera, points_px));
         }
+    }
+
+    /// The line a bent sheet draws on the target plane, projected into the
+    /// image and sampled over the extent of `moved`: the laser pixels' points
+    /// on the target plane (camera frame), each with how far the plane's
+    /// distance moves there ([`Self::sheet_offset`]). `None` as for
+    /// [`Self::laser_line_px`].
+    fn bent_line_px(
+        &self,
+        cam_se3_target: &Iso3,
+        plane: &LaserPlane,
+        moved: Vec<(nalgebra::Point3<f64>, f64)>,
+    ) -> Option<Vec<[f64; 2]>> {
+        let target_normal = cam_se3_target.rotation * Vector3::z();
+        let normal = plane.normal().into_inner();
+        let along = normal.cross(&target_normal).try_normalize(1.0e-12)?;
+        // Across the line, on the target: the plane's distance changes by
+        // `rate` per metre.
+        let across = target_normal.cross(&along);
+        let rate = normal.dot(&across);
+        // Each point moved across onto the line, with its place along it.
+        let mut on_line: Vec<(f64, Vector3<f64>)> = moved
+            .into_iter()
+            .map(|(p, offset)| {
+                let off = normal.dot(&p.coords) + plane.distance() + offset;
+                let p = p.coords - across * (off / rate);
+                (p.dot(&along), p)
+            })
+            .collect();
+        on_line.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (lo, hi) = (on_line.first()?.0, on_line.last()?.0);
+        let step = (hi - lo) / (LASER_LINE_SAMPLES - 1) as f64;
+        let points_px: Vec<[f64; 2]> = (0..LASER_LINE_SAMPLES)
+            .filter_map(|i| {
+                let s = lo + step * i as f64;
+                let next = on_line.partition_point(|(at, _)| *at < s);
+                let (a, b) = (
+                    &on_line[next.saturating_sub(1)],
+                    &on_line[next.min(on_line.len() - 1)],
+                );
+                let span = b.0 - a.0;
+                let t = if span > 0.0 { (s - a.0) / span } else { 0.0 };
+                let p = a.1 + (b.1 - a.1) * t;
+                let px = self.camera.project_point(&nalgebra::Point3::from(p))?;
+                Some([px.x, px.y])
+            })
+            .collect();
+        (points_px.len() >= 2).then_some(points_px)
     }
 
     /// The laser plane's line on the target plane, projected into the image
@@ -808,6 +867,202 @@ impl LaserCameraModel {
             .collect();
         (points_px.len() >= 2).then_some(points_px)
     }
+}
+
+/// The projected laser line of camera `camera` in view `view`.
+fn line_trace(
+    view: usize,
+    camera: usize,
+    points_px: Vec<[f64; 2]>,
+) -> vision_calibration_core::LaserLineTrace {
+    let mut line = vision_calibration_core::LaserLineTrace::default();
+    line.view = view;
+    line.camera = camera;
+    line.points_px = points_px;
+    line
+}
+
+/// The factor data of `bend`.
+fn sheet_bend(bend: &LaserBend) -> SheetBend {
+    SheetBend {
+        apex: bend.apex(),
+        gradient: bend.gradient(),
+    }
+}
+
+/// The largest standard deviation of a bend, radians, that is still
+/// estimated: three of them are the largest bend a laser plane admits
+/// ([`LaserBend::MAX_BEND_RAD`]).
+///
+/// The fan's width sets it: the arch a bend draws grows with the square of
+/// the angle, so on a narrow fan only an absurd bend shows. Above the limit
+/// the lines cannot tell any admissible bend from none. The limit does not
+/// protect the points measured on the calibrated part of the line, and need
+/// not: an error of the bend moves them by no more than the pixels' own
+/// error, whatever the fan's width, because the same lines that leave the
+/// bend uncertain bound its effect there.
+///
+/// The deviation counts each line as one measurement, as uncertain as its
+/// pixels scatter, because the errors along a line (speckle, the
+/// extraction, the lens) are correlated: hundreds of pixels of one line are
+/// not hundreds of measurements of its shape.
+const MAX_BEND_SIGMA_RAD: f64 = LaserBend::MAX_BEND_RAD / 3.0;
+
+/// The bend a solve starts from: none, from the apex `apex`, with the
+/// gradient of the least-squares fit of `|q|` by `g · q` over the laser
+/// points at the initial plane, so the estimated plane stays the one closest
+/// to the sheet ([`LaserBend`]).
+///
+/// # Errors
+///
+/// [`Error::InvalidInput`] for an apex that is not finite, and
+/// [`Error::BendUndetermined`] (its camera 0) when the lines do not determine
+/// a bend ([`MAX_BEND_SIGMA_RAD`]).
+fn initial_bend(
+    dataset: &LaserlineDataset,
+    initial: &LaserlineParams,
+    apex: [f64; 3],
+) -> Result<LaserBend, Error> {
+    /// The standard deviation of a normal variable over its median absolute
+    /// deviation.
+    const MAD_TO_SIGMA: f64 = 1.4826;
+    /// Half the pixel step of the differences that turn a pixel into a
+    /// distance from the plane.
+    const HALF_STEP_PX: f64 = 0.5;
+
+    if !apex.iter().all(|v| v.is_finite()) {
+        return Err(Error::invalid_input(format!(
+            "a laser's apex must be finite, got {apex:?}"
+        )));
+    }
+    let camera = LaserCameraModel::new(&initial.camera)?;
+    let blocks = camera.blocks();
+    let (normal, distance) = (
+        initial.laser_plane.normal().into_inner(),
+        initial.laser_plane.distance(),
+    );
+    let (normal_vec, distance_vec) = (
+        normal_to_dvec(&initial.laser_plane),
+        distance_to_dvec(&initial.laser_plane),
+    );
+    let apex_vec = Vector3::from(apex);
+    let foot = apex_vec - normal * (normal.dot(&apex_vec) + distance);
+    // Two axes in the plane.
+    let e1 = normal.cross(&Vector3::ith(normal.iamin(), 1.0)).normalize();
+    let e2 = normal.cross(&e1);
+
+    /// A laser point: from the apex's foot along the plane's axes, its
+    /// distance off the plane, and how far off a pixel across the line
+    /// reaches.
+    struct Point {
+        q: Vector2<f64>,
+        off_plane: f64,
+        metres_per_px: f64,
+        view: usize,
+    }
+    let mut points = Vec::new();
+    for (view_idx, view) in dataset.views.iter().enumerate() {
+        let surface = initial.laser_surface(view_idx);
+        let pose = iso3_to_se3_dvec(&surface.pose);
+        let at = |u: f64, v: f64| {
+            sheet_point(
+                &blocks,
+                pose.as_view(),
+                normal_vec.as_view(),
+                distance_vec.as_view(),
+                [u, v],
+                surface.pattern.as_ref(),
+            )
+            .map(|point| point.in_camera())
+        };
+        for (i, px) in view.meta.laser_pixels.iter().enumerate() {
+            if view.meta.laser_weight(i) == 0.0 {
+                continue;
+            }
+            let off_plane = |u: f64, v: f64| at(u, v).map(|p| normal.dot(&p));
+            let h = HALF_STEP_PX;
+            let (Some(p), Some(right), Some(left), Some(below), Some(above)) = (
+                at(px.x, px.y),
+                off_plane(px.x + h, px.y),
+                off_plane(px.x - h, px.y),
+                off_plane(px.x, px.y + h),
+                off_plane(px.x, px.y - h),
+            ) else {
+                continue;
+            };
+            let metres_per_px = (right - left).hypot(below - above) / (2.0 * h);
+            let from_foot = p - foot;
+            let q = Vector2::new(e1.dot(&from_foot), e2.dot(&from_foot));
+            if q.iter().all(|v| v.is_finite()) && metres_per_px.is_finite() && metres_per_px > 0.0 {
+                points.push(Point {
+                    q,
+                    off_plane: normal.dot(&from_foot),
+                    metres_per_px,
+                    view: view_idx,
+                });
+            }
+        }
+    }
+
+    let undetermined = |sigma_rad: f64| Error::BendUndetermined {
+        camera: 0,
+        sigma_rad,
+        max_rad: MAX_BEND_SIGMA_RAD,
+    };
+    let (mut qq, mut qr) = (Matrix2::zeros(), Vector2::zeros());
+    for p in &points {
+        qq += p.q * p.q.transpose();
+        qr += p.q * p.q.norm();
+    }
+    let gradient = qq
+        .try_inverse()
+        .map(|inverse| inverse * qr)
+        .filter(|g| g.iter().all(|v| v.is_finite()))
+        .ok_or_else(|| undetermined(f64::INFINITY))?;
+
+    // The fit of the lines, in pixels, by the plane's change (two tilts and
+    // an offset) and the bend, each view with the weight of one measurement.
+    let scale = (qq.trace() / points.len() as f64).sqrt();
+    let mut count = vec![0usize; dataset.num_views()];
+    for p in &points {
+        count[p.view] += 1;
+    }
+    let row = |p: &Point| {
+        let bend = p.q.norm() - gradient.dot(&p.q);
+        Vector4::new(p.q.x / scale, p.q.y / scale, 1.0, bend / scale) / p.metres_per_px
+    };
+    let (mut normal_matrix, mut rhs) = (Matrix4::zeros(), Vector4::zeros());
+    for p in &points {
+        let (a, weight) = (row(p), 1.0 / count[p.view] as f64);
+        normal_matrix += a * a.transpose() * weight;
+        rhs += a * (weight * p.off_plane / p.metres_per_px);
+    }
+    let bend_information = normal_matrix[(3, 3)];
+    let Some(inverse) = normal_matrix
+        .cholesky()
+        .map(|c| c.inverse())
+        // What is left of rounding when the plane explains the bend.
+        .filter(|inverse| inverse[(3, 3)] * bend_information < 1e12)
+    else {
+        return Err(undetermined(f64::INFINITY));
+    };
+    let solution = inverse * rhs;
+    // The scatter of the pixels about the fit; a median, so stray pixels do
+    // not count as noise.
+    let mut scatter: Vec<f64> = points
+        .iter()
+        .map(|p| (p.off_plane / p.metres_per_px - row(p).dot(&solution)).abs())
+        .collect();
+    scatter.sort_by(f64::total_cmp);
+    let sigma = MAD_TO_SIGMA * scatter[scatter.len() / 2] * inverse[(3, 3)].sqrt() / scale;
+    if sigma.is_nan() || sigma >= MAX_BEND_SIGMA_RAD {
+        return Err(undetermined(sigma));
+    }
+    Ok(LaserBend::new(
+        apex,
+        (e1 * gradient.x + e2 * gradient.y).into(),
+        0.0,
+    )?)
 }
 
 /// Back-project a laser pixel and intersect its ray with the target plane
@@ -872,8 +1127,7 @@ fn extract_solution(
     solution: crate::backend::BackendSolution,
     spec: CameraModelSpec,
     num_poses: usize,
-    target_cover: Option<TargetCover>,
-    laser_apex: Option<[f64; 3]>,
+    initial: &LaserlineParams,
 ) -> Result<LaserlineEstimate, Error> {
     let camera = unpack_camera(&solution.params, spec, None)?;
 
@@ -898,7 +1152,26 @@ fn extract_solution(
         .get(&distance_name)
         .ok_or_else(|| Error::numerical(format!("missing {} in solution", distance_name)))?;
 
-    let plane = plane_from_split_dvec(plane_normal.as_view(), plane_distance.as_view())?;
+    let mut plane = plane_from_split_dvec(plane_normal.as_view(), plane_distance.as_view())?;
+    if let Some(start) = initial.laser_plane.bend() {
+        let kappa = solution
+            .params
+            .get(PLANE_BEND_BLOCK)
+            .ok_or_else(|| Error::numerical(format!("missing {PLANE_BEND_BLOCK} in solution")))?[0];
+        // The gradient is a vector in the plane; the solve turned the plane
+        // under it a little. Its part `e` along the normal belongs to the
+        // left side of `n · q = κ (|q| − g · q)`: dividing by `1 + κ e` names
+        // the same sheet with the gradient in the plane.
+        let normal = plane.normal().into_inner();
+        let gradient = Vector3::from(start.gradient());
+        let along = normal.dot(&gradient);
+        let gradient = gradient - normal * along;
+        let kappa = kappa / (1.0 + kappa * along);
+        let bend = LaserBend::new(start.apex(), gradient.into(), kappa).map_err(|e| {
+            Error::numerical(format!("the estimated bend of the laser's sheet: {e}"))
+        })?;
+        plane = plane.with_bend(bend)?;
+    }
 
     let labels: Vec<_> = ir
         .params
@@ -907,8 +1180,8 @@ fn extract_solution(
         .collect();
     Ok(LaserlineEstimate {
         params: LaserlineParams::new(camera, poses, plane)?
-            .with_target_cover(target_cover)
-            .with_laser_apex(laser_apex),
+            .with_target_cover(initial.target_cover)
+            .with_laser_apex(initial.laser_apex),
         uncertainty: uncertainty::labelled(ir, &solution.uncertainty, &solution.noise, &labels),
         report: solution.solve_report,
     })
@@ -926,8 +1199,10 @@ fn extract_solution(
 ///
 /// Returns [`Error`] if the camera has a general homography sensor, a fix
 /// list names a parameter the model does not have, the line-distance
-/// residual is asked of a projection that bends lines, or IR construction or
-/// the solver backend fails.
+/// residual is asked of a projection that bends lines, a bend is asked of a
+/// held plane or of lines that do not determine it
+/// ([`Error::BendUndetermined`]), or IR construction or the solver backend
+/// fails.
 ///
 /// # Example
 ///
@@ -952,16 +1227,24 @@ pub fn optimize_laserline(
     backend_opts: &BackendSolveOptions,
 ) -> Result<LaserlineEstimate, Error> {
     let spec = camera_spec(&initial.camera)?;
-    let (ir, initial_map) = build_laserline_ir(dataset, initial, opts)?;
+    let mut initial = initial.clone();
+    if !opts.fix_plane {
+        initial.laser_plane = initial.laser_plane.without_bend();
+    }
+    if let Some(apex) = opts.bend_apex {
+        if opts.fix_plane {
+            return Err(Error::invalid_input(
+                "the bend of a laser plane that is held fixed cannot be estimated",
+            ));
+        }
+        // The checks of the IR, before the bend's start reads the views.
+        build_laserline_ir(dataset, &initial, opts)?;
+        let bend = initial_bend(dataset, &initial, apex)?;
+        initial.laser_plane = initial.laser_plane.with_bend(bend)?;
+    }
+    let (ir, initial_map) = build_laserline_ir(dataset, &initial, opts)?;
     let solution = backend::solve(&ir, &initial_map, backend_opts)?;
-    extract_solution(
-        &ir,
-        solution,
-        spec,
-        dataset.num_views(),
-        initial.target_cover,
-        initial.laser_apex,
-    )
+    extract_solution(&ir, solution, spec, dataset.num_views(), &initial)
 }
 
 /// A parameter a laser plane was solved with held fixed, as a column of
@@ -978,7 +1261,8 @@ pub(crate) enum HeldParameter {
 }
 
 /// How a laser plane solved with its camera and target poses held fixed
-/// moves with them: `∂(nx, ny, nz, d)/∂c`, 4 × the held parameters.
+/// moves with them: `∂(nx, ny, nz, d)/∂c`, 4 × the held parameters, with a
+/// fifth row for the bend of a plane that has one.
 pub(crate) struct PlaneSensitivity {
     pub columns: Vec<HeldParameter>,
     pub matrix: nalgebra::DMatrix<f64>,
@@ -1040,11 +1324,13 @@ pub(crate) fn plane_sensitivity(
     let (rows, s) = covariance::consider_sensitivity(&ir, &values, &raw, &consider)?;
     let block_of = |name: &str| ir.params.iter().position(|p| p.name == name);
     let (normal, distance) = (block_of("plane_n"), block_of("plane_d"));
-    let mut matrix = nalgebra::DMatrix::zeros(4, consider.len());
+    let bend = block_of(PLANE_BEND_BLOCK);
+    let mut matrix = nalgebra::DMatrix::zeros(4 + usize::from(bend.is_some()), consider.len());
     for (r, c) in rows.iter().enumerate() {
         let at = match Some(c.block) {
             b if b == normal => c.index,
             b if b == distance => 3,
+            b if b == bend => 4,
             _ => {
                 return Err(Error::numerical(
                     "the plane's solve has free coordinates besides the plane",
@@ -1142,6 +1428,19 @@ fn build_laserline_ir(
         distance_name.to_owned(),
         distance_to_dvec(&initial.laser_plane),
     );
+    let bend = initial.laser_plane.bend().map(|bend| {
+        let fixed = if opts.fix_plane {
+            FixedMask::all_fixed(1)
+        } else {
+            FixedMask::all_free()
+        };
+        let id = ir.add_param_block(PLANE_BEND_BLOCK, 1, ManifoldKind::Euclidean, fixed, None);
+        initial_map.insert(
+            PLANE_BEND_BLOCK.to_owned(),
+            DVector::from_element(1, bend.bend_rad()),
+        );
+        (id, sheet_bend(bend))
+    });
     // The cover's thickness, held: one camera's views do not determine it.
     let cover = initial
         .target_cover
@@ -1193,6 +1492,7 @@ fn build_laserline_ir(
                     laser_pixel: [laser_pixel.x, laser_pixel.y],
                     w,
                     surface,
+                    bend: bend.map(|(_, data)| data),
                 },
                 LaserlineResidualType::LineDistNormalized => FactorKind::LaserLineDistance {
                     model: spec,
@@ -1200,11 +1500,13 @@ fn build_laserline_ir(
                     laser_pixel: [laser_pixel.x, laser_pixel.y],
                     w,
                     surface,
+                    bend: bend.map(|(_, data)| data),
                 },
             };
 
             let mut params = camera_blocks.with(&[pose_id, normal_id, distance_id]);
             params.extend(cover.map(|(id, _)| id));
+            params.extend(bend.map(|(id, _)| id));
             ir.add_residual_block(ResidualBlock {
                 params,
                 loss: opts.laser_loss,
@@ -1699,5 +2001,160 @@ mod tests {
         assert_eq!(normal_param.manifold, ManifoldKind::S2);
         assert_eq!(distance_param.dim, 1);
         assert_eq!(distance_param.manifold, ManifoldKind::Euclidean);
+    }
+
+    /// Lines on a target at eight poses, arched by two pixels and with half a
+    /// pixel of deviation from any sheet, and the plane they were made about.
+    fn lines_about_a_plane() -> (LaserlineDataset, LaserlineParams) {
+        let k = FxFyCxCy {
+            fx: 1000.0,
+            fy: 1000.0,
+            cx: 360.0,
+            cy: 270.0,
+        };
+        let camera = bc_camera(k, BrownConrady5::default(), SensorParams::Identity);
+        let model = camera.build().unwrap();
+        let plane = LaserPlane::new(Vector3::new(0.0, 0.96, -0.28), 0.03).unwrap();
+        let board: Vec<Pt3> = [(-0.05, -0.04), (0.05, -0.04), (0.05, 0.04), (-0.05, 0.04)]
+            .map(|(x, y)| Pt3::new(x, y, 0.0))
+            .to_vec();
+        let (mut views, mut poses) = (Vec::new(), Vec::new());
+        for v in 0..8 {
+            let a = v as f64;
+            let pose = Iso3::from_parts(
+                nalgebra::Translation3::new(0.0, 0.0, 0.14 + 0.01 * a),
+                nalgebra::UnitQuaternion::from_euler_angles(0.2 * a.sin(), 0.2 * a.cos(), 0.1 * a),
+            );
+            let corners = board
+                .iter()
+                .map(|p| model.project_point(&(pose * p)).unwrap())
+                .collect();
+            let normal = pose.rotation * Vector3::z();
+            let laser_pixels = (0..25)
+                .map(|i| {
+                    // A point of the plane, moved onto the target.
+                    let direction = Vector3::new(0.025 * (i as f64 - 12.0), 0.0, 1.0);
+                    let across = plane.normal().cross(&normal).normalize();
+                    let start = Vector3::new(0.0, 0.0, pose.translation.vector.z);
+                    let line = normal.cross(&across).normalize();
+                    let foot = start
+                        - line
+                            * ((plane.normal().dot(&start) + plane.distance())
+                                / plane.normal().dot(&line));
+                    let p = foot + across * (direction.x * 0.15);
+                    let px = model.project_point(&Pt3::from(p)).unwrap();
+                    let off = 0.5 * (7.0 * a + 1.7 * i as f64).sin();
+                    let arch = 2.0 * ((i as f64 - 12.0) / 12.0).powi(2);
+                    Pt2::new(px.x + off, px.y - off + arch)
+                })
+                .collect();
+            let obs = CorrespondenceView::new(board.clone(), corners).unwrap();
+            views.push(View::new(obs, LaserlineMeta::new(laser_pixels)));
+            poses.push(pose);
+        }
+        (
+            LaserlineDataset::new(views).unwrap(),
+            LaserlineParams::new(camera, poses, plane).unwrap(),
+        )
+    }
+
+    /// The gradient a bend is given with is a choice of coordinates: a solve
+    /// with another one finds another plane and the same sheet, on both
+    /// backends, to under a hundredth of the pixels' own scatter.
+    #[test]
+    fn the_gradient_of_a_bend_does_not_move_the_sheet() {
+        let (dataset, initial) = lines_about_a_plane();
+        let mut opts = LaserlineSolveOptions {
+            laser_loss: RobustLoss::None,
+            fix_poses: (0..dataset.num_views()).collect(),
+            ..Default::default()
+        };
+        opts.fix.intrinsics = Some(["fx", "fy", "cx", "cy"].map(String::from).to_vec());
+        opts.fix.distortion = Some(["k1", "k2", "k3", "p1", "p2"].map(String::from).to_vec());
+        let apex = [0.0, -0.031, 0.002];
+        let bend = initial_bend(&dataset, &initial, apex).unwrap();
+        let normal = initial.laser_plane.normal().into_inner();
+        for (backend, residual, tolerance) in [
+            (
+                SolverBackend::TinySolver,
+                LaserlineResidualType::PointToPlane,
+                1e-7,
+            ),
+            (
+                SolverBackend::Factrs,
+                LaserlineResidualType::PointToPlane,
+                1e-7,
+            ),
+            (
+                SolverBackend::TinySolver,
+                LaserlineResidualType::LineDistNormalized,
+                1e-6,
+            ),
+        ] {
+            opts.laser_residual_type = residual;
+            let solve = |turn: Vector3<f64>| {
+                let turn = turn - normal * normal.dot(&turn);
+                let gradient = Vector3::from(bend.gradient()) + turn;
+                let mut initial = initial.clone();
+                initial.laser_plane = initial
+                    .laser_plane
+                    .with_bend(LaserBend::new(apex, gradient.into(), 0.0).unwrap())
+                    .unwrap();
+                let (ir, map) = build_laserline_ir(&dataset, &initial, &opts).unwrap();
+                let options = BackendSolveOptions {
+                    backend,
+                    max_iters: 100,
+                    sigma_tolerance: 0.0,
+                    min_rel_decrease: Some(1e-15),
+                    min_abs_decrease: Some(1e-30),
+                    ..Default::default()
+                };
+                let solution = backend::solve(&ir, &map, &options).unwrap();
+                let spec = camera_spec(&initial.camera).unwrap();
+                let estimate =
+                    extract_solution(&ir, solution, spec, dataset.num_views(), &initial).unwrap();
+                estimate.params.laser_plane
+            };
+            let best = solve(Vector3::zeros());
+            let turned = solve(Vector3::new(0.2, 0.0, 0.1));
+            assert!(best.bend().unwrap().bend_rad().abs() > 1e-3);
+            let angle = best.normal().dot(&turned.normal()).min(1.0).acos();
+            assert!(angle > 1e-4, "the plane turned by {angle} rad");
+            let mut apart: f64 = 0.0;
+            for i in -12..=12 {
+                let ray = Vector3::new(0.025 * f64::from(i), 0.0, 1.0);
+                let p = best.intersect(&Pt3::origin(), &ray).unwrap();
+                apart = apart.max(turned.point_distance(&p).abs());
+            }
+            assert!(
+                apart < tolerance,
+                "{backend:?} {residual:?}: the sheet moved by {apart} m"
+            );
+        }
+    }
+
+    /// A bend is refused when the lines leave it as uncertain as any
+    /// admissible bend, or there are none.
+    #[test]
+    fn a_bend_the_lines_do_not_determine_is_an_error() {
+        let (dataset, initial) = lines_about_a_plane();
+        let apex = [0.0, -0.031, 0.002];
+        assert!(initial_bend(&dataset, &initial, apex).is_ok());
+        let mut narrow = dataset.clone();
+        for view in &mut narrow.views {
+            view.meta.laser_pixels = view.meta.laser_pixels[12..14].to_vec();
+        }
+        let err = initial_bend(&narrow, &initial, apex).unwrap_err();
+        assert!(
+            matches!(err, Error::BendUndetermined { sigma_rad, .. } if sigma_rad > 0.1),
+            "{err}"
+        );
+        let mut empty = dataset;
+        for view in &mut empty.views {
+            view.meta.laser_pixels.clear();
+        }
+        let err = initial_bend(&empty, &initial, apex).unwrap_err();
+        assert!(matches!(err, Error::BendUndetermined { .. }), "{err}");
+        assert!(initial_bend(&empty, &initial, [f64::NAN; 3]).is_err());
     }
 }

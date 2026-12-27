@@ -133,7 +133,8 @@ pub struct LaserlineDeviceConfig {
     pub target: TargetConfig,
 
     // The apex of the laser's fan in the camera frame, metres. Required for a
-    // line that scatters on the pattern under a cover, unused otherwise.
+    // line that scatters on the pattern under a cover and for a bend, unused
+    // otherwise.
     pub laser_apex: Option<[f64; 3]>,
 }
 
@@ -145,6 +146,7 @@ pub struct DeviceOptimizeConfig {
     pub fix_poses: Vec<usize>,         // Default: empty (each pose is set by its own corners)
     pub fix_plane: bool,
     pub laser_residual_type: LaserlineResidualType, // Default: LineDistNormalized
+    pub estimate_bend: bool,           // The bend of the laser's sheet, below. Default: false
 }
 ```
 
@@ -199,6 +201,124 @@ plain least squares; the losses apply from the bundle adjustment on (see
 
 Since calibration residuals (in pixels) and laser residuals may have different scales, the weights allow balancing their relative influence. A common starting point is `reprojection_weight = 1.0` and `laser_weight = 1.0`, adjusting if one term dominates.
 
+## A Bent Laser Sheet
+
+A line laser's light is a plane only if the beam meets the line-forming lens at
+a right angle. Otherwise the lens spreads it over a very flat cone, and the
+line on a flat target is an arc: on one sensor with six lasers the sheets left
+their planes by up to 0.1 mm at the ends of the line, which was up to 0.2 mm of
+height. `optimize.estimate_bend` estimates this **bend**, one more number per
+laser.
+
+With the plane $\hat{\mathbf{n}}^T \mathbf{p} + d = 0$, the foot $\mathbf{a}$ on
+it of the laser's apex and $\mathbf{q} = \mathbf{p} - \mathbf{a}$, a point of the
+sheet satisfies
+
+$$\hat{\mathbf{n}}^T \mathbf{p} + d = \kappa \left( |\mathbf{q}| - \mathbf{g}^T \mathbf{q} \right)$$
+
+This is a circular cone with its tip at $\mathbf{a}$. $\kappa$ is the bend, in
+radians. $\mathbf{g}$ is a fixed vector in the plane, not an estimate: it is
+chosen so that the plane is the one closest to the sheet over the laser
+points. The result's plane is therefore nearly the plane a fit without the bend
+gives.
+
+### When to use it
+
+When the laser's line on a flat target is an arc in the same direction in
+every view, after the lens distortion is taken out: the laser residuals along
+a line then have the same bowl shape in all views of one camera. It needs:
+
+- **the laser's apex** (`laser_apex`, for a rig `laser_apexes_cam`) in the
+  camera frame, also on a target without a cover. A few millimetres of accuracy
+  are plenty: 5 mm of error moved the measured points by 1 µm at a bend of
+  10 mrad.
+- **a fan wide enough**, seen from the apex: the lines of a narrow fan do not
+  tell a bend from a tilt of the plane. On synthetic rigs at 0.3 px of noise and
+  8 views, fans 6° wide were always refused, the first accepted ones were 10° to
+  12° wide, and 14° always served. Less noise and more views allow a narrower
+  fan. A camera that is refused is an error with the uncertainty its bend would
+  have, never silently a plane. The option holds for all cameras of a rig, so
+  one such camera needs a longer line, or the whole rig is fitted with planes.
+
+`fix_plane` cannot be combined with it, and the joint rig hand-eye laserline
+workflow does not support it.
+
+```rust
+use vision_calibration::laserline_device::LaserlineDeviceProblem;
+use vision_calibration::session::CalibrationSession;
+# fn main() -> anyhow::Result<()> {
+let mut session = CalibrationSession::<LaserlineDeviceProblem>::new();
+
+// The bend needs the apex of the laser's fan: refused without it.
+assert!(session.update_config(|c| c.optimize.estimate_bend = true).is_err());
+
+session.update_config(|c| {
+    c.optimize.estimate_bend = true;
+    c.laser_apex = Some([0.0, 0.05, 0.0]);
+})?;
+# Ok(())
+# }
+```
+
+### Where it holds
+
+The bend, like the plane, is known where the calibration's lines were: inside
+the part of the fan and the range of distances they covered. **Outside the fan it is
+worse than the plane**, because its error grows with the square of the angle and
+the plane's only in proportion. On a synthetic flat sheet, calibrated from lines
+over a fan of 12° at 0.3 px and 8 views, the median error 0.2 m from the apex
+was:
+
+| Angle from the fan's middle | Plane | With the bend |
+|---|---:|---:|
+| 6°, the end of the lines | 4–6 µm | 7–8 µm |
+| 14.5° | 8–10 µm | 34–42 µm |
+| 29° | 16–17 µm | 144–175 µm |
+
+So let the calibration's lines cover the whole part of the fan you measure with.
+
+### Checking that it helps
+
+A bend also takes up other errors of the same shape: a line extraction that is
+biased differently along the image's columns, or distortion the camera model
+misses. A lower residual on the fitted views proves nothing, because one more
+parameter always lowers it. Judge it on views the fit did not see:
+
+1. Leave out one or more views, and calibrate twice, with and without the bend.
+2. In the views left out, turn each laser pixel into a point with each result,
+   and take its height above the target, whose pose the corners give (on a covered
+   target, above the surface the line scatters on).
+3. Compare the root mean square of the heights. Keep the bend if it is
+   clearly lower for most cameras and views. On that six-laser sensor it fell from
+   113–153 µm to 54–73 µm over five captures (heights averaged over 60 columns
+   first, to take out the extraction's noise).
+
+Then compare the bends of two captures: a bend is a property of the laser and
+should repeat. On that sensor it did within about 2 mrad on one target, and
+within 3 mrad between two different targets for five lasers; the sixth, with few
+lines on one target, differed by 7 mrad. If the arc comes from the extraction, the correction holds
+only for surfaces that look like the target. A known flat part of the material
+you scan tells: measure it with both results.
+
+### Reading the result
+
+The plane carries its bend: `LaserPlane::bend()` in Rust, `bend` in Python and
+in the JSON, with `apex`, `gradient` ($\mathbf{g}$) and `bend_rad` ($\kappa$).
+
+- **Measure through the library**: `mvg::laser::triangulate_laser`, or
+  `LaserPlane::intersect` and `LaserPlane::point_distance`. They follow the bent
+  sheet. In Python: `plane.intersect(origins, directions)` with the rays of
+  `CameraModel.unproject`.
+- `normal` and `distance` alone are a plane as good as the one a fit without the
+  bend gives, no better. Versions of the library before the bend read
+  the result and measure with that plane; they reject a config or a session that
+  has the option on (unknown field `estimate_bend`).
+- The covariance lists the bend after the plane as `plane.bend`
+  (`cam<i>.plane.bend` for a rig), radians. **Its σ is optimistic when the
+  errors along a line are correlated**, as those of a real extraction are: the
+  σ takes the pixels as independent. On the six-laser sensor a bootstrap over views gave
+  2 to 4 times the σ from the pixels' noise. Use the spread between captures.
+
 ## Complete Example
 
 ```rust,no_run
@@ -231,7 +351,7 @@ if let Some(cov) = export.uncertainty.covariance() {
 `export.laser_plane` the laser plane in the camera frame. The export's `uncertainty` covers the camera's free
 parameters (intrinsics, distortion and, for a tilted sensor, the tilt) and the
 laser plane (`plane.nx`, `plane.ny`, `plane.nz`, `plane.d`, in the camera
-frame), with each view's target pose as a per-view block; see
+frame, and `plane.bend` if a bend was estimated), with each view's target pose as a per-view block; see
 [Parameter Uncertainty](uncertainty.md). The rig laserline result labels
 each camera's plane `cam<i>.plane.nx` … and lists, in front of them, the
 upstream calibration's camera parameters and extrinsics when the upstream

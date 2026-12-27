@@ -1,5 +1,51 @@
 {
   "$defs": {
+    "BendDifference": {
+      "description": "The bend of a laser's sheet\n([`LaserBend`](vision_calibration_core::LaserBend)) in two runs. A plane\nwithout a bend counts as exactly flat.",
+      "properties": {
+        "delta_rad": {
+          "description": "`other − reference`, radians.",
+          "format": "double",
+          "type": "number"
+        },
+        "other_rad": {
+          "description": "The other run's bend, its plane's sign matched to the reference's\nnormal, radians; `None` for a plane without one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "over_reference_sigma": {
+          "description": "`delta_rad` over the reference's σ of the bend. Not a test.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reference_rad": {
+          "description": "The reference's bend, radians; `None` for a plane without one.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "test": {
+          "$ref": "#/$defs/DifferenceTest",
+          "description": "The test of the difference, when the data relation supports one;\nbetween two runs that both estimated a bend."
+        }
+      },
+      "required": [
+        "reference_rad",
+        "other_rad",
+        "delta_rad",
+        "over_reference_sigma",
+        "test"
+      ],
+      "type": "object"
+    },
     "CameraDifference": {
       "description": "One camera both runs have.",
       "properties": {
@@ -871,6 +917,17 @@
     "PlaneDifference": {
       "description": "A camera's laser plane in two runs, in the camera's frame.",
       "properties": {
+        "bend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BendDifference"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The bends of the laser's sheet, when either plane has one."
+        },
         "camera": {
           "description": "The camera's id.",
           "type": "string"

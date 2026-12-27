@@ -307,7 +307,13 @@ const POSE: [(&str, &str); 6] = [
     ("ty", "m"),
     ("tz", "m"),
 ];
-const PLANE: [(&str, &str); 4] = [("nx", ""), ("ny", ""), ("nz", ""), ("distance", "m")];
+const PLANE: [(&str, &str); 5] = [
+    ("nx", ""),
+    ("ny", ""),
+    ("nz", ""),
+    ("distance", "m"),
+    ("bend", "rad"),
+];
 
 impl Table {
     fn new(runs: usize) -> Self {
@@ -397,7 +403,8 @@ impl Table {
             let components = plane
                 .normal
                 .iter()
-                .chain(std::iter::once(&plane.distance_m));
+                .chain(std::iter::once(&plane.distance_m))
+                .chain(&plane.bend_rad);
             for (k, (value, (name, unit))) in components.zip(PLANE).enumerate() {
                 let key = Key {
                     camera: Some(id),

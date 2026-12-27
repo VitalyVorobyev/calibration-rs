@@ -115,12 +115,21 @@ describe("the seed's values", () => {
       cameras: [
         {
           ...PREVIEW_RUN.seed.cameras[0]!,
-          laser_plane: { normal: [0, 1, 0] as [number, number, number], distance: 0.2 },
+          laser_plane: {
+            normal: [0, 1, 0] as [number, number, number],
+            distance: 0.2,
+            bend: {
+              apex: [0, 0.03, 0] as [number, number, number],
+              gradient: [0, 0, 1] as [number, number, number],
+              bend_rad: 0.01,
+            },
+          },
         },
       ],
     };
     const labels = seedValues(seed).map((r) => r.label);
     expect(labels).toContain("laser_plane.distance");
+    expect(labels).toContain("laser_plane.bend");
     expect(labels).toContain("gripper_se3_rig.tx");
   });
 });

@@ -1173,6 +1173,8 @@ fn _vision_calibration(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.py().get_type::<errors::SampleFetchError>(),
     )?;
     m.add_class::<camera::PyCameraModel>()?;
+    m.add_function(wrap_pyfunction!(camera::laser_plane_intersect, m)?)?;
+    m.add_function(wrap_pyfunction!(camera::laser_plane_point_distance, m)?)?;
     session::register(m)?;
     dataset::register(m)?;
     detect::register(m)?;

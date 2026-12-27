@@ -4,8 +4,8 @@ use crate::test_support::{Lcg, fisheye_params, iso, pinhole_params};
 use crate::types::Captures;
 use nalgebra::{DVector, UnitQuaternion};
 use vision_calibration_core::{
-    CameraParams, DistortionParams, Iso3, LaserPlane, ProjectionParams, ScheimpflugParams,
-    SensorParams, Vec3,
+    CameraParams, DistortionParams, Iso3, LaserBend, LaserPlane, ProjectionParams,
+    ScheimpflugParams, SensorParams, Vec3,
 };
 
 fn noise(sigma: f64) -> PointCovariance {
@@ -489,6 +489,148 @@ fn jacobians_match_central_differences() {
         }
     }
     eprintln!("laser Jacobians vs central differences: worst relative error {worst:.2e}");
+}
+
+/// A bent sheet's points move with the plane and its bend as the columns of
+/// the linearization say, and the points' covariance is the congruence of a
+/// covariance that correlates the two by those motions.
+#[test]
+fn the_covariance_of_points_on_a_bent_sheet_is_their_motion() {
+    let cal = Calibration::new(true);
+    let n = cal.plane.normal().into_inner();
+    let e1 = n.cross(&Vec3::x()).normalize();
+    let e2 = n.cross(&e1);
+    let bend = LaserBend::new(
+        [-0.1, 0.35, 0.8],
+        ((e1 * 0.6 + e2 * 0.7) as Vec3).into(),
+        0.03,
+    )
+    .unwrap();
+    let bent = cal.plane.clone().with_bend(bend).unwrap();
+
+    // The covariance with a bend beside the plane, correlated with its
+    // distance (0.4) and its first tangent (-0.4).
+    let tangent = DMatrix::from_fn(cal.sigma_z.nrows() + 1, cal.sigma_z.nrows() + 1, |a, b| {
+        let last = cal.sigma_z.nrows();
+        let sigma_bend: f64 = 4e-3;
+        let (row, col) = (a.min(b), a.max(b));
+        let to_bend = |i: usize| {
+            let r = match i {
+                _ if i == cal.n_theta => -0.4,
+                _ if i == cal.n_theta + 2 => 0.4,
+                _ => 0.0,
+            };
+            r * cal.sigma_z[(i, i)].sqrt() * sigma_bend
+        };
+        match (row == last, col == last) {
+            (true, _) => sigma_bend * sigma_bend,
+            (false, true) => to_bend(row),
+            (false, false) => cal.sigma_z[(row, col)],
+        }
+    });
+    assert!(tangent.clone().cholesky().is_some(), "positive definite");
+    let (rows, cols) = cal.embed.shape();
+    let mut embed = DMatrix::zeros(rows + 1, cols + 1);
+    embed.view_mut((0, 0), (rows, cols)).copy_from(&cal.embed);
+    embed[(rows, cols)] = 1.0;
+    let sigma_c = &embed * &tangent * embed.transpose();
+    let mut labels = cal.labels.clone();
+    labels.push(CalibratedRig::bend_label(1, true));
+    let covariance = ParameterCovariance::new(
+        labels.clone(),
+        (0..=rows)
+            .map(|r| (0..=rows).map(|c| sigma_c[(r, c)]).collect())
+            .collect(),
+        Vec::new(),
+        100,
+        50,
+    );
+    let rig_of = |plane: LaserPlane| {
+        cal.rig_with(
+            cal.cam1.clone(),
+            cal.cam1_se3_rig,
+            plane,
+            Uncertainty::Available(covariance.clone()),
+        )
+    };
+    let observations = cal.observations(1e-6);
+    let rig = rig_of(bent.clone());
+    let poses = Captures::Rig.resolve(&rig).unwrap();
+    let Located { cameras, found } = locate(&rig, &poses, &observations).unwrap();
+    let lin = linearize(&rig, &covariance, &poses, &observations, &cameras, &found)
+        .unwrap()
+        .expect("covariance lists the camera");
+    let column = |label: &str| -> DVector<f64> {
+        let c = lin.labels.iter().position(|l| l == label).expect(label);
+        lin.j_c.column(c).into_owned()
+    };
+
+    // The columns: the points as the bend, the distance and the normal move.
+    // The gradient keeps its value; a tilted normal has a part of it along
+    // itself, which `with_bend` accepts at this step.
+    let moved = |n: Vec3, d: f64, kappa: f64| {
+        let bend = LaserBend::new(bend.apex(), bend.gradient(), kappa).unwrap();
+        let plane = LaserPlane::new(n.normalize(), d).unwrap();
+        flat(&points(
+            &rig_of(plane.with_bend(bend).unwrap()),
+            &observations,
+        ))
+    };
+    let (d, kappa, h) = (bent.distance(), bend.bend_rad(), 1e-6);
+    let along = |e: Vec3| {
+        column("cam1.plane.nx") * e.x
+            + column("cam1.plane.ny") * e.y
+            + column("cam1.plane.nz") * e.z
+    };
+    for (name, column, up, down) in [
+        (
+            "bend",
+            column("cam1.plane.bend"),
+            moved(n, d, kappa + h),
+            moved(n, d, kappa - h),
+        ),
+        (
+            "d",
+            column("cam1.plane.d"),
+            moved(n, d + h, kappa),
+            moved(n, d - h, kappa),
+        ),
+        (
+            "n·e1",
+            along(e1),
+            moved(n + h * e1, d, kappa),
+            moved(n - h * e1, d, kappa),
+        ),
+        (
+            "n·e2",
+            along(e2),
+            moved(n + h * e2, d, kappa),
+            moved(n - h * e2, d, kappa),
+        ),
+    ] {
+        let numeric = (up - down) / (2.0 * h);
+        assert!(numeric.norm() > 1e-3, "{name}: the points move");
+        let error = (&column - &numeric).norm() / numeric.norm();
+        assert!(error < 1e-6, "{name}: relative error {error:e}");
+    }
+
+    // The covariance the call states, cross terms included.
+    let (sigma, _) = stated(&rig, &observations);
+    let mut j = DMatrix::zeros(3 * observations.len(), labels.len());
+    for (at, label) in labels.iter().enumerate() {
+        j.set_column(at, &column(label));
+    }
+    let expected = &j * &sigma_c * j.transpose();
+    let error = frobenius_error(&expected, &sigma);
+    assert!(error < 1e-6, "relative Frobenius error {error:e}");
+    // The bend's correlation with the plane is part of it.
+    let mut uncorrelated = sigma_c.clone();
+    for i in 0..rows {
+        uncorrelated[(i, rows)] = 0.0;
+        uncorrelated[(rows, i)] = 0.0;
+    }
+    let without = &j * uncorrelated * j.transpose();
+    assert!(frobenius_error(&without, &sigma) > 0.05);
 }
 
 // ---------------------------------------------------------------------------

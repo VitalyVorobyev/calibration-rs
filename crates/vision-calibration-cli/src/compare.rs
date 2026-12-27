@@ -211,6 +211,18 @@ fn render_difference(out: &mut String, d: &RunDifference, reference: &str, other
                 .map_or_else(String::new, |r| format!(" ({r:+.2} σ_ref)")),
             scalar_test(&plane.distance_test)
         );
+        if let Some(bend) = &plane.bend {
+            let side = |v: Option<f64>| v.map_or("none".to_string(), |v| format!("{v:.5}"));
+            let _ = writeln!(
+                out,
+                "    bend: {} -> {} rad{}, {}",
+                side(bend.reference_rad),
+                side(bend.other_rad),
+                bend.over_reference_sigma
+                    .map_or_else(String::new, |r| format!(" ({r:+.2} σ_ref)")),
+                scalar_test(&bend.test)
+            );
+        }
     }
 }
 

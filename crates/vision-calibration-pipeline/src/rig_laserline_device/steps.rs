@@ -290,6 +290,11 @@ pub fn step_optimize(
             ..LaserlineSolveOptions::default()
         },
         laser_residual_type: cfg.optimize.laser_residual_type,
+        bend_apexes_cam: crate::common::config::bend_laser_apexes(
+            cfg.optimize.estimate_bend,
+            &cfg.laser_apexes_cam,
+            "laser_apexes_cam",
+        )?,
     };
     let backend_opts =
         cfg.solver

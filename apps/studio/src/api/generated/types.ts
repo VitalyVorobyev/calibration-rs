@@ -49,6 +49,62 @@ export type BandwidthSelection =
       kind: "few_views";
     };
 /**
+ * The test of a scalar difference `Δ = other − reference`.
+ */
+export type DifferenceTest =
+  | {
+      kind: "independent";
+      /**
+       * The two-sided p-value of `z`.
+       */
+      p_value: number;
+      /**
+       * `σ_Δ`.
+       */
+      sigma: number;
+      /**
+       * `Δ / σ_Δ`.
+       */
+      z: number;
+    }
+  | {
+      kind: "nested";
+      /**
+       * The two-sided p-value of `z`.
+       */
+      p_value: number;
+      /**
+       * `σ_Δ`.
+       */
+      sigma: number;
+      /**
+       * `Δ / σ_Δ`.
+       */
+      z: number;
+    }
+  | {
+      kind: "not_available";
+      /**
+       * Why.
+       */
+      reason: NoTest;
+    };
+/**
+ * Why a difference has no test.
+ */
+export type NoTest =
+  | "unknown_relation"
+  | "identical"
+  | "shared_data"
+  | "no_covariance"
+  | "not_estimated"
+  | "mixed_residuals"
+  | "no_variance_factor"
+  | "nested_variance_not_positive"
+  | "nested_joint"
+  | "gauge_differs"
+  | "singular_covariance";
+/**
  * Why a camera of a distortion-aware run kept its plain detections.
  */
 export type LensFallback =
@@ -1031,62 +1087,6 @@ export type JointTest =
       reason: NoTest;
     };
 /**
- * Why a difference has no test.
- */
-export type NoTest =
-  | "unknown_relation"
-  | "identical"
-  | "shared_data"
-  | "no_covariance"
-  | "not_estimated"
-  | "mixed_residuals"
-  | "no_variance_factor"
-  | "nested_variance_not_positive"
-  | "nested_joint"
-  | "gauge_differs"
-  | "singular_covariance";
-/**
- * The test of a scalar difference `Δ = other − reference`.
- */
-export type DifferenceTest =
-  | {
-      kind: "independent";
-      /**
-       * The two-sided p-value of `z`.
-       */
-      p_value: number;
-      /**
-       * `σ_Δ`.
-       */
-      sigma: number;
-      /**
-       * `Δ / σ_Δ`.
-       */
-      z: number;
-    }
-  | {
-      kind: "nested";
-      /**
-       * The two-sided p-value of `z`.
-       */
-      p_value: number;
-      /**
-       * `σ_Δ`.
-       */
-      sigma: number;
-      /**
-       * `Δ / σ_Δ`.
-       */
-      z: number;
-    }
-  | {
-      kind: "not_available";
-      /**
-       * Why.
-       */
-      reason: NoTest;
-    };
-/**
  * Where two calibrations of a camera project the same rays.
  */
 export type ProjectionComparison =
@@ -1881,6 +1881,7 @@ export interface StudioApiTypes {
   AddRootArgs?: AddRootArgs;
   Bandwidth?: Bandwidth;
   BandwidthSelection?: BandwidthSelection;
+  BendDifference?: BendDifference;
   BlobQuery?: BlobQuery;
   BlobRef?: BlobRef;
   BlurShift?: BlurShift;
@@ -2023,6 +2024,7 @@ export interface StudioApiTypes {
   JobStatusArgs?: JobStatusArgs;
   JointOptimizeConfig?: JointOptimizeConfig;
   JointTest?: JointTest;
+  LaserBend?: LaserBend;
   LaserExtractionSpec?: LaserExtractionSpec;
   LaserFeatureResidual?: LaserFeatureResidual;
   LaserFramePairing?: LaserFramePairing;
@@ -2245,6 +2247,35 @@ export interface StudioApiTypes {
  */
 export interface AddRootArgs {
   path: UserPath;
+}
+/**
+ * The bend of a laser's sheet
+ * ([`LaserBend`](vision_calibration_core::LaserBend)) in two runs. A plane
+ * without a bend counts as exactly flat.
+ */
+export interface BendDifference {
+  /**
+   * `other − reference`, radians.
+   */
+  delta_rad: number;
+  /**
+   * The other run's bend, its plane's sign matched to the reference's
+   * normal, radians; `None` for a plane without one.
+   */
+  other_rad?: number | null;
+  /**
+   * `delta_rad` over the reference's σ of the bend. Not a test.
+   */
+  over_reference_sigma?: number | null;
+  /**
+   * The reference's bend, radians; `None` for a plane without one.
+   */
+  reference_rad?: number | null;
+  /**
+   * The test of the difference, when the data relation supports one;
+   * between two runs that both estimated a bend.
+   */
+  test: DifferenceTest;
 }
 /**
  * The blob `id` a command made (a value plane, raw floats, a PNG).
@@ -3073,9 +3104,11 @@ export interface LaserlineDeviceConfig {
   /**
    * The apex of the laser's fan (the point its rays spread from) in the
    * camera frame, metres. Required when the target's cover declares
-   * `laser_scatter: pattern`, and used only then: the sheet refracts
+   * `laser_scatter: pattern`: the sheet refracts
    * entering the cover, and a fan does not stay a plane inside it, so
-   * the fit traces each ray from the apex. Only the apex's position
+   * the fit traces each ray from the apex. Required too for a bend
+   * (`optimize.estimate_bend`), whichever surface the line scatters on,
+   * and used only for these two. Only the apex's position
    * within the laser plane matters (its foot on the fitted plane is
    * used), and weakly: an error of 5 mm at 0.2 m moves the plane by
    * about 5 µm, so a value from the mechanical design serves. No
@@ -3112,7 +3145,22 @@ export interface LaserlineDeviceConfig {
  */
 export interface DeviceOptimizeConfig {
   /**
-   * Fix laser plane parameters during optimization.
+   * Estimate the bend of the laser's sheet
+   * ([`LaserBend`](vision_calibration_core::LaserBend)): one more
+   * parameter, radians, for a laser whose fan leaves a plane (its line on
+   * a flat target is an arc). Needs `laser_apex`, and excludes
+   * `fix_plane`. The plane then carries the bend, and the covariance
+   * lists `plane.bend`. Lines that do not determine a bend, their fan too
+   * narrow, are an error.
+   *
+   * Default: `false`, a plane. Turn it on when a check on views the fit
+   * did not use shows that it helps: a line's shape can also come from
+   * the extraction or the lens, which the bend would then take up.
+   */
+  estimate_bend?: boolean;
+  /**
+   * Fix laser plane parameters during optimization, with the bend of a
+   * seeded plane that has one.
    */
   fix_plane: boolean;
   /**
@@ -3408,9 +3456,11 @@ export interface RigLaserlineDeviceConfig {
    * The apex of each camera's laser fan (the point its rays spread from)
    * in that camera's frame, metres; one per camera, in camera order.
    * Required when the laser lines scatter on the pattern under the
-   * target's cover (`laser_scatter: pattern`), and used only then: a
+   * target's cover (`laser_scatter: pattern`): a
    * sheet refracts entering the cover, and a fan does not stay a plane
-   * inside it, so the fit traces each ray from the apex. Only an apex's
+   * inside it, so the fit traces each ray from the apex. Required too
+   * for a bend (`optimize.estimate_bend`), whichever surface the lines
+   * scatter on, and used only for these two. Only an apex's
    * position within its laser plane matters (its foot on the fitted
    * plane is used), and weakly: an error of 5 mm at 0.2 m moves the
    * plane by about 5 µm, so values from the mechanical design serve.
@@ -3434,6 +3484,20 @@ export interface RigLaserlineDeviceConfig {
  * held, they have no loss or weight here.
  */
 export interface PlaneOptimizeConfig {
+  /**
+   * Estimate the bend of each laser's sheet
+   * ([`LaserBend`](vision_calibration_core::LaserBend)): one more
+   * parameter per camera, radians, for a laser whose fan leaves a plane
+   * (its line on a flat target is an arc). Needs
+   * `laser_apexes_cam`. The planes then carry the
+   * bend, and their covariance lists `cam<i>.plane.bend`. Lines that do
+   * not determine a bend, their fan too narrow, are an error.
+   *
+   * Default: `false`, planes. Turn it on when a check on views the fit
+   * did not use shows that it helps: a line's shape can also come from
+   * the extraction or the lens, which the bend would then take up.
+   */
+  estimate_bend?: boolean;
   /**
    * Robust loss on the laser residuals, its scale in the residual's unit:
    * pixels for the line distance, meters for point-to-plane. Default
@@ -4405,11 +4469,23 @@ export interface Iso3Schema {
  * The plane equation is: n̂ · p + d = 0
  * where p is a point in camera coordinates.
  *
+ * A plane may carry a [`bend`](Self::bend), when the calibration estimated
+ * one: the laser's sheet then leaves the plane by up to a few tenths of a
+ * millimetre. Measure with [`intersect`](Self::intersect) or
+ * [`point_distance`](Self::point_distance), which follow the bent sheet;
+ * [`normal`](Self::normal) and [`distance`](Self::distance) are the plane
+ * closest to it.
+ *
  * A plane is valid by construction: its normal has unit length (within
  * `1e-9`) and every value is finite, and a plane read from JSON is checked
  * the same way.
  */
 export interface LaserPlane {
+  /**
+   * The bend of the laser's sheet, when one was estimated. Absent: the
+   * sheet is the plane.
+   */
+  bend?: LaserBend | null;
   /**
    * Signed distance from camera origin
    */
@@ -4421,6 +4497,57 @@ export interface LaserPlane {
    * @maxItems 3
    */
   normal: [number, number, number];
+}
+/**
+ * The bend of a laser's light sheet: how it leaves the plane it is given
+ * with.
+ *
+ * A line laser projects a cone rather than a plane when its beam does not
+ * meet the line optics at a right angle. With the plane `n̂ · p + d = 0`,
+ * the foot `a` on it of the laser's apex (the point its fan of rays spreads
+ * from) and `q = p − a`, a point of the sheet satisfies
+ *
+ * ```text
+ * n̂ · p + d = κ (|q| − g · q)
+ * ```
+ *
+ * a circular cone with its tip at `a`. `κ`, the bend, is in radians: the
+ * angle between the sheet's rays and the plane at a right angle to the
+ * cone's axis, to first order. At `κ = 0` the sheet is the plane.
+ *
+ * `g`, dimensionless, is a vector in the plane that says which plane the
+ * bend is given with. The term `κ g · q` is linear in `q`, so another `g` tilts the plane
+ * and leaves the sheet where it is. The calibration takes the
+ * least-squares gradient of `|q|` over its laser points, which makes the
+ * plane the one closest to the sheet there: a reader that knows only the
+ * plane is then as close to the sheet as a plane can be. `g` is a choice
+ * of coordinates and not a measured value, so it has no uncertainty.
+ *
+ * Every value is finite, and `κ` is below
+ * [`MAX_BEND_RAD`](Self::MAX_BEND_RAD) in size.
+ */
+export interface LaserBend {
+  /**
+   * The laser's apex in the plane's frame, metres. Only its foot on the
+   * plane matters.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  apex: [number, number, number];
+  /**
+   * The bend `κ`, radians, positive where the sheet leaves the plane to
+   * the side its normal points to.
+   */
+  bend_rad: number;
+  /**
+   * The gradient `g` of `|q|` that the plane carries, a vector in the
+   * plane, dimensionless.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  gradient: [number, number, number];
 }
 /**
  * Scheimpflug tilt parameters (OpenCV-compatible).
@@ -4691,6 +4818,11 @@ export interface CameraParameters {
  * A camera's laser plane, in the camera's frame.
  */
 export interface PlaneParameter {
+  /**
+   * The bend of the laser's sheet, radians: `null` when the sheet was
+   * fitted as a plane.
+   */
+  bend_rad?: number | null;
   camera: number;
   /**
    * The signed distance from the camera centre, metres.
@@ -4698,7 +4830,8 @@ export interface PlaneParameter {
   distance_m: number;
   /**
    * Its name (`plane`, `cam1.plane`): its labels in the export's
-   * uncertainty are `<label>.nx`, `.ny`, `.nz` and `.d`.
+   * uncertainty are `<label>.nx`, `.ny`, `.nz` and `.d`, and `.bend`
+   * with a bend.
    */
   label: string;
   /**
@@ -4710,7 +4843,8 @@ export interface PlaneParameter {
   normal: [number, number, number];
   /**
    * The σ of `nx`, `ny`, `nz` (unitless; the covariance of a unit normal
-   * has rank 2) and of the distance (metres).
+   * has rank 2) and of the distance (metres), then of the bend (radians)
+   * when there is one.
    */
   sigma: ParameterSigma[];
 }
@@ -7523,6 +7657,10 @@ export interface PlanarIntrinsicsExport {
  * A camera's laser plane in two runs, in the camera's frame.
  */
 export interface PlaneDifference {
+  /**
+   * The bends of the laser's sheet, when either plane has one.
+   */
+  bend?: BendDifference | null;
   /**
    * The camera's id.
    */

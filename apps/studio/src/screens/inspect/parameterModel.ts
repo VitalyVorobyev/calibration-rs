@@ -217,6 +217,8 @@ export interface PlaneView {
   label: string;
   normal: string;
   distance: string;
+  /** The bend of the laser's sheet, milliradians; a dash for a plane. */
+  bend: string;
   reason: string | null;
 }
 
@@ -229,6 +231,10 @@ export function planeView(plane: PlaneParameter): PlaneView {
     label: plane.label,
     normal: plane.normal.map((n, i) => formatWithSigma(n, sigma(i)).text).join(", "),
     distance: formatWithSigma(plane.distance_m * 1000, sigma(3, 1000)).text,
+    bend:
+      plane.bend_rad == null
+        ? "—"
+        : formatWithSigma(plane.bend_rad * 1000, sigma(4, 1000)).text,
     reason: plane.sigma.map(missingReason).find((r) => r !== null) ?? null,
   };
 }
@@ -253,7 +259,7 @@ export function coveredLabels(reply: CameraParameters): Set<string> {
       labels.push(`${pose.label}.${c}`);
   }
   for (const plane of reply.planes ?? []) {
-    for (const c of ["nx", "ny", "nz", "d"]) labels.push(`${plane.label}.${c}`);
+    for (const c of ["nx", "ny", "nz", "d", "bend"]) labels.push(`${plane.label}.${c}`);
   }
   return new Set(labels);
 }

@@ -75,13 +75,23 @@ impl Problem {
     /// # Errors
     ///
     /// [`Error::InvalidInput`] for an empty or reserved name (`cam`
-    /// followed by digits), or one a block or plane already uses.
+    /// followed by digits), or one a block or plane already uses, and for a
+    /// plane with a [`bend`](LaserPlane::bend): these problems model the
+    /// laser's sheet as a plane, and pass
+    /// [`without_bend`](LaserPlane::without_bend) to start from the plane
+    /// alone.
     pub fn add_plane(
         &mut self,
         name: impl Into<String>,
         plane: &LaserPlane,
     ) -> Result<PlaneId, Error> {
         let name = name.into();
+        if plane.bend().is_some() {
+            return Err(Error::invalid_input(format!(
+                "laser plane `{name}` has a bend, which these problems do not model; add it \
+                 without one (LaserPlane::without_bend) to estimate a plane"
+            )));
+        }
         let normal_name = format!("{name}.normal");
         let distance_name = format!("{name}.d");
         for n in [&name, &normal_name, &distance_name] {
@@ -270,6 +280,7 @@ impl Problem {
                 laser_pixel: uv,
                 w,
                 surface: LaserSurface::Target,
+                bend: None,
             },
             LaserlineResidualType::LineDistNormalized => FactorKind::LaserLineDistance {
                 model: spec,
@@ -277,6 +288,7 @@ impl Problem {
                 laser_pixel: uv,
                 w,
                 surface: LaserSurface::Target,
+                bend: None,
             },
         };
         let at_initial = match residual {

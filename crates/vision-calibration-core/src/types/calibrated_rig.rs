@@ -22,7 +22,8 @@ use crate::{Error, Iso3};
 /// A rig from a laser calibration also carries the laser plane of each
 /// camera ([`with_laser_planes`](Self::with_laser_planes)), in that camera's
 /// own frame; their labels in the uncertainty are `plane.nx`, `plane.ny`,
-/// `plane.nz` and `plane.d` (`cam1.plane.nx` in a rig).
+/// `plane.nz` and `plane.d` (`cam1.plane.nx` in a rig), with `plane.bend`
+/// for a plane with a [`LaserBend`](crate::LaserBend).
 ///
 /// A rig from a hand-eye calibration also carries its hand-eye
 /// ([`with_handeye`](Self::with_handeye)), so a measurement can be stated in
@@ -89,7 +90,8 @@ impl CalibratedRig {
     /// of cameras, and for a plane the calibration's covariance (when it has
     /// one) lists in part: its four labels are `plane.nx`, `plane.ny`,
     /// `plane.nz`, `plane.d` (with the `cam<i>.` prefix in a rig of two or
-    /// more cameras, as the camera parameters have), and a plane is estimated
+    /// more cameras, as the camera parameters have), with `plane.bend` as a
+    /// fifth for a plane with a bend, and a plane is estimated
     /// whole or held fixed. A plane the covariance does not list at all was
     /// held fixed and counts as exact.
     pub fn with_laser_planes(mut self, planes: Vec<Option<LaserPlane>>) -> Result<Self, Error> {
@@ -102,10 +104,21 @@ impl CalibratedRig {
         }
         if let Some(covariance) = self.uncertainty.covariance() {
             for (i, plane) in planes.iter().enumerate() {
-                if plane.is_none() {
+                let Some(plane) = plane else {
                     continue;
+                };
+                let multi_camera = self.num_cameras() > 1;
+                let mut labels = Self::plane_labels(i, multi_camera).to_vec();
+                let bend = Self::bend_label(i, multi_camera);
+                let lists_bend = covariance.index(&bend).is_some();
+                if plane.bend().is_some() {
+                    labels.push(bend);
+                } else if lists_bend {
+                    return Err(Error::invalid_input(format!(
+                        "camera {i}'s laser plane has no bend, but the calibration's covariance \
+                         lists one ({bend}): the plane is not the one that was estimated"
+                    )));
                 }
-                let labels = Self::plane_labels(i, self.num_cameras() > 1);
                 let listed = labels
                     .iter()
                     .filter(|l| covariance.index(l).is_some())
@@ -135,6 +148,17 @@ impl CalibratedRig {
                 format!("plane.{c}")
             }
         })
+    }
+
+    /// The covariance label of the bend of camera `camera`'s laser plane:
+    /// `plane.bend`, prefixed as [`plane_labels`](Self::plane_labels).
+    #[doc(hidden)]
+    pub fn bend_label(camera: usize, multi_camera: bool) -> String {
+        if multi_camera {
+            format!("cam{camera}.plane.bend")
+        } else {
+            "plane.bend".to_string()
+        }
     }
 
     /// The same rig on a robot, fixed by `handeye`.
@@ -403,6 +427,27 @@ mod tests {
         )
         .unwrap();
         assert!(single.with_laser_planes(vec![Some(plane())]).is_ok());
+
+        // A bend is part of the plane: listed with it, and only for a plane
+        // that has one.
+        let bend = crate::LaserBend::new([0.0, 0.03, 0.0], [1.0, 0.0, 0.0], 0.01).unwrap();
+        let bent = plane().with_bend(bend).unwrap();
+        let four = ["plane.nx", "plane.ny", "plane.nz", "plane.d"];
+        let five = [&four[..], &["plane.bend"]].concat();
+        let rig = |names: &[&str]| {
+            CalibratedRig::single(pinhole(800.0), covariance_with(labels(names))).unwrap()
+        };
+        assert!(
+            rig(&five)
+                .with_laser_planes(vec![Some(bent.clone())])
+                .is_ok()
+        );
+        let err = rig(&four).with_laser_planes(vec![Some(bent)]).unwrap_err();
+        assert!(err.to_string().contains("plane.bend"), "{err}");
+        let err = rig(&five)
+            .with_laser_planes(vec![Some(plane())])
+            .unwrap_err();
+        assert!(err.to_string().contains("has no bend"), "{err}");
     }
 
     #[test]

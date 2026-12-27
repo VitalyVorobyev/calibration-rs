@@ -19,6 +19,32 @@ from __future__ import annotations
 from typing import Any, Literal, TypeAlias, TypedDict
 
 
+class BendDifference(TypedDict):
+    """The bend of a laser's sheet
+    (`LaserBend`) in two runs. A plane
+    without a bend counts as exactly flat.
+    """
+
+    delta_rad: float
+    """`other − reference`, radians."""
+
+    other_rad: float | None
+    """The other run's bend, its plane's sign matched to the reference's
+    normal, radians; `None` for a plane without one.
+    """
+
+    over_reference_sigma: float | None
+    """`delta_rad` over the reference's σ of the bend. Not a test."""
+
+    reference_rad: float | None
+    """The reference's bend, radians; `None` for a plane without one."""
+
+    test: DifferenceTest
+    """The test of the difference, when the data relation supports one;
+    between two runs that both estimated a bend.
+    """
+
+
 class BlurShift(TypedDict):
     """The shift of a feature's observed centre per pixel of its blur width:
     a feature of blur width `σ` px is observed `σ·(u, v)` px from the
@@ -1413,11 +1439,13 @@ class DeviceIdentity(_DeviceIdentityRequired, total=False):
     """
 
 
-class DeviceOptimizeConfig(TypedDict):
-    """Bundle-adjustment options for laserline device calibration."""
+class _DeviceOptimizeConfigRequired(TypedDict):
+    """The keys of `DeviceOptimizeConfig` that every payload has."""
 
     fix_plane: bool
-    """Fix laser plane parameters during optimization."""
+    """Fix laser plane parameters during optimization, with the bend of a
+    seeded plane that has one.
+    """
 
     fix_poses: list[int]
     """Indices of target poses to hold fixed. None by default: each view's
@@ -1446,6 +1474,24 @@ class DeviceOptimizeConfig(TypedDict):
 
     reprojection_weight: float
     """Weight of the reprojection residuals."""
+
+
+class DeviceOptimizeConfig(_DeviceOptimizeConfigRequired, total=False):
+    """Bundle-adjustment options for laserline device calibration."""
+
+    estimate_bend: bool
+    """Estimate the bend of the laser's sheet
+    (`LaserBend`): one more
+    parameter, radians, for a laser whose fan leaves a plane (its line on
+    a flat target is an arc). Needs `laser_apex`, and excludes
+    `fix_plane`. The plane then carries the bend, and the covariance
+    lists `plane.bend`. Lines that do not determine a bend, their fan too
+    narrow, are an error.
+
+    Default: `false`, a plane. Turn it on when a check on views the fit
+    did not use shows that it helps: a line's shape can also come from
+    the extraction or the lens, which the bend would then take up.
+    """
 
 
 class _DeviceSeedRequired(TypedDict):
@@ -3318,6 +3364,51 @@ a variance.
 """
 
 
+class LaserBend(TypedDict):
+    """The bend of a laser's light sheet: how it leaves the plane it is given
+    with.
+
+    A line laser projects a cone rather than a plane when its beam does not
+    meet the line optics at a right angle. With the plane `n̂ · p + d = 0`,
+    the foot `a` on it of the laser's apex (the point its fan of rays spreads
+    from) and `q = p − a`, a point of the sheet satisfies
+
+    ```text
+    n̂ · p + d = κ (|q| − g · q)
+    ```
+
+    a circular cone with its tip at `a`. `κ`, the bend, is in radians: the
+    angle between the sheet's rays and the plane at a right angle to the
+    cone's axis, to first order. At `κ = 0` the sheet is the plane.
+
+    `g`, dimensionless, is a vector in the plane that says which plane the
+    bend is given with. The term `κ g · q` is linear in `q`, so another `g` tilts the plane
+    and leaves the sheet where it is. The calibration takes the
+    least-squares gradient of `|q|` over its laser points, which makes the
+    plane the one closest to the sheet there: a reader that knows only the
+    plane is then as close to the sheet as a plane can be. `g` is a choice
+    of coordinates and not a measured value, so it has no uncertainty.
+
+    Every value is finite, and `κ` is below
+    `MAX_BEND_RAD` in size.
+    """
+
+    apex: tuple[float, float, float] | list[float]
+    """The laser's apex in the plane's frame, metres. Only its foot on the
+    plane matters.
+    """
+
+    bend_rad: float
+    """The bend `κ`, radians, positive where the sheet leaves the plane to
+    the side its normal points to.
+    """
+
+    gradient: tuple[float, float, float] | list[float]
+    """The gradient `g` of `|q|` that the plane carries, a vector in the
+    plane, dimensionless.
+    """
+
+
 class LaserExtractionSpec(TypedDict, total=False):
     """Laser-line extraction parameters. Consumed by the
     runner's injected `LaserPixelExtractor`; hashed (canonical JSON)
@@ -3393,22 +3484,38 @@ class LaserLineTrace(TypedDict):
     """View index in the input dataset."""
 
 
-class LaserPlane(TypedDict):
-    """Laser plane in camera frame: unit normal + signed distance.
-
-    The plane equation is: n̂ · p + d = 0
-    where p is a point in camera coordinates.
-
-    A plane is valid by construction: its normal has unit length (within
-    `1e-9`) and every value is finite, and a plane read from JSON is checked
-    the same way.
-    """
+class _LaserPlaneRequired(TypedDict):
+    """The keys of `LaserPlane` that every payload has."""
 
     distance: float
     """Signed distance from camera origin"""
 
     normal: tuple[float, float, float] | list[float]
     """Unit normal vector in camera frame. Serializes as `[nx, ny, nz]`."""
+
+
+class LaserPlane(_LaserPlaneRequired, total=False):
+    """Laser plane in camera frame: unit normal + signed distance.
+
+    The plane equation is: n̂ · p + d = 0
+    where p is a point in camera coordinates.
+
+    A plane may carry a `bend`, when the calibration estimated
+    one: the laser's sheet then leaves the plane by up to a few tenths of a
+    millimetre. Measure with `intersect` or
+    `point_distance`, which follow the bent sheet;
+    `normal` and `distance` are the plane
+    closest to it.
+
+    A plane is valid by construction: its normal has unit length (within
+    `1e-9`) and every value is finite, and a plane read from JSON is checked
+    the same way.
+    """
+
+    bend: LaserBend | None
+    """The bend of the laser's sheet, when one was estimated. Absent: the
+    sheet is the plane.
+    """
 
 
 LaserScanAxis: TypeAlias = Literal["cols", "rows"]
@@ -3476,9 +3583,11 @@ class LaserlineDeviceConfig(_LaserlineDeviceConfigRequired, total=False):
     laser_apex: tuple[float, float, float] | list[float] | None
     """The apex of the laser's fan (the point its rays spread from) in the
     camera frame, metres. Required when the target's cover declares
-    `laser_scatter: pattern`, and used only then: the sheet refracts
+    `laser_scatter: pattern`: the sheet refracts
     entering the cover, and a fan does not stay a plane inside it, so
-    the fit traces each ray from the apex. Only the apex's position
+    the fit traces each ray from the apex. Required too for a bend
+    (`optimize.estimate_bend`), whichever surface the line scatters on,
+    and used only for these two. Only the apex's position
     within the laser plane matters (its foot on the fitted plane is
     used), and weakly: an error of 5 mm at 0.2 m moves the plane by
     about 5 µm, so a value from the mechanical design serves. No
@@ -4255,8 +4364,8 @@ class PlanarView(TypedDict):
     """2D-3D correspondences observed in this view."""
 
 
-class PlaneDifference(TypedDict):
-    """A camera's laser plane in two runs, in the camera's frame."""
+class _PlaneDifferenceRequired(TypedDict):
+    """The keys of `PlaneDifference` that every payload has."""
 
     camera: str
     """The camera's id."""
@@ -4284,13 +4393,15 @@ class PlaneDifference(TypedDict):
     """The angle between the two normals, degrees."""
 
 
-class PlaneOptimizeConfig(TypedDict):
-    """The laser-plane refinement of a rig laserline calibration
-    (`step_optimize`): each camera's plane fitted to its laser pixels, the
-    cameras and the target poses held at the upstream calibration. The
-    target corners only place the target; with everything they constrain
-    held, they have no loss or weight here.
-    """
+class PlaneDifference(_PlaneDifferenceRequired, total=False):
+    """A camera's laser plane in two runs, in the camera's frame."""
+
+    bend: BendDifference | None
+    """The bends of the laser's sheet, when either plane has one."""
+
+
+class _PlaneOptimizeConfigRequired(TypedDict):
+    """The keys of `PlaneOptimizeConfig` that every payload has."""
 
     laser_loss: RobustLoss
     """Robust loss on the laser residuals, its scale in the residual's unit:
@@ -4303,6 +4414,29 @@ class PlaneOptimizeConfig(TypedDict):
     laser_residual_type: LaserlineResidualType
     """The laser residual: the line distance in pixels (the default) or the
     point-to-plane distance in meters.
+    """
+
+
+class PlaneOptimizeConfig(_PlaneOptimizeConfigRequired, total=False):
+    """The laser-plane refinement of a rig laserline calibration
+    (`step_optimize`): each camera's plane fitted to its laser pixels, the
+    cameras and the target poses held at the upstream calibration. The
+    target corners only place the target; with everything they constrain
+    held, they have no loss or weight here.
+    """
+
+    estimate_bend: bool
+    """Estimate the bend of each laser's sheet
+    (`LaserBend`): one more
+    parameter per camera, radians, for a laser whose fan leaves a plane
+    (its line on a flat target is an arc). Needs
+    `laser_apexes_cam`. The planes then carry the
+    bend, and their covariance lists `cam<i>.plane.bend`. Lines that do
+    not determine a bend, their fan too narrow, are an error.
+
+    Default: `false`, planes. Turn it on when a check on views the fit
+    did not use shows that it helps: a line's shape can also come from
+    the extraction or the lens, which the bend would then take up.
     """
 
 
@@ -6083,9 +6217,11 @@ class RigLaserlineDeviceConfig(_RigLaserlineDeviceConfigRequired, total=False):
     """The apex of each camera's laser fan (the point its rays spread from)
     in that camera's frame, metres; one per camera, in camera order.
     Required when the laser lines scatter on the pattern under the
-    target's cover (`laser_scatter: pattern`), and used only then: a
+    target's cover (`laser_scatter: pattern`): a
     sheet refracts entering the cover, and a fan does not stay a plane
-    inside it, so the fit traces each ray from the apex. Only an apex's
+    inside it, so the fit traces each ray from the apex. Required too
+    for a bend (`optimize.estimate_bend`), whichever surface the lines
+    scatter on, and used only for these two. Only an apex's
     position within its laser plane matters (its foot on the fitted
     plane is used), and weakly: an error of 5 mm at 0.2 m moves the
     plane by about 5 µm, so values from the mechanical design serve.
@@ -8540,6 +8676,7 @@ pairing token and its images do. Serialized as `{ token = "0012" }` or
 
 
 __all__ = [
+    "BendDifference",
     "BlurShift",
     "BlurShiftConfig",
     "CalibratedRun",
@@ -8685,6 +8822,7 @@ __all__ = [
     "JointTest_Independent",
     "JointTest_Nested",
     "JointTest_NotAvailable",
+    "LaserBend",
     "LaserExtractionSpec",
     "LaserFeatureResidual",
     "LaserLineTrace",

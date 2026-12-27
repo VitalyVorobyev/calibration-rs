@@ -44,21 +44,27 @@ pub struct PoseParameter {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PlaneParameter {
     /// Its name (`plane`, `cam1.plane`): its labels in the export's
-    /// uncertainty are `<label>.nx`, `.ny`, `.nz` and `.d`.
+    /// uncertainty are `<label>.nx`, `.ny`, `.nz` and `.d`, and `.bend`
+    /// with a bend.
     pub label: String,
     pub camera: usize,
     /// The unit normal.
     pub normal: [f64; 3],
     /// The signed distance from the camera centre, metres.
     pub distance_m: f64,
+    /// The bend of the laser's sheet, radians: `null` when the sheet was
+    /// fitted as a plane.
+    pub bend_rad: Option<f64>,
     /// The σ of `nx`, `ny`, `nz` (unitless; the covariance of a unit normal
-    /// has rank 2) and of the distance (metres).
+    /// has rank 2) and of the distance (metres), then of the bend (radians)
+    /// when there is one.
     pub sigma: Vec<ParameterSigma>,
 }
 
 /// The pose components, in the covariance's order.
 const POSE_COMPONENTS: [&str; 6] = ["rx", "ry", "rz", "tx", "ty", "tz"];
-const PLANE_COMPONENTS: [&str; 4] = ["nx", "ny", "nz", "d"];
+/// The last only for a plane with a bend.
+const PLANE_COMPONENTS: [&str; 5] = ["nx", "ny", "nz", "d", "bend"];
 
 /// The σ of the coordinate `label` of the parameter block `block`:
 /// [`sigma`], and held fixed when the covariance lists the whole block as
@@ -160,15 +166,18 @@ pub fn plane_parameters_of(cameras: &dyn CalibratedCameras) -> Vec<PlaneParamete
         .map(|(camera, plane)| {
             let label = format!("{}plane", label_prefix(uncertainty, count, camera));
             let n = plane.normal();
+            let bend_rad = plane.bend().map(|bend| bend.bend_rad());
             PlaneParameter {
                 normal: [n.x, n.y, n.z],
                 distance_m: plane.distance(),
+                bend_rad,
                 sigma: PLANE_COMPONENTS
                     .iter()
+                    .take(4 + usize::from(bend_rad.is_some()))
                     .map(|c| {
-                        // The normal is one block, the distance another.
+                        // The normal is one block, the others their own.
                         let block = match *c {
-                            "d" => format!("{label}.d"),
+                            "d" | "bend" => format!("{label}.{c}"),
                             _ => format!("{label}.normal"),
                         };
                         component_sigma(uncertainty, &block, &format!("{label}.{c}"))
@@ -202,7 +211,11 @@ mod tests {
                 "../../../../../crates/vision-calibration-bench/tests/golden/single_cam_handeye.export.json"
             ),
         };
-        let mut export: Value = serde_json::from_str(text).unwrap();
+        export_of(serde_json::from_str(text).unwrap(), uncertainty)
+    }
+
+    /// [`export`] of the fixture `export`.
+    fn export_of(mut export: Value, uncertainty: Value) -> Box<dyn CalibratedCameras> {
         export["uncertainty"] = uncertainty;
         let object = export.as_object_mut().unwrap();
         object.remove("robot_refinement");
@@ -295,6 +308,7 @@ mod tests {
             cameras.laser_planes_cam()[1].distance()
         );
         assert!((estimated(&planes[1].sigma[3]) - 0.02).abs() < 1e-15);
+        assert_eq!((planes[1].bend_rad, planes[1].sigma.len()), (None, 4));
         // Camera 0's plane normal was held; its distance is not listed.
         assert_eq!(
             planes[0].sigma[0],
@@ -308,6 +322,31 @@ mod tests {
                 reason: SigmaUnavailable::NotListed
             }
         );
+    }
+
+    #[test]
+    fn a_bent_plane_carries_its_bend_and_sigma() {
+        let labels = PLANE_COMPONENTS.map(|c| format!("cam1.plane.{c}"));
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let mut value: Value = serde_json::from_str(include_str!(
+            "../../../../../crates/vision-calibration-bench/tests/golden/rig_handeye_laserline.export.json"
+        ))
+        .unwrap();
+        let normal = value["laser_planes_cam"][1]["normal"].clone();
+        let n: Vec<f64> = serde_json::from_value(normal).unwrap();
+        // A direction in the plane.
+        let gradient = [n[1], -n[0], 0.0];
+        value["laser_planes_cam"][1]["bend"] =
+            json!({"apex": [0.0, 0.03, 0.0], "gradient": gradient, "bend_rad": 0.012});
+        let cameras = export_of(value, covariance(&labels, &[]));
+        let planes = plane_parameters_of(cameras.as_ref());
+        assert_eq!(planes[0].bend_rad, None);
+        assert_eq!(planes[1].bend_rad, Some(0.012));
+        assert_eq!(planes[1].sigma.len(), 5);
+        assert!(matches!(
+            planes[1].sigma[4],
+            ParameterSigma::Estimated { .. }
+        ));
     }
 
     #[test]
