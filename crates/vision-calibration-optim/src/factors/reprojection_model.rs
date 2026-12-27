@@ -6,6 +6,7 @@ use nalgebra::{
     DVector, DVectorView, Matrix3, Quaternion, RealField, SVector, UnitQuaternion, Vector3,
 };
 use vision_calibration_core::cover_exit_point;
+use vision_calibration_core::linalg::mat3_mul_vec3;
 
 /// `exp` of an se(3) tangent `[ω, v]`: the rotation `Exp(ω)` and the
 /// translation `V(ω) v`.
@@ -16,6 +17,7 @@ use vision_calibration_core::cover_exit_point;
 /// from_scaled_axis` returns the identity for a zero vector, so its
 /// derivative there is zero, and an optimizer starting from `xi = 0` (every
 /// robot-pose correction does) would see no rotation Jacobian.
+#[inline]
 pub(crate) fn se3_exp<T: RealField>(xi: DVectorView<'_, T>) -> (UnitQuaternion<T>, Vector3<T>) {
     debug_assert!(xi.len() == 6, "se3 tangent must have 6 params");
     let w = Vector3::new(xi[0].clone(), xi[1].clone(), xi[2].clone());
@@ -54,6 +56,7 @@ const SE3_EXP_SERIES_ANGLE: f64 = 1e-4;
 
 /// Extract `(rotation, translation)` from an SE3 parameter block
 /// `[qx, qy, qz, qw, tx, ty, tz]`.
+#[inline]
 pub(crate) fn se3_from_block<T: RealField>(v: &DVector<T>) -> (UnitQuaternion<T>, Vector3<T>) {
     debug_assert!(v.len() == 7, "SE3 block must have 7 params");
     let q = UnitQuaternion::from_quaternion(Quaternion::new(
@@ -67,6 +70,7 @@ pub(crate) fn se3_from_block<T: RealField>(v: &DVector<T>) -> (UnitQuaternion<T>
 }
 
 /// Lift a measured SE3 `[qx, qy, qz, qw, tx, ty, tz]` into the scalar type.
+#[inline]
 pub(crate) fn se3_from_f64_array<T: RealField>(a: &[f64; 7]) -> (UnitQuaternion<T>, Vector3<T>) {
     let q = UnitQuaternion::from_quaternion(Quaternion::new(
         T::from_f64(a[3]).unwrap(),
@@ -106,6 +110,7 @@ enum ChainPoses<T: RealField> {
 }
 
 impl<T: RealField> ChainPoses<T> {
+    #[inline]
     fn new(chain: &ReprojChain, blocks: &[DVector<T>]) -> Self {
         match chain {
             ReprojChain::SinglePose => {
@@ -152,6 +157,7 @@ impl<T: RealField> ChainPoses<T> {
     }
 
     /// The hand-eye chain of the blocks `[rig_se3_cam, handeye, target, ..]`.
+    #[inline]
     fn handeye(blocks: &[DVector<T>], robot: Pose<T>, mode: HandeyeMode) -> Self {
         Self::Handeye {
             extr: se3_from_block(&blocks[0]),
@@ -164,6 +170,7 @@ impl<T: RealField> ChainPoses<T> {
 
     /// `pw`, in the target frame, pushed through the chain step by step into
     /// the camera frame.
+    #[inline]
     fn transform(&self, pw: &Vector3<T>) -> Vector3<T> {
         match self {
             Self::SinglePose(pose) => forward(pose, pw),
@@ -192,11 +199,13 @@ impl<T: RealField> ChainPoses<T> {
 }
 
 /// `T p`.
+#[inline]
 fn forward<T: RealField>((q, t): &Pose<T>, p: &Vector3<T>) -> Vector3<T> {
     q.transform_vector(p) + t.clone()
 }
 
 /// `T⁻¹ p`.
+#[inline]
 fn inverse<T: RealField>((q, t): &Pose<T>, p: Vector3<T>) -> Vector3<T> {
     q.inverse_transform_vector(&(p - t.clone()))
 }
@@ -241,6 +250,7 @@ enum TargetPath<T: RealField> {
 impl<'a, T: RealField> ReprojFrame<'a, T> {
     /// The frame of `params`; `refractive_index` is the cover's, if any, and
     /// `blurred` whether the camera has a blur shift.
+    #[inline]
     pub(crate) fn new(
         model: CameraModelSpec,
         chain: &ReprojChain,
@@ -291,6 +301,7 @@ impl<'a, T: RealField> ReprojFrame<'a, T> {
     /// The residual of the target point `pw` observed at `uv`: under a blur
     /// of width `blur_sigma` the prediction is the projection plus `σ·(u, v)`.
     /// Under a cover it is the projection of the ray's exit point.
+    #[inline]
     pub(crate) fn residual(
         &self,
         pw: [f64; 3],
@@ -311,7 +322,7 @@ impl<'a, T: RealField> ReprojFrame<'a, T> {
                 refractive_index,
             } => {
                 let exit = cover_exit_point(&pw, centre, thickness.clone(), *refractive_index);
-                rotation * exit + origin
+                mat3_mul_vec3(rotation, &exit) + origin
             }
         };
         let (mut u, mut v) = self.camera.project(&p_camera);
@@ -328,6 +339,7 @@ impl<'a, T: RealField> ReprojFrame<'a, T> {
 
 /// Reprojection residual of one target point: [`ReprojFrame::residual`] in
 /// the frame of `params`, without a cover.
+#[inline]
 pub(crate) fn reproj_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &ReprojChain,
@@ -344,6 +356,7 @@ pub(crate) fn reproj_residual<T: RealField>(
 /// Reprojection residual of a point that is a parameter block: `params` is
 /// the camera blocks of `model`, the chain blocks, then the point
 /// `[x, y, z]` in the target frame.
+#[inline]
 pub(crate) fn reproj_free_point_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &ReprojChain,

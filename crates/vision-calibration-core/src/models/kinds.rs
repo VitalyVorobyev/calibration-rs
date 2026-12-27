@@ -67,6 +67,7 @@ impl ProjectionKind {
     /// Whether the camera-frame point lies in the projection's domain
     /// (in front of a pinhole camera; anything but straight back for an
     /// equidistant one).
+    #[inline]
     pub fn in_domain<T: RealField>(self, _params: &[T], p_c: &Vector3<T>) -> bool {
         match self {
             ProjectionKind::Pinhole => Pinhole.in_domain(p_c),
@@ -77,6 +78,7 @@ impl ProjectionKind {
     /// Normalized coordinates of a camera-frame point under this projection
     /// with parameters `params` (in [`param_names`](Self::param_names)
     /// order). Total, like [`ProjectionModel::project`].
+    #[inline]
     pub fn project<T: RealField>(self, _params: &[T], p_c: &Vector3<T>) -> Point2<T> {
         match self {
             ProjectionKind::Pinhole => Pinhole.project(p_c),
@@ -85,6 +87,7 @@ impl ProjectionKind {
     }
 
     /// The ray of normalized coordinates `n` under this projection.
+    #[inline]
     pub fn unproject<T: RealField>(self, _params: &[T], n: &Point2<T>) -> Ray<T> {
         match self {
             ProjectionKind::Pinhole => Pinhole.unproject(n),
@@ -171,6 +174,7 @@ impl DistortionKind {
 
     /// Distort normalized coordinates with coefficients `c` (in
     /// [`param_names`](Self::param_names) order).
+    #[inline]
     pub fn distort<T: RealField>(self, c: &[T], n: &Point2<T>) -> Point2<T> {
         debug_assert!(c.len() >= self.dim(), "distortion block too short");
         match self {
@@ -184,6 +188,7 @@ impl DistortionKind {
     }
 
     /// Invert [`distort`](Self::distort).
+    #[inline]
     pub fn undistort<T: RealField>(self, c: &[T], n: &Point2<T>) -> Point2<T> {
         debug_assert!(c.len() >= self.dim(), "distortion block too short");
         match self {
@@ -197,6 +202,7 @@ impl DistortionKind {
     }
 }
 
+#[inline]
 fn brown_conrady5<T: RealField>(c: &[T]) -> BrownConrady5<T> {
     BrownConrady5 {
         k1: c[0].clone(),
@@ -208,6 +214,7 @@ fn brown_conrady5<T: RealField>(c: &[T]) -> BrownConrady5<T> {
     }
 }
 
+#[inline]
 fn rational8<T: RealField>(c: &[T]) -> RationalPolynomial<T> {
     RationalPolynomial {
         k1: c[0].clone(),
@@ -222,6 +229,7 @@ fn rational8<T: RealField>(c: &[T]) -> RationalPolynomial<T> {
     }
 }
 
+#[inline]
 fn thin_prism9<T: RealField>(c: &[T]) -> ThinPrism<T> {
     ThinPrism {
         k1: c[0].clone(),
@@ -237,6 +245,7 @@ fn thin_prism9<T: RealField>(c: &[T]) -> ThinPrism<T> {
     }
 }
 
+#[inline]
 fn kannala_brandt4<T: RealField>(c: &[T]) -> KannalaBrandt4<T> {
     KannalaBrandt4 {
         k1: c[0].clone(),
@@ -247,6 +256,7 @@ fn kannala_brandt4<T: RealField>(c: &[T]) -> KannalaBrandt4<T> {
     }
 }
 
+#[inline]
 fn division1<T: RealField>(c: &[T]) -> Division<T> {
     Division {
         lambda: c[0].clone(),
@@ -285,6 +295,7 @@ impl SensorKind {
 
     /// Map distorted normalized coordinates onto the sensor plane with
     /// parameters `s` (in [`param_names`](Self::param_names) order).
+    #[inline]
     pub fn to_sensor<T: RealField>(self, s: &[T], n: &Point2<T>) -> Point2<T> {
         self.map(s).to_sensor(n)
     }
@@ -292,6 +303,7 @@ impl SensorKind {
     /// The map of [`to_sensor`](Self::to_sensor) at parameters `s`, to apply
     /// to many points.
     #[doc(hidden)]
+    #[inline]
     pub fn map<T: RealField>(self, s: &[T]) -> SensorMap<T> {
         SensorMap(match self {
             SensorKind::Identity => None,
@@ -303,6 +315,7 @@ impl SensorKind {
     }
 
     /// Invert [`to_sensor`](Self::to_sensor).
+    #[inline]
     pub fn to_normalized<T: RealField>(self, s: &[T], p: &Point2<T>) -> Point2<T> {
         match self {
             SensorKind::Identity => p.clone(),
@@ -319,6 +332,7 @@ pub struct SensorMap<T: RealField>(Option<Matrix3<T>>);
 
 impl<T: RealField> SensorMap<T> {
     /// Map distorted normalized coordinates onto the sensor plane.
+    #[inline]
     pub fn to_sensor(&self, n: &Point2<T>) -> Point2<T> {
         match &self.0 {
             None => n.clone(),
@@ -327,6 +341,7 @@ impl<T: RealField> SensorMap<T> {
     }
 }
 
+#[inline]
 fn scheimpflug<T: RealField>(s: &[T]) -> ScheimpflugParams<T> {
     debug_assert!(s.len() >= 2, "sensor block too short");
     ScheimpflugParams {

@@ -49,6 +49,7 @@ impl Kernel {
 
     /// The residual vector at `params`, the factor's parameter blocks in
     /// slot order ([`FactorKind::param_layout`]).
+    #[inline]
     pub(super) fn eval<T: RealField>(&self, params: &[DVector<T>]) -> DVector<T> {
         let mut residual = Vec::with_capacity(self.0.residual_dim());
         Frame::new(&self.0, params).eval(&self.0, &mut residual);
@@ -69,6 +70,7 @@ pub(super) enum Frame<'a, T: RealField> {
 
 impl<'a, T: RealField> Frame<'a, T> {
     /// The frame of `factor`, a built-in one, at its parameter blocks.
+    #[inline]
     pub(super) fn new(factor: &FactorKind, params: &'a [DVector<T>]) -> Self {
         match factor {
             FactorKind::ReprojPoint {
@@ -112,6 +114,7 @@ impl<'a, T: RealField> Frame<'a, T> {
     }
 
     /// Append the residual of `factor`, whose frame this is, to `residual`.
+    #[inline]
     pub(super) fn eval(&self, factor: &FactorKind, residual: &mut Vec<T>) {
         match (self, factor) {
             (

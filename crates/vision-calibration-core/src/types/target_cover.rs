@@ -205,6 +205,7 @@ impl TargetCover {
 /// centred at `camera_centre` (target frame): `±thickness` on the camera's
 /// side of the pattern (`z = 0`), zero for a camera in the pattern's plane;
 /// generic over the scalar for automatic differentiation.
+#[inline]
 pub fn cover_top_surface_z<T: RealField>(camera_centre: &Vector3<T>, thickness: T) -> T {
     let zero = T::zero();
     if camera_centre.z > zero {
@@ -223,6 +224,7 @@ pub fn cover_top_surface_z<T: RealField>(camera_centre: &Vector3<T>, thickness: 
 ///
 /// The cover is on the camera's side of the pattern. A camera in the
 /// pattern's plane has no side: the point comes back unchanged.
+#[inline]
 pub fn cover_exit_point<T: RealField>(
     point: &Vector3<T>,
     camera_centre: &Vector3<T>,
@@ -276,6 +278,7 @@ pub fn cover_exit_point<T: RealField>(
 ///
 /// A ray in the surface (`direction.z = 0`) does not enter: the pattern
 /// point is then taken on the `−z` side.
+#[inline]
 pub fn cover_refract_to_pattern<T: RealField>(
     entry: &Vector3<T>,
     direction: &Vector3<T>,
@@ -317,6 +320,7 @@ pub fn cover_refract_to_pattern<T: RealField>(
 /// The returned point lies on the top surface when the apex is on the
 /// camera's side of the cover; the laser plane holds it and the apex. With
 /// a zero thickness it is `seen`.
+#[inline]
 pub fn cover_laser_entry_point<T: RealField>(
     seen: &Vector3<T>,
     view_direction: &Vector3<T>,

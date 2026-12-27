@@ -218,6 +218,21 @@ is an independent second linearization of the same problem: it reaches the
 same minimum by a different path, which makes it a cross-check of a result.
 In a [WebAssembly build](getting_started.md#webassembly) it is the only one.
 
+**Build settings.** In Rust, build with `--release`; the default backend needs
+nothing more. factrs is 1.2–2.6× faster when the compiler does not split a
+crate into codegen units:
+
+```toml
+[profile.release]
+codegen-units = 1
+```
+
+This goes into the `Cargo.toml` of the application, because Cargo ignores a
+profile in a dependency. A clean build then takes more than twice as long. On
+macOS it can change the last digits of a factrs result: when the sine and the
+cosine of one angle end up side by side, the compiler takes both from one
+library call, which rounds some sines differently.
+
 ## Solver Options
 
 Each solve stage's `SolverConfig` sets the `backend`, the iteration budget

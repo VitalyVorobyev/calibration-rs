@@ -19,7 +19,8 @@
 
 use crate::{Iso3, Mat3, Mat4, Pt2, Pt3, Real, Vec3};
 use nalgebra::{
-    DMatrix, DVector, Matrix3x4, Matrix4, Rotation3, Schur, Translation3, UnitQuaternion,
+    DMatrix, DVector, Matrix3, Matrix3x4, Matrix4, RealField, Rotation3, Schur, Translation3,
+    UnitQuaternion, Vector3,
 };
 
 /// Errors returned by the fallible primitives in this module.
@@ -385,6 +386,27 @@ pub fn iso_from_rotation(r: &Mat3, t: &Vec3) -> Iso3 {
     )
 }
 
+/// `m · v`, nalgebra's product to the last bit, for the scalars of automatic
+/// differentiation: nalgebra's own is compiled out of line, where the
+/// operators of a dual number are calls, and takes several times as long.
+#[doc(hidden)]
+#[inline]
+pub fn mat3_mul_vec3<T: RealField>(m: &Matrix3<T>, v: &Vector3<T>) -> Vector3<T> {
+    let row = |i: usize| {
+        let entry = |j: usize| m[(i, j)].clone() * v[j].clone();
+        entry(0) + entry(1) + entry(2)
+    };
+    Vector3::new(row(0), row(1), row(2))
+}
+
+/// `a · b`, by [`mat3_mul_vec3`].
+#[doc(hidden)]
+#[inline]
+pub fn mat3_mul<T: RealField>(a: &Matrix3<T>, b: &Matrix3<T>) -> Matrix3<T> {
+    let column = |j: usize| mat3_mul_vec3(a, &b.column(j).into_owned());
+    Matrix3::from_columns(&[column(0), column(1), column(2)])
+}
+
 /// Solution of a homogeneous least-squares ([`null_space`]) solve.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -531,6 +553,34 @@ pub fn mat34_from_svd_row(v_t: &DMatrix<Real>, row_idx: usize) -> Matrix3x4<Real
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The products are nalgebra's to the last bit, at plain and at dual
+    /// numbers.
+    #[test]
+    fn small_products_are_nalgebras() {
+        use num_dual::DualSVec64;
+        let value = |i: usize| (1.7 * i as f64 + 0.3).sin();
+        let a = Matrix3::from_fn(|r, c| value(3 * r + c));
+        let b = Matrix3::from_fn(|r, c| value(20 + 3 * r + c));
+        let v = Vector3::from_fn(|r, _| value(40 + r));
+        assert_eq!(mat3_mul_vec3(&a, &v), a * v);
+        assert_eq!(mat3_mul(&a, &b), a * b);
+
+        // Entries without a derivative among them, as constants have.
+        let dual = |x: f64, i: usize| match i {
+            0..4 => DualSVec64::<4>::from_re(x).derivative(i),
+            _ => DualSVec64::from_re(x) * DualSVec64::from_re(value(i)).derivative(i % 4),
+        };
+        let a = Matrix3::from_fn(|r, c| match (r, c) {
+            (0, _) => DualSVec64::from_re(a[(r, c)]),
+            _ => dual(a[(r, c)], 3 * r + c - 3),
+        });
+        let v = Vector3::from_fn(|r, _| dual(v[r], 10 + r));
+        for (ours, theirs) in mat3_mul_vec3(&a, &v).iter().zip((a * v).iter()) {
+            assert_eq!(ours.re, theirs.re);
+            assert_eq!(ours.eps, theirs.eps);
+        }
+    }
 
     #[test]
     fn normalize_2d_centering() {

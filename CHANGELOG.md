@@ -38,6 +38,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adjustment of six tilted cameras behind a display cover takes a fifth of
   the time (22 800 corners, 12 cores: 5.8 to 1.0 s), a complete calibration
   with its laser planes a quarter (8.0 to 1.9 s).
+- **The default backend is up to 2.4 times faster in an application built with
+  Cargo's default `release` profile**, with the same results to the last bit.
+  The compiler left the arithmetic of the derivatives out of line unless the
+  application set `codegen-units = 1`; the setting is no longer needed. The
+  gain is largest for a target behind a display cover and tilted cameras (a
+  complete calibration of six, one thread: 9.9 to 4.0 s; 12 cores: 1.7 to
+  1.0 s); on plain synthetic targets a solve is 1.1 to 1.7 times faster at one
+  thread. The crates take longer to compile. The setting still helps the
+  factrs backend, as the book says.
 - **`tiny-solver` is no longer a dependency.** The default solver backend is
   the library's own code. It keeps its name, `tiny_solver`
   (`SolverBackend::TinySolver`), its conventions and its results to the last

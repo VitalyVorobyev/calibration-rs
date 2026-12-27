@@ -832,6 +832,14 @@ Design: ADR 0035.
 
 ## Solver backends and performance (phase 3)
 
+- [ ] DUAL-OPS-INLINE - Propose `#[inline]` on the operators of num-dual's
+  `Derivative` upstream, so that rustc can inline them in any codegen unit.
+  It should speed up factrs, which has no workaround (its solves take 1.2 to
+  2.6 times as long as with one codegen unit), and makes `beside_dual_ops`
+  (ADR 0008) unnecessary, which gathers optim's kernels in one unit (a release
+  rebuild of the crate takes 105 s instead of 41 s at 5 jobs). **Done when:**
+  a release has it, both of our num-dual versions use it and the workaround
+  is gone, or it is declined.
 - [ ] SE3-TRUE-EXP - The true SE(3) exponential map as the default backend's
   retraction (`backend/retraction.rs`), so that both backends agree to second
   order; it moves results and departs from the tests' reference. **Done
