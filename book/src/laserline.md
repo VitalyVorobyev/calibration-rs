@@ -291,15 +291,17 @@ loss that ignores such points:
 "laser_loss": { "kind": "arctan", "scale": 0.09 }
 ```
 
-The scale is in the unit of `laser_residual_type`, here pixels, and belongs a
-little below the scatter of your good points. On the six-laser sensor
-0.03, 0.09 and 0.25 px gave nearly the same result.
+The scale of the arctan loss is in the **squared** unit of the residual
+([Robust Loss Functions](robust_loss.md)): 0.09 px² starts to ignore points at
+about 0.3 px from the sheet's line. Set that distance to a few times the scatter of
+your good points. On the six-laser sensor 0.03, 0.09 and 0.25 px², that is 0.17 to
+0.5 px, gave nearly the same result.
 
 There the sheets were calibrated on 16 tilted views, some with such sections, and
 compared with sheets from 4 views without any (root mean square distance along
 the lines, five captures):
 
-| Line extractor | Huber, 1 px | Arctan, 0.09 px |
+| Line extractor | Huber, 1 px | Arctan, 0.09 px² |
 |---|---:|---:|
 | Drops the dim parts of a line | 89 µm | 59 µm |
 | Keeps the brightest light | 90 µm | 50 µm |
