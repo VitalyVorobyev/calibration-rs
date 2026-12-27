@@ -807,12 +807,17 @@ Design: ADR 0035.
   ships; then, in one commit, require it with `features = ["rayon"]`, take
   its Jacobian as a faer-0.23 view (NALGEBRA-035), rerun `calib-bench solver`.
   Evidence: `notes/lm-stopping.md` § Open questions: solver backends.
-- [ ] PERF-ANALYTIC - Cheaper derivatives in the shared frames: a plain
-  array dual in place of `num-dual`'s, or an analytic `ReprojPoint` Jacobian.
-  Hand-eye solves are already faster than Ceres; measure small planar solves
-  against it first. **Done when:** it matches autodiff in tests and both are
-  re-measured against Ceres, or dropped with the numbers. Evidence:
-  `notes/lm-stopping.md` § Open questions: solver backends.
+- [ ] PERF-ANALYTIC - Cheaper derivatives in the shared frames. One
+  linearization of the intrinsics and the rig extrinsics solve is 1.4–2.2×
+  Ceres' (the solves: 43.6 / 9.6 ms against 49.4 / 12.0 and 411 / 63 against
+  310 / 72, at 1 / 12 threads), and the cover's four Newton steps in dual
+  numbers are 40–43 % of it. First: converge Newton in `f64` and
+  differentiate one step (unmeasured; it changes last bits, so it is measured
+  as a change of results). Then a plain array dual in place of `num-dual`'s,
+  or an analytic `ReprojPoint` Jacobian. **Done when:** it matches autodiff
+  in tests and both are re-measured against Ceres, or dropped with the
+  numbers. Evidence: `notes/lm-stopping.md` § Open questions: solver
+  backends.
 - [ ] BENCH-COMPARE - The OpenCV harness on stereo rectification;
   `camera-intrinsic-calibration` (Rust) for KB4 and EUCM; PoseLib and
   pycolmap for MVG; a Ceres timing harness where it builds everywhere.

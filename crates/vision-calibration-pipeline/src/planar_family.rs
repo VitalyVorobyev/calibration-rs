@@ -31,8 +31,9 @@ use vision_calibration_linear::scheimpflug_init::{
 use vision_calibration_optim::{
     BackendSolveOptions, CameraBounds, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
     PlanarIntrinsicsSolveOptions, RobustLoss, ScheimpflugStagedInitOptions, SolveTermination,
-    optimize_planar_intrinsics, optimize_planar_intrinsics_warm_start,
-    optimize_scheimpflug_intrinsics_staged, with_leading_radial,
+    optimize_planar_intrinsics, optimize_planar_intrinsics_deferred,
+    optimize_planar_intrinsics_warm_start, optimize_scheimpflug_intrinsics_staged_deferred,
+    with_leading_radial,
 };
 
 /// Check the views of a one-camera planar input before any work: one
@@ -826,7 +827,8 @@ pub(crate) fn camera_solve_opts(
 /// Refine camera `cam_idx` (named in errors) on its own views: a plain
 /// planar solve for an untilted camera, the staged multi-start for a tilted
 /// one (it breaks the tilt / principal-point / distortion degeneracy a cold
-/// `tilt = 0` solve falls into).
+/// `tilt = 0` solve falls into). The estimate has no covariance: the stages
+/// that run it start a joint solve, which has its own.
 ///
 /// # Errors
 ///
@@ -840,13 +842,13 @@ pub(crate) fn optimize_camera(
     backend_opts: BackendSolveOptions,
 ) -> Result<PlanarIntrinsicsEstimate, Error> {
     let solve_opts = camera_solve_opts(camera, reprojection_loss);
-    match camera.model.sensor {
+    let solved = match camera.model.sensor {
         SensorKind::Identity => {
-            optimize_planar_intrinsics(dataset, initial, solve_opts, backend_opts).map_err(|e| {
-                Error::optim(format_args!("optimization failed for camera {cam_idx}"), e)
-            })
+            optimize_planar_intrinsics_deferred(dataset, initial, solve_opts, backend_opts).map_err(
+                |e| Error::optim(format_args!("optimization failed for camera {cam_idx}"), e),
+            )
         }
-        SensorKind::Scheimpflug => optimize_scheimpflug_intrinsics_staged(
+        SensorKind::Scheimpflug => optimize_scheimpflug_intrinsics_staged_deferred(
             dataset,
             initial,
             solve_opts,
@@ -860,7 +862,8 @@ pub(crate) fn optimize_camera(
             )
         }),
         other => Err(unsupported_sensor(other)),
-    }
+    }?;
+    Ok(solved.without_uncertainty())
 }
 
 /// Refine a tilted (Scheimpflug) camera from a trusted tilt seed: the start

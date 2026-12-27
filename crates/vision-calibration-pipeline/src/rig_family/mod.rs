@@ -2,7 +2,7 @@
 //!
 //! Internal to the pipeline crate. Holds the rig stages the rig problem
 //! types open with ([`stages`]: each camera's intrinsics on its own views,
-//! then the rig extrinsics), the recovery of tilted cameras those stages
+//! the cameras in parallel ([`per_camera`]), then the rig extrinsics), the recovery of tilted cameras those stages
 //! run ([`tilted`]), the hand-eye stages the single-camera and rig hand-eye
 //! problem types close with ([`handeye`]: a single camera is a one-camera
 //! rig), and the rig-level helpers of the rig, hand-eye and laser
@@ -15,6 +15,7 @@
 //! per problem module.
 
 mod handeye;
+mod per_camera;
 mod stages;
 mod tilted;
 

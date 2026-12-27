@@ -8,19 +8,21 @@
 
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    BlurShift, CameraParams, DistortionParams, FxFyCxCy, Iso3, Real, RigDataset, ScheimpflugParams,
-    SensorKind, TargetCover,
+    BlurShift, CameraParams, DistortionParams, FxFyCxCy, Iso3, NoMeta, Real, RigDataset,
+    ScheimpflugParams, SensorKind, TargetCover, View,
 };
 use vision_calibration_linear::extrinsics::{
     estimate_extrinsics_from_cam_target_poses, estimate_extrinsics_from_cam_target_poses_robust,
 };
 use vision_calibration_optim::{
-    BackendSolveOptions, PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions,
-    RigExtrinsicsEstimate, RigExtrinsicsParams, RigExtrinsicsSolveOptions, RobustLoss,
-    SolveTermination, optimize_planar_intrinsics, optimize_rig_extrinsics,
+    BackendSolveOptions, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
+    PlanarIntrinsicsSolveOptions, RigExtrinsicsEstimate, RigExtrinsicsParams,
+    RigExtrinsicsSolveOptions, RobustLoss, SolveTermination, optimize_planar_intrinsics_deferred,
+    optimize_rig_extrinsics,
 };
 
-use super::tilted::TiltedRecovery;
+use super::per_camera::solve_cameras;
+use super::tilted::{recover_tilted_cameras, solve_tilted_camera};
 use super::{
     bootstrap_rig_intrinsics, camera_views, check_camera_models, guard_percam_reproj_errors,
     rig_ba_fix, views_to_planar_dataset, without_meta,
@@ -405,7 +407,9 @@ pub(crate) fn init_intrinsics<P: RigStages>(
 
 /// Refine each camera on its own views, in its model, holding its `fix`
 /// lists, with every pose free: [`optimize_camera`], or after a full
-/// auto-init the [`TiltedRecovery`] of the tilted cameras.
+/// auto-init [`solve_tilted_camera`] and [`recover_tilted_cameras`] for the
+/// tilted cameras. The cameras are solved in parallel, with the outcome of a
+/// loop over them ([`solve_cameras`]).
 ///
 /// # Errors
 ///
@@ -447,18 +451,20 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
     let backend_opts =
         solver.step_backend_options(session.control(), opts.max_iters, opts.verbosity);
 
-    let mut optimized_cameras = Vec::with_capacity(input.num_cameras);
-    let mut per_cam_reproj_errors = Vec::with_capacity(input.num_cameras);
-    let mut per_cam_terminations = Vec::with_capacity(input.num_cameras);
-    let mut tilted = TiltedRecovery::default();
+    let intrinsics_init = P::intrinsics_init_config(config);
+    let camera_configs: Vec<CameraConfig> = (0..input.num_cameras)
+        .map(|i| P::camera_for(config, i))
+        .collect();
+    let views: Vec<_> = (0..input.num_cameras)
+        .map(|cam_idx| camera_views(input, cam_idx))
+        .collect();
 
-    for (cam_idx, camera) in cameras.iter().enumerate() {
-        backend_opts.control.check()?;
-        let camera_config = P::camera_for(config, cam_idx);
-        let cam_views = camera_views(input, cam_idx);
-        let (planar_dataset, valid_indices) = views_to_planar_dataset(&cam_views).map_err(|e| {
-            Error::numerical(format!("camera {cam_idx} has insufficient views: {e}"))
-        })?;
+    let solved = solve_cameras(input.num_cameras, &backend_opts, |cam_idx, backend_opts| {
+        let camera_config = &camera_configs[cam_idx];
+        let (planar_dataset, valid_indices) =
+            views_to_planar_dataset(&views[cam_idx]).map_err(|e| {
+                Error::numerical(format!("camera {cam_idx} has insufficient views: {e}"))
+            })?;
 
         let initial_poses: Vec<Iso3> = valid_indices
             .iter()
@@ -469,43 +475,54 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
             .collect::<Result<Vec<_>, Error>>()?;
         // A cover is held at its stated or initial thickness: one camera's
         // views do not determine it.
-        let initial_params = PlanarIntrinsicsParams::new(camera.clone(), initial_poses)
+        let initial_params = PlanarIntrinsicsParams::new(cameras[cam_idx].clone(), initial_poses)
             .map_err(|e| {
                 Error::numerical(format!("failed to build params for camera {cam_idx}: {e}"))
             })?
             .with_target_cover(target_cover);
 
-        let result = if recover_tilted && camera_config.model.sensor == SensorKind::Scheimpflug {
-            tilted.solve(
-                cam_idx,
-                &planar_dataset,
-                &valid_indices,
-                &initial_params,
-                &camera_config,
-                reprojection_loss,
-                P::intrinsics_init_config(config),
-                backend_opts.clone(),
-            )?
-        } else {
-            optimize_camera(
-                cam_idx,
-                &planar_dataset,
-                &initial_params,
-                &camera_config,
-                reprojection_loss,
-                backend_opts.clone(),
-            )?
-        };
+        let (result, tilted) =
+            if recover_tilted && camera_config.model.sensor == SensorKind::Scheimpflug {
+                solve_tilted_camera(
+                    cam_idx,
+                    &planar_dataset,
+                    &valid_indices,
+                    &initial_params,
+                    camera_config,
+                    reprojection_loss,
+                    intrinsics_init,
+                    backend_opts,
+                )?
+            } else {
+                let result = optimize_camera(
+                    cam_idx,
+                    &planar_dataset,
+                    &initial_params,
+                    camera_config,
+                    reprojection_loss,
+                    backend_opts,
+                )?;
+                (result, None)
+            };
+        Ok((result, valid_indices, tilted))
+    })?;
 
+    let mut optimized_cameras = Vec::with_capacity(input.num_cameras);
+    let mut per_cam_reproj_errors = Vec::with_capacity(input.num_cameras);
+    let mut per_cam_terminations = Vec::with_capacity(input.num_cameras);
+    let mut tilted_cameras = Vec::new();
+    for (cam_idx, (result, valid_indices, tilted)) in solved.into_iter().enumerate() {
         for (local_idx, &global_idx) in valid_indices.iter().enumerate() {
             cam_se3_target[global_idx][cam_idx] = Some(result.params.cam_se3_target[local_idx]);
         }
         optimized_cameras.push(result.params.camera);
         per_cam_reproj_errors.push(result.mean_reproj_error);
         per_cam_terminations.push(result.report.termination);
+        tilted_cameras.extend(tilted);
     }
 
-    tilted.recover(
+    recover_tilted_cameras(
+        &tilted_cameras,
         &mut optimized_cameras,
         &mut per_cam_reproj_errors,
         &mut per_cam_terminations,
@@ -521,24 +538,32 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
     // With a blur shift, each camera's last solve adds its shift, from the
     // converged camera and poses of the solves above.
     let blur_shifts = match P::target_config(config).blur_shift {
-        Some(_) => Some(
-            (0..input.num_cameras)
-                .map(|cam_idx| {
-                    backend_opts.control.check()?;
+        Some(_) => {
+            let solved =
+                solve_cameras(input.num_cameras, &backend_opts, |cam_idx, backend_opts| {
                     refine_camera_blur_shift(
-                        input,
                         cam_idx,
-                        &mut optimized_cameras[cam_idx],
-                        &mut per_cam_reproj_errors[cam_idx],
-                        &mut cam_se3_target,
-                        &P::camera_for(config, cam_idx),
+                        &views[cam_idx],
+                        &optimized_cameras[cam_idx],
+                        &cam_se3_target,
+                        &camera_configs[cam_idx],
                         reprojection_loss,
                         target_cover,
-                        backend_opts.clone(),
+                        backend_opts,
                     )
-                })
-                .collect::<Result<Vec<_>, Error>>()?,
-        ),
+                })?;
+            let mut shifts = Vec::with_capacity(input.num_cameras);
+            for (cam_idx, (result, valid_indices, shift)) in solved.into_iter().enumerate() {
+                for (local_idx, &global_idx) in valid_indices.iter().enumerate() {
+                    cam_se3_target[global_idx][cam_idx] =
+                        Some(result.params.cam_se3_target[local_idx]);
+                }
+                optimized_cameras[cam_idx] = result.params.camera;
+                per_cam_reproj_errors[cam_idx] = result.mean_reproj_error;
+                shifts.push(shift);
+            }
+            Some(shifts)
+        }
         None => None,
     };
 
@@ -565,27 +590,25 @@ pub(crate) fn optimize_intrinsics<P: RigStages>(
 }
 
 /// Camera `cam_idx`'s blur shift: a joint solve of the camera, its poses
-/// and the shift on its own views, from the camera and poses of its solve
-/// without the shift and a zero shift. Updates the camera, its poses and
-/// its reprojection error in place.
+/// and the shift on its own `views`, from the camera and poses of its solve
+/// without the shift and a zero shift. Returns the estimate (without a
+/// covariance), the rig's index of each of its views, and the shift.
 ///
 /// # Errors
 ///
 /// [`Error::Numerical`] naming the camera when the solve fails.
 #[allow(clippy::too_many_arguments)] // one camera's state and its solve settings
-fn refine_camera_blur_shift<M>(
-    input: &RigDataset<M>,
+fn refine_camera_blur_shift(
     cam_idx: usize,
-    camera: &mut CameraParams,
-    reproj_error: &mut f64,
-    cam_se3_target: &mut [Vec<Option<Iso3>>],
+    views: &[Option<View<NoMeta>>],
+    camera: &CameraParams,
+    cam_se3_target: &[Vec<Option<Iso3>>],
     camera_config: &CameraConfig,
     reprojection_loss: RobustLoss,
     target_cover: Option<TargetCover>,
     backend_opts: BackendSolveOptions,
-) -> Result<BlurShift, Error> {
-    let cam_views = camera_views(input, cam_idx);
-    let (dataset, valid_indices) = views_to_planar_dataset(&cam_views)
+) -> Result<(PlanarIntrinsicsEstimate, Vec<usize>, BlurShift), Error> {
+    let (dataset, valid_indices) = views_to_planar_dataset(views)
         .map_err(|e| Error::numerical(format!("camera {cam_idx} has insufficient views: {e}")))?;
     let poses = valid_indices
         .iter()
@@ -602,17 +625,14 @@ fn refine_camera_blur_shift<M>(
         estimate_blur_shift: true,
         ..camera_solve_opts(camera_config, reprojection_loss)
     };
-    let result = optimize_planar_intrinsics(&dataset, &initial, opts, backend_opts)
-        .map_err(|e| Error::numerical(format!("camera {cam_idx} blur shift: {e}")))?;
-    for (local_idx, &global_idx) in valid_indices.iter().enumerate() {
-        cam_se3_target[global_idx][cam_idx] = Some(result.params.cam_se3_target[local_idx]);
-    }
-    *camera = result.params.camera;
-    *reproj_error = result.mean_reproj_error;
-    result
+    let result = optimize_planar_intrinsics_deferred(&dataset, &initial, opts, backend_opts)
+        .map_err(|e| Error::optim(format_args!("camera {cam_idx} blur shift"), e))?
+        .without_uncertainty();
+    let shift = result
         .params
         .blur_shift
-        .ok_or_else(|| Error::numerical(format!("camera {cam_idx}: the solve lost its shift")))
+        .ok_or_else(|| Error::numerical(format!("camera {cam_idx}: the solve lost its shift")))?;
+    Ok((result, valid_indices, shift))
 }
 
 /// Initialize the rig extrinsics from the seeds, or by the linear fit of

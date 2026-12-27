@@ -133,7 +133,8 @@ pub use crate::problems::laserline_rig_bundle::{
 };
 #[doc(hidden)]
 pub use crate::problems::planar_intrinsics::{
-    PlanarIntrinsicsSolveOptions, optimize_planar_intrinsics, optimize_planar_intrinsics_warm_start,
+    DeferredPlanarEstimate, PlanarIntrinsicsSolveOptions, optimize_planar_intrinsics,
+    optimize_planar_intrinsics_deferred, optimize_planar_intrinsics_warm_start,
 };
 #[doc(hidden)]
 pub use crate::problems::rig_extrinsics::{
@@ -148,6 +149,7 @@ pub use crate::problems::rig_handeye_laserline_bundle::{
 #[doc(hidden)]
 pub use crate::problems::scheimpflug_intrinsics::{
     ScheimpflugStagedInitOptions, optimize_scheimpflug_intrinsics_staged,
+    optimize_scheimpflug_intrinsics_staged_deferred,
 };
 #[doc(hidden)]
 pub use crate::projection::{CameraJacobian, ProjectedPoint, projection_covariance_at};
