@@ -8,7 +8,7 @@ pub(crate) mod covariance;
 mod covariance_tests;
 mod factrs_backend;
 mod kernels;
-// Differentiates with tiny-solver's manifolds and dual numbers.
+// A WebAssembly build solves with factrs alone.
 #[cfg(not(target_family = "wasm"))]
 mod linearizer;
 mod lm;
@@ -18,11 +18,6 @@ mod parity_tests;
 mod probe;
 mod retraction;
 mod s2;
-// tiny-solver does not build for WebAssembly: the dependency is absent there.
-#[cfg(not(target_family = "wasm"))]
-mod tiny_solver_backend;
-#[cfg(not(target_family = "wasm"))]
-mod tiny_solver_manifolds;
 
 use crate::Error;
 use nalgebra::DVector;
@@ -32,15 +27,12 @@ use vision_calibration_core::RunControl;
 
 use crate::ir::ProblemIR;
 
-use factrs_backend::FactrsBackend;
-#[cfg(not(target_family = "wasm"))]
-use tiny_solver_backend::TinySolverBackend;
-
 /// Which engine linearizes the problem.
 ///
 /// Both run the same Levenberg–Marquardt loop over the same residual
-/// kernels and reach the same minimizer; they differ in how they build the
-/// Jacobian and how they fold in a robust loss.
+/// kernels, fold a robust loss in by iterative reweighting (each residual
+/// block scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they
+/// differ in how they evaluate the Jacobian and in how a step moves a pose.
 ///
 /// A WebAssembly build has [`Factrs`](Self::Factrs) only, and it is the
 /// default there; asking for [`TinySolver`](Self::TinySolver) in one is an
@@ -50,14 +42,15 @@ use tiny_solver_backend::TinySolverBackend;
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SolverBackend {
-    /// `tiny-solver`: forward-mode dual numbers on the stack, each residual
-    /// block differentiated in passes of eight directions (four for a
-    /// residual of your own); a robust loss enters through the Triggs correction (second-order exact) where
-    /// `ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.
-    /// The default, except in a WebAssembly build, which does not have it.
+    /// This library's own engine: forward-mode dual numbers on the stack, in
+    /// passes of eight directions (four for a residual of your own); what the
+    /// points of one view share is evaluated once for all of them, and views
+    /// are spread over threads. The default, except in a WebAssembly build,
+    /// which does not have it. It is named after the tiny-solver crate, whose
+    /// conventions it follows.
     TinySolver,
-    /// `factrs`: static-size forward-mode dual numbers; a robust loss enters
-    /// through iterative reweighting (each block scaled by `√ρ′`).
+    /// The factrs crate: static-size forward-mode dual numbers, each residual
+    /// block on its own.
     Factrs,
 }
 
@@ -149,7 +142,7 @@ fn default_sigma_tolerance() -> f64 {
     lm::DEFAULT_SIGMA_TOLERANCE
 }
 
-/// The error for a problem only tiny-solver solves: `why`, and what to do
+/// The error for a problem only [`SolverBackend::TinySolver`] solves: `why`, and what to do
 /// about it in this build.
 pub(crate) fn needs_tiny_solver(why: &str) -> Error {
     if cfg!(target_family = "wasm") {
@@ -449,7 +442,7 @@ fn solve_on<E: SolveEngine>(
 }
 
 /// The loss-free residual and Jacobian of `ir` at `params`, with each IR
-/// block's columns; `None` when every coordinate is fixed. The tiny-solver
+/// block's columns; `None` when every coordinate is fixed. The default
 /// engine linearizes every factor kind, whichever backend solved; a
 /// WebAssembly build has the factrs engine, which linearizes all it solves.
 pub(crate) fn raw_linearization(
@@ -457,7 +450,7 @@ pub(crate) fn raw_linearization(
     params: &HashMap<String, DVector<f64>>,
 ) -> Result<Option<covariance::RawLinearization>, Error> {
     #[cfg(not(target_family = "wasm"))]
-    return TinySolverBackend.raw_linearization(ir, params);
+    return linearizer::raw_linearization(ir, params);
     #[cfg(target_family = "wasm")]
     return factrs_backend::raw_linearization(ir, params);
 }
@@ -543,10 +536,10 @@ pub(crate) fn solve_deferred(
     opts.backend.ensure_available()?;
     match opts.backend {
         #[cfg(not(target_family = "wasm"))]
-        SolverBackend::TinySolver => TinySolverBackend.solve_with(ir, initial, opts, linearize),
+        SolverBackend::TinySolver => linearizer::solve_with(ir, initial, opts, linearize),
         #[cfg(target_family = "wasm")]
         SolverBackend::TinySolver => unreachable!("ensure_available rejects it"),
-        SolverBackend::Factrs => FactrsBackend.solve_with(ir, initial, opts, linearize),
+        SolverBackend::Factrs => factrs_backend::solve_with(ir, initial, opts, linearize),
     }
 }
 
@@ -554,7 +547,7 @@ pub(crate) fn solve_deferred(
 mod tests {
     use super::*;
 
-    /// The WebAssembly test checks the other half: factrs alone, tiny-solver
+    /// The WebAssembly test checks the other half: factrs alone, the other
     /// refused.
     #[test]
     fn a_native_build_has_both_backends_and_defaults_to_tiny_solver() {

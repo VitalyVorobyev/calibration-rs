@@ -10,7 +10,7 @@ Problem Builder  →  ProblemIR  →  Backend.compile()  →  Backend.solve()
 ```
 
 1. **Problem Builder**: Domain code in `vision-calibration-optim`'s `problems/` (one builder per calibration problem) constructs a `ProblemIR` from calibration data and initial parameter estimates
-2. **Backend Compilation**: The backend the solver config selects (tiny-solver or factrs) translates the IR into its own variables and residuals
+2. **Backend Compilation**: The backend the solver config selects (`tiny_solver` or `factrs`) plans the evaluation of the IR: the default one on the IR itself, factrs on its own variables and residuals
 3. **Solving**: The shared Levenberg–Marquardt loop runs on that backend's linearization and returns a `BackendSolution` (see [Solver Backends](solver_backends.md))
 
 These types are internal to `vision-calibration-optim`. A problem of your own goes through the public builder of [Your Own Residual](custom_residual.md), which lowers to the same IR.

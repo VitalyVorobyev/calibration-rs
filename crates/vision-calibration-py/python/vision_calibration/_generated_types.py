@@ -7925,20 +7925,22 @@ SolverBackend: TypeAlias = Literal["tiny_solver", "factrs"]
 """Which engine linearizes the problem.
 
 Both run the same Levenberg–Marquardt loop over the same residual
-kernels and reach the same minimizer; they differ in how they build the
-Jacobian and how they fold in a robust loss.
+kernels, fold a robust loss in by iterative reweighting (each residual
+block scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they
+differ in how they evaluate the Jacobian and in how a step moves a pose.
 
 A WebAssembly build has `Factrs` only, and it is the
 default there; asking for `TinySolver` in one is an
 error, never a silent change of backend.
 
-- ``"tiny_solver"``: `tiny-solver`: forward-mode dual numbers on the stack, each residual
-  block differentiated in passes of eight directions (four for a
-  residual of your own); a robust loss enters through the Triggs correction (second-order exact) where
-  `ρ″ > 0`, and as iterative reweighting where `ρ″ ≤ 0`, as in Ceres.
-  The default, except in a WebAssembly build, which does not have it.
-- ``"factrs"``: `factrs`: static-size forward-mode dual numbers; a robust loss enters
-  through iterative reweighting (each block scaled by `√ρ′`).
+- ``"tiny_solver"``: This library's own engine: forward-mode dual numbers on the stack, in
+  passes of eight directions (four for a residual of your own); what the
+  points of one view share is evaluated once for all of them, and views
+  are spread over threads. The default, except in a WebAssembly build,
+  which does not have it. It is named after the tiny-solver crate, whose
+  conventions it follows.
+- ``"factrs"``: The factrs crate: static-size forward-mode dual numbers, each residual
+  block on its own.
 """
 
 

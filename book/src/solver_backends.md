@@ -6,19 +6,22 @@ the residuals and their Jacobian with the robust loss folded in, the robust
 objective, and the retraction that applies a step to each parameter
 manifold. Two backends are available:
 
-- **tiny-solver** (the default, except in
-  [WebAssembly](getting_started.md#webassembly)): forward-mode autodiff with stack dual
-  numbers, eight tangent directions per pass; a robust loss enters through
-  the Triggs correction.
-- **factrs**: forward-mode autodiff with static-size dual numbers; a robust
-  loss enters through iterative reweighting.
+- **`tiny_solver`** (the default, except in
+  [WebAssembly](getting_started.md#webassembly)): the library's own.
+  Forward-mode autodiff with stack dual numbers, eight tangent directions per
+  pass (four for a residual of your own); what the points of one view share is
+  evaluated once for all of them, and views are spread over threads. It is
+  named after the [tiny-solver](https://crates.io/crates/tiny-solver) crate,
+  whose conventions it follows: the library's tests compare the two bit for
+  bit, and nothing else uses the crate.
+- **`factrs`**: the [factrs](https://crates.io/crates/factrs) crate.
+  Forward-mode autodiff with static-size dual numbers.
 
 Both evaluate the same residual kernels, retract S² the same way, and
 minimize the same objective, so they reach the same minimizer. Both apply an
 SE(3) step on the right; factrs maps it through the exponential map, while
-tiny-solver applies the rotation and the translation parts separately; the
-two agree to first order. They differ in how fast they build the Jacobian and, on robust problems, in the
-path they take to the minimum.
+`tiny_solver` applies the rotation and the translation parts separately; the
+two agree to first order. They differ in how fast they build the Jacobian.
 
 ## Selecting a Backend
 
@@ -149,20 +152,23 @@ results run to run.
 
 ## How the Backends Differ
 
-| | tiny-solver | factrs |
+| | `tiny_solver` | `factrs` |
 |---|---|---|
 | Dual numbers | eight directions (four for a residual of your own), on the stack; a residual takes one pass per eight free tangent coordinates | static size: the factor's tangent dimension, one pass |
-| Robust loss | Triggs correction where $\rho'' > 0$ (second-order exact there); where $\rho'' \le 0$, as Ceres, the block scaled by $\sqrt{\rho'}$ | iterative reweighting: block scaled by $\sqrt{\rho'}$ |
+| SE(3) step | rotation and translation separately | exponential map |
+| Evaluation | the points of a view together, views in parallel | each residual on its own, on one thread |
 | Variables | one per parameter block | a camera's intrinsics, distortion and sensor fuse into one vector; a laser plane's normal and distance into one plane variable |
 | Fixed parameters | removed from the system | kept, with their Jacobian columns zeroed |
 
-Without a robust loss the two linearizations are the same, and so is every
-step up to rounding. With a robust loss they take different steps towards
-the same minimum, so iteration counts can differ.
+The two linearizations are the same up to rounding, with a robust loss too:
+both scale a block by $\sqrt{\rho'}$ (see
+[Robust Loss Functions](robust_loss.md#how-the-solver-applies-a-loss)). Applied
+to an SE(3) pose, a step ends at slightly different places, so iteration counts
+can differ on the way to the same minimum.
 
 factrs supports what the calibration problems use. It rejects an IR it
 cannot map, with an `InvalidInput` error: a residual of your own (see
-[Your Own Residual](custom_residual.md)), which runs on tiny-solver only,
+[Your Own Residual](custom_residual.md)), which runs on `tiny_solver` only,
 bounds on a non-vector block, or one camera's parameter blocks combined
 differently in two factors. Both backends reject a partially fixed SE(3),
 SO(3) or S² block.
@@ -178,7 +184,7 @@ or Cauchy losses, timed as the median of three runs on an Apple M4 Pro
 per scene, all stages and the covariance included; the ratio is the median
 of the per-scene ratios.
 
-| Problem | tiny-solver | factrs | factrs / tiny-solver | final-cost agreement |
+| Problem | `tiny_solver` | `factrs` | `factrs` / `tiny_solver` | final-cost agreement |
 |---|---:|---:|---:|---:|
 | Planar intrinsics | 19 ms | 39 ms | 2.14× | ≤ 4e-07 |
 | Planar intrinsics (Scheimpflug) | 105 ms | 523 ms | 5.31× | ≤ 4e-07 |
@@ -201,13 +207,13 @@ of the per-scene ratios.
 largest relative difference is 1e-6, the median 3e-10), take the same
 number of iterations in 246 of 252 scenes, and recover the same parameters.
 
-**tiny-solver is faster.** It evaluates residual blocks in parallel (2.2–3.5×
+**`tiny_solver` is faster.** It evaluates residual blocks in parallel (2.2–3.5×
 over one thread); factrs evaluates them on one thread. On a single thread
 (measured on the planar intrinsics, laserline device and rig hand-eye
 scenes) the two are within 10 % on planar intrinsics with a pinhole or
-fisheye camera, and tiny-solver is 1.2–2.6× faster on the others.
+fisheye camera, and `tiny_solver` is 1.2–2.6× faster on the others.
 
-**Which to use.** tiny-solver, the default, is the faster backend. factrs
+**Which to use.** `tiny_solver`, the default, is the faster backend. factrs
 is an independent second linearization of the same problem: it reaches the
 same minimum by a different path, which makes it a cross-check of a result.
 In a [WebAssembly build](getting_started.md#webassembly) it is the only one.

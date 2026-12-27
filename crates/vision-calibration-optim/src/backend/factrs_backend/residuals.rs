@@ -2,7 +2,7 @@
 //!
 //! Each residual unpacks its factrs variables into the IR's parameter blocks
 //! (`&[DVector<T>]`, in the factor's slot order) and evaluates the same
-//! [`Kernel`] the tiny-solver backend evaluates. factrs differentiates it in
+//! [`Kernel`] the default backend evaluates. factrs differentiates it in
 //! forward mode with a static-size dual of width `DIN`, the residual's total
 //! tangent dimension, so each variable layout is its own residual type,
 //! instantiated per fused camera size.

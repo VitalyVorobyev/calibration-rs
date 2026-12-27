@@ -14,8 +14,8 @@
 //!
 //! Fixed components keep their variable; [`Compiled::fixed_columns`] lists
 //! their Jacobian columns, which the engine zeroes so the step leaves them
-//! exactly unchanged. Bounds are clamped after each step, like the
-//! tiny-solver backend.
+//! exactly unchanged. Bounds are clamped after each step, as in the
+//! default backend.
 
 use std::collections::HashMap;
 

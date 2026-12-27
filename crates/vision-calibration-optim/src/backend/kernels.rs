@@ -2,7 +2,7 @@
 //! the one kernel set both backends evaluate.
 //!
 //! Factors over the same parameter blocks and chain share a [`Frame`]: the
-//! camera and the composed poses, evaluated once. The tiny-solver backend
+//! camera and the composed poses, evaluated once. The default backend
 //! evaluates a run of factors in one frame; factrs adapts [`Kernel`], one
 //! factor in a frame of its own, at its static-size dual after unpacking its
 //! fused variables into the IR's parameter blocks. A new built-in factor adds
@@ -157,6 +157,166 @@ impl<'a, T: RealField> Frame<'a, T> {
                 );
             }
             _ => unreachable!("a factor is evaluated in its own frame"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{
+        DistortionKind, HandeyeMode, LaserChain, LaserSurface, ReprojChain, ReprojSqrtInfo,
+        SensorKind,
+    };
+
+    fn values_for_role(role: &str) -> DVector<f64> {
+        match role {
+            "intrinsics" => DVector::from_row_slice(&[812.3, 798.7, 645.2, 357.9]),
+            "distortion" => DVector::from_row_slice(&[-0.11, 0.07, 0.012, 0.0015, -0.0023]),
+            "sensor" => DVector::from_row_slice(&[0.021, -0.013]),
+            "cam_se3_target" | "pose" => {
+                DVector::from_row_slice(&[0.051, -0.022, 0.041, 0.997_55, 0.41, 0.21, 0.92])
+            }
+            "extrinsics" | "cam_se3_rig" | "rig_se3_cam" => {
+                DVector::from_row_slice(&[0.021, 0.034, -0.012, 0.999_03, 0.12, -0.05, 0.83])
+            }
+            "handeye" => {
+                DVector::from_row_slice(&[-0.031, 0.018, 0.009, 0.999_24, 0.08, -0.04, 1.12])
+            }
+            "target" | "target_ref" => {
+                DVector::from_row_slice(&[0.04, 0.05, -0.02, 0.997_7, 0.3, 0.4, 0.7])
+            }
+            "robot_delta" => {
+                DVector::from_row_slice(&[0.0012, -0.0021, 0.0033, 0.0006, -0.0011, 0.0024])
+            }
+            "plane_normal" => {
+                let n = nalgebra::Vector3::new(0.09, 0.17, 1.0).normalize();
+                DVector::from_row_slice(&[n.x, n.y, n.z])
+            }
+            "plane_distance" => DVector::from_row_slice(&[-0.33]),
+            other => panic!("no fixture value for role {other}"),
+        }
+    }
+
+    /// Golden-value pins for every camera-model combo and chain through the
+    /// kernels. The expected values were captured from the enumerated factor
+    /// kernels before their removal (bit-identical to the descriptor kernels
+    /// on every production path; the no-distortion case differs from the old
+    /// z+1e-9 guard by <1e-5 px and was re-captured from the unified kernel).
+    #[test]
+    fn descriptor_factors_match_golden_values() {
+        let pw = [0.113, -0.072, 0.004];
+        let uv = [684.2, 341.7];
+        let w = 1.7;
+        let laser_pixel = [702.0, 391.0];
+        let robot_se3 = [0.024, 0.011, 0.032, 0.999_15, 0.51, -0.22, 0.78];
+        let mode = HandeyeMode::EyeToHand;
+
+        let p4 = CameraModelSpec::pinhole(DistortionKind::None, SensorKind::Identity);
+        let d5 = CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Identity);
+        let d5s2 = CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Scheimpflug);
+
+        let reproj = |model, chain| FactorKind::ReprojPoint {
+            model,
+            chain,
+            pw,
+            uv,
+            sqrt_info: ReprojSqrtInfo::IDENTITY.weighted(w),
+            cover: None,
+            blur: None,
+        };
+        let he = ReprojChain::Handeye {
+            base_se3_gripper: robot_se3,
+            mode,
+        };
+        let hed = ReprojChain::HandeyeRobotDelta {
+            base_se3_gripper: robot_se3,
+            mode,
+        };
+        let laser_he = LaserChain::RigHandeye {
+            base_se3_gripper: robot_se3,
+            mode,
+        };
+        let laser_hed = LaserChain::RigHandeyeRobotDelta {
+            base_se3_gripper: robot_se3,
+            mode,
+        };
+        let p2p = |chain| FactorKind::LaserPointToPlane {
+            model: d5s2,
+            chain,
+            laser_pixel,
+            w,
+            surface: LaserSurface::Target,
+            bend: None,
+        };
+        let line = |chain| FactorKind::LaserLineDistance {
+            model: d5s2,
+            chain,
+            laser_pixel,
+            w,
+            surface: LaserSurface::Target,
+            bend: None,
+        };
+
+        let cases: Vec<(FactorKind, Vec<f64>)> = vec![
+            (
+                reproj(p4, ReprojChain::SinglePose),
+                vec![-555.9931118393514, -187.33549025211838],
+            ),
+            (
+                reproj(d5, ReprojChain::SinglePose),
+                vec![-535.8459867248937, -182.60588526685396],
+            ),
+            (
+                reproj(d5s2, ReprojChain::SinglePose),
+                vec![-542.0979548239526, -184.50807626154352],
+            ),
+            (
+                reproj(d5, ReprojChain::TwoSe3),
+                vec![-267220.3026198549, -139976.51715243037],
+            ),
+            (
+                reproj(d5s2, ReprojChain::TwoSe3),
+                vec![-2.6721222127527805e17, -1.4001530498032622e17],
+            ),
+            (
+                reproj(d5, he),
+                vec![-416.00573485171145, -198.5803973626507],
+            ),
+            (
+                reproj(d5s2, he),
+                vec![-420.4333338843965, -200.4142770137691],
+            ),
+            (
+                reproj(d5, hed),
+                vec![-414.0226723312016, -197.9186695815422],
+            ),
+            (
+                reproj(d5s2, hed),
+                vec![-418.41360965271605, -199.73884917208755],
+            ),
+            (p2p(LaserChain::SinglePose), vec![0.721897348979456]),
+            (line(LaserChain::SinglePose), vec![-2841.74611718797]),
+            (p2p(laser_he), vec![1.9389626687488233]),
+            (line(laser_he), vec![-4657.542541258954]),
+            (p2p(laser_hed), vec![1.9416558566988162]),
+            (line(laser_hed), vec![-4651.171929495054]),
+        ];
+
+        for (factor, expected) in cases {
+            let params: Vec<_> = factor
+                .param_layout()
+                .iter()
+                .map(|slot| values_for_role(slot.role))
+                .collect();
+            let r = Kernel::new(&factor)
+                .expect("a built-in factor")
+                .eval(&params);
+            assert_eq!(
+                r.as_slice(),
+                expected.as_slice(),
+                "golden residual mismatch for {factor:?}"
+            );
         }
     }
 }

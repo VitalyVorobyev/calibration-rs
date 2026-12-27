@@ -345,8 +345,9 @@ export type SensorParams =
  * Which engine linearizes the problem.
  *
  * Both run the same Levenberg–Marquardt loop over the same residual
- * kernels and reach the same minimizer; they differ in how they build the
- * Jacobian and how they fold in a robust loss.
+ * kernels, fold a robust loss in by iterative reweighting (each residual
+ * block scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they
+ * differ in how they evaluate the Jacobian and in how a step moves a pose.
  *
  * A WebAssembly build has `Factrs` only, and it is the
  * default there; asking for `TinySolver` in one is an

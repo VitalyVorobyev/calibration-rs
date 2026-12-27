@@ -107,7 +107,7 @@ FactorKind::ReprojPoint { model: pinhole + Brown-Conrady, chain: SinglePose, pw,
 residual(params) = reproj_residual(model, chain, params, pw, uv, sqrt_info)
 ```
 
-Both evaluate it with dual numbers on the stack to get residuals and Jacobians. The tiny-solver backend's duals carry eight derivative directions, so it takes the tangent directions in passes of eight, fixed coordinates left out (four for a [residual of your own](custom_residual.md)). Points that one camera sees in one view share their camera and their pose chain, which it evaluates once per pass for all of them. factrs' duals are sized at compile time to the factor's tangent dimension (for example 15 for a Brown-Conrady camera and one SE(3) pose) and take every direction in one pass.
+Both evaluate it with dual numbers on the stack to get residuals and Jacobians. The `tiny_solver` backend's duals carry eight derivative directions, so it takes the tangent directions in passes of eight, fixed coordinates left out (four for a [residual of your own](custom_residual.md)). Points that one camera sees in one view share their camera and their pose chain, which it evaluates once per pass for all of them. factrs' duals are sized at compile time to the factor's tangent dimension (for example 15 for a Brown-Conrady camera and one SE(3) pose) and take every direction in one pass.
 
 ## SE(3) Exponential Map
 

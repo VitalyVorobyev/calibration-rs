@@ -4,7 +4,7 @@
 //! Each calibration problem is lowered to a backend-agnostic
 //! intermediate representation (parameter blocks on their manifolds,
 //! autodiff residual factors, robust losses) and solved by one
-//! Levenberg–Marquardt loop over two linearization engines, tiny-solver
+//! Levenberg–Marquardt loop over two linearization engines, the crate's own
 //! (the default) and factrs (the only one in a WebAssembly build), selected by
 //! [`SolverBackend`].
 //!

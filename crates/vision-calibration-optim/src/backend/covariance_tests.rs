@@ -230,8 +230,8 @@ fn planar_covariance_holds_under_outliers() {
 
 /// Both backends report the same covariance and noise level, with and
 /// without a robust loss. Solved to tight tolerances, so both stop at the
-/// same minimum: under a robust loss their steps differ (Triggs vs IRLS),
-/// and the default rule leaves each within 0.01σ of it, not at one point.
+/// same minimum: their steps on a pose differ to second order, and the
+/// default rule leaves each within 0.01σ of it, not at one point.
 #[test]
 fn covariance_agrees_across_backends() {
     let scene = planar_scene();

@@ -92,7 +92,7 @@ views from IR block names, which lowering does not produce, so a user
 problem's covariance treats residuals as independent. Grouping blocks into
 views can come with a need.
 
-A free block that no residual reads has no columns in tiny-solver's
+A free block that no residual reads has no columns in the default backend's
 Jacobian and would drop out of the covariance unnoticed; `solve` reports
 it as `RankDeficient` instead.
 
@@ -145,9 +145,9 @@ stopping thresholds are the workflows'.
 
 ### Backends
 
-User residuals run on tiny-solver, whose factors take any `RealField`
-scalar. factrs fixes every variable's dimension at compile time; a problem
-with a user residual and `SolverBackend::Factrs` is an `InvalidInput`
+User residuals run on the default backend, which evaluates them at one
+dual-number type. factrs fixes every variable's dimension at compile time; a
+problem with a user residual and `SolverBackend::Factrs` is an `InvalidInput`
 before any work. Built-in constructors run on both.
 
 ### `ProblemType` stays sealed

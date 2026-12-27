@@ -1,5 +1,5 @@
 //! Cross-backend parity at a point: for every factor kind × camera model ×
-//! chain, the tiny-solver and factrs engines must produce the same residual,
+//! chain, the default engine and factrs' must produce the same residual,
 //! Jacobian and robust cost.
 //!
 //! Both engines retract SE3 as `x·exp(δ)` with a rotation-first tangent and
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use nalgebra::{DVector, UnitQuaternion, Vector3};
 
-use crate::backend::{factrs_backend, tiny_solver_backend};
+use crate::backend::{factrs_backend, linearizer};
 use crate::ir::{
     CameraModelSpec, FactorKind, FixedMask, HandeyeMode, LaserChain, ProblemIR, ReprojChain,
     ReprojSqrtInfo, ResidualBlock, RobustLoss, SheetBend,
@@ -261,7 +261,7 @@ fn covered_and_bent_laser_factors_linearize_identically_in_both_backends() {
     assert_eq!(bent.len(), MODELS.len() * 3 * 2);
     for factor in covered_laser_factors().into_iter().chain(bent) {
         let (ir, init) = one_residual_ir(factor.clone(), RobustLoss::None);
-        let (rt, jt, _) = tiny_solver_backend::linearize_at(&ir, &init);
+        let (rt, jt, _) = linearizer::linearize_at(&ir, &init);
         let (rf, jf, _) = factrs_backend::linearize_at(&ir, &init);
         assert!(
             (&rt - &rf).amax() <= 1e-12 * rt.amax().max(1.0),
@@ -297,7 +297,7 @@ fn a_covered_laser_factor_with_a_robot_delta_is_refused_by_factrs_only() {
         bend: None,
     };
     let (ir, init) = one_residual_ir(factor, RobustLoss::None);
-    let (rt, _, _) = tiny_solver_backend::linearize_at(&ir, &init);
+    let (rt, _, _) = linearizer::linearize_at(&ir, &init);
     assert!(rt[0].is_finite());
     let err = factrs_backend::compile_for_test(&ir, &init).unwrap_err();
     assert!(err.to_string().contains("tiny-solver"), "{err}");
@@ -309,7 +309,7 @@ fn every_factor_linearizes_identically_in_both_backends() {
     assert_eq!(factors.len(), 1 + MODELS.len() * (4 * 2 + 4 * 2));
     for factor in factors {
         let (ir, init) = one_residual_ir(factor.clone(), RobustLoss::None);
-        let (rt, jt, ct) = tiny_solver_backend::linearize_at(&ir, &init);
+        let (rt, jt, ct) = linearizer::linearize_at(&ir, &init);
         let (rf, jf, cf) = factrs_backend::linearize_at(&ir, &init);
 
         assert_eq!(rt.len(), rf.len(), "{factor:?}: residual length");
@@ -342,10 +342,10 @@ fn robust_costs_agree_across_backends() {
         RobustLoss::Arctan { scale: 3.0 },
     ] {
         let (ir, init) = one_residual_ir(factor.clone(), loss);
-        let (_, _, ct) = tiny_solver_backend::linearize_at(&ir, &init);
+        let (_, _, ct) = linearizer::linearize_at(&ir, &init);
         let (_, _, cf) = factrs_backend::linearize_at(&ir, &init);
         let (ir_l2, init_l2) = one_residual_ir(factor.clone(), RobustLoss::None);
-        let (_, _, s) = tiny_solver_backend::linearize_at(&ir_l2, &init_l2);
+        let (_, _, s) = linearizer::linearize_at(&ir_l2, &init_l2);
         assert!(
             (ct - cf).abs() <= 1e-12 * ct.abs(),
             "{loss:?}: cost {ct} vs {cf}"

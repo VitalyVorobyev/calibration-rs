@@ -421,21 +421,17 @@ checked for that dependence as well.
 
 ## Open questions: solver backends
 
-Moved from the backlog (TS-UPSTREAM, O-FACTRS-PARALLEL, PERF-ANALYTIC,
+Moved from the backlog (SE3-TRUE-EXP, O-FACTRS-PARALLEL, PERF-ANALYTIC,
 NALGEBRA-035), which keeps the tasks.
 
-- **tiny-solver's SE(3) retraction** is a "fake exp": rotation and
-  translation stepped separately, `x·(Exp(ω), v)`, no `V(ω)`. factrs 0.3
+- **The default backend's SE(3) retraction**, tiny-solver's, is a "fake
+  exp": rotation and translation stepped separately, `x·(Exp(ω), v)`, no `V(ω)`. factrs 0.3
   uses the true SE(3) exp, so the two backends agree only to first order;
   the true exp makes them agree to second order and moves results slightly.
-- **Residual evaluation.** The tiny-solver backend no longer evaluates
-  through tiny-solver's `Problem`, which looks every block up by name,
-  clones it and repeats the pose chain for each residual block and every four
-  derivative directions. `backend/linearizer.rs` shares a camera's and a
-  view's work between its points, with the same bits; the second-order
-  `ResidualProbe` keeps its own evaluator (one step per column, no
-  derivatives). On a release: replace `UnitVector3Manifold`
-  (`backend/tiny_solver_manifolds.rs`) with the upstream sphere manifold.
+- **Residual evaluation.** `backend/linearizer.rs` shares a camera's and a
+  view's work between its points, with the bits of tiny-solver's
+  block-by-block evaluation; the second-order `ResidualProbe` keeps its own
+  evaluator (one step per column, no derivatives).
 - **factrs parallel linearization** (rpl-cmu/fact-rs #56): expected ~3.9×
   over serial factrs on 12 threads, bit-identical (not measured here).
 - **The gap to Ceres.** Measured on one real problem, dumped from a solve

@@ -103,7 +103,7 @@ pub(super) use with_vector_dim;
 /// factrs reaches a variable's manifold only through `x.compose(exp(δ))`:
 /// its right `oplus` and its forward-mode dual seeding. So `exp(δ)` builds a
 /// carrier for the tangent step `δ = [δn₀, δn₁, δd]`, and `compose` applies
-/// the shared S² retraction ([`s2::plus`], the tiny-solver backend's too) to
+/// the shared S² retraction ([`s2::plus`], the default backend's too) to
 /// the normal and adds to the distance. `identity`, `inverse` and `log` act
 /// on carriers; nothing in this backend applies them to a plane.
 #[derive(Clone, Debug)]
@@ -195,13 +195,13 @@ pub(super) fn se3_to_ir<T: Numeric>(p: &SE3<T>) -> DVector<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::tiny_solver_manifolds::UnitVector3Manifold;
-    use tiny_solver::manifold::Manifold;
+    use crate::backend::retraction::retract;
+    use crate::ir::ManifoldKind;
 
-    /// The plane variable retracts exactly as the tiny-solver backend's S²
-    /// manifold, plus a Euclidean distance.
+    /// The plane variable retracts exactly as the default backend's normal,
+    /// plus a Euclidean distance.
     #[test]
-    fn plane_retraction_matches_the_tiny_solver_manifold() {
+    fn plane_retraction_matches_the_default_backend() {
         let normals = [
             Vector3::new(0.09, 0.17, 1.0).normalize(),
             Vector3::new(0.95, -0.2, 0.1).normalize(),
@@ -213,9 +213,10 @@ mod tests {
                 let plane = PlaneVar::from_ir(&DVector::from_column_slice(n.as_slice()), -0.33);
                 let delta = VectorX::from_column_slice(&d);
                 let moved = plane.oplus(delta.as_view());
-                let expected = UnitVector3Manifold.plus_f64(
-                    DVector::from_column_slice(n.as_slice()).as_view(),
-                    DVector::from_column_slice(&d[..2]).as_view(),
+                let expected = retract(
+                    ManifoldKind::S2,
+                    &DVector::from_column_slice(n.as_slice()),
+                    &DVector::from_column_slice(&d[..2]),
                 );
                 assert_eq!(moved.normal.as_slice(), expected.as_slice());
                 assert_eq!(moved.distance, -0.33 + d[2]);

@@ -46,12 +46,12 @@ stay on parameter blocks.
 `Custom` carries a residual written against the public `Residual` trait
 (ADR 0027) as an `Arc<dyn CustomFactor>`: the trait's generic `eval`,
 monomorphized in the user's crate behind an object-safe form that evaluates
-at `f64` and at tiny-solver's dual numbers. Its layout is the block
+at `f64` and at the default backend's dual numbers. Its layout is the block
 dimensions it declares, on any manifold (it reads stored values), and it
 carries its noise model: a named family, estimated as the built-in families
 are, or whitened known information, counted as a prior. `PartialEq`
-compares the factor by pointer. Only tiny-solver evaluates it; the factrs
-backend rejects an IR that holds one before any work.
+compares the factor by pointer. Only the default backend evaluates it; the
+factrs backend rejects an IR that holds one before any work.
 
 ### Monomorphized kernels
 
@@ -83,7 +83,9 @@ implements the private `LinearizationEngine` (`free_dim`, `cost`,
 `linearize`, `retract` with bounds, `norm`, and `on_bounds`, the bounded
 coordinates on their bound, which the distance measure holds)
 and is selected by `SolverBackend` (`TinySolver` default, `Factrs`) in
-`SolverConfig.backend`. A WebAssembly build has factrs only (ADR 0040).
+`SolverConfig.backend`. `TinySolver` is our own engine under a frozen name
+(renaming it is a break, backlog API-2-BREAKS): it keeps the conventions of
+the tiny-solver crate. A WebAssembly build has factrs only (ADR 0040).
 
 A backend must allocate one parameter per block keyed by name, apply its
 manifold, fixed mask and bounds, evaluate every residual through the shared
@@ -95,21 +97,23 @@ nothing free returns before the first iteration on every engine. The kernel
 set is `backend/kernels.rs`: per built-in factor, generic over the scalar
 type, a `Frame` (what factors over the same parameter blocks and chain
 share: the camera and the composed poses) and the factor's own arithmetic in
-it. The tiny-solver backend evaluates it in `backend/linearizer.rs`, not
-through tiny-solver's `Problem`: consecutive residual blocks with one frame
-form a run, a run's frame is evaluated once per pass of eight derivative
-directions, each block is retracted once per linearization, and only free
-coordinates get a direction. The operations are those of a block-by-block
-evaluation, so the results are the same bits; tiny-solver's own evaluation
-is the reference in the tests. tiny-solver supplies the manifolds'
-derivatives and the dual number; the column order, the step
-(`backend/retraction.rs`) and the loss correction follow its conventions. factrs adapts `Kernel`, a frame for a single
-factor, with one residual type per variable layout, since it sizes its duals
-at compile time. The solve itself is shared too:
+it. The default backend is `backend/linearizer.rs`: consecutive residual
+blocks with one frame form a run, a run's frame is evaluated once per pass
+of eight derivative directions, each block is retracted once per
+linearization, and only free coordinates get a direction. The operations are
+those of a block-by-block evaluation, so the results are the same bits. A
+step has one definition, `backend/retraction.rs`, generic over the scalar:
+at `f64` it moves a block, at a dual number it gives the block's retraction
+Jacobian. The column order, the retractions of SE(3) and SO(3) and the loss
+correction are tiny-solver's, and tiny-solver, a dev-dependency, is the
+independent reference: the tests build the same problem in it and compare
+cost, residual, Jacobian and step to the last bit. factrs adapts `Kernel`, a
+frame for a single factor, with one residual type per variable layout, since
+it sizes its duals at compile time. The solve itself is shared too:
 `solve_on` runs the loop on a backend's engine, reads the solution back and
-estimates its covariance. It is accepted when every factor kind
-linearizes like the existing backend (`backend/parity_tests.rs`) and it
-reproduces the optim problem tests from the same initial values.
+estimates its covariance. It is accepted when every factor kind linearizes
+like the existing backend (`backend/parity_tests.rs`) and it reproduces the
+optim problem tests from the same initial values.
 
 The factrs backend adapts the IR to factrs' limits: a camera's
 intrinsics, projection, distortion and sensor blocks fuse into one vector
@@ -128,8 +132,8 @@ single `RobustLoss::rho` / `rho_prime` definition on both backends.
 - A new factor kind needs an arm in the shared kernel, its factrs variable
   layout and a parity case. The `FactorKind` enum grows per residual family, not per model; a
   residual a user needs comes through `Custom` and adds no variant.
-- nalgebra and faer versions are pinned jointly by both backends; an
-  upgrade moves both.
+- nalgebra and faer versions are pinned by factrs; an upgrade waits for it
+  (and, for the tests, for tiny-solver).
 - About 70 residual monomorphizations make the optim crate's debug build
   large and slower to compile.
 
@@ -141,6 +145,11 @@ single `RobustLoss::rho` / `rho_prime` definition on both backends.
 - **Matching the model enum per residual evaluation** — puts a growing
   branch inside the autodiff hot loop.
 - **Const-generic dimensions** — fight variable-size distortion blocks.
+- **Running on tiny-solver's `Problem`** — it looks each block up by name,
+  clones it and repeats the pose chain per residual block and pass, and does
+  not build for WebAssembly. What was left of the dependency, two manifolds
+  and a dual-number width, did not justify pinning nalgebra and faer to a
+  second crate's releases.
 - **Each backend's own optimizer** — factrs' LM panics on rank-deficient
   systems and has no bounds, and two loops would make a backend comparison
   measure LM flavours instead of engines.
