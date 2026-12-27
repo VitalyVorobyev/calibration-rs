@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use faer::sparse::{SparseColMat, SymbolicSparseColMat};
-use nalgebra::{Const, DMatrix, DVector, DVectorView, SVector};
+use nalgebra::{Const, DMatrix, DVector, DVectorView, SVector, U1};
 use num_dual::{Derivative, DualSVec64};
 use rayon::prelude::*;
 
@@ -395,15 +395,17 @@ impl<'ir> Linearizer<'ir> {
             for (pass, lanes) in passes::<LANES>(&run.lanes).enumerate() {
                 let inputs: Vec<DVector<DualSVec64<LANES>>> =
                     self.dual_inputs(run, lanes, x, lifted);
-                let frame = Frame::new(&blocks[0].factor, &inputs);
                 let at = pass * LANES * height;
-                for (k, block) in blocks.iter().enumerate() {
-                    r.clear();
-                    frame.eval(&block.factor, &mut r);
-                    let row = k * run.dim;
-                    let columns = &mut jacobian[at..];
-                    store(&r, lanes.len(), height, row, &mut residual, columns);
-                }
+                beside_dual_ops::<LANES, _>(|| {
+                    let frame = Frame::new(&blocks[0].factor, &inputs);
+                    for (k, block) in blocks.iter().enumerate() {
+                        r.clear();
+                        frame.eval(&block.factor, &mut r);
+                        let row = k * run.dim;
+                        let columns = &mut jacobian[at..];
+                        store(&r, lanes.len(), height, row, &mut residual, columns);
+                    }
+                });
             }
         }
 
@@ -476,6 +478,37 @@ impl<'ir> Linearizer<'ir> {
         })
     }
 }
+
+/// Runs `f`, which computes with [`DualSVec64<N>`], compiled where the
+/// operators of that type are.
+///
+/// num-dual's operators on the derivative part are generic and not
+/// `#[inline]`, so rustc compiles them once, in the codegen unit of the
+/// module that defines them. With several units per crate, the default of a
+/// `release` profile, a loop in any other unit calls each `+` and `-`, and a
+/// solve takes about twice as long. rustc puts a trait's method in the unit of
+/// its `Self` type's module, and compiles closures and `#[inline]` functions
+/// again in each unit that uses them: so `f`, and what it calls that is
+/// `#[inline]`, are compiled in the operators' unit, which then inlines them.
+/// The residuals of this crate and the camera models of
+/// `vision-calibration-core` are `#[inline]` for this.
+///
+/// It decides where code is compiled, not what it computes. If rustc comes
+/// to partition crates in another way, solves get slower, not wrong.
+fn beside_dual_ops<const N: usize, R>(f: impl FnOnce() -> R) -> R {
+    Derivative::<f64, f64, Const<N>, U1>::run(f)
+}
+
+/// The method that [`beside_dual_ops`] places.
+trait Beside {
+    // Inlined, it would take `f` back to its caller's unit.
+    #[inline(never)]
+    fn run<R>(f: impl FnOnce() -> R) -> R {
+        f()
+    }
+}
+
+impl<const N: usize> Beside for Derivative<f64, f64, Const<N>, U1> {}
 
 impl LinearizationEngine for Linearizer<'_> {
     type State = Vec<DVector<f64>>;
@@ -664,6 +697,7 @@ fn squared_norm(r: &[f64]) -> f64 {
 /// Write one block's residual to `residual[row..]` and its first `lanes`
 /// derivatives to the same rows of `columns`, `height` apart; NaN where a
 /// derivative is not finite.
+#[inline]
 fn store<const N: usize>(
     r: &[DualSVec64<N>],
     lanes: usize,

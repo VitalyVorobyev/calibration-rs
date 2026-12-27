@@ -46,6 +46,7 @@ use vision_calibration_core::{cover_laser_entry_point, cover_top_surface_z};
 ///
 /// 1D residual scaled by sqrt(w): [distance * sqrt(w)]
 /// Model-generic core of the point-to-plane laser residual.
+#[inline]
 pub(crate) fn laser_point_to_plane_core<T: RealField>(
     camera: &CameraBlocks<'_, T>,
     pose: DVectorView<'_, T>,
@@ -140,6 +141,7 @@ pub(crate) fn laser_point_to_plane_core<T: RealField>(
 ///
 /// 1D residual scaled by sqrt(w): [distance_pixels * sqrt(w)], from
 /// [`laser_line_distance`]; a large constant where that is undefined.
+#[inline]
 pub(crate) fn laser_line_dist_core<T: RealField>(
     camera: &CameraBlocks<'_, T>,
     pose: DVectorView<'_, T>,
@@ -170,6 +172,7 @@ pub(crate) fn laser_line_dist_core<T: RealField>(
 /// The camera's projection must image 3D lines as straight lines
 /// ([`ProjectionKind::preserves_lines`](vision_calibration_core::ProjectionKind::preserves_lines));
 /// `ProblemIR::validate` rejects a line-distance factor on any other.
+#[inline]
 pub(crate) fn laser_line_distance<T: RealField>(
     camera: &CameraBlocks<'_, T>,
     pose: DVectorView<'_, T>,
@@ -245,6 +248,7 @@ pub(crate) fn laser_line_distance<T: RealField>(
 /// - `target_ref`: 7D SE3 — `base_se3_target` (EyeInHand) or
 ///   `gripper_se3_target` (EyeToHand).
 /// - `robot_se3`: known `base_se3_gripper` for this view.
+#[inline]
 fn compose_cam_se3_target_with_delta_generic<T: RealField>(
     rig_se3_cam: DVectorView<'_, T>,
     handeye: DVectorView<'_, T>,
@@ -360,6 +364,7 @@ enum ChainPose<'a, T: RealField> {
 impl<T: RealField> ChainPose<'_, T> {
     /// The pose as the 7D SE3 view `[qx, qy, qz, qw, tx, ty, tz]` the
     /// residual cores take.
+    #[inline]
     fn view(&self) -> DVectorView<'_, T> {
         match self {
             Self::Block(block) => block.as_view(),
@@ -369,6 +374,7 @@ impl<T: RealField> ChainPose<'_, T> {
 }
 
 /// Pack `(rotation, translation)` into a 7D SE3 vector on the stack.
+#[inline]
 fn se3_from_rot_trans<T: RealField>(
     rot: &UnitQuaternion<T>,
     t: &Vector3<T>,
@@ -392,6 +398,7 @@ fn se3_from_rot_trans<T: RealField>(
 /// Returns `(pose, plane_normal_index, plane_distance_index)` where the
 /// indices are into `blocks`. A residual evaluates this once per call at
 /// dual-number types, so nothing here allocates.
+#[inline]
 fn resolve_laser_chain_pose<'a, T: RealField>(
     chain: &LaserChain,
     blocks: &'a [DVector<T>],
@@ -452,6 +459,7 @@ fn resolve_laser_chain_pose<'a, T: RealField>(
 /// toward the camera
 /// ([`TargetCover::top_surface_in_view`](vision_calibration_core::TargetCover::top_surface_in_view)).
 /// Returns the pose, the plane-block indices and, on a cover, its thickness.
+#[inline]
 fn laser_surface_pose<'a, T: RealField>(
     chain: &LaserChain,
     blocks: &'a [DVector<T>],
@@ -480,6 +488,7 @@ fn laser_surface_pose<'a, T: RealField>(
 }
 
 /// `(rotation, translation)` of a 7D SE3 view `[qx, qy, qz, qw, tx, ty, tz]`.
+#[inline]
 fn se3_from_block_view<T: RealField>(pose: DVectorView<'_, T>) -> (UnitQuaternion<T>, Vector3<T>) {
     let rotation = UnitQuaternion::from_quaternion(Quaternion::new(
         pose[3].clone(),
@@ -527,6 +536,7 @@ pub(crate) struct SheetPoint<T: RealField> {
 
 impl<T: RealField> SheetPoint<T> {
     /// The point in the camera frame.
+    #[inline]
     pub(crate) fn in_camera(&self) -> Vector3<T> {
         let point = self.entry.as_ref().unwrap_or(&self.seen);
         self.rotation.transform_vector(point) + self.translation.clone()
@@ -545,6 +555,7 @@ impl<T: RealField> SheetPoint<T> {
 ///   apex's foot on the plane.
 ///
 /// `None` as for [`sheet_point`].
+#[inline]
 pub(crate) fn sheet_plane_offset<T: RealField>(
     camera: &CameraBlocks<'_, T>,
     surface_pose: DVectorView<'_, T>,
@@ -603,6 +614,7 @@ pub(crate) fn sheet_plane_offset<T: RealField>(
 ///
 /// `None` if the ray does not meet the surface in front of the camera or
 /// the apex is not on the camera's side of it.
+#[inline]
 pub(crate) fn sheet_point<T: RealField>(
     camera: &CameraBlocks<'_, T>,
     surface_pose: DVectorView<'_, T>,
@@ -668,6 +680,7 @@ pub(crate) fn sheet_point<T: RealField>(
 }
 
 /// The residual where the laser geometry is undefined, as the cores return.
+#[inline]
 fn undefined_residual<T: RealField>() -> SVector<T, 1> {
     SVector::<T, 1>::new(T::from_f64(1e6).unwrap())
 }
@@ -693,6 +706,7 @@ pub(crate) struct LaserFrame<'a, T: RealField> {
 
 impl<'a, T: RealField> LaserFrame<'a, T> {
     /// The frame of `params`.
+    #[inline]
     pub(crate) fn new(
         model: CameraModelSpec,
         chain: &LaserChain,
@@ -727,6 +741,7 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
     /// plane's own, or for a line on the pattern under a cover and for a
     /// bent sheet the distance moved by [`sheet_plane_offset`]. `None` where
     /// that is undefined.
+    #[inline]
     fn distance(&self, laser_pixel: [f64; 2]) -> Option<SVector<T, 1>> {
         let distance = self.plane_distance[0].clone();
         let scatter = match &self.surface {
@@ -759,6 +774,7 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
     }
 
     /// Point-to-plane residual of a laser pixel.
+    #[inline]
     pub(crate) fn point_to_plane(&self, laser_pixel: [f64; 2], w: f64) -> SVector<T, 1> {
         let Some(distance) = self.distance(laser_pixel) else {
             return undefined_residual();
@@ -782,6 +798,7 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
     /// the stripe, and off it its scale differs from a pixel distance by the
     /// offset's change across the residual, of the order of the thickness
     /// over the camera's distance, or of the bend.
+    #[inline]
     pub(crate) fn line_distance(&self, laser_pixel: [f64; 2], w: f64) -> SVector<T, 1> {
         let Some(distance) = self.distance(laser_pixel) else {
             return undefined_residual();
@@ -799,6 +816,7 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
 
 /// Point-to-plane laser residual of one pixel: [`LaserFrame::point_to_plane`]
 /// in the frame of `params`.
+#[inline]
 pub(crate) fn laser_point_to_plane_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &LaserChain,
@@ -812,6 +830,7 @@ pub(crate) fn laser_point_to_plane_residual<T: RealField>(
 
 /// Line-distance laser residual of one pixel: [`LaserFrame::line_distance`]
 /// in the frame of `params`.
+#[inline]
 pub(crate) fn laser_line_distance_residual<T: RealField>(
     model: CameraModelSpec,
     chain: &LaserChain,

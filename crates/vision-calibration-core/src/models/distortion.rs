@@ -18,10 +18,12 @@ pub trait DistortionModel<T: RealField> {
 pub struct NoDistortion;
 
 impl<T: RealField> DistortionModel<T> for NoDistortion {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         n_undist.clone()
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         n_dist.clone()
     }
@@ -43,6 +45,7 @@ impl<T: RealField> DistortionModel<T> for NoDistortion {
 /// floor, failed otherwise), when the Jacobian is singular, or after
 /// `max_iters` steps. Under dual-number evaluation the tests compare real
 /// parts, and a converged point carries the derivative of the exact inverse.
+#[inline]
 fn newton_undistort<T, F>(n_dist: &Point2<T>, max_iters: u32, eval: F) -> Point2<T>
 where
     T: RealField,
@@ -144,6 +147,7 @@ where
 }
 
 /// Radial polynomial `1 + k1·r² + k2·r⁴ + k3·r⁶` and its derivative wrt `r²`.
+#[inline]
 fn radial_poly3_with_deriv<T: RealField>(r2: &T, k: [&T; 3]) -> (T, T) {
     let r4 = r2.clone() * r2.clone();
     let two = T::one() + T::one();
@@ -158,6 +162,7 @@ fn radial_poly3_with_deriv<T: RealField>(r2: &T, k: [&T; 3]) -> (T, T) {
 
 /// Forward point `(x·R + x_tan, y·R + y_tan)` and its 2×2 Jacobian for a radial
 /// factor `R(r²)` with derivative `dR = dR/d(r²)` and Brown-Conrady tangential terms.
+#[inline]
 fn radial_tangential_forward_and_jacobian<T: RealField>(
     x: T,
     y: T,
@@ -200,6 +205,7 @@ fn radial_tangential_forward_and_jacobian<T: RealField>(
 
 /// Jacobian of `(x·R + x_tan, y·R + y_tan)` for a radial factor `R(r²)` with
 /// derivative `dR = dR/d(r²)`; shared with [`KannalaBrandt4`].
+#[inline]
 fn radial_tangential_jacobian<T: RealField>(
     x: T,
     y: T,
@@ -214,6 +220,7 @@ fn radial_tangential_jacobian<T: RealField>(
 
 /// Brown-Conrady radial and tangential terms of `(x, y)`: the radial factor
 /// `1 + k1·r² + k2·r⁴ + k3·r⁶`, the tangential offsets, and `r²`.
+#[inline]
 fn brown_conrady_terms<T: RealField>(x: &T, y: &T, k: [&T; 3], p1: &T, p2: &T) -> (T, T, T, T) {
     let r2 = x.clone() * x.clone() + y.clone() * y.clone();
     let r4 = r2.clone() * r2.clone();
@@ -252,12 +259,14 @@ pub struct BrownConrady5<S: RealField> {
 
 impl<T: RealField> BrownConrady5<T> {
     /// The forward map and its Jacobian, for Newton undistortion.
+    #[inline]
     fn distort_with_jacobian(&self, x: T, y: T) -> ((T, T), [[T; 2]; 2]) {
         let r2 = x.clone() * x.clone() + y.clone() * y.clone();
         let (radial, d_radial) = radial_poly3_with_deriv(&r2, [&self.k1, &self.k2, &self.k3]);
         radial_tangential_forward_and_jacobian(x, y, &r2, radial, d_radial, &self.p1, &self.p2)
     }
 
+    #[inline]
     fn distort_impl(&self, x: T, y: T) -> (T, T) {
         let (radial, x_tan, y_tan, _) =
             brown_conrady_terms(&x, &y, [&self.k1, &self.k2, &self.k3], &self.p1, &self.p2);
@@ -266,11 +275,13 @@ impl<T: RealField> BrownConrady5<T> {
 }
 
 impl<T: RealField> DistortionModel<T> for BrownConrady5<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let (xd, yd) = self.distort_impl(n_undist.x.clone(), n_undist.y.clone());
         Point2::new(xd, yd)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         let iters = if self.iters == 0 { 20 } else { self.iters };
         newton_undistort(n_dist, iters, |x, y| self.distort_with_jacobian(x, y))
@@ -311,6 +322,7 @@ pub struct RationalPolynomial<S: RealField> {
 
 impl<T: RealField> RationalPolynomial<T> {
     /// The forward map and its Jacobian, for Newton undistortion.
+    #[inline]
     fn distort_with_jacobian(&self, x: T, y: T) -> ((T, T), [[T; 2]; 2]) {
         let r2 = x.clone() * x.clone() + y.clone() * y.clone();
         let (num, d_num) = radial_poly3_with_deriv(&r2, [&self.k1, &self.k2, &self.k3]);
@@ -320,6 +332,7 @@ impl<T: RealField> RationalPolynomial<T> {
         radial_tangential_forward_and_jacobian(x, y, &r2, radial, d_radial, &self.p1, &self.p2)
     }
 
+    #[inline]
     fn distort_impl(&self, x: T, y: T) -> (T, T) {
         let r2 = x.clone() * x.clone() + y.clone() * y.clone();
         let (num, _) = radial_poly3_with_deriv(&r2, [&self.k1, &self.k2, &self.k3]);
@@ -337,11 +350,13 @@ impl<T: RealField> RationalPolynomial<T> {
 }
 
 impl<T: RealField> DistortionModel<T> for RationalPolynomial<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let (xd, yd) = self.distort_impl(n_undist.x.clone(), n_undist.y.clone());
         Point2::new(xd, yd)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         // Newton on the forward map. It converges within the invertible part
         // of the field; beyond the fold of a strong wide-FOV model (where the
@@ -389,6 +404,7 @@ pub struct ThinPrism<S: RealField> {
 
 impl<T: RealField> ThinPrism<T> {
     /// The forward map and its Jacobian, for Newton undistortion.
+    #[inline]
     fn distort_with_jacobian(&self, x: T, y: T) -> ((T, T), [[T; 2]; 2]) {
         let r2 = x.clone() * x.clone() + y.clone() * y.clone();
         let (radial, d_radial) = radial_poly3_with_deriv(&r2, [&self.k1, &self.k2, &self.k3]);
@@ -415,6 +431,7 @@ impl<T: RealField> ThinPrism<T> {
         ((xd, yd), jac)
     }
 
+    #[inline]
     fn distort_impl(&self, x: T, y: T) -> (T, T) {
         let (radial, x_tan, y_tan, r2) =
             brown_conrady_terms(&x, &y, [&self.k1, &self.k2, &self.k3], &self.p1, &self.p2);
@@ -432,11 +449,13 @@ impl<T: RealField> ThinPrism<T> {
 }
 
 impl<T: RealField> DistortionModel<T> for ThinPrism<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let (xd, yd) = self.distort_impl(n_undist.x.clone(), n_undist.y.clone());
         Point2::new(xd, yd)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         let iters = if self.iters == 0 { 20 } else { self.iters };
         newton_undistort(n_dist, iters, |x, y| self.distort_with_jacobian(x, y))
@@ -467,6 +486,7 @@ pub struct Division<S: RealField> {
 }
 
 impl<T: RealField> DistortionModel<T> for Division<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let x = n_undist.x.clone();
         let y = n_undist.y.clone();
@@ -489,6 +509,7 @@ impl<T: RealField> DistortionModel<T> for Division<T> {
         Point2::new(x * scale.clone(), y * scale)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         let x = n_dist.x.clone();
         let y = n_dist.y.clone();
@@ -527,6 +548,7 @@ pub struct KannalaBrandt4<S: RealField> {
 impl<T: RealField> KannalaBrandt4<T> {
     /// The radial factor `1 + k1·r² + … + k4·r⁸` and its derivative with
     /// respect to `r²`.
+    #[inline]
     fn radial(&self, r2: T) -> (T, T) {
         let two = T::one() + T::one();
         let three = two.clone() + T::one();
@@ -545,6 +567,7 @@ impl<T: RealField> KannalaBrandt4<T> {
         (radial, d_radial)
     }
 
+    #[inline]
     fn distort_with_jacobian(&self, x: T, y: T) -> ((T, T), [[T; 2]; 2]) {
         let (radial, d_radial) = self.radial(x.clone() * x.clone() + y.clone() * y.clone());
         let jac = radial_tangential_jacobian(
@@ -560,12 +583,14 @@ impl<T: RealField> KannalaBrandt4<T> {
 }
 
 impl<T: RealField> DistortionModel<T> for KannalaBrandt4<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let (x, y) = (n_undist.x.clone(), n_undist.y.clone());
         let (radial, _) = self.radial(x.clone() * x.clone() + y.clone() * y.clone());
         Point2::new(x * radial.clone(), y * radial)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         let iters = if self.iters == 0 { 20 } else { self.iters };
         newton_undistort(n_dist, iters, |x, y| self.distort_with_jacobian(x, y))

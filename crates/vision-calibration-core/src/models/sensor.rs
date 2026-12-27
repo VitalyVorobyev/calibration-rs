@@ -1,6 +1,8 @@
 use nalgebra::{Matrix3, Point2, RealField, Vector3};
 use serde::{Deserialize, Serialize};
 
+use crate::linalg::{mat3_mul, mat3_mul_vec3};
+
 /// Sensor model mapping between normalized and sensor-plane coordinates.
 ///
 /// Generic over `T: RealField` with no `Copy` bound, so the optimizer's
@@ -18,10 +20,12 @@ pub trait SensorModel<T: RealField> {
 pub struct IdentitySensor;
 
 impl<T: RealField> SensorModel<T> for IdentitySensor {
+    #[inline]
     fn normalized_to_sensor(&self, n: &Point2<T>) -> Point2<T> {
         n.clone()
     }
 
+    #[inline]
     fn sensor_to_normalized(&self, s: &Point2<T>) -> Point2<T> {
         s.clone()
     }
@@ -38,6 +42,7 @@ pub struct HomographySensor<T: RealField> {
 
 impl<T: RealField> HomographySensor<T> {
     /// Build a homography sensor if the matrix is invertible.
+    #[inline]
     pub fn new(h: Matrix3<T>) -> Option<Self> {
         let h_inv = h.clone().try_inverse()?;
         Some(Self { h, h_inv })
@@ -45,10 +50,12 @@ impl<T: RealField> HomographySensor<T> {
 }
 
 impl<T: RealField> SensorModel<T> for HomographySensor<T> {
+    #[inline]
     fn normalized_to_sensor(&self, n: &Point2<T>) -> Point2<T> {
         apply_homography(&self.h, n)
     }
 
+    #[inline]
     fn sensor_to_normalized(&self, s: &Point2<T>) -> Point2<T> {
         apply_homography_inverse(&self.h_inv, s)
     }
@@ -115,6 +122,7 @@ impl ScheimpflugParams {
 }
 
 impl<T: RealField> SensorModel<T> for ScheimpflugParams<T> {
+    #[inline]
     fn normalized_to_sensor(&self, n: &Point2<T>) -> Point2<T> {
         let h = tilt_projection_matrix(self.tilt_x.clone(), self.tilt_y.clone());
         apply_homography(&h, n)
@@ -122,6 +130,7 @@ impl<T: RealField> SensorModel<T> for ScheimpflugParams<T> {
 
     /// Inverts the tilt homography; a singular homography (not reachable for
     /// physical tilts) returns the input unchanged.
+    #[inline]
     fn sensor_to_normalized(&self, s: &Point2<T>) -> Point2<T> {
         let h = tilt_projection_matrix(self.tilt_x.clone(), self.tilt_y.clone());
         match h.try_inverse() {
@@ -133,8 +142,9 @@ impl<T: RealField> SensorModel<T> for ScheimpflugParams<T> {
 
 /// `H·[p, 1]` dehomogenized, with the depth clamped to at least `1e-12` so a
 /// point at or behind the sensor plane stays finite (and differentiable).
+#[inline]
 pub(super) fn apply_homography<T: RealField>(h: &Matrix3<T>, p: &Point2<T>) -> Point2<T> {
-    let q = h * Vector3::new(p.x.clone(), p.y.clone(), T::one());
+    let q = mat3_mul_vec3(h, &Vector3::new(p.x.clone(), p.y.clone(), T::one()));
     let eps = T::from_f64(1e-12).unwrap();
     let z = if q.z.clone() > eps.clone() {
         q.z.clone()
@@ -145,8 +155,9 @@ pub(super) fn apply_homography<T: RealField>(h: &Matrix3<T>, p: &Point2<T>) -> P
 }
 
 /// `H⁻¹·[p, 1]` dehomogenized, with `|z|` clamped to at least `1e-12`.
+#[inline]
 fn apply_homography_inverse<T: RealField>(h_inv: &Matrix3<T>, p: &Point2<T>) -> Point2<T> {
-    let q = h_inv * Vector3::new(p.x.clone(), p.y.clone(), T::one());
+    let q = mat3_mul_vec3(h_inv, &Vector3::new(p.x.clone(), p.y.clone(), T::one()));
     let eps = T::from_f64(1e-12).unwrap();
     let z = if q.z.clone().abs() > eps.clone() {
         q.z.clone()
@@ -157,6 +168,7 @@ fn apply_homography_inverse<T: RealField>(h_inv: &Matrix3<T>, p: &Point2<T>) -> 
 }
 
 /// OpenCV's tilted-sensor homography `proj_z · Ry(τy) · Rx(τx)`.
+#[inline]
 pub(crate) fn tilt_projection_matrix<T: RealField>(tau_x: T, tau_y: T) -> Matrix3<T> {
     let s_tx = tau_x.clone().sin();
     let c_tx = tau_x.cos();
@@ -187,7 +199,7 @@ pub(crate) fn tilt_projection_matrix<T: RealField>(tau_x: T, tau_y: T) -> Matrix
         zero.clone(),
         c_ty,
     );
-    let rot_xy = rot_y * rot_x;
+    let rot_xy = mat3_mul(&rot_y, &rot_x);
 
     let r22 = rot_xy[(2, 2)].clone();
     let proj_z = Matrix3::new(
@@ -202,7 +214,7 @@ pub(crate) fn tilt_projection_matrix<T: RealField>(tau_x: T, tau_y: T) -> Matrix
         one,
     );
 
-    proj_z * rot_xy
+    mat3_mul(&proj_z, &rot_xy)
 }
 
 #[cfg(test)]
