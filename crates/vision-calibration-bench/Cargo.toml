@@ -46,6 +46,10 @@ serde_json = { workspace = true }
 clap = { workspace = true }
 anyhow = { workspace = true }
 rand = { workspace = true }
+# Thread pools: the timing against Ceres, and the Monte-Carlo gates, which
+# solve their trials in parallel, each on a one-thread pool (parallelism
+# across trials, none nested inside one). Already a transitive dep.
+rayon = { workspace = true }
 # Math for the solver and suite studies; already a transitive dep.
 nalgebra = { workspace = true }
 # Regression suite: `suite.toml` and the observation-file checksums.
@@ -62,9 +66,6 @@ vision-calibration-detect = { workspace = true, optional = true }
 vision-metrology = { version = "=0.4.2", default-features = false, features = ["laser"], optional = true }
 
 [dev-dependencies]
-# The Monte-Carlo gates solve their trials in parallel, each on a one-thread
-# pool: parallelism across trials, none nested inside one.
-rayon = { workspace = true }
 # The golden run record calibrates blank synthetic images through a project.
 image = { workspace = true }
 # Checks the registry's rig pairing token as the dataset runner applies it.

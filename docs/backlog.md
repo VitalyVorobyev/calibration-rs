@@ -850,20 +850,18 @@ Design: ADR 0035.
   ships; then, in one commit, require it with `features = ["rayon"]`, take
   its Jacobian as a faer-0.23 view (NALGEBRA-035), rerun `calib-bench solver`.
   Evidence: `notes/lm-stopping.md` § Open questions: solver backends.
-- [ ] PERF-ANALYTIC - Cheaper derivatives in the shared frames. One
-  linearization of the intrinsics and the rig extrinsics solve is 1.4–2.2×
-  Ceres' (the solves: 43.6 / 9.6 ms against 49.4 / 12.0 and 411 / 63 against
-  310 / 72, at 1 / 12 threads), and the cover's four Newton steps in dual
-  numbers are 40–43 % of it. First: converge Newton in `f64` and
-  differentiate one step (unmeasured; it changes last bits, so it is measured
-  as a change of results). Then a plain array dual in place of `num-dual`'s,
-  or an analytic `ReprojPoint` Jacobian. **Done when:** it matches autodiff
-  in tests and both are re-measured against Ceres, or dropped with the
-  numbers. Evidence: `notes/lm-stopping.md` § Open questions: solver
-  backends.
+- [ ] PERF-ANALYTIC - Cheaper derivatives in the shared frames. Against
+  Ceres a solve takes 0.65–1.56× the time (`calib-bench ceres`, 2026-12-27);
+  the worst is one camera on a robot, 51 / 19.7 ms against 43 / 12.7 at 1 / 12
+  threads, from 7 linearizations against 5 (we stop closer to the minimum)
+  and less gain from the cores. Candidates: a plain array dual in place of
+  `num-dual`'s, or an analytic `ReprojPoint` Jacobian; a profile of that solve
+  at 12 threads. **Done when:** it matches autodiff in tests and is
+  re-measured against Ceres, or dropped with the numbers. Evidence:
+  `notes/lm-stopping.md` § Open questions: solver backends.
 - [ ] BENCH-COMPARE - The OpenCV harness on stereo rectification;
   `camera-intrinsic-calibration` (Rust) for KB4 and EUCM; PoseLib and
-  pycolmap for MVG; a Ceres timing harness where it builds everywhere.
+  pycolmap for MVG; the timing against Ceres on the page (it is in the README).
   **Done when:** each runs from the bench on Linux, macOS and Windows and is
   published on the Performance page.
 - [~] P2-BA-DENSITY - A corner budget for the joint rig + hand-eye BA (a

@@ -19,6 +19,7 @@ use vision_calibration_pipeline::analysis::{CheckStatus, QualityCheck, ReprojLev
 
 mod accept;
 mod basin;
+mod ceres;
 mod diagnose;
 mod handeye;
 mod localizer;
@@ -29,6 +30,7 @@ mod suite;
 
 use accept::{AcceptArgs, cmd_accept};
 use basin::{BasinArgs, cmd_basin};
+use ceres::{CeresArgs, cmd_ceres};
 use diagnose::{DiagnoseArgs, cmd_diagnose};
 use report::{ReportArgs, cmd_report};
 use run::{RunArgs, cmd_run};
@@ -69,6 +71,10 @@ enum Command {
     /// Solver benchmark on synthetic ground-truth scenes: wall time, the
     /// solver-independent objective and parameter errors, per problem type.
     Solver(SolverArgs),
+    /// Time the bundle adjustment against Ceres Solver's on the same
+    /// problems. Needs CMake and an installed Ceres; run a release build on a
+    /// quiet machine.
+    Ceres(CeresArgs),
 }
 
 /// Parse a solver backend from its serde spelling.
@@ -253,6 +259,7 @@ fn main() -> Result<()> {
         Command::Diagnose(args) => cmd_diagnose(&args)?,
         Command::Basin(args) => cmd_basin(&args)?,
         Command::Solver(args) => cmd_solver(&args)?,
+        Command::Ceres(args) => cmd_ceres(&args)?,
     }
     Ok(())
 }

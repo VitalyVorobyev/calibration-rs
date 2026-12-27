@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vision_calibration_optim::SolverBackend;
 use vision_calibration_pipeline::analysis::{QualityThresholds, assess};
@@ -129,10 +129,26 @@ pub struct PerformancePage {
 /// Where and how the page was measured.
 #[derive(Debug, Clone, Serialize)]
 pub struct PageMeta {
-    /// calibration-rs version.
-    pub version: String,
+    /// The machine and the code.
+    #[serde(flatten)]
+    pub machine: MachineMeta,
     /// The suite version.
     pub suite_version: String,
+    /// Timed calibrations per entry and backend.
+    pub repeats: usize,
+    /// Monte-Carlo replicates per synthetic entry.
+    pub replicates: usize,
+    /// The backends timed.
+    pub backends: Vec<String>,
+    /// The command that wrote the file.
+    pub command: String,
+}
+
+/// The machine, the code and the date of a measurement.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MachineMeta {
+    /// calibration-rs version.
+    pub version: String,
     /// Short git commit, with `-dirty` when the tree had changes.
     pub git_sha: String,
     /// UTC date, `YYYY-MM-DD`.
@@ -148,14 +164,6 @@ pub struct PageMeta {
     /// The 1-minute load average when the run started, where the system
     /// reports one: timings from a busy machine are slower.
     pub load_average: Option<f64>,
-    /// Timed calibrations per entry and backend.
-    pub repeats: usize,
-    /// Monte-Carlo replicates per synthetic entry.
-    pub replicates: usize,
-    /// The backends timed.
-    pub backends: Vec<String>,
-    /// The command that wrote the file.
-    pub command: String,
 }
 
 /// A camera's model and its share of the residuals.
@@ -1013,16 +1021,16 @@ fn civil_date(days: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-fn page_meta(suite: &Suite, options: &PageOptions) -> PageMeta {
+/// This machine, this build and today.
+pub(crate) fn machine_meta() -> MachineMeta {
     let days = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| (d.as_secs() / 86_400) as i64);
     let sha = command_output("git", &["rev-parse", "--short=8", "HEAD"])
         .unwrap_or_else(|| "unknown".into());
     let dirty = command_output("git", &["status", "--porcelain", "--untracked-files=no"]).is_some();
-    PageMeta {
+    MachineMeta {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        suite_version: suite.manifest.suite_version.clone(),
         git_sha: if dirty { format!("{sha}-dirty") } else { sha },
         generated: civil_date(days),
         cpu: cpu_model(),
@@ -1030,6 +1038,13 @@ fn page_meta(suite: &Suite, options: &PageOptions) -> PageMeta {
         os: os_name(),
         rustc: command_output("rustc", &["--version"]).unwrap_or_else(|| "unknown".into()),
         load_average: load_average(),
+    }
+}
+
+fn page_meta(suite: &Suite, options: &PageOptions) -> PageMeta {
+    PageMeta {
+        machine: machine_meta(),
+        suite_version: suite.manifest.suite_version.clone(),
         repeats: options.repeats,
         replicates: options.replicates,
         backends: options
