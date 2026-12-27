@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-27
+
+Calibration is several times faster on the default backend, and a laser's
+sheet may be bent. Nothing is deprecated or removed; every new option is off
+by default.
+
 ### Added
 
 - **The bend of a laser's sheet, as an option.** A line laser may project a
@@ -144,154 +150,13 @@ and calibrating a rig is faster. Nothing is deprecated or removed.
   lines of its strokes, not the edges of the ink), and the book shows how to
   fill `[target]` from a `ringgrid` target file.
 
-## [1.6.2] - 2026-12-26
-
-A fix for ring grids, by `ringgrid` 0.20.4. If your board has a code on every
-ring, detect and calibrate again after the update; cached detections are
-computed again. Results of other ring-grid calibrations move slightly. Other
-targets are not affected.
-
-### Fixed
-
-- **No ring gets another ring's position on the board.** `ringgrid` 0.20.0,
-  which the PyPI wheels and the Calibration Studio installers of 1.6.0 and
-  1.6.1 contain, could do that on boards with a code on every ring. On
-  rendered views of such boards it happened in 2 of 480 with detection through
-  a lens model and in 1 of 960 with plain adaptive detection. With 0.20.4 it
-  happens in none of them. `ringgrid` 0.19.3, in releases 1.2.0 to 1.5.0, has
-  the fault too; how often it shows there is not measured.
-- **Plain ring grids that are hard to detect are found again** in a Rust build
-  that resolved `ringgrid` 0.20.1 to 0.20.3 (`cargo tree -i ringgrid` shows
-  the version). These versions can lose a plain board that 0.20.0 finds. On
-  real images, borderline boards are found again.
-
-### Changed
-
-- `ringgrid` 0.20.4 is the least version the library accepts. Its ring centres
-  and the set of rings it finds differ from 0.20.0's, so ring-grid
-  calibrations change slightly. Known loss: with detection through a lens
-  model, 2 of 240 rendered views of a plain hexagonal board, both very
-  blurred, give no result where 0.20.3 gave one
-  (`ringgrid` issue
-  [#181](https://github.com/VitalyVorobyev/ringgrid/issues/181)).
-
-## [1.6.1] - 2026-12-25
-
-A fix for the corners of a build of 1.4.0 to 1.6.0 that resolves
-`chess-corners` 2.2 (published on 2026-12-22): a new project, one after
-`cargo update`, or `cargo install vision-calibration-cli` without `--locked`.
-`chess-corners` 2.1.1, which these releases were tested with, gives the
-corners of 1.6.1. The PyPI wheels and the Calibration Studio installers of
-these releases contain 2.1.1 and are not affected. If your build has 2.2
-(`cargo tree -i chess-corners` shows it), detect and calibrate again after the
-update; cached detections are computed again. It concerns PuzzleBoards, the
-Radon strategy and the Radon locator: chessboard and ChArUco corners with the
-default settings are the same with both versions.
-
-### Fixed
-
-- **PuzzleBoard corners are placed as documented with `chess-corners` 2.2.**
-  The detector finds and places a PuzzleBoard's corners on a copy of the image
-  upscaled 2×. Release 2.2 places them on the image itself, with a window
-  twice as wide as stated. On rendered boards that moved half the corners by
-  more than 0.04 px, and some by 0.7 px in noisy, blurred images. The library
-  now makes the copy itself, so the corners do not depend on that choice.
-- **The Radon strategy and the Radon locator place corners as documented**, by
-  the fit to Radon's response peak, also with `chess-corners` 2.2, whose own
-  Radon preset adds a saddle-point fit. Set `refiner = { saddle_point = {} }`
-  under `strategy = "radon"` for that fit.
-
-### Changed
-
-- `chess-corners` 2.2.1 and `calib-targets` 0.18.2 are the least versions the
-  library accepts.
-
-## [1.6.0] - 2026-12-22
-
-### Added
-
-- **Calibrations as OpenCV, ROS and Kalibr files.** `vcal export <run>
-  --format opencv|ros|kalibr -o <dir>` writes a calibration's cameras as
-  `cv::FileStorage` YAML (with `R` and `T` between the cameras of a rig),
-  ROS `camera_info` or Kalibr's `camchain.yaml`. The file's camera is exactly
-  the calibration's: a coefficient the format has no place for is an error
-  that names it, and what else the format does not hold (the uncertainty, a
-  hand-eye, a laser plane, a rig's poses in ROS files) is listed. In Rust
-  `interchange::export_calibration` and `export_run`, in Python the same
-  functions of `vision_calibration.interchange`.
-- **A calibration started from another tool's.** `vcal seed from-files
-  <file>... --format opencv|ros|kalibr -o <seed>` reads such files as a
-  device seed (`interchange::import_seed`, also in Python). What a file
-  leaves open, such as the unit of a stereo translation, is an option, never
-  a guess.
-- **Figures in the documentation.** The READMEs and the book show the
-  calibration pipeline, the coordinate frames of a hand-eye, rig and
-  laser-plane calibration with the names the results use, and Calibration
-  Studio on OpenCV's stereo sample.
-- **A contributing guide, issue templates and a citation file**
-  (`CONTRIBUTING.md`, `CITATION.cff`).
-- **A book chapter on calibrating with an e-ink reader as the target**,
-  for ordinary cameras and tilted-sensor laser triangulation sensors: how
-  to draw the pattern, which detector and model settings answer which
-  effect (display pixels, the front glass, defocus, a tilted sensor, a
-  laser line on the screen), how to judge the result, and what remains
-  unmodelled.
-
-- **The corrected robot poses in hand-eye results.** A hand-eye
-  calibration that refines robot poses (single-camera hand-eye, rig
-  hand-eye and rig hand-eye laserline) now reports each view's corrected
-  pose, `robot_refinement.corrected_base_se3_gripper` (the measured
-  `base_se3_gripper · exp(δ)`, the pose the solved hand-eye chain goes
-  through), beside the per-view corrections `deltas`. It is an optional
-  field: exports written before it still read, with the field absent, and
-  the export schema versions are unchanged. In Python,
-  `RobotRefinement.corrected_base_se3_gripper` is a list of `Pose`.
-
-### Changed
-
-- **Ring-grid detector.** `ringgrid` 0.20. On synthetic renders the features
-  of coded ring grids and of plain ones on square lattices are unchanged. A
-  plain (uncoded) ring grid on a non-square rectangular lattice, seen
-  frontally and axis-aligned, is now labelled where it could be refused
-  before, so such views keep more markers (on a synthetic 6 × 7 plain board,
-  all 42 markers instead of 35 with markers about 24 px across, and instead
-  of none at about 140 px). On real, tilted views of coded ring grids the set
-  of detected markers can differ slightly: over six tilted-sensor cameras,
-  the number of features of a camera changes by at most 0.6 % and its mean
-  reprojection error by at most 0.0003 px. A distortion-aware calibration of
-  a synthetic render moves by less than 0.0001 px in focal length. Configs,
-  manifests, exports and detection details keep their JSON; the detection
-  cache is rebuilt on the next run.
-- **Grid labelling.** `projective-grid` 0.15.1 (lock file only): its
-  `GridDimensions` bound on a square lattice accepts a labelling in either
-  axis order, where sub-pixel noise could make it refuse a correct
-  non-square one. Of the detectors here only `ringgrid` sets that bound,
-  and `ringgrid` 0.20 already retried with the axes swapped, so a ring
-  grid gets the same labels in one call instead of two.
-- **`serde` 1.0.230** (lock file only), replacing 1.0.229, which is
-  yanked.
-- **The README** starts with the live demo and with quick starts for the
-  command line, Python and Rust, each with its output or ready to run, and
-  compares the library with OpenCV.
-
-### Fixed
-
-- **The first Python example on the PyPI page** raised a `ValueError`: its
-  three identical fronto-parallel views do not determine the intrinsics. It
-  now calibrates 16 synthetic views, and the Python tests run the examples of
-  both READMEs.
-- **The facade's README** lists `anyhow`, which its quick start uses, in the
-  dependencies.
-- **The book** gives the paths of the functions it compares with OpenCV's as
-  they are in the `vision_calibration` crate, the sign of the laser plane's
-  offset (`n·p + d = 0`), and the direction of the hand-eye and rig poses as
-  the results have them, and shows the current output of `vcal run` on the
-  OpenCV samples.
-
 ## Older releases
 
 Earlier releases are archived verbatim in the [repository](https://github.com/VitalyVorobyev/calibration-rs/tree/main/docs/changelog), one file per version:
 
+- [`1.6.2`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.6.2.md) - 2026-12-26
+- [`1.6.1`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.6.1.md) - 2026-12-25
+- [`1.6.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.6.0.md) - 2026-12-22
 - [`1.5.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.5.0.md) - 2026-12-17
 - [`1.4.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.4.0.md) - 2026-12-14
 - [`1.3.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.3.0.md) - 2026-12-13
