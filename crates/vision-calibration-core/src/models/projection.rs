@@ -18,12 +18,14 @@ pub struct Ray<T: RealField> {
 impl<T: RealField> Ray<T> {
     /// The ray's point on the plane `z = 1`, or `None` when the ray runs
     /// parallel to that plane or meets it behind its origin.
+    #[inline]
     pub fn point_at_unit_depth(&self) -> Option<Vector3<T>> {
         self.point_at_depth(T::one())
     }
 
     /// The ray's point on the plane `z = depth`, or `None` when the ray runs
     /// parallel to that plane or meets it behind its origin.
+    #[inline]
     pub fn point_at_depth(&self, depth: T) -> Option<Vector3<T>> {
         let dz = self.direction.z.clone();
         if dz == T::zero() {
@@ -68,11 +70,13 @@ pub trait ProjectionModel<T: RealField> {
 pub struct Pinhole;
 
 impl<T: RealField> ProjectionModel<T> for Pinhole {
+    #[inline]
     fn in_domain(&self, p_c: &Vector3<T>) -> bool {
         p_c.z > T::zero()
     }
 
     /// `(x / z, y / z)` with the depth clamped to at least `1e-12`.
+    #[inline]
     fn project(&self, p_c: &Vector3<T>) -> Point2<T> {
         let eps = T::from_f64(1e-12).unwrap();
         let z = if p_c.z.clone() > eps.clone() {
@@ -83,6 +87,7 @@ impl<T: RealField> ProjectionModel<T> for Pinhole {
         Point2::new(p_c.x.clone() / z.clone(), p_c.y.clone() / z)
     }
 
+    #[inline]
     fn unproject(&self, n: &Point2<T>) -> Ray<T> {
         Ray {
             origin: Vector3::zeros(),
@@ -90,6 +95,7 @@ impl<T: RealField> ProjectionModel<T> for Pinhole {
         }
     }
 
+    #[inline]
     fn is_central(&self) -> bool {
         true
     }
@@ -113,11 +119,13 @@ pub struct Equidistant;
 const EQUIDISTANT_AXIS: f64 = 1e-8;
 
 impl<T: RealField> ProjectionModel<T> for Equidistant {
+    #[inline]
     fn in_domain(&self, p_c: &Vector3<T>) -> bool {
         let rho2 = p_c.x.clone() * p_c.x.clone() + p_c.y.clone() * p_c.y.clone();
         rho2 > T::zero() || p_c.z > T::zero()
     }
 
+    #[inline]
     fn project(&self, p_c: &Vector3<T>) -> Point2<T> {
         let (x, y, z) = (p_c.x.clone(), p_c.y.clone(), p_c.z.clone());
         let rho2 = x.clone() * x.clone() + y.clone() * y.clone();
@@ -153,6 +161,7 @@ impl<T: RealField> ProjectionModel<T> for Equidistant {
         Point2::new(x * scale.clone(), y * scale)
     }
 
+    #[inline]
     fn unproject(&self, n: &Point2<T>) -> Ray<T> {
         let theta2 = n.x.clone() * n.x.clone() + n.y.clone() * n.y.clone();
         let axis = T::from_f64(EQUIDISTANT_AXIS).unwrap();
@@ -172,6 +181,7 @@ impl<T: RealField> ProjectionModel<T> for Equidistant {
         }
     }
 
+    #[inline]
     fn is_central(&self) -> bool {
         true
     }

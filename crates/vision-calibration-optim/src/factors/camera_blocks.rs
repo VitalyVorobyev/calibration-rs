@@ -22,6 +22,7 @@ pub(crate) struct CameraBlocks<'a, T: RealField> {
 
 impl<'a, T: RealField> CameraBlocks<'a, T> {
     /// A camera from its blocks; a slot without parameters takes `&[]`.
+    #[inline]
     pub(crate) fn new(
         spec: CameraModelSpec,
         intrinsics: &'a [T],
@@ -44,6 +45,7 @@ impl<'a, T: RealField> CameraBlocks<'a, T> {
 
     /// Split an IR-ordered block list into the camera implied by `spec` and
     /// the remaining (chain) blocks.
+    #[inline]
     pub(crate) fn split(
         spec: CameraModelSpec,
         params: &'a [DVector<T>],
@@ -66,6 +68,7 @@ impl<'a, T: RealField> CameraBlocks<'a, T> {
 
     /// Split a flat parameter vector `[intrinsics, projection, distortion,
     /// sensor, rest…]` into the camera implied by `spec` and the rest.
+    #[inline]
     pub(crate) fn from_flat(spec: CameraModelSpec, flat: &'a [T]) -> (Self, &'a [T]) {
         let (intrinsics, rest) = flat.split_at(4);
         let (projection, rest) = rest.split_at(spec.projection.dim());
@@ -77,6 +80,7 @@ impl<'a, T: RealField> CameraBlocks<'a, T> {
 
     /// The camera's parameter blocks in IR order, those without parameters
     /// left out: the inverse of [`Self::split`].
+    #[inline]
     pub(crate) fn blocks(&self) -> impl Iterator<Item = &'a [T]> {
         [
             self.intrinsics,
@@ -89,11 +93,13 @@ impl<'a, T: RealField> CameraBlocks<'a, T> {
     }
 
     /// The intrinsics block `[fx, fy, cx, cy]`.
+    #[inline]
     pub(crate) fn intrinsics(&self) -> &'a [T] {
         self.intrinsics
     }
 
     /// The camera with what every projection needs of its sensor computed.
+    #[inline]
     pub(crate) fn prepare(&self) -> PreparedCamera<'a, T> {
         PreparedCamera {
             sensor: self.spec.sensor.map(self.sensor),
@@ -102,11 +108,13 @@ impl<'a, T: RealField> CameraBlocks<'a, T> {
     }
 
     /// Pixel of a camera-frame point.
+    #[inline]
     pub(crate) fn project(&self, p_c: &Vector3<T>) -> (T, T) {
         self.prepare().project(p_c)
     }
 
     /// Undistorted normalized coordinates of a pixel.
+    #[inline]
     pub(crate) fn pixel_to_normalized(&self, pixel: [f64; 2]) -> Point2<T> {
         let k = self.intrinsics;
         let u = T::from_f64(pixel[0]).unwrap();
@@ -120,6 +128,7 @@ impl<'a, T: RealField> CameraBlocks<'a, T> {
     }
 
     /// The camera ray through a pixel.
+    #[inline]
     pub(crate) fn pixel_ray(&self, pixel: [f64; 2]) -> Ray<T> {
         let n = self.pixel_to_normalized(pixel);
         self.spec.projection.unproject(self.projection, &n)
@@ -135,6 +144,7 @@ pub(crate) struct PreparedCamera<'a, T: RealField> {
 
 impl<T: RealField> PreparedCamera<'_, T> {
     /// Pixel of a camera-frame point.
+    #[inline]
     pub(crate) fn project(&self, p_c: &Vector3<T>) -> (T, T) {
         let CameraBlocks {
             spec,

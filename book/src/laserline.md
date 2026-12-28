@@ -277,6 +277,45 @@ was:
 
 So let the calibration's lines cover the whole part of the fan you measure with.
 
+### Lines partly on another surface
+
+On a display with a clear cover, a part of a line may not lie on the pattern:
+near the laser's mirror direction the light scattered at the cover's top
+outshines the pattern's line, and the extractor finds a mix of the two; a frame
+around the display carries a line of its own. The mix is off by a pixel or less,
+where the default Huber loss of 1 px still lets it pull. With the bend, use a
+loss that ignores such points:
+
+```json
+"estimate_bend": true,
+"laser_loss": { "kind": "arctan", "scale": 0.09 }
+```
+
+The scale of the arctan loss is in the **squared** unit of the residual
+([Robust Loss Functions](robust_loss.md)): 0.09 px² starts to ignore points at
+about 0.3 px from the sheet's line. Set that distance to a few times the scatter of
+your good points. On the six-laser sensor 0.03, 0.09 and 0.25 px², that is 0.17 to
+0.5 px, gave nearly the same result.
+
+There the sheets were calibrated on 16 tilted views, some with such sections, and
+compared with sheets from 4 views without any (root mean square distance along
+the lines, five captures):
+
+| Line extractor | Huber, 1 px | Arctan, 0.09 px² |
+|---|---:|---:|
+| Drops the dim parts of a line | 89 µm | 59 µm |
+| Keeps the brightest light | 90 µm | 50 µm |
+
+- **Not without the bend.** The fit then takes the ends of an arc for wrong points
+  and ignores them. On that sensor the planes got worse.
+- **It gives no warning.** When the same part of a line is wrong in
+  most views, or about a quarter of all points are, the sheet follows them, and the
+  residuals look normal. It cannot tell a wrong `laser_scatter` either. Compare
+  heights on views left out, as below, and prefer views where the line is
+  free of glare over its whole length.
+- The points it ignores stay in the residual records, with their large
+  residuals.
+
 ### Checking that it helps
 
 A bend also takes up other errors of the same shape: a line extraction that is

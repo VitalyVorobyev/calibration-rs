@@ -82,3 +82,44 @@ All but the timings and the machine description (`meta`: CPU, cores, OS,
 rustc, git commit, date, load average) is deterministic. The load average
 is recorded because timings from a busy machine are slower; the page flags
 it when it exceeds half the cores.
+
+## Timing against Ceres Solver
+
+`calib-bench ceres` times the library's bundle adjustment and Ceres Solver's
+on the same problems. It needs CMake and an installed Ceres (2.1 or later;
+`brew install ceres-solver`, `apt install libceres-dev`), builds
+`tools/compare/ceres` itself, and takes about three minutes:
+
+```bash
+cargo run --release -p vision-calibration-bench --bin calib-bench -- \
+    ceres --out target/ceres/ceres.json
+```
+
+It prints a Markdown table and writes every number behind it. With `--readme
+README.md` it also replaces the table between `<!-- ceres table -->` and
+`<!-- end of ceres table -->` there; the text around it states the range of the
+ratios and the distances from the minimum, so read it again after a new run.
+Run it twice on a quiet machine and publish only if both agree. It is not part
+of CI, and nothing depends on Ceres.
+
+- **Problems**: four suite entries, each from where the calibration workflow
+  starts its last solve, and a synthetic six-camera rig with tilted sensors
+  (fixed seed, 108,000 corners). Plain least squares, no bounds; the free
+  parameters are the library's defaults. For the hand-eye entries the robot
+  poses are taken as exact.
+- **The same problem**: the bench writes the observations and the initial
+  values to `target/ceres/problem.txt`, and the record holds the evidence:
+  both costs at the start, both final costs, the distance of each solution
+  from the minimum and the largest difference of a camera parameter, in σ.
+- **The time** runs from the observations in memory to the solution, with the
+  problem's setup and without reading files or a covariance, on one thread
+  and on all cores; the two libraries take turns, and the median and
+  quartiles are recorded.
+- **Each library its own way**: Ceres has one static automatically
+  differentiated cost per corner, quaternion manifolds, its default
+  tolerances and the fastest of its direct linear solvers on that problem and
+  thread count. The library has its default settings and stops within 0.01 σ
+  of the minimum, closer than Ceres' defaults do, usually one linearization
+  later. The record has the number of linearizations.
+- **Build**: the Ceres program is built with `-O3`, the library with Cargo's
+  default release profile, as an application gets it.

@@ -218,14 +218,15 @@ Each model follows AGENTS.md §10 (a camera model).
   0041). **Done when:** a flat matte plate at several depths, or the line on a
   wall, decides it, and a second device's held-out heights with and without
   the bend are recorded. Reopens the default for a major release.
-- [ ] CAL-LASER-WRONG-SURFACE - With `laser_scatter: pattern` a section of a
-  line that scattered on the cover's top, or was reflected, enters the fit.
-  Fit robustly; per line, drop a section whose median offset over 15 columns
-  exceeds 0.3 of the distance between the two surfaces' predictions; refit.
-  Opt-in, with a list of the dropped sections, and only with a bend: a plane
-  takes the arc for a wrong surface (it dropped 4 to 5 % of good points, with the
-  bend 0.02 %, in the study on one sensor). **Done when:** a synthetic blend of
-  both lines is cleaned and clean data loses nothing.
+- [~] CAL-LASER-WRONG-SURFACE - Leave out line sections that scattered on
+  another surface by a rule: per line, the median offset over 15 points against
+  0.3 of the distance between the two surfaces' lines, then refit. Built,
+  reviewed and not merged (2026-12-27): with the bend an arctan `laser_loss` gives
+  the same sheets (heights −1 µm, 95 % interval −4 to 6; the book and
+  `an_arctan_loss_leaves_out_a_section_on_another_surface`), and the rule can accept
+  sheets 0.2 mm off without an error when one end of the line is wrong in every
+  view. **Reopen when:** a rig needs planes without a bend on lines with glare:
+  there the rule helps and arctan does harm.
 - [ ] CAL-COVER-SCATTER-EARLY - A rig hand-eye run accepts a cover without
   `laser_scatter`, and the rig laserline device run built on it then refuses:
   the user has to run stage 1 again. The setting is not needed by a rig
@@ -831,6 +832,14 @@ Design: ADR 0035.
 
 ## Solver backends and performance (phase 3)
 
+- [ ] DUAL-OPS-INLINE - Propose `#[inline]` on the operators of num-dual's
+  `Derivative` upstream, so that rustc can inline them in any codegen unit.
+  It should speed up factrs, which has no workaround (its solves take 1.2 to
+  2.6 times as long as with one codegen unit), and makes `beside_dual_ops`
+  (ADR 0008) unnecessary, which gathers optim's kernels in one unit (a release
+  rebuild of the crate takes 105 s instead of 41 s at 5 jobs). **Done when:**
+  a release has it, both of our num-dual versions use it and the workaround
+  is gone, or it is declined.
 - [ ] SE3-TRUE-EXP - The true SE(3) exponential map as the default backend's
   retraction (`backend/retraction.rs`), so that both backends agree to second
   order; it moves results and departs from the tests' reference. **Done
@@ -841,20 +850,18 @@ Design: ADR 0035.
   ships; then, in one commit, require it with `features = ["rayon"]`, take
   its Jacobian as a faer-0.23 view (NALGEBRA-035), rerun `calib-bench solver`.
   Evidence: `notes/lm-stopping.md` § Open questions: solver backends.
-- [ ] PERF-ANALYTIC - Cheaper derivatives in the shared frames. One
-  linearization of the intrinsics and the rig extrinsics solve is 1.4–2.2×
-  Ceres' (the solves: 43.6 / 9.6 ms against 49.4 / 12.0 and 411 / 63 against
-  310 / 72, at 1 / 12 threads), and the cover's four Newton steps in dual
-  numbers are 40–43 % of it. First: converge Newton in `f64` and
-  differentiate one step (unmeasured; it changes last bits, so it is measured
-  as a change of results). Then a plain array dual in place of `num-dual`'s,
-  or an analytic `ReprojPoint` Jacobian. **Done when:** it matches autodiff
-  in tests and both are re-measured against Ceres, or dropped with the
-  numbers. Evidence: `notes/lm-stopping.md` § Open questions: solver
-  backends.
+- [ ] PERF-ANALYTIC - Cheaper derivatives in the shared frames. Against
+  Ceres a solve takes 0.65–1.56× the time (`calib-bench ceres`, 2026-12-27);
+  the worst is one camera on a robot, 51 / 19.7 ms against 43 / 12.7 at 1 / 12
+  threads, from 7 linearizations against 5 (we stop closer to the minimum)
+  and less gain from the cores. Candidates: a plain array dual in place of
+  `num-dual`'s, or an analytic `ReprojPoint` Jacobian; a profile of that solve
+  at 12 threads. **Done when:** it matches autodiff in tests and is
+  re-measured against Ceres, or dropped with the numbers. Evidence:
+  `notes/lm-stopping.md` § Open questions: solver backends.
 - [ ] BENCH-COMPARE - The OpenCV harness on stereo rectification;
   `camera-intrinsic-calibration` (Rust) for KB4 and EUCM; PoseLib and
-  pycolmap for MVG; a Ceres timing harness where it builds everywhere.
+  pycolmap for MVG; the timing against Ceres on the page (it is in the README).
   **Done when:** each runs from the bench on Linux, macOS and Windows and is
   published on the Performance page.
 - [~] P2-BA-DENSITY - A corner budget for the joint rig + hand-eye BA (a

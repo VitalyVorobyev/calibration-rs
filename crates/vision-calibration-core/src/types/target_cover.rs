@@ -34,10 +34,10 @@
 //! the root is `μ₀ = 1/√(n²h² + (n² − 1)D²)`; from there four Newton
 //! steps reach the root to machine precision
 //! wherever the cover is thinner than the camera's height (the relative
-//! error squares each step from `O(t/h)`). Every step is an arithmetic
-//! expression, so the function differentiates through automatic
-//! differentiation exactly; at a converged root the derivative of the last
-//! iterate is the implicit-function derivative `−∂G/∂x / ∂G/∂μ`.
+//! error squares each step from `O(t/h)`). Under automatic differentiation
+//! the iteration runs on the real parts alone; the last step, taken at the
+//! full scalar type from the converged `μ`, has the derivative of the
+//! implicit function, `−∂G/∂x / ∂G/∂μ`.
 //!
 //! A negative `t` is the analytic continuation of the same formula: the
 //! surface on the far side and the lateral shift reversed. A fitted
@@ -68,6 +68,7 @@
 use nalgebra::{RealField, Vector3};
 use serde::{Deserialize, Serialize};
 
+use crate::linalg::real_part;
 use crate::{Error, Iso3, Pt3};
 
 /// Newton steps from `μ₀`: the relative error of `μ` falls as `ε, ε², ε⁴,
@@ -75,6 +76,10 @@ use crate::{Error, Iso3, Pt3};
 /// for `t/h` up to about 0.1 (a 5 mm cover seen from 50 mm) at every
 /// incidence; a calibration's covers are thinner still.
 const NEWTON_STEPS: usize = 4;
+
+/// Relative Newton step below which `μ` has converged: the error left is of
+/// the order of its square, far below machine precision.
+const NEWTON_CONVERGED: f64 = 1e-9;
 
 /// A transparent plane-parallel cover over a planar target: a layer of
 /// thickness `thickness_m` and refractive index `refractive_index` lying on
@@ -205,6 +210,7 @@ impl TargetCover {
 /// centred at `camera_centre` (target frame): `±thickness` on the camera's
 /// side of the pattern (`z = 0`), zero for a camera in the pattern's plane;
 /// generic over the scalar for automatic differentiation.
+#[inline]
 pub fn cover_top_surface_z<T: RealField>(camera_centre: &Vector3<T>, thickness: T) -> T {
     let zero = T::zero();
     if camera_centre.z > zero {
@@ -216,6 +222,80 @@ pub fn cover_top_surface_z<T: RealField>(camera_centre: &Vector3<T>, thickness: 
     }
 }
 
+/// Snell's law at the cover's top surface, `G(μ) = 0`, for one pattern point
+/// and camera centre (see the module documentation).
+struct Snell<T: RealField> {
+    n: T,
+    thickness: T,
+    /// The camera's height above the pattern.
+    h: T,
+    /// `(h − t)²`.
+    air2: T,
+    /// The squared lateral distance `D²`.
+    d2: T,
+}
+
+impl<T: RealField> Snell<T> {
+    /// The same equation without derivatives.
+    #[inline]
+    fn real_part(&self) -> Snell<f64> {
+        Snell {
+            n: real_part(&self.n),
+            thickness: real_part(&self.thickness),
+            h: real_part(&self.h),
+            air2: real_part(&self.air2),
+            d2: real_part(&self.d2),
+        }
+    }
+
+    /// The root at zero thickness.
+    #[inline]
+    fn start(&self) -> T {
+        let n2 = self.n.clone() * self.n.clone();
+        let h2 = n2.clone() * self.h.clone() * self.h.clone();
+        T::one() / (h2 + (n2 - T::one()) * self.d2.clone()).sqrt()
+    }
+
+    /// The Newton step `G/G′` at `mu`, to subtract from it.
+    #[inline]
+    fn step(&self, mu: &T) -> T {
+        let Self {
+            n,
+            thickness,
+            air2,
+            d2,
+            ..
+        } = self;
+        let s = T::one() - thickness.clone() * mu.clone();
+        let a = (air2.clone() + d2.clone() * s.clone() * s.clone()).sqrt();
+        let b = (T::one() + d2.clone() * mu.clone() * mu.clone()).sqrt();
+        let g = n.clone() * mu.clone() * a.clone() - s.clone() * b.clone();
+        let dg = n.clone() * a.clone()
+            - n.clone() * mu.clone() * thickness.clone() * d2.clone() * s.clone() / a
+            + thickness.clone() * b.clone()
+            - s * d2.clone() * mu.clone() / b;
+        g / dg
+    }
+
+    /// The root `μ`.
+    #[inline]
+    fn solve(&self) -> T {
+        let real = self.real_part();
+        let mut mu = real.start();
+        for _ in 0..NEWTON_STEPS {
+            let step = real.step(&mu);
+            mu -= step;
+            if step.abs() <= NEWTON_CONVERGED * mu.abs() {
+                let mu = T::from_f64(mu).unwrap();
+                return mu.clone() - self.step(&mu);
+            }
+        }
+        // A cover about as thick as the camera is high: `NEWTON_STEPS` at the
+        // full type, for the derivatives of the point they reach.
+        (0..NEWTON_STEPS).fold(self.start(), |mu, _| mu.clone() - self.step(&mu))
+    }
+}
+
 /// The exit point `Q` of the ray from the pattern point `point` to the
 /// camera centre `camera_centre` through a cover of `thickness` and index
 /// `refractive_index`, both points in the target frame; generic over the
@@ -223,6 +303,7 @@ pub fn cover_top_surface_z<T: RealField>(camera_centre: &Vector3<T>, thickness: 
 ///
 /// The cover is on the camera's side of the pattern. A camera in the
 /// pattern's plane has no side: the point comes back unchanged.
+#[inline]
 pub fn cover_exit_point<T: RealField>(
     point: &Vector3<T>,
     camera_centre: &Vector3<T>,
@@ -238,25 +319,16 @@ pub fn cover_exit_point<T: RealField>(
     } else {
         return point.clone();
     };
-    let n = T::from_f64(refractive_index).unwrap();
     let h = d.z.clone() * side.clone();
-    let d2 = d.x.clone() * d.x.clone() + d.y.clone() * d.y.clone();
-    let big_h = h.clone() - thickness.clone();
-    let big_h2 = big_h.clone() * big_h;
-    let n2 = n.clone() * n.clone();
-    // The root at zero thickness.
-    let mut mu = T::one() / (n2.clone() * h.clone() * h + (n2 - T::one()) * d2.clone()).sqrt();
-    for _ in 0..NEWTON_STEPS {
-        let s = T::one() - thickness.clone() * mu.clone();
-        let a = (big_h2.clone() + d2.clone() * s.clone() * s.clone()).sqrt();
-        let b = (T::one() + d2.clone() * mu.clone() * mu.clone()).sqrt();
-        let g = n.clone() * mu.clone() * a.clone() - s.clone() * b.clone();
-        let dg = n.clone() * a.clone()
-            - n.clone() * mu.clone() * thickness.clone() * d2.clone() * s.clone() / a
-            + thickness.clone() * b.clone()
-            - s * d2.clone() * mu.clone() / b;
-        mu -= g / dg;
+    let air = h.clone() - thickness.clone();
+    let mu = Snell {
+        n: T::from_f64(refractive_index).unwrap(),
+        thickness: thickness.clone(),
+        h,
+        air2: air.clone() * air,
+        d2: d.x.clone() * d.x.clone() + d.y.clone() * d.y.clone(),
     }
+    .solve();
     let lateral = thickness.clone() * mu;
     Vector3::new(
         point.x.clone() + lateral.clone() * d.x.clone(),
@@ -276,6 +348,7 @@ pub fn cover_exit_point<T: RealField>(
 ///
 /// A ray in the surface (`direction.z = 0`) does not enter: the pattern
 /// point is then taken on the `−z` side.
+#[inline]
 pub fn cover_refract_to_pattern<T: RealField>(
     entry: &Vector3<T>,
     direction: &Vector3<T>,
@@ -317,6 +390,7 @@ pub fn cover_refract_to_pattern<T: RealField>(
 /// The returned point lies on the top surface when the apex is on the
 /// camera's side of the cover; the laser plane holds it and the apex. With
 /// a zero thickness it is `seen`.
+#[inline]
 pub fn cover_laser_entry_point<T: RealField>(
     seen: &Vector3<T>,
     view_direction: &Vector3<T>,
@@ -490,6 +564,100 @@ mod tests {
                     fd[k]
                 );
             }
+        }
+    }
+
+    /// `cover_exit_point` by `steps` Newton steps at the full scalar type.
+    fn iterated_exit_point<T: RealField>(
+        p: &Vector3<T>,
+        c: &Vector3<T>,
+        thickness: T,
+        n: f64,
+        steps: usize,
+    ) -> Vector3<T> {
+        let d = c - p;
+        let side = if d.z > T::zero() { T::one() } else { -T::one() };
+        let h = d.z.clone() * side.clone();
+        let air = h.clone() - thickness.clone();
+        let snell = Snell {
+            n: T::from_f64(n).unwrap(),
+            thickness: thickness.clone(),
+            h,
+            air2: air.clone() * air,
+            d2: d.x.clone() * d.x.clone() + d.y.clone() * d.y.clone(),
+        };
+        let mu = (0..steps).fold(snell.start(), |mu, _| mu.clone() - snell.step(&mu));
+        let lateral = thickness.clone() * mu;
+        Vector3::new(
+            p.x.clone() + lateral.clone() * d.x.clone(),
+            p.y.clone() + lateral * d.y.clone(),
+            p.z.clone() + side * thickness,
+        )
+    }
+
+    /// The derivative in every variable is that of the iteration run at dual
+    /// numbers throughout: from normal to grazing incidence, thin covers and
+    /// one a tenth as thick as the camera is high, at zero and negative
+    /// thickness, on both sides, and for a cover thicker than the camera is
+    /// high, where the iteration on the real parts does not converge.
+    #[test]
+    fn derivative_is_that_of_the_iteration_at_dual_numbers() {
+        use num_dual::Dual64;
+        let p = Vector3::new(0.01, 0.02, 0.0);
+        for (t, n) in [
+            (0.0015, 1.5),
+            (0.005, 2.0),
+            (0.0, 1.5),
+            (-0.0004, 1.5),
+            (0.0015, 1.0),
+        ] {
+            for height in [0.05, 0.2, 1.0, -0.2] {
+                for angle_deg in [0.0_f64, 5.0, 50.0, 80.0] {
+                    let lateral = height * angle_deg.to_radians().tan();
+                    let c = p + Vector3::new(0.6 * lateral, -0.8 * lateral, height);
+                    for i in 0..7 {
+                        let dual = |k: usize, v: f64| Dual64::new(v, f64::from(u8::from(k == i)));
+                        let (pd, cd) = (
+                            Vector3::from_fn(|k, _| dual(k, p[k])),
+                            Vector3::from_fn(|k, _| dual(3 + k, c[k])),
+                        );
+                        let q = cover_exit_point(&pd, &cd, dual(6, t), n);
+                        let reference = iterated_exit_point(&pd, &cd, dual(6, t), n, 5);
+                        for k in 0..3 {
+                            let what = format!("∂Q{k}/∂{i} {t} {n} {height} {angle_deg}");
+                            let error = q[k].eps - reference[k].eps;
+                            let scale = 1.0 + reference[k].eps.abs();
+                            assert!(error.abs() < 1e-13 * scale, "{what}: {error:e}");
+                            assert!((q[k].re - reference[k].re).abs() < 1e-16, "{what}");
+                        }
+                    }
+                }
+            }
+        }
+        // A camera inside the cover.
+        let (p, c) = (p.map(Dual64::from), Vector3::new(0.03, 0.02, 0.001));
+        let (c, t) = (c.map(Dual64::from), Dual64::new(0.0015, 1.0));
+        let q = cover_exit_point(&p, &c, t, 1.5);
+        let reference = iterated_exit_point(&p, &c, t, 1.5, NEWTON_STEPS);
+        for k in 0..3 {
+            assert_eq!((q[k].re, q[k].eps), (reference[k].re, reference[k].eps));
+        }
+    }
+
+    /// A camera in the pattern's plane has no side: the point comes back
+    /// with its own derivative.
+    #[test]
+    fn a_camera_in_the_patterns_plane_returns_the_point() {
+        use num_dual::Dual64;
+        let p = Vector3::new(
+            Dual64::new(0.01, 1.0),
+            Dual64::from(0.02),
+            Dual64::from(0.0),
+        );
+        let c = Vector3::new(0.3, 0.1, 0.0).map(Dual64::from);
+        let q = cover_exit_point(&p, &c, Dual64::new(0.0015, 1.0), 1.5);
+        for k in 0..3 {
+            assert_eq!((q[k].re, q[k].eps), (p[k].re, p[k].eps));
         }
     }
 

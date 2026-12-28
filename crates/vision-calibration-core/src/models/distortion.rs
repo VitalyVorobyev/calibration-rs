@@ -1,3 +1,4 @@
+use crate::linalg::real_part;
 use nalgebra::{Point2, RealField};
 use serde::{Deserialize, Serialize};
 
@@ -18,10 +19,12 @@ pub trait DistortionModel<T: RealField> {
 pub struct NoDistortion;
 
 impl<T: RealField> DistortionModel<T> for NoDistortion {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         n_undist.clone()
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         n_dist.clone()
     }
@@ -31,9 +34,77 @@ impl<T: RealField> DistortionModel<T> for NoDistortion {
 /// `n_dist`.
 ///
 /// `eval(x, y)` returns the distorted point and its 2×2 Jacobian
-/// `[[∂x_d/∂x, ∂x_d/∂y], [∂y_d/∂x, ∂y_d/∂y]]`. Convergence is quadratic:
-/// wide-angle Brown-Conrady corners (k1 ≈ −0.35 at a normalized radius of
-/// ~0.8) reach machine precision in four steps, where a fixed-point
+/// `[[∂x_d/∂x, ∂x_d/∂y], [∂y_d/∂x, ∂y_d/∂y]]`; `eval_real` is the same map
+/// without derivatives in its coefficients. The iteration
+/// ([`newton_iterate`]) runs on the real parts; where it converges, one more
+/// step at `T` from its solution gives the derivative of the exact inverse,
+/// `−J⁻¹·∂distort/∂θ`, and moves the value by at most rounding.
+///
+/// Where it does not converge there is no inverse to differentiate: the
+/// iteration runs at `T`, and the result is the last point that reduced the
+/// residual, with the derivatives of the steps that led there.
+#[inline]
+fn newton_undistort<T: RealField>(
+    n_dist: &Point2<T>,
+    max_iters: u32,
+    eval_real: impl Fn(f64, f64) -> Distorted<f64>,
+    eval: impl Fn(T, T) -> Distorted<T>,
+) -> Point2<T> {
+    let real = Point2::new(real_part(&n_dist.x), real_part(&n_dist.y));
+    let found = newton_iterate(&real, max_iters, eval_real);
+    if matches!(found.stop, Stop::Converged) {
+        let [x, y] = [found.x, found.y].map(|v| T::from_f64(v).unwrap());
+        let ((fx, fy), jac) = eval(x.clone(), y.clone());
+        let residual = [fx - n_dist.x.clone(), fy - n_dist.y.clone()];
+        if let Some([dx, dy]) = newton_step(jac, &residual) {
+            return Point2::new(x - dx, y - dy);
+        }
+    }
+
+    let last = newton_iterate(n_dist, max_iters, &eval);
+    let (x, y) = (last.x, last.y);
+    if !matches!(last.stop, Stop::Failed)
+        && let Some([dx, dy]) = newton_step(last.jac, &last.residual)
+    {
+        let (nx, ny) = (x.clone() - dx, y.clone() - dy);
+        if matches!(last.stop, Stop::Converged) {
+            return Point2::new(nx, ny);
+        }
+        let ((gx, gy), _) = eval(nx.clone(), ny.clone());
+        let res2 = squared_norm(&[gx - n_dist.x.clone(), gy - n_dist.y.clone()]);
+        if res2.is_finite() && res2 <= squared_norm(&last.residual) {
+            return Point2::new(nx, ny);
+        }
+    }
+    Point2::new(x, y)
+}
+
+/// A distorted point and its 2×2 Jacobian.
+type Distorted<T> = ((T, T), [[T; 2]; 2]);
+
+/// Why [`newton_iterate`] stopped.
+enum Stop {
+    /// At a solution, to rounding.
+    Converged,
+    /// After `max_iters` steps.
+    MaxIters,
+    /// No step reduces the residual, or the Jacobian is singular.
+    Failed,
+}
+
+/// Where [`newton_iterate`] stopped.
+struct Iterate<T> {
+    x: T,
+    y: T,
+    /// `distort(x, y) − n_dist`.
+    residual: [T; 2],
+    jac: [[T; 2]; 2],
+    stop: Stop,
+}
+
+/// Newton's method for `eval(x, y) = n_dist` from `n_dist`. Convergence is
+/// quadratic: wide-angle Brown-Conrady corners (k1 ≈ −0.35 at a normalized
+/// radius of ~0.8) reach machine precision in four steps, where a fixed-point
 /// iteration needs about 25.
 ///
 /// Each step is halved (up to 30 times) until it reduces the residual, so a
@@ -41,13 +112,13 @@ impl<T: RealField> DistortionModel<T> for NoDistortion {
 /// step is below a few ULPs of the point, when the residual is exactly zero,
 /// when no step reduces the residual (converged if it is at its rounding
 /// floor, failed otherwise), when the Jacobian is singular, or after
-/// `max_iters` steps. Under dual-number evaluation the tests compare real
-/// parts, and a converged point carries the derivative of the exact inverse.
-fn newton_undistort<T, F>(n_dist: &Point2<T>, max_iters: u32, eval: F) -> Point2<T>
-where
-    T: RealField,
-    F: Fn(T, T) -> ((T, T), [[T; 2]; 2]),
-{
+/// `max_iters` steps.
+#[inline]
+fn newton_iterate<T: RealField>(
+    n_dist: &Point2<T>,
+    max_iters: u32,
+    eval: impl Fn(T, T) -> Distorted<T>,
+) -> Iterate<T> {
     let (xd, yd) = (n_dist.x.clone(), n_dist.y.clone());
     let half = T::from_f64(0.5).unwrap();
     let tol = T::from_f64(4.0).unwrap() * T::default_epsilon();
@@ -58,92 +129,87 @@ where
     let floor2 =
         floor.clone() * floor * (T::one() + xd.clone() * xd.clone() + yd.clone() * yd.clone());
 
-    let mut x = xd.clone();
-    let mut y = yd.clone();
-    let ((fx, fy), mut jac) = eval(x.clone(), y.clone());
-    let mut ex = fx - xd.clone();
-    let mut ey = fy - yd.clone();
-    let mut res2 = ex.clone() * ex.clone() + ey.clone() * ey.clone();
-    let mut converged = false;
-    let mut line_search_failed = false;
+    let at = |x: T, y: T, stop: Stop| {
+        let ((fx, fy), jac) = eval(x.clone(), y.clone());
+        Iterate {
+            x,
+            y,
+            residual: [fx - xd.clone(), fy - yd.clone()],
+            jac,
+            stop,
+        }
+    };
+    let mut current = at(xd.clone(), yd.clone(), Stop::MaxIters);
+    let mut res2 = squared_norm(&current.residual);
 
     for _ in 0..max_iters {
         if res2 == T::zero() {
-            converged = true;
+            current.stop = Stop::Converged;
             break;
         }
-        let [[a, b], [c, d]] = jac.clone();
-        let det = a.clone() * d.clone() - b.clone() * c.clone();
-        if det == T::zero() || !det.is_finite() {
-            line_search_failed = true;
+        let Some([mut dx, mut dy]) = newton_step(current.jac.clone(), &current.residual) else {
+            current.stop = Stop::Failed;
             break;
-        }
-        // δ = J⁻¹·e
-        let mut dx = (d * ex.clone() - b * ey.clone()) / det.clone();
-        let mut dy = (a * ey.clone() - c * ex.clone()) / det;
+        };
 
         let mut accepted = None;
         for _ in 0..30 {
-            let (nx, ny) = (x.clone() - dx.clone(), y.clone() - dy.clone());
-            let ((gx, gy), njac) = eval(nx.clone(), ny.clone());
-            let (nex, ney) = (gx - xd.clone(), gy - yd.clone());
-            let nres2 = nex.clone() * nex.clone() + ney.clone() * ney.clone();
-            if nres2.is_finite() && nres2 < res2 {
-                accepted = Some((nx, ny, nex, ney, nres2, njac));
+            let (x, y) = (
+                current.x.clone() - dx.clone(),
+                current.y.clone() - dy.clone(),
+            );
+            let next = at(x, y, Stop::MaxIters);
+            let next2 = squared_norm(&next.residual);
+            if next2.is_finite() && next2 < res2 {
+                accepted = Some((next, next2));
                 break;
             }
             dx *= half.clone();
             dy *= half.clone();
         }
-        let Some((nx, ny, nex, ney, nres2, njac)) = accepted else {
+        let Some((next, next2)) = accepted else {
             // No step reduces the residual. At the rounding floor of the
             // forward map this is convergence; elsewhere the solve failed.
-            if res2 <= floor2 {
-                converged = true;
+            current.stop = if res2 <= floor2 {
+                Stop::Converged
             } else {
-                line_search_failed = true;
-            }
+                Stop::Failed
+            };
             break;
         };
-        let step2 = dx.clone() * dx + dy.clone() * dy;
-        (x, y, ex, ey, res2, jac) = (nx, ny, nex, ney, nres2, njac);
-        if step2 <= tol2.clone() * (T::one() + x.clone() * x.clone() + y.clone() * y.clone()) {
-            converged = true;
+        (current, res2) = (next, next2);
+        let (x, y) = (current.x.clone(), current.y.clone());
+        if squared_norm(&[dx, dy]) <= tol2.clone() * (T::one() + x.clone() * x + y.clone() * y) {
+            current.stop = Stop::Converged;
             break;
         }
     }
-    // One more Newton step, without a line search: always when the loop
-    // converged (including a line search stalled at the rounding floor), and
-    // after `max_iters` only when it does not worsen the residual. Under
-    // dual-number evaluation the stopping tests above see only real parts, so
-    // the loop can exit (e.g. at zero distortion, or at the rounding floor)
-    // before the derivative part has converged; one full step at a point whose
-    // residual is at rounding level sets it to the derivative of the exact
-    // inverse, `−J⁻¹·∂distort/∂θ`, and moves the value by at most rounding.
-    if !line_search_failed {
-        let [[a, b], [c, d]] = jac;
-        let det = a.clone() * d.clone() - b.clone() * c.clone();
-        if det != T::zero() && det.is_finite() {
-            let nx = x.clone() - (d * ex.clone() - b * ey.clone()) / det.clone();
-            let ny = y.clone() - (a * ey - c * ex) / det;
-            if converged {
-                x = nx;
-                y = ny;
-            } else {
-                let ((gx, gy), _) = eval(nx.clone(), ny.clone());
-                let (nex, ney) = (gx - xd, gy - yd);
-                let nres2 = nex.clone() * nex + ney.clone() * ney;
-                if nres2.is_finite() && nres2 <= res2 {
-                    x = nx;
-                    y = ny;
-                }
-            }
-        }
+    current
+}
+
+/// The Newton step `J⁻¹·e`, to subtract from the point; `None` for a singular
+/// Jacobian.
+#[inline]
+fn newton_step<T: RealField>(jac: [[T; 2]; 2], residual: &[T; 2]) -> Option<[T; 2]> {
+    let [[a, b], [c, d]] = jac;
+    let [ex, ey] = residual;
+    let det = a.clone() * d.clone() - b.clone() * c.clone();
+    if det == T::zero() || !det.is_finite() {
+        return None;
     }
-    Point2::new(x, y)
+    Some([
+        (d * ex.clone() - b * ey.clone()) / det.clone(),
+        (a * ey.clone() - c * ex.clone()) / det,
+    ])
+}
+
+#[inline]
+fn squared_norm<T: RealField>([x, y]: &[T; 2]) -> T {
+    x.clone() * x.clone() + y.clone() * y.clone()
 }
 
 /// Radial polynomial `1 + k1·r² + k2·r⁴ + k3·r⁶` and its derivative wrt `r²`.
+#[inline]
 fn radial_poly3_with_deriv<T: RealField>(r2: &T, k: [&T; 3]) -> (T, T) {
     let r4 = r2.clone() * r2.clone();
     let two = T::one() + T::one();
@@ -158,6 +224,7 @@ fn radial_poly3_with_deriv<T: RealField>(r2: &T, k: [&T; 3]) -> (T, T) {
 
 /// Forward point `(x·R + x_tan, y·R + y_tan)` and its 2×2 Jacobian for a radial
 /// factor `R(r²)` with derivative `dR = dR/d(r²)` and Brown-Conrady tangential terms.
+#[inline]
 fn radial_tangential_forward_and_jacobian<T: RealField>(
     x: T,
     y: T,
@@ -200,6 +267,7 @@ fn radial_tangential_forward_and_jacobian<T: RealField>(
 
 /// Jacobian of `(x·R + x_tan, y·R + y_tan)` for a radial factor `R(r²)` with
 /// derivative `dR = dR/d(r²)`; shared with [`KannalaBrandt4`].
+#[inline]
 fn radial_tangential_jacobian<T: RealField>(
     x: T,
     y: T,
@@ -214,6 +282,7 @@ fn radial_tangential_jacobian<T: RealField>(
 
 /// Brown-Conrady radial and tangential terms of `(x, y)`: the radial factor
 /// `1 + k1·r² + k2·r⁴ + k3·r⁶`, the tangential offsets, and `r²`.
+#[inline]
 fn brown_conrady_terms<T: RealField>(x: &T, y: &T, k: [&T; 3], p1: &T, p2: &T) -> (T, T, T, T) {
     let r2 = x.clone() * x.clone() + y.clone() * y.clone();
     let r4 = r2.clone() * r2.clone();
@@ -251,13 +320,28 @@ pub struct BrownConrady5<S: RealField> {
 }
 
 impl<T: RealField> BrownConrady5<T> {
+    /// The model without derivatives in its coefficients.
+    #[inline]
+    fn real_part(&self) -> BrownConrady5<f64> {
+        BrownConrady5 {
+            k1: real_part(&self.k1),
+            k2: real_part(&self.k2),
+            k3: real_part(&self.k3),
+            p1: real_part(&self.p1),
+            p2: real_part(&self.p2),
+            iters: self.iters,
+        }
+    }
+
     /// The forward map and its Jacobian, for Newton undistortion.
+    #[inline]
     fn distort_with_jacobian(&self, x: T, y: T) -> ((T, T), [[T; 2]; 2]) {
         let r2 = x.clone() * x.clone() + y.clone() * y.clone();
         let (radial, d_radial) = radial_poly3_with_deriv(&r2, [&self.k1, &self.k2, &self.k3]);
         radial_tangential_forward_and_jacobian(x, y, &r2, radial, d_radial, &self.p1, &self.p2)
     }
 
+    #[inline]
     fn distort_impl(&self, x: T, y: T) -> (T, T) {
         let (radial, x_tan, y_tan, _) =
             brown_conrady_terms(&x, &y, [&self.k1, &self.k2, &self.k3], &self.p1, &self.p2);
@@ -266,14 +350,22 @@ impl<T: RealField> BrownConrady5<T> {
 }
 
 impl<T: RealField> DistortionModel<T> for BrownConrady5<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let (xd, yd) = self.distort_impl(n_undist.x.clone(), n_undist.y.clone());
         Point2::new(xd, yd)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         let iters = if self.iters == 0 { 20 } else { self.iters };
-        newton_undistort(n_dist, iters, |x, y| self.distort_with_jacobian(x, y))
+        let real = self.real_part();
+        newton_undistort(
+            n_dist,
+            iters,
+            |x, y| real.distort_with_jacobian(x, y),
+            |x, y| self.distort_with_jacobian(x, y),
+        )
     }
 }
 
@@ -310,7 +402,24 @@ pub struct RationalPolynomial<S: RealField> {
 }
 
 impl<T: RealField> RationalPolynomial<T> {
+    /// The model without derivatives in its coefficients.
+    #[inline]
+    fn real_part(&self) -> RationalPolynomial<f64> {
+        RationalPolynomial {
+            k1: real_part(&self.k1),
+            k2: real_part(&self.k2),
+            k3: real_part(&self.k3),
+            k4: real_part(&self.k4),
+            k5: real_part(&self.k5),
+            k6: real_part(&self.k6),
+            p1: real_part(&self.p1),
+            p2: real_part(&self.p2),
+            iters: self.iters,
+        }
+    }
+
     /// The forward map and its Jacobian, for Newton undistortion.
+    #[inline]
     fn distort_with_jacobian(&self, x: T, y: T) -> ((T, T), [[T; 2]; 2]) {
         let r2 = x.clone() * x.clone() + y.clone() * y.clone();
         let (num, d_num) = radial_poly3_with_deriv(&r2, [&self.k1, &self.k2, &self.k3]);
@@ -320,6 +429,7 @@ impl<T: RealField> RationalPolynomial<T> {
         radial_tangential_forward_and_jacobian(x, y, &r2, radial, d_radial, &self.p1, &self.p2)
     }
 
+    #[inline]
     fn distort_impl(&self, x: T, y: T) -> (T, T) {
         let r2 = x.clone() * x.clone() + y.clone() * y.clone();
         let (num, _) = radial_poly3_with_deriv(&r2, [&self.k1, &self.k2, &self.k3]);
@@ -337,18 +447,26 @@ impl<T: RealField> RationalPolynomial<T> {
 }
 
 impl<T: RealField> DistortionModel<T> for RationalPolynomial<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let (xd, yd) = self.distort_impl(n_undist.x.clone(), n_undist.y.clone());
         Point2::new(xd, yd)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         // Newton on the forward map. It converges within the invertible part
         // of the field; beyond the fold of a strong wide-FOV model (where the
         // forward map stops being monotone in r) no inverse exists and the
         // result is the last step that reduced the residual.
         let iters = if self.iters == 0 { 20 } else { self.iters };
-        newton_undistort(n_dist, iters, |x, y| self.distort_with_jacobian(x, y))
+        let real = self.real_part();
+        newton_undistort(
+            n_dist,
+            iters,
+            |x, y| real.distort_with_jacobian(x, y),
+            |x, y| self.distort_with_jacobian(x, y),
+        )
     }
 }
 
@@ -388,7 +506,25 @@ pub struct ThinPrism<S: RealField> {
 }
 
 impl<T: RealField> ThinPrism<T> {
+    /// The model without derivatives in its coefficients.
+    #[inline]
+    fn real_part(&self) -> ThinPrism<f64> {
+        ThinPrism {
+            k1: real_part(&self.k1),
+            k2: real_part(&self.k2),
+            k3: real_part(&self.k3),
+            p1: real_part(&self.p1),
+            p2: real_part(&self.p2),
+            s1: real_part(&self.s1),
+            s2: real_part(&self.s2),
+            s3: real_part(&self.s3),
+            s4: real_part(&self.s4),
+            iters: self.iters,
+        }
+    }
+
     /// The forward map and its Jacobian, for Newton undistortion.
+    #[inline]
     fn distort_with_jacobian(&self, x: T, y: T) -> ((T, T), [[T; 2]; 2]) {
         let r2 = x.clone() * x.clone() + y.clone() * y.clone();
         let (radial, d_radial) = radial_poly3_with_deriv(&r2, [&self.k1, &self.k2, &self.k3]);
@@ -415,6 +551,7 @@ impl<T: RealField> ThinPrism<T> {
         ((xd, yd), jac)
     }
 
+    #[inline]
     fn distort_impl(&self, x: T, y: T) -> (T, T) {
         let (radial, x_tan, y_tan, r2) =
             brown_conrady_terms(&x, &y, [&self.k1, &self.k2, &self.k3], &self.p1, &self.p2);
@@ -432,14 +569,22 @@ impl<T: RealField> ThinPrism<T> {
 }
 
 impl<T: RealField> DistortionModel<T> for ThinPrism<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let (xd, yd) = self.distort_impl(n_undist.x.clone(), n_undist.y.clone());
         Point2::new(xd, yd)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         let iters = if self.iters == 0 { 20 } else { self.iters };
-        newton_undistort(n_dist, iters, |x, y| self.distort_with_jacobian(x, y))
+        let real = self.real_part();
+        newton_undistort(
+            n_dist,
+            iters,
+            |x, y| real.distort_with_jacobian(x, y),
+            |x, y| self.distort_with_jacobian(x, y),
+        )
     }
 }
 
@@ -467,6 +612,7 @@ pub struct Division<S: RealField> {
 }
 
 impl<T: RealField> DistortionModel<T> for Division<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let x = n_undist.x.clone();
         let y = n_undist.y.clone();
@@ -489,6 +635,7 @@ impl<T: RealField> DistortionModel<T> for Division<T> {
         Point2::new(x * scale.clone(), y * scale)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         let x = n_dist.x.clone();
         let y = n_dist.y.clone();
@@ -525,8 +672,21 @@ pub struct KannalaBrandt4<S: RealField> {
 }
 
 impl<T: RealField> KannalaBrandt4<T> {
+    /// The model without derivatives in its coefficients.
+    #[inline]
+    fn real_part(&self) -> KannalaBrandt4<f64> {
+        KannalaBrandt4 {
+            k1: real_part(&self.k1),
+            k2: real_part(&self.k2),
+            k3: real_part(&self.k3),
+            k4: real_part(&self.k4),
+            iters: self.iters,
+        }
+    }
+
     /// The radial factor `1 + k1·r² + … + k4·r⁸` and its derivative with
     /// respect to `r²`.
+    #[inline]
     fn radial(&self, r2: T) -> (T, T) {
         let two = T::one() + T::one();
         let three = two.clone() + T::one();
@@ -545,6 +705,7 @@ impl<T: RealField> KannalaBrandt4<T> {
         (radial, d_radial)
     }
 
+    #[inline]
     fn distort_with_jacobian(&self, x: T, y: T) -> ((T, T), [[T; 2]; 2]) {
         let (radial, d_radial) = self.radial(x.clone() * x.clone() + y.clone() * y.clone());
         let jac = radial_tangential_jacobian(
@@ -560,15 +721,23 @@ impl<T: RealField> KannalaBrandt4<T> {
 }
 
 impl<T: RealField> DistortionModel<T> for KannalaBrandt4<T> {
+    #[inline]
     fn distort(&self, n_undist: &Point2<T>) -> Point2<T> {
         let (x, y) = (n_undist.x.clone(), n_undist.y.clone());
         let (radial, _) = self.radial(x.clone() * x.clone() + y.clone() * y.clone());
         Point2::new(x * radial.clone(), y * radial)
     }
 
+    #[inline]
     fn undistort(&self, n_dist: &Point2<T>) -> Point2<T> {
         let iters = if self.iters == 0 { 20 } else { self.iters };
-        newton_undistort(n_dist, iters, |x, y| self.distort_with_jacobian(x, y))
+        let real = self.real_part();
+        newton_undistort(
+            n_dist,
+            iters,
+            |x, y| real.distort_with_jacobian(x, y),
+            |x, y| self.distort_with_jacobian(x, y),
+        )
     }
 }
 
@@ -943,6 +1112,353 @@ mod tests {
         assert!(
             err_out <= err_init + 1e-12,
             "worsened {err_init} -> {err_out}"
+        );
+    }
+
+    // ── Derivatives of the inverse ──────────────────────────────────────────
+
+    /// The inverse by the iteration at `T` throughout: what
+    /// [`newton_undistort`] falls back to when the real parts do not converge.
+    fn iterated_at_full_type<T: RealField>(
+        d: &Point2<T>,
+        max_iters: u32,
+        eval: impl Fn(T, T) -> Distorted<T>,
+    ) -> Point2<T> {
+        let singular = |_, _| ((0.0, 0.0), [[0.0; 2]; 2]);
+        newton_undistort(d, max_iters, singular, eval)
+    }
+
+    /// Runs `$check(name, inverse, iterated, coefficients, iters)` for the
+    /// model: `inverse` and `iterated` take the coefficients, then the point.
+    macro_rules! with_model {
+        ($check:ident, $model:ident { $($c:ident: $v:expr),* }, $iters:expr) => {{
+            fn model<T: RealField>(c: &[T]) -> $model<T> {
+                let [$($c),*] = c else { panic!("as many coefficients as named") };
+                $model { $($c: $c.clone(),)* iters: $iters }
+            }
+            $check(
+                stringify!($model),
+                &|c: &[f64], d| model(c).undistort(d),
+                &|c: &[Dual64], d| model(c).undistort(d),
+                &|c: &[Dual64], d| {
+                    let m = model(c);
+                    let iters = if m.iters == 0 { 20 } else { m.iters };
+                    iterated_at_full_type(d, iters, |x, y| m.distort_with_jacobian(x, y))
+                },
+                &[$($v),*],
+            )
+        }};
+    }
+
+    use num_dual::Dual64;
+
+    type Inverse<'a, T> = &'a dyn Fn(&[T], &Point2<T>) -> Point2<T>;
+
+    /// `coefficients` and the point as dual numbers, one with each of them as
+    /// the variable, and that variable's index.
+    fn seeds(
+        coefficients: &[f64],
+        d: Point2<f64>,
+    ) -> impl Iterator<Item = (usize, Vec<Dual64>, Point2<Dual64>)> {
+        let n = coefficients.len();
+        (0..n + 2).map(move |i| {
+            let dual = |k: usize, v: f64| Dual64::new(v, f64::from(u8::from(k == i)));
+            let c = coefficients.iter().enumerate().map(|(k, &v)| dual(k, v));
+            (i, c.collect(), Point2::new(dual(n, d.x), dual(n + 1, d.y)))
+        })
+    }
+
+    /// In the coefficients and in the point: the derivative is that of
+    /// central differences and that of the iteration at dual numbers.
+    fn check_derivatives(
+        name: &str,
+        plain: Inverse<f64>,
+        inverse: Inverse<Dual64>,
+        iterated: Inverse<Dual64>,
+        coefficients: &[f64],
+    ) {
+        for (x, y) in [(0.0, 0.0), (0.3, -0.2), (-0.55, 0.4), (0.0, 0.5)] {
+            let d = Point2::new(x, y);
+            let value = plain(coefficients, &d);
+            for (i, c, dual) in seeds(coefficients, d) {
+                let what = format!("{name}, variable {i} at ({x}, {y})");
+                let (u, reference) = (inverse(&c, &dual), iterated(&c, &dual));
+                let h = 1e-6;
+                let moved = |h: f64| {
+                    let c: Vec<f64> = c.iter().map(|v| v.re + h * v.eps).collect();
+                    plain(&c, &dual.map(|v| v.re + h * v.eps))
+                };
+                let difference = (moved(h) - moved(-h)) / (2.0 * h);
+                for k in 0..2 {
+                    assert!((u[k].re - value[k]).abs() < 1e-15, "{what}");
+                    assert!((u[k].eps - difference[k]).abs() < 1e-8, "{what}");
+                    assert!((u[k].eps - reference[k].eps).abs() < 1e-13, "{what}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_derivative_is_that_of_the_exact_inverse() {
+        with_model!(
+            check_derivatives,
+            BrownConrady5 {
+                k1: -0.35,
+                k2: 0.15,
+                k3: -0.03,
+                p1: 5e-4,
+                p2: -3e-4
+            },
+            0
+        );
+        with_model!(
+            check_derivatives,
+            RationalPolynomial {
+                k1: 0.8,
+                k2: 0.2,
+                k3: 0.01,
+                k4: 1.1,
+                k5: 0.35,
+                k6: 0.02,
+                p1: 1e-3,
+                p2: -2e-3
+            },
+            0
+        );
+        with_model!(
+            check_derivatives,
+            ThinPrism {
+                k1: -0.1,
+                k2: 0.03,
+                k3: 0.01,
+                p1: 1e-3,
+                p2: -1e-3,
+                s1: 2e-3,
+                s2: -5e-4,
+                s3: 8e-4,
+                s4: 2e-4
+            },
+            0
+        );
+        with_model!(
+            check_derivatives,
+            KannalaBrandt4 {
+                k1: -0.02,
+                k2: 0.002,
+                k3: -1e-4,
+                k4: 1e-5
+            },
+            0
+        );
+        // The closed form, by the same differences.
+        let division = |c: &[f64], d: &Point2<f64>| Division { lambda: c[0] }.undistort(d);
+        let dual = |c: &[Dual64], d: &Point2<Dual64>| Division { lambda: c[0] }.undistort(d);
+        check_derivatives("Division", &division, &dual, &dual, &[-0.2]);
+    }
+
+    /// At zero distortion the plain iteration returns the point it is given;
+    /// the derivative is still the inverse's.
+    #[test]
+    fn the_derivative_at_zero_distortion_is_that_of_the_exact_inverse() {
+        with_model!(
+            check_derivatives,
+            BrownConrady5 {
+                k1: 0.0,
+                k2: 0.0,
+                k3: 0.0,
+                p1: 0.0,
+                p2: 0.0
+            },
+            0
+        );
+        with_model!(
+            check_derivatives,
+            RationalPolynomial {
+                k1: 0.0,
+                k2: 0.0,
+                k3: 0.0,
+                k4: 0.0,
+                k5: 0.0,
+                k6: 0.0,
+                p1: 0.0,
+                p2: 0.0
+            },
+            0
+        );
+        with_model!(
+            check_derivatives,
+            ThinPrism {
+                k1: 0.0,
+                k2: 0.0,
+                k3: 0.0,
+                p1: 0.0,
+                p2: 0.0,
+                s1: 0.0,
+                s2: 0.0,
+                s3: 0.0,
+                s4: 0.0
+            },
+            0
+        );
+        with_model!(
+            check_derivatives,
+            KannalaBrandt4 {
+                k1: 0.0,
+                k2: 0.0,
+                k3: 0.0,
+                k4: 0.0
+            },
+            0
+        );
+    }
+
+    /// Where the iteration does not converge, the value and the derivative
+    /// are those of the iteration at dual numbers, bit for bit; `at` is a
+    /// point where it does not.
+    fn check_unconverged(
+        name: &str,
+        at: Point2<f64>,
+        plain: Inverse<f64>,
+        inverse: Inverse<Dual64>,
+        iterated: Inverse<Dual64>,
+        coefficients: &[f64],
+    ) {
+        let value = plain(coefficients, &at);
+        for (i, c, dual) in seeds(coefficients, at) {
+            let (u, reference) = (inverse(&c, &dual), iterated(&c, &dual));
+            assert_eq!(u, reference, "{name}, variable {i}");
+            for k in 0..2 {
+                assert_eq!(u[k].eps, reference[k].eps, "{name}, variable {i}");
+                assert!((u[k].re - value[k]).abs() < 1e-12, "{name}");
+                assert!(u[k].eps.is_finite(), "{name}, variable {i}");
+            }
+        }
+    }
+
+    /// Beyond the fold of the forward map, and stopped after one step.
+    #[test]
+    fn an_iteration_that_does_not_converge_keeps_its_result() {
+        let beyond = |name: &str,
+                      plain: Inverse<_>,
+                      inverse: Inverse<_>,
+                      iterated: Inverse<_>,
+                      c: &[f64]| {
+            check_unconverged(name, Point2::new(1.2, 0.0), plain, inverse, iterated, c);
+        };
+        let far = |name: &str,
+                   plain: Inverse<_>,
+                   inverse: Inverse<_>,
+                   iterated: Inverse<_>,
+                   c: &[f64]| {
+            check_unconverged(name, Point2::new(0.55, -0.4), plain, inverse, iterated, c);
+        };
+        with_model!(
+            beyond,
+            BrownConrady5 {
+                k1: -0.35,
+                k2: 0.15,
+                k3: -0.03,
+                p1: 5e-4,
+                p2: -3e-4
+            },
+            0
+        );
+        with_model!(
+            beyond,
+            RationalPolynomial {
+                k1: -0.35,
+                k2: 0.15,
+                k3: -0.03,
+                k4: 0.01,
+                k5: 0.0,
+                k6: 0.0,
+                p1: 1e-3,
+                p2: -2e-3
+            },
+            0
+        );
+        with_model!(
+            beyond,
+            ThinPrism {
+                k1: -0.35,
+                k2: 0.15,
+                k3: -0.03,
+                p1: 1e-3,
+                p2: -1e-3,
+                s1: 2e-3,
+                s2: -5e-4,
+                s3: 8e-4,
+                s4: 2e-4
+            },
+            0
+        );
+        with_model!(
+            beyond,
+            KannalaBrandt4 {
+                k1: -0.35,
+                k2: 0.15,
+                k3: -0.03,
+                k4: 0.0
+            },
+            0
+        );
+        with_model!(
+            far,
+            BrownConrady5 {
+                k1: -0.35,
+                k2: 0.15,
+                k3: -0.03,
+                p1: 5e-4,
+                p2: -3e-4
+            },
+            1
+        );
+        with_model!(
+            far,
+            KannalaBrandt4 {
+                k1: -0.35,
+                k2: 0.15,
+                k3: -0.03,
+                k4: 0.0
+            },
+            1
+        );
+    }
+
+    /// At a singular Jacobian no step exists: the point comes back, with its
+    /// own derivative.
+    #[test]
+    fn a_singular_jacobian_returns_the_point() {
+        // x_d = x − x²/2 has its maximum at x = 1.
+        let singular =
+            |name: &str, plain: Inverse<_>, inverse: Inverse<_>, _: Inverse<_>, c: &[f64]| {
+                let d = Point2::new(1.0, 0.0);
+                assert_eq!(plain(c, &d), d, "{name}");
+                for (i, c, dual) in seeds(c, d) {
+                    let u = inverse(&c, &dual);
+                    for k in 0..2 {
+                        assert_eq!(
+                            (u[k].re, u[k].eps),
+                            (dual[k].re, dual[k].eps),
+                            "variable {i}"
+                        );
+                    }
+                }
+            };
+        with_model!(
+            singular,
+            ThinPrism {
+                k1: 0.0,
+                k2: 0.0,
+                k3: 0.0,
+                p1: 0.0,
+                p2: 0.0,
+                s1: -0.5,
+                s2: 0.0,
+                s3: 0.0,
+                s4: 0.0
+            },
+            0
         );
     }
 }
