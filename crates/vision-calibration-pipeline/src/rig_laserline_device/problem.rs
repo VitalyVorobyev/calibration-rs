@@ -296,6 +296,13 @@ pub struct RigLaserlineDeviceExport {
     /// ([`LaserScatter`]); present with a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laser_scatter: Option<LaserScatter>,
+    /// The apex of each camera's laser fan in that camera's frame, metres,
+    /// as the configuration stated them (`laser_apexes_cam`), in camera
+    /// order: a measurement on the calibration's own covered target needs
+    /// them ([`laser_snap`](crate::analysis::laser_snap)). Absent when the
+    /// configuration stated none, and in exports of earlier versions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub laser_apexes_cam: Vec<[f64; 3]>,
     /// Per-camera stats (reprojection + laser residuals).
     pub per_cam_stats: Vec<LaserlineStats>,
     /// The laser residual the planes were fitted with, which sets the unit
@@ -565,6 +572,7 @@ impl ProblemType for RigLaserlineDeviceProblem {
             laser_planes_cam: output.laser_planes_cam.clone(),
             target_cover: upstream.target_cover,
             laser_scatter: upstream.laser_scatter,
+            laser_apexes_cam: config.laser_apexes_cam.clone(),
             per_cam_stats: output.per_cam_stats.clone(),
             laser_residual_type: Some(config.optimize.laser_residual_type),
             cameras: upstream.cameras.clone(),
@@ -596,6 +604,7 @@ mod tests {
             laser_planes_cam: Vec::new(),
             target_cover: None,
             laser_scatter: None,
+            laser_apexes_cam: Vec::new(),
             per_cam_stats: Vec::new(),
             laser_residual_type: None,
             cameras: Vec::new(),

@@ -13,6 +13,7 @@ use vision_calibration_optim::{
 };
 
 use crate::Error;
+use crate::analysis::LaserScene;
 use crate::common::{ExportDiagnostics, ProblemKind, VersionedExport, read_export_value};
 use crate::laserline_device::LaserlineDeviceExport;
 use crate::planar_intrinsics::PlanarIntrinsicsExport;
@@ -64,6 +65,13 @@ pub trait CalibratedCameras: super::sealed::Sealed + Send + Sync {
     #[doc(hidden)]
     fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
         (None, Vec::new())
+    }
+
+    /// What the laser lines of several cameras are measured from, for an
+    /// export that holds them; `None` for the others.
+    #[doc(hidden)]
+    fn laser_scene(&self) -> Option<LaserScene<'_>> {
+        None
     }
 
     /// The calibration as a value a measurement takes: the cameras, their
@@ -400,6 +408,19 @@ impl CalibratedCameras for RigLaserlineDeviceExport {
         (self.target_cover, Vec::new())
     }
 
+    fn laser_scene(&self) -> Option<LaserScene<'_>> {
+        Some(LaserScene {
+            cameras: &self.cameras,
+            cam_se3_rig: &self.cam_se3_rig,
+            planes_cam: &self.laser_planes_cam,
+            rig_se3_target: &self.rig_se3_target,
+            cover: self.target_cover,
+            scatter: self.laser_scatter,
+            apexes_cam: &self.laser_apexes_cam,
+            pixels: &self.diagnostics.per_feature_residuals.laser,
+        })
+    }
+
     fn parameter_uncertainty(&self) -> &Uncertainty {
         &self.uncertainty
     }
@@ -434,6 +455,19 @@ impl CalibratedCameras for RigHandeyeLaserlineExport {
 
     fn target_terms(&self) -> (Option<TargetCover>, Vec<BlurShift>) {
         (self.target_cover, Vec::new())
+    }
+
+    fn laser_scene(&self) -> Option<LaserScene<'_>> {
+        Some(LaserScene {
+            cameras: &self.cameras,
+            cam_se3_rig: &self.cam_se3_rig,
+            planes_cam: &self.laser_planes_cam,
+            rig_se3_target: &self.rig_se3_target,
+            cover: self.target_cover,
+            scatter: self.laser_scatter,
+            apexes_cam: &self.laser_apexes_cam,
+            pixels: &self.diagnostics.per_feature_residuals.laser,
+        })
     }
 
     fn parameter_uncertainty(&self) -> &Uncertainty {

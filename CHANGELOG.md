@@ -15,6 +15,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame of a display. It places them by the features of the same image, so it
   needs no calibration and works in all three laser workflows, with any
   extractor; cached extractions stay valid. Absent, nothing changes.
+- **Laser lines that cross check each other.** In a rig with several cameras
+  and line lasers, two camera-laser pairs measure the same point where their
+  lines cross, and the distance between the lines is an error no residual shows.
+  `analysis::laser_snap` (Python `laser_snap`) measures a view of a rig
+  laserline or joint rig hand-eye laserline calibration, cover included: every
+  line's points, their heights against the target, and the distance at each
+  crossing with its σ. `laser_crossings` does the last part for the points of
+  any object, flat or curved. `assess` can judge it: set
+  `laser_crossing_warn_m` or `laser_crossing_fail_m` in the quality thresholds.
+  By default there is no such check, and reports are unchanged. The check cannot
+  see an error that all lasers share, such as a wrong scale. Crossings seen near
+  the laser's mirror reflection are reported but not judged
+  (`min_mirror_angle_deg`).
+- **The exports of the two rig laser workflows state the lasers' apexes**
+  (`laser_apexes_cam`), as the configuration gave them; the field is absent
+  without them. A result of an earlier version on a covered target may need a
+  new calibration before `laser_snap` can read it.
 
 ## [1.8.0] - 2026-12-27
 

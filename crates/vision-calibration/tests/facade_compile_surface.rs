@@ -571,6 +571,27 @@ fn focus_surface_compiles() {
 }
 
 #[test]
+fn laser_crossing_surface_compiles() {
+    use analysis::{
+        CrossingOptions, LaserCrossing, LaserLine, LaserSnap, LaserSnapLine, LineShape,
+    };
+
+    type Crossings = fn(&[LaserLine], &CrossingOptions) -> Result<Vec<LaserCrossing>, Error>;
+    let crossings: Crossings = analysis::laser_crossings;
+    let _snap = |export: Box<dyn common::CalibratedCameras>| -> Result<LaserSnap, Error> {
+        analysis::laser_snap(export.as_ref(), 0, &CrossingOptions::curved())
+    };
+    assert_eq!(CrossingOptions::default().shape, LineShape::Straight);
+    let lines = [LaserLine::new(0, Vec::new()), LaserLine::new(1, Vec::new())];
+    assert!(
+        crossings(&lines, &CrossingOptions::default())
+            .expect("empty lines")
+            .is_empty()
+    );
+    let _: Option<LaserSnapLine> = None;
+}
+
+#[test]
 fn mvg_module_surface_compiles() {
     use vision_calibration::mvg;
 

@@ -154,7 +154,8 @@ export type CheckKind =
   | "view_outliers"
   | "parameter_correlation"
   | "covariance_linearity"
-  | "parameter_conditioning";
+  | "parameter_conditioning"
+  | "laser_crossing";
 /**
  * Serializable distortion model parameters.
  */
@@ -1708,7 +1709,7 @@ export type ListRunsReply = RunInfo[];
 /**
  * The unit of a measured value.
  */
-export type Unit = "pixel" | "fraction" | "ratio" | "sigma" | "correlation";
+export type Unit = "pixel" | "fraction" | "ratio" | "sigma" | "correlation" | "metre";
 /**
  * What a long-running call reports to its observer.
  *
@@ -4292,6 +4293,22 @@ export interface QualityThresholds {
    */
   expected_feature_noise_px?: number | null;
   /**
+   * The distance above which the laser-crossing check fails, metres
+   * (> 0), at least `laser_crossing_warn_m`; the views with a crossing
+   * above it are named. Default `None`: the check does not fail.
+   */
+  laser_crossing_fail_m?: number | null;
+  /**
+   * Largest acceptable distance between two laser lines where they cross
+   * on the target, metres (> 0): for a pair of cameras the median over
+   * its views. A pair above it is named and the laser-crossing check
+   * warns. Default `None`; with neither this nor `laser_crossing_fail_m`
+   * set there is no such check, because what is acceptable depends on
+   * what the rig measures. `0.0001` separated sheets that fit from
+   * planes fitted to bent ones on a sensor of six lasers.
+   */
+  laser_crossing_warn_m?: number | null;
+  /**
    * Largest acceptable absolute correlation of two parameters of one
    * camera, in `(0, 1]`; a pair above it is named and the check warns.
    * Default `0.99`: at that level the data determines the pair's sum or
@@ -4340,6 +4357,15 @@ export interface QualityThresholds {
    * as from a misdetection, motion blur or a wrong robot pose.
    */
   max_view_residual?: number;
+  /**
+   * How near the laser's mirror reflection a crossing may be seen to
+   * count in the laser-crossing check, degrees in `[0, 180]`; `0` counts
+   * every crossing. Default `20`: under a cover, light from the cover's
+   * top joins the line there and moves it, by 0.2 to 0.6 mm in height
+   * below 16° on a sensor of six lasers. Without known laser apexes
+   * every crossing counts.
+   */
+  min_mirror_angle_deg?: number;
   /**
    * Significance level α of the two-sided χ² variance-factor test, in
    * `(0, 1)`. Default `0.01`: a result consistent with σ₀ fails the test
@@ -8070,7 +8096,8 @@ export interface QualityCheck {
   status: CheckStatus;
   /**
    * What the check names: unobservable or at-bound parameter labels,
-   * correlated parameter pairs (`fx/cx`), or outlier views (`view 3`).
+   * correlated parameter pairs (`fx/cx`), outlier views (`view 3`), or
+   * pairs of cameras (`cam1/cam2`).
    */
   subjects?: string[];
 }
@@ -8551,6 +8578,14 @@ export interface RigHandeyeLaserlineExport {
    */
   kind: ProblemKind;
   /**
+   * The apex of each camera's laser fan in that camera's frame, metres,
+   * as the configuration stated them (`laserline.laser_apexes_cam`), in
+   * camera order: a measurement on the calibration's own covered target
+   * needs them ([`laser_snap`](crate::analysis::laser_snap)). Absent when the
+   * configuration stated none, and in exports of earlier versions.
+   */
+  laser_apexes_cam?: [number, number, number][];
+  /**
    * Per-camera laser planes in camera frame.
    */
   laser_planes_cam: LaserPlane[];
@@ -8681,6 +8716,14 @@ export interface RigLaserlineDeviceExport {
    * Export-type discriminator — always [`ProblemKind::RigLaserlineDevice`].
    */
   kind: ProblemKind;
+  /**
+   * The apex of each camera's laser fan in that camera's frame, metres,
+   * as the configuration stated them (`laser_apexes_cam`), in camera
+   * order: a measurement on the calibration's own covered target needs
+   * them ([`laser_snap`](crate::analysis::laser_snap)). Absent when the
+   * configuration stated none, and in exports of earlier versions.
+   */
+  laser_apexes_cam?: [number, number, number][];
   /**
    * Per-camera laser planes in their own camera frames.
    */

@@ -1519,6 +1519,19 @@
       "$ref": "#/$defs/ProblemKind",
       "description": "Export-type discriminator — always [`ProblemKind::RigLaserlineDevice`]."
     },
+    "laser_apexes_cam": {
+      "description": "The apex of each camera's laser fan in that camera's frame, metres,\nas the configuration stated them (`laser_apexes_cam`), in camera\norder: a measurement on the calibration's own covered target needs\nthem ([`laser_snap`](crate::analysis::laser_snap)). Absent when the\nconfiguration stated none, and in exports of earlier versions.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 3,
+        "minItems": 3,
+        "type": "array"
+      },
+      "type": "array"
+    },
     "laser_planes_cam": {
       "description": "Per-camera laser planes in their own camera frames.",
       "items": {

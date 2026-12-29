@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Two laser lines where they cross: one point of the surface, measured by\ntwo camera-laser pairs.",
+  "properties": {
+    "angle_deg": {
+      "description": "The angle between the two lines, degrees, at most 90.",
+      "format": "double",
+      "type": "number"
+    },
+    "cameras": {
+      "description": "The two cameras, the lower index first.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "distance_m": {
+      "description": "The distance between the two lines along `normal`, metres: positive\nwhere the first camera's line is nearer the frame's origin.",
+      "format": "double",
+      "type": "number"
+    },
+    "mirror_angle_deg": {
+      "description": "How near the crossing is seen to the laser's mirror reflection,\ndegrees: the smallest\n[`mirror_angle_deg`](super::LaserSnapLine::mirror_angle_deg) of\neither line's points within the half width. `None` when it is not\nknown, as always from [`laser_crossings`], which knows no lasers.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "normal": {
+      "description": "The unit common perpendicular of the two lines, the surface's normal\nthere, on the side of the frame's origin.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "point": {
+      "description": "The crossing, midway between the two fitted lines, metres, in the\nlines' frame.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "sigma_m": {
+      "description": "Standard deviation of `distance_m` from the noise of the points,\nmetres. It allows for noise that is correlated over a few\nmillimetres of the line. An error of the calibration is not in it.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "cameras",
+    "point",
+    "normal",
+    "distance_m",
+    "sigma_m",
+    "angle_deg"
+  ],
+  "title": "LaserCrossing",
+  "type": "object"
+}

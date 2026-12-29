@@ -36,6 +36,7 @@ from .models import (
 from ._generated_types import ProjectionUnavailable, RobustLoss
 from .compare import ComparedRun, ModelComparison, RunComparison, _compared_run_payload
 from .focus import FocusDiagnostic, FocusLens, _focus_diagnostic_from_payload
+from .laser_crossing import CrossingOptions, LaserCrossing, LaserLine, LaserSnap
 from .maps import DistortionMap, ProjectionDifference, ResidualMap
 from .types import ProgressCallback
 
@@ -168,7 +169,9 @@ def assess(
     noise level against a stated feature noise (the χ² variance-factor test),
     the largest projection σ over each camera's image, the share of each image
     the features reached, views with outlying residuals, and camera parameters
-    that correlate almost fully. A check whose inputs the result lacks (no
+    that correlate almost fully. With ``laser_crossing_warn_m`` or
+    ``laser_crossing_fail_m`` set, also the distance of a rig's laser lines
+    where they cross on the target. A check whose inputs the result lacks (no
     image size, no stated noise, intrinsics held fixed) is ``"not_applicable"``
     and does not count toward the verdict.
 
@@ -643,6 +646,91 @@ def fit_focus(
         _dataclass_payload(lens),
     )
     return _focus_diagnostic_from_payload(cast(Mapping[str, Any], payload))
+
+
+def laser_crossings(
+    lines: Sequence[LaserLine | Mapping[str, Any]],
+    options: CrossingOptions | Mapping[str, Any] | None = None,
+) -> list[LaserCrossing]:
+    """The crossings of laser lines on a surface, and how far apart the lines
+    are at each.
+
+    Two camera-laser pairs whose lines cross both measure the point where
+    they do. With an exact calibration the lines meet; the distance between
+    them is the error the rig makes there. The points can be of any object.
+    An error that every laser shares, such as a wrong scale, does not show.
+
+    A pair of lines has no crossing here when they stay farther apart than
+    the half width, cross at less than 17.5°, or when either has fewer than
+    20 points around the crossing or ends before it.
+
+    Parameters
+    ----------
+    lines:
+        One :class:`~vision_calibration.LaserLine` per camera, all in the rig
+        frame.
+    options:
+        How the lines are fitted near a crossing; ``None`` for the defaults,
+        which suit a flat surface.
+        ``CrossingOptions.curved()`` suits a curved one.
+
+    Returns
+    -------
+    list[LaserCrossing]
+        The crossings, ordered by their cameras.
+
+    Raises
+    ------
+    ValueError
+        If the half width is not finite and positive, a point is not finite
+        or not three coordinates, or two lines are of one camera.
+    """
+    payload = _native.laser_crossings(
+        [line if isinstance(line, Mapping) else line.to_payload() for line in lines],
+        _dataclass_payload(options),
+    )
+    return [LaserCrossing.from_payload(c) for c in cast(list[Mapping[str, Any]], payload)]
+
+
+def laser_snap(
+    result: CalibrationResult | Mapping[str, Any],
+    view: int,
+    options: CrossingOptions | Mapping[str, Any] | None = None,
+) -> LaserSnap:
+    """One view of a rig laser calibration's target, as its lasers measure it.
+
+    Gives the points of every laser line in the rig frame, the height each
+    reads against the target's calibrated pose, and the distance of every two
+    lines where they cross. The result holds everything needed; no image is
+    read.
+
+    Parameters
+    ----------
+    result:
+        The result of :mod:`vision_calibration.rig_laserline_device` or
+        :mod:`vision_calibration.rig_handeye_laserline`, or its export JSON
+        loaded as a dict.
+    view:
+        The view, by index in the calibration's input.
+    options:
+        How the lines are fitted near a crossing; the default suits the flat
+        target.
+
+    Raises
+    ------
+    ValueError
+        If the result is of another workflow, has no such view, or lacks what
+        the measurement needs: a result of an earlier version whose lines
+        scatter on the pattern under a cover may not say where the lasers'
+        apexes are.
+    """
+    export = result if isinstance(result, Mapping) else result.export
+    if not export:
+        raise ValueError("the result carries no export; it was not produced by this library")
+    if view < 0:
+        raise ValueError(f"view must be at least 0, got {view}")
+    payload = _native.laser_snap(dict(export), view, _dataclass_payload(options))
+    return LaserSnap.from_payload(cast(Mapping[str, Any], payload))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

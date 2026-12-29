@@ -40,9 +40,10 @@ use vision_calibration_dataset::{DatasetSpec, DeviceSpec, SniffReport};
 use vision_calibration_detect::DetectionDetail;
 use vision_calibration_optim::{ProjectionUncertainty, SolveTermination};
 use vision_calibration_pipeline::analysis::{
-    CandidateGrid, CompareRunsOptions, CrossValidationOptions, FocusDiagnostic, FocusOptions,
-    ModelComparison, PredictedRigUncertainty, PredictedUncertainty, QualityReport,
-    QualityThresholds, RankedCandidate, RankedRobotPose, RunComparison,
+    CandidateGrid, CompareRunsOptions, CrossValidationOptions, CrossingOptions, FocusDiagnostic,
+    FocusOptions, LaserCrossing, LaserLine, LaserSnap, ModelComparison, PredictedRigUncertainty,
+    PredictedUncertainty, QualityReport, QualityThresholds, RankedCandidate, RankedRobotPose,
+    RunComparison,
 };
 use vision_calibration_pipeline::device_seed::{DeviceSeed, SeedAggregate};
 use vision_calibration_pipeline::interchange::{ImportedSeed, InterchangeFiles};
@@ -217,6 +218,10 @@ pub fn run(workspace_root: &Path, check: bool) -> Result<()> {
         writes::<RunComparison>("run_comparison", "RunComparison"),
         reads::<FocusOptions>("focus_options", "FocusOptions", &[]),
         writes::<FocusDiagnostic>("focus_diagnostic", "FocusDiagnostic"),
+        reads::<LaserLine>("laser_line", "LaserLine", &[]),
+        reads::<CrossingOptions>("crossing_options", "CrossingOptions", &[]),
+        writes::<LaserCrossing>("laser_crossing", "LaserCrossing"),
+        writes::<LaserSnap>("laser_snap", "LaserSnap"),
         writes::<Progress>("progress", "Progress"),
         writes::<SolveTermination>("solve_termination", "SolveTermination"),
         reads::<ProjectSpec>("project_spec", "ProjectSpec", &[]),

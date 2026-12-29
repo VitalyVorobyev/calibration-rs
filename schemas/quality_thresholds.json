@@ -24,6 +24,22 @@
         "null"
       ]
     },
+    "laser_crossing_fail_m": {
+      "description": "The distance above which the laser-crossing check fails, metres\n(> 0), at least `laser_crossing_warn_m`; the views with a crossing\nabove it are named. Default `None`: the check does not fail.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "laser_crossing_warn_m": {
+      "description": "Largest acceptable distance between two laser lines where they cross\non the target, metres (> 0): for a pair of cameras the median over\nits views. A pair above it is named and the laser-crossing check\nwarns. Default `None`; with neither this nor `laser_crossing_fail_m`\nset there is no such check, because what is acceptable depends on\nwhat the rig measures. `0.0001` separated sheets that fit from\nplanes fitted to bent ones on a sensor of six lasers.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
     "max_parameter_correlation": {
       "default": 0.99,
       "description": "Largest acceptable absolute correlation of two parameters of one\ncamera, in `(0, 1]`; a pair above it is named and the check warns.\nDefault `0.99`: at that level the data determines the pair's sum or\ndifference, not the two parameters, so each one's value is mostly the\ntrade-off's choice. The two focal lengths `fx` and `fy` are left out:\nthe board's distance scales both, so they correlate almost fully in\nevery planar calibration, while their ratio is well determined.",
@@ -51,6 +67,11 @@
     "max_view_residual": {
       "default": 3.0,
       "description": "Largest acceptable mean normalized residual of one view, in units of\nthe noise level σ̂ (> 0); a view above it is named and the check warns.\nDefault `3.0`: the mean of `|r| / σ̂` over Gaussian inliers is about\n1.25, so a view at 3 has residuals well over twice the typical ones,\nas from a misdetection, motion blur or a wrong robot pose.",
+      "format": "double",
+      "type": "number"
+    },
+    "min_mirror_angle_deg": {
+      "description": "How near the laser's mirror reflection a crossing may be seen to\ncount in the laser-crossing check, degrees in `[0, 180]`; `0` counts\nevery crossing. Default `20`: under a cover, light from the cover's\ntop joins the line there and moves it, by 0.2 to 0.6 mm in height\nbelow 16° on a sensor of six lasers. Without known laser apexes\nevery crossing counts.",
       "format": "double",
       "type": "number"
     },

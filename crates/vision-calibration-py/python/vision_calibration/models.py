@@ -2784,14 +2784,24 @@ class QualityThresholds:
     #: with the camera's other parameters above which the conditioning check
     #: names it (≥ 1).
     max_sigma_inflation: float = 7.0
+    #: Largest acceptable distance between two laser lines where they cross on
+    #: the target, metres: for a pair of cameras the median over its views.
+    #: The laser-crossing check warns above it. There is no such check while
+    #: both this and ``laser_crossing_fail_m`` are ``None``.
+    laser_crossing_warn_m: float | None = None
+    #: The distance above which the laser-crossing check fails, metres; at
+    #: least ``laser_crossing_warn_m``.
+    laser_crossing_fail_m: float | None = None
+    #: A crossing seen nearer than this to the laser's mirror reflection does
+    #: not count in the laser-crossing check, degrees in [0, 180].
+    min_mirror_angle_deg: float = 20.0
 
     def to_payload(self) -> dict[str, Any]:
+        def limit(value: float | None) -> float | None:
+            return None if value is None else float(value)
+
         return {
-            "expected_feature_noise_px": (
-                None
-                if self.expected_feature_noise_px is None
-                else float(self.expected_feature_noise_px)
-            ),
+            "expected_feature_noise_px": limit(self.expected_feature_noise_px),
             "variance_test_alpha": float(self.variance_test_alpha),
             "max_projection_sigma_px": float(self.max_projection_sigma_px),
             "coverage_warn_below": float(self.coverage_warn_below),
@@ -2800,6 +2810,9 @@ class QualityThresholds:
             "max_parameter_correlation": float(self.max_parameter_correlation),
             "max_second_order_scatter": float(self.max_second_order_scatter),
             "max_sigma_inflation": float(self.max_sigma_inflation),
+            "laser_crossing_warn_m": limit(self.laser_crossing_warn_m),
+            "laser_crossing_fail_m": limit(self.laser_crossing_fail_m),
+            "min_mirror_angle_deg": float(self.min_mirror_angle_deg),
         }
 
 
@@ -2811,7 +2824,8 @@ class Measurement:
     value: float
     #: The limit it was compared to: the one it crossed, or for a pass the nearest.
     threshold: float
-    #: ``"pixel"``, ``"fraction"``, ``"ratio"``, ``"sigma"`` or ``"correlation"``.
+    #: ``"pixel"``, ``"fraction"``, ``"ratio"``, ``"sigma"``,
+    #: ``"correlation"`` or ``"metre"``.
     unit: str
 
     @classmethod
@@ -2830,7 +2844,8 @@ class QualityCheck:
     #: What it examines: ``"observability"``, ``"convergence"``,
     #: ``"variance_factor"``, ``"projection_sigma"``, ``"feature_coverage"``,
     #: ``"view_outliers"``, ``"parameter_correlation"``,
-    #: ``"covariance_linearity"`` or ``"parameter_conditioning"``.
+    #: ``"covariance_linearity"``, ``"parameter_conditioning"`` or
+    #: ``"laser_crossing"``.
     kind: str
     #: ``"pass"``, ``"warn"``, ``"fail"`` or ``"not_applicable"``.
     status: str
@@ -2844,7 +2859,8 @@ class QualityCheck:
     #: Named items: parameter labels, parameter pairs (``"fx/cx"``) or views
     #: (``"view 3"``); for ``"covariance_linearity"``, the labels of the
     #: combination that errs beyond its σ; for ``"parameter_conditioning"``,
-    #: the camera parameters whose σ the data inflates.
+    #: the camera parameters whose σ the data inflates; for
+    #: ``"laser_crossing"``, camera pairs (``"cam1/cam2"``) and views.
     subjects: list[str] = field(default_factory=list)
 
     @classmethod
@@ -3807,6 +3823,9 @@ class RigLaserlineDeviceExport(_ExportResiduals):
     laser_scatter: LaserScatter | None = None
     """Where a laser line on the cover scatters (``"cover_top"`` or
     ``"pattern"``), as the cover declares it; ``None`` when not declared."""
+    laser_apexes_cam: list[tuple[float, float, float]] = field(default_factory=list)
+    """Each laser's apex in its camera's frame, metres, as the configuration
+    stated it; empty when it did not."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -3841,6 +3860,10 @@ class RigLaserlineDeviceExport(_ExportResiduals):
                 cast(Mapping[str, Any] | None, payload.get("target_cover"))
             ),
             laser_scatter=cast("LaserScatter | None", payload.get("laser_scatter")),
+            laser_apexes_cam=[
+                _apex_from_value(a, "laser_apexes_cam[]")
+                for a in cast(list[Any], payload.get("laser_apexes_cam", []))
+            ],
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),
@@ -4085,6 +4108,9 @@ class RigHandeyeLaserlineExport(_ExportResiduals):
     laser_scatter: LaserScatter | None = None
     """Where a laser line on the cover scatters (``"cover_top"`` or
     ``"pattern"``), as the cover declares it; ``None`` when not declared."""
+    laser_apexes_cam: list[tuple[float, float, float]] = field(default_factory=list)
+    """Each laser's apex in its camera's frame, metres, as the configuration
+    stated it; empty when it did not."""
     uncertainty: ParameterCovariance = field(
         default_factory=lambda: ParameterCovariance(available=False, reason="not_computed")
     )
@@ -4130,6 +4156,10 @@ class RigHandeyeLaserlineExport(_ExportResiduals):
                 cast(Mapping[str, Any] | None, payload.get("target_cover"))
             ),
             laser_scatter=cast("LaserScatter | None", payload.get("laser_scatter")),
+            laser_apexes_cam=[
+                _apex_from_value(a, "laser_apexes_cam[]")
+                for a in cast(list[Any], payload.get("laser_apexes_cam", []))
+            ],
             uncertainty=ParameterCovariance.from_payload(
                 cast(Mapping[str, Any] | None, payload.get("uncertainty"))
             ),

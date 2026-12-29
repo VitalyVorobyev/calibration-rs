@@ -58,11 +58,14 @@ can be changed, and in JSON they reject unknown fields.
 | `parameter_correlation` | camera | — | two parameters correlate above 0.99 |
 | `covariance_linearity` | result | — | a combination of the shared parameters is predicted to scatter more than 1.2× its σ |
 | `parameter_conditioning` | camera | — | a parameter's σ is inflated more than 7× by its correlations with the camera's other parameters |
+| `laser_crossing` | result | two cameras' laser lines are farther apart where they cross than `laser_crossing_fail_m` | farther apart than `laser_crossing_warn_m` |
+
+`laser_crossing` is in the report only when you set one of its two limits.
 
 Each check carries its status, the measured value with its unit and the
 threshold it was compared to (`measurement`), what it names (`subjects`:
-parameter labels, parameter pairs such as `fx/cx`, or views such as
-`view 3`) and a one-sentence `message`.
+parameter labels, parameter pairs such as `fx/cx`, camera pairs such as
+`cam1/cam2`, or views such as `view 3`) and a one-sentence `message`.
 
 - **Observability** reads the uncertainty's status. A `rank_deficient`
   result names the parameters the views do not separate, such as a sensor
@@ -179,6 +182,109 @@ parameter labels, parameter pairs such as `fx/cx`, or views such as
   1.3 scattered 1.4 to 3 times its σ along the named combination, and a
   single camera tilted by only 3° (predicted 1.3–1.65) had a heavy tail of
   calibrations far off.
+- **Laser crossing** compares the lasers of a rig with each other, where
+  their lines cross on the target. See [Laser lines that
+  cross](#laser-lines-that-cross).
+
+## Laser lines that cross
+
+This is for a rig with several cameras, each with its own line laser: the
+[rig laserline device and joint rig hand-eye laserline](scheimpflug_laser_rigs.md)
+workflows.
+
+Where the lines of two lasers cross on a surface, two camera-laser pairs
+measure the same point. With an exact calibration they agree. The distance
+between the two lines is the error you would see in a scan.
+The laser residuals do not show it, because each laser's sheet is fitted to
+its own camera's line.
+
+```rust,no_run
+use vision_calibration::analysis::{CrossingOptions, laser_snap};
+# use vision_calibration::rig_laserline_device::RigLaserlineDeviceExport;
+# fn main() -> anyhow::Result<()> {
+# let export: RigLaserlineDeviceExport = unimplemented!("a calibration");
+
+let snap = laser_snap(&export, 0, &CrossingOptions::default())?; // view 0
+for c in &snap.crossings {
+    println!("{:?}: {:+.0} ± {:.0} µm", c.cameras, c.distance_m * 1e6, c.sigma_m * 1e6);
+}
+# Ok(())
+# }
+```
+
+```python
+snap = vc.laser_snap(result, view=0)
+for c in snap.crossings:
+    print(c.cameras, f"{c.distance_m * 1e6:+.0f} ± {c.sigma_m * 1e6:.0f} µm")
+```
+
+`laser_snap` measures one view of the calibration's own target. It reads the
+export only, no images. A cover over the target is accounted for.
+
+**Each crossing** holds:
+
+- `cameras`: the two cameras. Every two lines that cross count, so a ring
+  of six lasers can have twelve crossings.
+- `distance_m`: the distance between the lines along the surface's normal. It
+  is positive when the first camera's line is nearer the rig frame's origin.
+- `sigma_m`: the part of the distance that the noise of the points explains.
+  A distance of several `sigma_m` is an error of the calibration, or a line
+  that is not where the laser hits the surface.
+- `angle_deg`: the angle between the two lines.
+- `mirror_angle_deg`: how near the crossing is seen to the laser's mirror
+  reflection, below.
+
+Near the crossing each line is fitted by a straight line over ±8 mm. There is
+no crossing when a line ends before it, when it has fewer than 20 points
+there, or when the lines cross at less than 17.5°.
+
+**Each line** (`snap.lines`) also holds the height its laser reads against
+the target's calibrated pose, `height_m`, point by point.
+
+**The mirror direction.** A camera that looks into the laser's reflection off
+the target sees more than the line. Under a cover, light from the cover's
+top joins the line and moves it. The image does not show it, as the two are
+about a pixel apart. On one sensor with six lasers, lines seen within 16° of
+the reflection read 0.2 to 0.6 mm too high. Such crossings are reported, with their
+angle, but the check leaves out those below `min_mirror_angle_deg` (20°). The
+angle needs the lasers' apexes (`laser_apexes_cam` in the configuration).
+Without them it is absent, and every crossing counts.
+
+**The check** takes the median distance of each pair of cameras over the
+views, without its sign, and judges the largest one. It counts only pairs that
+cross in three views or more, so one bad view does not decide it. It names the
+pairs above the limit, and the views with a crossing above
+`laser_crossing_fail_m`. There are no default limits: what is acceptable
+depends on what you measure.
+
+```python
+report = vc.assess(
+    result,
+    vc.QualityThresholds(laser_crossing_warn_m=0.0001, laser_crossing_fail_m=0.0002),
+)
+```
+
+On that sensor, sheets fitted with a [bend](laserline.md#a-bent-laser-sheet)
+had 0.07 to 0.13 mm for their worst pair, and planes fitted to the same bent
+sheets 0.20 to 0.29 mm.
+
+**What it cannot see.** An error that all lasers share moves all lines
+alike, and they still meet: a wrong scale of the target, a wrong thickness of
+the cover, or a wrong assumption about where the lines scatter. A pass
+says that the lasers agree, not that the heights are right. Measure a
+reference part for that. The views are also the ones the sheets were fitted
+to, so a new view does a little worse.
+
+**On any object.** `laser_crossings` takes the measured points of each
+camera's line in the rig frame, and needs no target. Use
+`CrossingOptions::curved()` (Python: `CrossingOptions.curved()`) on curved
+surfaces: it fits parabolas over ±12 mm. On a cylinder of 50 mm radius
+straight lines read a false 0.18 mm.
+
+```python
+lines = [vc.LaserLine(camera, points) for camera, points in enumerate(measured)]
+crossings = vc.laser_crossings(lines, vc.CrossingOptions.curved())
+```
 
 ## Not applicable is not a pass
 
@@ -193,7 +299,11 @@ reason in its message, and does not count toward the verdict:
   correlate;
 - no second-order prediction (more than 64 shared parameters, noise-free
   data, or a covariance assembled from others, such as a rig laserline's
-  planes with the rig calibration's share): covariance linearity.
+  planes with the rig calibration's share): covariance linearity;
+- no laser lines of several cameras, none that cross in three views or more,
+  or only crossings near the laser's mirror reflection: laser crossing. A
+  result of version 1.8.0 or older on a covered target may lack the lasers'
+  apexes; calibrate again to add them.
 
 The report's `verdict` is the worst status of the checks that were
 assessed. A report in which no check could be assessed is `warn`, since then
@@ -238,4 +348,6 @@ and the thresholds as
 }
 ```
 
-where an absent field takes its default.
+where an absent field takes its default. `laser_crossing_warn_m`,
+`laser_crossing_fail_m` (metres) and `min_mirror_angle_deg` are left out
+while they have their defaults: none, none and 20.

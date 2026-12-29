@@ -162,7 +162,7 @@ class AssessTest(unittest.TestCase):
         self.assertEqual(payload["coverage_fail_below"], 0.3)
         self.assertEqual(payload["max_second_order_scatter"], 1.2)
         self.assertEqual(payload["max_sigma_inflation"], 7.0)
-        self.assertEqual(len(payload), 9)
+        self.assertEqual(len(payload), 12)
 
 
 class HtmlReportTest(unittest.TestCase):

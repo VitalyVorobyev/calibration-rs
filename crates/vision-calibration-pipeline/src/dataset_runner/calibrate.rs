@@ -264,6 +264,10 @@ impl CalibratedCameras for CalibrationExport {
         self.cameras().target_terms()
     }
 
+    fn laser_scene(&self) -> Option<crate::analysis::LaserScene<'_>> {
+        self.cameras().laser_scene()
+    }
+
     fn parameter_uncertainty(&self) -> &Uncertainty {
         self.cameras().parameter_uncertainty()
     }
