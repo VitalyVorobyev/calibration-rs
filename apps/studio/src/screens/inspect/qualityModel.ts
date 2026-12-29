@@ -128,3 +128,9 @@ export function tally(checks: readonly QualityCheck[]): Record<CheckStatus, numb
   for (const c of checks) t[c.status] += 1;
   return t;
 }
+
+/** The view a check's subject names (`view 3`); `null` for another subject. */
+export function subjectView(subject: string): number | null {
+  const match = /^view (\d+)$/.exec(subject);
+  return match ? Number(match[1]) : null;
+}

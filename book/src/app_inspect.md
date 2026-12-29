@@ -6,7 +6,7 @@ Inspect is a row of tabs; the tab is part of the address, so a link opens the sa
 
 | Tab | What it shows |
 |---|---|
-| **Scene** | the calibrated rig in 3D |
+| **Scene** | the calibrated rig in 3D, and what its lasers measure |
 | **Frames** | one frame with its detected corners and residual arrows |
 | **Parameters** | every parameter of the camera, value ± σ |
 | **Distortion** | the displacement the lens and sensor model make, over the sensor |
@@ -41,7 +41,7 @@ The standard deviation, in pixels, of where the ray through each pixel lands, fr
 
 ## Quality
 
-The run's [quality report](quality.md): the overall verdict, the worst of the assessed checks, and each check with its verdict (pass, warning, fail, or not applicable with the reason), what it examines, the measured value and the limit it was held to, and one sentence on the outcome. Checks of other cameras are not listed; a check offers to open the tab that shows more of what it is about. An imported run whose quality could not be assessed has no report and says so.
+The run's [quality report](quality.md): the overall verdict, the worst of the assessed checks, and each check with its verdict (pass, warning, fail, or not applicable with the reason), what it examines, the measured value and the limit it was held to, and one sentence on the outcome. Checks of other cameras are not listed; a check offers to open the tab that shows more of what it is about. The views the laser-crossing check names are links to their laser points in the **Scene** tab. An imported run whose quality could not be assessed has no report and says so.
 
 ## Frames
 
@@ -50,6 +50,18 @@ The frame viewer: step through `(view, camera)` frames with the steppers or the 
 ## Scene
 
 A Three.js scene of the calibrated rig: one frustum per camera (bounded by the back-projected image border, so lens distortion shows), the target board at the selected pose or at all poses at once, and each laser plane as a light-sheet fan rooted beside its camera when the export carries them. Click a frustum to select a camera and see its intrinsics and its pose relative to a chosen reference camera; click a board to select a pose. Rig exports render directly. A single-camera `laserline_device` export also renders: its camera sits at the rig origin, and its camera-frame laser plane and per-view poses are drawn in that frame. The other single-camera exports carry no extrinsic to place a frustum and show an empty-state message.
+
+### Laser Points
+
+For a run that calibrates a rig's lasers (the rig laser-line and the joint rig hand-eye laser workflows), **Laser points** in the toolbar shows what the lasers measure in the selected view: every laser line's points in the rig frame, and a marker at each crossing of two lines. Two cameras measure the same point there, so the distance between their lines is an error of the calibration that no residual shows ([laser crossings](quality.md)).
+
+- **Colour**: by the height error of each point against the target's pose, on a diverging scale centred on zero, in µm; or by camera.
+- **1×, 10×, 50×** draws the height errors that many times as large, along the target's normal. At true scale an error of 50 µm cannot be seen. Only the laser points and their markers move; the rig, the target and the laser planes stay to scale, and the legend says when the errors are exaggerated.
+- **The table** lists each crossing: the two cameras, how far apart their lines are ± σ (positive where the first camera's line is nearer to the rig's origin), the angle between the lines, how near the crossing is seen to a laser's mirror reflection, and the verdict against the limits the run was calibrated with. A crossing too near the reflection is not judged. The largest distance comes first. Choosing a row or a marker frames that crossing.
+
+The verdicts here are for single crossings. The quality check judges each pair of cameras by its median over the views, so the two can differ. The laser planes would cover the points, so they are hidden while the points are shown; the same toolbar brings them back. The view and the layer are part of the address.
+
+**Open snap…** measures any object with the same calibration, from one laser image per camera. Pick a folder: the images find their cameras by the names the dataset gives its laser images, or by the cameras' ids, and when the folder holds several snaps you choose one. A camera the names do not settle is set by hand, and one left empty takes no part. A camera that is a region of a larger image is read from its region. The points and the crossings are shown the same way, without a height error, since there is no target to measure against, and without a verdict. The object is taken as bare: no cover is corrected for. Nothing is stored; **Close the snap** returns to the calibration.
 
 ## Epipolar
 

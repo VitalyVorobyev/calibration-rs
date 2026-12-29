@@ -1,0 +1,231 @@
+{
+  "verdict": "fail",
+  "checks": [
+    {
+      "kind": "observability",
+      "status": "not_applicable",
+      "message": "the result carries no uncertainty"
+    },
+    {
+      "kind": "convergence",
+      "status": "not_applicable",
+      "message": "the result carries no uncertainty, which records the solve's convergence"
+    },
+    {
+      "kind": "variance_factor",
+      "status": "not_applicable",
+      "message": "no expected feature noise was stated (expected_feature_noise_px)"
+    },
+    {
+      "kind": "covariance_linearity",
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "laser_crossing",
+      "status": "fail",
+      "measurement": {
+        "value": 0.00022206741323593045,
+        "threshold": 0.0002,
+        "unit": "metre"
+      },
+      "subjects": [
+        "cam0/cam1",
+        "cam1/cam2",
+        "cam1/cam3",
+        "cam1/cam5",
+        "cam2/cam3",
+        "cam3/cam5",
+        "view 0",
+        "view 1",
+        "view 2"
+      ],
+      "message": "where two laser lines cross on the target they are up to 0.222 mm apart: cam3/cam5, the median of 3 views; 24 crossings of 8 pairs judged, 12 left out within 20° of the laser's mirror reflection; views with a crossing above 0.200 mm: 3"
+    },
+    {
+      "kind": "projection_sigma",
+      "camera": 0,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "feature_coverage",
+      "camera": 0,
+      "status": "fail",
+      "measurement": {
+        "value": 0.20833333333333334,
+        "threshold": 0.3,
+        "unit": "fraction"
+      },
+      "message": "features reached 10 of 48 cells (8 × 6) of the image, 21 %"
+    },
+    {
+      "kind": "view_outliers",
+      "camera": 0,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_correlation",
+      "camera": 0,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_conditioning",
+      "camera": 0,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "projection_sigma",
+      "camera": 1,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "feature_coverage",
+      "camera": 1,
+      "status": "not_applicable",
+      "message": "camera 1 has no observed target features in its image"
+    },
+    {
+      "kind": "view_outliers",
+      "camera": 1,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_correlation",
+      "camera": 1,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_conditioning",
+      "camera": 1,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "projection_sigma",
+      "camera": 2,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "feature_coverage",
+      "camera": 2,
+      "status": "not_applicable",
+      "message": "camera 2 has no observed target features in its image"
+    },
+    {
+      "kind": "view_outliers",
+      "camera": 2,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_correlation",
+      "camera": 2,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_conditioning",
+      "camera": 2,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "projection_sigma",
+      "camera": 3,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "feature_coverage",
+      "camera": 3,
+      "status": "not_applicable",
+      "message": "camera 3 has no observed target features in its image"
+    },
+    {
+      "kind": "view_outliers",
+      "camera": 3,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_correlation",
+      "camera": 3,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_conditioning",
+      "camera": 3,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "projection_sigma",
+      "camera": 4,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "feature_coverage",
+      "camera": 4,
+      "status": "not_applicable",
+      "message": "camera 4 has no observed target features in its image"
+    },
+    {
+      "kind": "view_outliers",
+      "camera": 4,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_correlation",
+      "camera": 4,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_conditioning",
+      "camera": 4,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "projection_sigma",
+      "camera": 5,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "feature_coverage",
+      "camera": 5,
+      "status": "not_applicable",
+      "message": "camera 5 has no observed target features in its image"
+    },
+    {
+      "kind": "view_outliers",
+      "camera": 5,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_correlation",
+      "camera": 5,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    },
+    {
+      "kind": "parameter_conditioning",
+      "camera": 5,
+      "status": "not_applicable",
+      "message": "the result has no parameter covariance: none was computed"
+    }
+  ]
+}

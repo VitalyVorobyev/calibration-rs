@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "timestamp": 1798550779,
+  "tool": "vision-calibration 1.8.0",
+  "library_version": "1.8.0",
+  "source": {
+    "kind": "imported",
+    "file_name": "export.json"
+  },
+  "summary": {
+    "kind": "rig_laserline_device",
+    "verdict": "fail",
+    "cameras": [
+      {
+        "id": "cam0",
+        "rms_px": 0.0,
+        "features": 12,
+        "views": 3,
+        "image_size": [
+          360,
+          270
+        ]
+      },
+      {
+        "id": "cam1",
+        "rms_px": null,
+        "features": 0,
+        "views": 0,
+        "image_size": [
+          360,
+          270
+        ]
+      },
+      {
+        "id": "cam2",
+        "rms_px": null,
+        "features": 0,
+        "views": 0,
+        "image_size": [
+          360,
+          270
+        ]
+      },
+      {
+        "id": "cam3",
+        "rms_px": null,
+        "features": 0,
+        "views": 0,
+        "image_size": [
+          360,
+          270
+        ]
+      },
+      {
+        "id": "cam4",
+        "rms_px": null,
+        "features": 0,
+        "views": 0,
+        "image_size": [
+          360,
+          270
+        ]
+      },
+      {
+        "id": "cam5",
+        "rms_px": null,
+        "features": 0,
+        "views": 0,
+        "image_size": [
+          360,
+          270
+        ]
+      }
+    ]
+  }
+}

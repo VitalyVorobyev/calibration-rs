@@ -156,6 +156,31 @@ describe("Quality", () => {
     expect(screen.getByTestId("check-convergence").textContent).toContain("Pass");
   });
 
+  it("links the views of the laser crossings to their points in the scene", async () => {
+    backend({
+      run_quality: () => ({
+        verdict: "fail",
+        checks: [
+          {
+            kind: "laser_crossing",
+            status: "fail",
+            message: "up to 0.2 mm apart",
+            subjects: ["cam0/cam1", "view 3"],
+          },
+        ],
+      }),
+    });
+    show();
+    mount(<QualityTab />);
+    const link = await screen.findByRole("link", { name: "view 3" });
+    expect(link.getAttribute("href")).toBe(
+      "/inspect/scene?project=%2Fwork%2Fcell&run=run-001&laser=1&view=3",
+    );
+    expect(screen.getByText(/cam0\/cam1/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "cam0/cam1" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show the laser points" })).toBeTruthy();
+  });
+
   it("says an imported run has no report", async () => {
     backend({
       run_quality: () => {

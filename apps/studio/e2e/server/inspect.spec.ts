@@ -199,3 +199,56 @@ test("leaving the 3D scene for another screen logs no error", async ({
   }
   expect(errors).toEqual([]);
 });
+
+test("the laser points of a view and of an object, with their crossings", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const dir = `${await libraryRoot(request)}/laser-ring`;
+  await openLoggedIn(page);
+  await openTab(page, dir, "quality");
+  // The check names the views; one of them opens the scene on its points.
+  await page.getByRole("link", { name: "view 2" }).click();
+  await expect(page).toHaveURL(/#\/inspect\/scene\?.*laser=1&view=2/);
+  const table = page.getByRole("table", { name: "Laser crossings" });
+  await expect(table.getByRole("row")).toHaveCount(13);
+  const worst = table.getByRole("row", { name: /^2–3 / });
+  await expect(worst).toContainText("failure");
+  await expect(table.getByText("not judged")).toHaveCount(4);
+
+  // The planes would cover the points: they start hidden with them only.
+  const planes = page.getByRole("button", { name: "Laser planes" });
+  const points = page.getByRole("button", { name: "Laser points", exact: true });
+  await expect(planes).toHaveAttribute("aria-pressed", "false");
+  await points.click();
+  await expect(planes).toHaveAttribute("aria-pressed", "true");
+  await points.click();
+  await expect(planes).toHaveAttribute("aria-pressed", "false");
+
+  // A row chooses its crossing, which the scene labels.
+  await worst.click();
+  await expect(worst).toHaveAttribute("aria-current", "true");
+  await expect(page.getByText(/^cam 2 – cam 3: −214\.\d ± 0\.\d µm$/)).toBeVisible();
+  await page.getByRole("radio", { name: "50×" }).check({ force: true });
+  await expect(page.getByTestId("exaggeration")).toContainText("50×");
+
+  // The next view is in the address too.
+  await page.getByRole("button", { name: "Previous pose" }).click();
+  await expect(page).toHaveURL(/view=1/);
+
+  // An object: the folder's images find their cameras.
+  await page.getByRole("button", { name: "Open snap…" }).click();
+  await page.getByRole("textbox", { name: "Snap folder" }).fill(`${dir}/snap`);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Laser image of cam5" })).toHaveValue(
+    "cam5.png",
+  );
+  await page.getByRole("button", { name: "Measure" }).click();
+  await expect(page.getByText(/no cover is corrected for/)).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(13);
+  await expect(table.getByText("failure")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close the snap" }).click();
+  await expect(table.getByText("not judged")).toHaveCount(4);
+  expect(errors).toEqual([]);
+});

@@ -341,6 +341,38 @@ fn a_rig_handeye_run_drafts_the_project_of_its_lasers_and_that_calibrates() {
         let crossing = -d / n[2];
         assert!((crossing - CROSSING).abs() < 1e-3, "{plane}");
     }
+
+    // Its snaps are held to the limits it ran with, whatever the project
+    // says since, and its own laser frames are images it measures.
+    let mut changed = with_apexes(&draft);
+    changed["quality"]["laser_crossing_warn_m"] = json!(1.5e-4);
+    let save = json!({
+        "dir": draft["dir"], "revision": saved["revision"], "spec": changed,
+    });
+    rig.api.invoke("save_project", save).unwrap();
+    let run = json!({ "dir": draft["dir"], "id": run["id"] });
+    let snap = rig
+        .api
+        .invoke("laser_snap", json!({ "run": run, "view": 0 }))
+        .unwrap();
+    assert_eq!(snap["limits"]["warn_m"], 1e-4);
+    assert_eq!(snap["limits"]["fail_m"], 2e-4);
+    let images: Value = (0..2)
+        .map(|c| {
+            let path = rig.project.join(format!("data/cam{c}/laser_00.png"));
+            json!({ "camera": c, "path": slash(&path) })
+        })
+        .collect();
+    let object = rig
+        .api
+        .invoke("object_snap", json!({ "run": run, "images": images }))
+        .unwrap();
+    for lines in [&snap["lines"], &object["lines"]] {
+        assert_eq!(lines.as_array().unwrap().len(), 2);
+        for line in lines.as_array().unwrap() {
+            assert!(line["points"].as_u64().unwrap() > 50, "{line}");
+        }
+    }
 }
 
 #[test]

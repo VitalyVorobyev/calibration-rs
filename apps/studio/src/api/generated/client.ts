@@ -55,6 +55,8 @@ export interface Commands {
     args: T.ProjectionUncertaintyArgs;
     reply: T.ProjectionUncertainty;
   };
+  laser_snap: { args: T.LaserSnapArgs; reply: T.CalibrationSnap };
+  object_snap: { args: T.ObjectSnapArgs; reply: T.ObjectSnap };
   distortion_map: { args: T.DistortionMapArgs; reply: T.DistortionMap };
   residual_map: { args: T.ResidualMapArgs; reply: T.ResidualMap };
   projection_sigma_map: { args: T.ProjectionSigmaMapArgs; reply: T.ProjectionSigmaMap };
@@ -404,6 +406,29 @@ export function createClient(t: Transport, hub: JobHub) {
       args: T.ProjectionUncertaintyArgs,
     ): Promise<T.ProjectionUncertainty> =>
       t.invoke("projection_uncertainty", args) as Promise<T.ProjectionUncertainty>,
+    /**
+     * View `view` of a rig laser run (`rig_laserline_device`,
+     * `rig_handeye_laserline`) as its lasers measure the target: every laser
+     * line's points in the rig frame, their heights against the target's pose,
+     * and the distance of every two lines where they cross. No image is read.
+     * `invalid`, in the library's words, for another workflow's run, a view the
+     * run does not have, or an export that lacks what the measurement needs.
+     */
+    laserSnap: (args: T.LaserSnapArgs): Promise<T.CalibrationSnap> =>
+      t.invoke("laser_snap", args) as Promise<T.CalibrationSnap>,
+    /**
+     * One laser image per camera of any object, measured by the run's
+     * calibration: each laser's line is found in its camera's image, its
+     * points measured in the rig frame, and every two lines compared where they
+     * cross. The images are read as the calibration read its own: a camera's
+     * region of interest and the lasers' scan axis are those the run was made
+     * with (the project's, for an imported run). The object is taken to be
+     * bare: no cover is corrected for. Nothing is stored. `invalid` for a run
+     * without laser planes, a camera the run does not have or that is named
+     * twice, and an image of another size than the camera's.
+     */
+    objectSnap: (args: T.ObjectSnapArgs): Promise<T.ObjectSnap> =>
+      t.invoke("object_snap", args) as Promise<T.ObjectSnap>,
     /**
      * The lens and sensor displacement of camera `camera` of the run over its
      * image: three layers, each a plane of `dx`, `dy` and `magnitude` in

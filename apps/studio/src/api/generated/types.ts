@@ -1891,6 +1891,7 @@ export interface StudioApiTypes {
   CalibrateArgs?: CalibrateArgs;
   CalibratedRun?: CalibratedRun;
   CalibrationConfig?: CalibrationConfig;
+  CalibrationSnap?: CalibrationSnap;
   CameraConfig?: CameraConfig;
   CameraDifference?: CameraDifference;
   CameraEvidence?: CameraEvidence;
@@ -1932,6 +1933,7 @@ export interface StudioApiTypes {
   CovarianceStatus?: CovarianceStatus;
   CoverThickness?: CoverThickness;
   CreateProjectArgs?: CreateProjectArgs;
+  CrossingLimits?: CrossingLimits;
   DataOverlap?: DataOverlap;
   DataRelation?: DataRelation;
   DatasetForm?: DatasetForm;
@@ -2028,6 +2030,7 @@ export interface StudioApiTypes {
   JointOptimizeConfig?: JointOptimizeConfig;
   JointTest?: JointTest;
   LaserBend?: LaserBend;
+  LaserCrossing?: LaserCrossing;
   LaserDraftCamera?: LaserDraftCamera;
   LaserExtractionSpec?: LaserExtractionSpec;
   LaserFeatureResidual?: LaserFeatureResidual;
@@ -2037,6 +2040,7 @@ export interface StudioApiTypes {
   LaserProjectDraft?: LaserProjectDraft;
   LaserScanAxis?: LaserScanAxis;
   LaserScatter?: LaserScatter;
+  LaserSnapArgs?: LaserSnapArgs;
   LaserlineDeviceConfig?: LaserlineDeviceConfig;
   LaserlineDeviceExport?: LaserlineDeviceExport;
   LaserlineResidualType?: LaserlineResidualType;
@@ -2055,6 +2059,8 @@ export interface StudioApiTypes {
   MarkerDetail?: MarkerDetail;
   Measurement?: Measurement;
   NoTest?: NoTest;
+  ObjectSnap?: ObjectSnap;
+  ObjectSnapArgs?: ObjectSnapArgs;
   OpenProjectArgs?: OpenProjectArgs;
   ParameterComparison?: ParameterComparison;
   ParameterCovariance?: ParameterCovariance;
@@ -2212,6 +2218,8 @@ export interface StudioApiTypes {
   SingleCamHandeyeExport?: SingleCamHandeyeExport;
   SingleCamHandeyeOptimizeConfig?: SingleCamHandeyeOptimizeConfig;
   SingleCamHandeyeSolution?: SingleCamHandeyeSolution;
+  SnapImage?: SnapImage;
+  SnapLine?: SnapLine;
   SniffAlternative?: SniffAlternative;
   SniffFolderArgs?: SniffFolderArgs;
   SniffedFolder?: SniffedFolder;
@@ -4626,6 +4634,115 @@ export interface LeftOutImage {
    * Why it was left out.
    */
   reason: RejectReason;
+}
+/**
+ * A view of a calibration as its lasers measure it.
+ */
+export interface CalibrationSnap {
+  /**
+   * Where two lines cross, by their cameras.
+   */
+  crossings: LaserCrossing[];
+  /**
+   * The height the laser reads at each point against the target's pose:
+   * one little-endian `f32` per point, metres, positive toward the
+   * camera.
+   */
+  heights: BlobRef;
+  /**
+   * What a crossing's distance is held to.
+   */
+  limits: CrossingLimits;
+  /**
+   * The laser lines, in camera order: how many of the points each has.
+   */
+  lines: SnapLine[];
+  /**
+   * Every line's points, one line after the other: little-endian `f32`
+   * `x, y, z`, metres, rig frame.
+   */
+  positions: BlobRef;
+}
+/**
+ * Two laser lines where they cross: one point of the surface, measured by
+ * two camera-laser pairs.
+ */
+export interface LaserCrossing {
+  /**
+   * The angle between the two lines, degrees, at most 90.
+   */
+  angle_deg: number;
+  /**
+   * The two cameras, the lower index first.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  cameras: [number, number];
+  /**
+   * The distance between the two lines along `normal`, metres: positive
+   * where the first camera's line is nearer the frame's origin.
+   */
+  distance_m: number;
+  /**
+   * How near the crossing is seen to the laser's mirror reflection,
+   * degrees: the smallest
+   * [`mirror_angle_deg`](super::LaserSnapLine::mirror_angle_deg) of
+   * either line's points within the half width. `None` when it is not
+   * known, as always from [`laser_crossings`], which knows no lasers.
+   */
+  mirror_angle_deg?: number | null;
+  /**
+   * The unit common perpendicular of the two lines, the surface's normal
+   * there, on the side of the frame's origin.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  normal: [number, number, number];
+  /**
+   * The crossing, midway between the two fitted lines, metres, in the
+   * lines' frame.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  point: [number, number, number];
+  /**
+   * Standard deviation of `distance_m` from the noise of the points,
+   * metres. It allows for noise that is correlated over a few
+   * millimetres of the line. An error of the calibration is not in it.
+   */
+  sigma_m: number;
+}
+/**
+ * The run's quality thresholds on crossings; the project's for a run
+ * without a record of its own.
+ */
+export interface CrossingLimits {
+  /**
+   * Metres; absent when none is set.
+   */
+  fail_m?: number | null;
+  /**
+   * A crossing seen nearer than this to the laser's mirror reflection,
+   * degrees, is not judged.
+   */
+  min_mirror_angle_deg: number;
+  /**
+   * Metres; absent when none is set.
+   */
+  warn_m?: number | null;
+}
+/**
+ * One laser line of a snap.
+ */
+export interface SnapLine {
+  camera: number;
+  /**
+   * Its points, in order along the line.
+   */
+  points: number;
 }
 /**
  * One camera both runs have.
@@ -7496,6 +7613,21 @@ export interface LaserProjectDraft {
   spec: ProjectSpec;
 }
 /**
+ * View `view` of a rig laser run (`rig_laserline_device`,
+ * `rig_handeye_laserline`) as its lasers measure the target: every laser
+ * line's points in the rig frame, their heights against the target's pose,
+ * and the distance of every two lines where they cross. No image is read.
+ * `invalid`, in the library's words, for another workflow's run, a view the
+ * run does not have, or an export that lacks what the measurement needs.
+ */
+export interface LaserSnapArgs {
+  run: RunRef;
+  /**
+   * The view, by index in the export's `rig_se3_target`.
+   */
+  view: number;
+}
+/**
  * Export type for laserline device calibration.
  */
 export interface LaserlineDeviceExport {
@@ -7695,6 +7827,50 @@ export interface Measurement {
    * pairs), the worst one.
    */
   value: number;
+}
+/**
+ * An object as the rig's lasers measure it.
+ */
+export interface ObjectSnap {
+  /**
+   * Where two lines cross, by their cameras, each line fitted there with
+   * a parabola. Their mirror angles are not known.
+   */
+  crossings: LaserCrossing[];
+  /**
+   * The laser line of each image, in camera order; one with no points is
+   * an image no line was found in.
+   */
+  lines: SnapLine[];
+  /**
+   * Every line's points, as `CalibrationSnap.positions`.
+   */
+  positions: BlobRef;
+}
+/**
+ * One laser image per camera of any object, measured by the run's
+ * calibration: each laser's line is found in its camera's image, its
+ * points measured in the rig frame, and every two lines compared where they
+ * cross. The images are read as the calibration read its own: a camera's
+ * region of interest and the lasers' scan axis are those the run was made
+ * with (the project's, for an imported run). The object is taken to be
+ * bare: no cover is corrected for. Nothing is stored. `invalid` for a run
+ * without laser planes, a camera the run does not have or that is named
+ * twice, and an image of another size than the camera's.
+ */
+export interface ObjectSnapArgs {
+  images: SnapImage[];
+  run: RunRef;
+}
+/**
+ * One camera's laser image.
+ */
+export interface SnapImage {
+  /**
+   * The camera, by index in the run's export.
+   */
+  camera: number;
+  path: UserPath;
 }
 /**
  * Open the project in `dir`: its definition, the resolved dataset and
