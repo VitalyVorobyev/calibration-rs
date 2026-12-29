@@ -164,7 +164,8 @@ struct Head {
     model: CameraModel,
     cam_se3_rig: Iso3,
     sheet: LaserPlane,
-    /// The laser's apex in the camera's frame, when stated.
+    /// The laser's apex in the camera's frame, when stated: moved onto the
+    /// sheet's plane, as the fit of the sheet uses it.
     apex: Option<Pt3>,
     /// In the camera's frame.
     surface: Surface,
@@ -223,7 +224,7 @@ impl<'a> SnapModel<'a> {
                     .get(c)
                     .copied()
                     .or_else(|| sheet.bend().map(|bend| bend.apex()))
-                    .map(Pt3::from);
+                    .map(|apex| foot_on_plane(&sheet, &Pt3::from(apex)));
                 Ok(Head {
                     model: scene.cameras[c].build()?,
                     cam_se3_rig: scene.cam_se3_rig[c],
@@ -400,6 +401,15 @@ impl TargetView {
             }
         }
     }
+}
+
+/// The foot of `apex` on the plane of `sheet`. A stated apex is off the
+/// fitted plane by the error of its statement, and the fit refracts the
+/// laser's rays from its foot: a height has to be read the same way to be
+/// zero where the fit's residual is.
+fn foot_on_plane(sheet: &LaserPlane, apex: &Pt3) -> Pt3 {
+    let normal = sheet.normal().into_inner();
+    apex - normal * (normal.dot(&apex.coords) + sheet.distance())
 }
 
 /// The angle at `point` between the direction to the camera at `centre` and
