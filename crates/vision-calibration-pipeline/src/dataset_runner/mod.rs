@@ -92,6 +92,7 @@ mod distortion_aware;
 mod handeye;
 mod laser;
 mod laser_outline;
+mod laser_pattern;
 mod lens;
 mod pairing;
 mod planar;
@@ -118,6 +119,7 @@ pub use laser::{
     build_laserline_device_input, build_rig_handeye_laserline_input,
     build_rig_laserline_device_input,
 };
+pub use laser_pattern::correct_pattern_shift;
 pub use pairing::{PairedViews, PoseRow, UnpairedLaserFrame, ViewLaserFrames, ViewPoses};
 pub(crate) use pairing::{list_laser_frames, list_view_poses, pair_dataset_views};
 pub use planar::{PlanarRunResult, build_planar_input};
@@ -396,7 +398,9 @@ pub enum RunError {
 
     /// Laser images could not be aligned with target views (count
     /// mismatch under `by_index`, or a laser filename token with no
-    /// matching target view).
+    /// matching target view), or a laser image that `[laser] line_sigma_px`
+    /// corrects has no target image of its camera and view, or an excluded
+    /// one.
     #[error("laser pairing failed: {message}")]
     LaserPairing {
         /// Human-readable description (names the offending camera/file).

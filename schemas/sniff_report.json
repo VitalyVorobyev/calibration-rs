@@ -464,8 +464,18 @@
     },
     "LaserExtractionSpec": {
       "additionalProperties": false,
-      "description": "Laser-line extraction parameters. Consumed by the\nrunner's injected `LaserPixelExtractor`; hashed (canonical JSON)\ninto the detection-cache key so edits re-extract. The runner itself\napplies `min_points` and `target_margin_m`, and the latter is not part of\nthe key.",
+      "description": "Laser-line extraction parameters. Consumed by the\nrunner's injected `LaserPixelExtractor`; hashed (canonical JSON)\ninto the detection-cache key so edits re-extract. The runner itself\napplies `min_points`, `target_margin_m` and `line_sigma_px`, and the last\ntwo are not part of the key.",
       "properties": {
+        "line_sigma_px": {
+          "description": "The width of the laser line in the image: the Gaussian σ of its\nprofile along the scan direction, in pixels, on a plain white part of\nthe target. With it each laser point is corrected for the pattern it\nlies on: where the brightness of the target changes across the line,\nthe line's measured centre is pulled toward the brighter side by about\n`line_sigma_px² · d ln(brightness)/dy`, which the target image of the\nsame view gives. Measure it: it belongs to one extractor and one focus\nof the laser, so there is no default value. It needs a target image of\nevery laser image, of the same camera, view and size, exposed so that\nits white is not saturated, with nothing moved between the two. The\ntarget image is read also where the target was not found in it or its\ndetection was rejected. One that was excluded from the calibration is\nnot read, and its laser image is then an error. A correction to first\norder; it adds no term to the uncertainty. Applied after `target_margin_m`. Finite, above 0 and at most 5. Absent\n(the default) corrects nothing.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "maximum": 5.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "min_points": {
           "default": 20,
           "description": "Minimum extracted points for a usable laser view. Views below\nthe bar are dropped (single camera) or become gap slots (rig).\nMust be at least 2 (a line needs two points); 0/1 would let an\nempty extraction pass as usable and leave the plane\nunconstrained.",

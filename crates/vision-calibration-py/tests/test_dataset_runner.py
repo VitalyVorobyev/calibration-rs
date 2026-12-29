@@ -571,6 +571,46 @@ class ManifestRunTest(unittest.TestCase):
             self.assertGreater(len(residuals.laser), 100)
             self.assertEqual(len(residuals.laser_lines), 6)
 
+    def test_laser_points_are_corrected_for_the_pattern(self) -> None:
+        # Dark above row 20, bright below it: the line is pulled down.
+        target = np.full((40, 60), 40, np.uint8)
+        target[20:] = 200
+        line = np.array([[10.0, 19.8], [11.0, 19.9], [12.0, 35.0]])
+        corrected = dataset_runner.correct_pattern_shift(line, target, "cols", 0.84)
+        self.assertEqual(corrected.shape, (3, 2))
+        np.testing.assert_array_equal(corrected[:, 0], line[:, 0])
+        self.assertTrue((corrected[:2, 1] < line[:2, 1]).all())
+        self.assertAlmostEqual(corrected[2, 1], 35.0, places=12)
+        # The other scan axis is the same picture turned.
+        turned = dataset_runner.correct_pattern_shift(line[:, ::-1], target.T, "rows", 0.84)
+        np.testing.assert_allclose(turned[:, ::-1], corrected, atol=1e-12)
+        empty = dataset_runner.correct_pattern_shift(np.empty((0, 2)), target, "cols", 0.84)
+        self.assertEqual(empty.shape, (0, 2))
+
+        with self.assertRaises(ValueError):  # no such width
+            dataset_runner.correct_pattern_shift(line, target, "cols", 0.0)
+        with self.assertRaises(ValueError):  # outside the image
+            dataset_runner.correct_pattern_shift([[70.0, 5.0]], target, "cols", 0.84)
+        with self.assertRaises(TypeError):
+            dataset_runner.correct_pattern_shift(line, target, "diagonal", 0.84)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            dataset_runner.correct_pattern_shift(line, target.astype(float), "cols", 0.84)
+
+    def test_a_manifest_line_width_moves_the_laser_points(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spec = _images.write_laserline_dataset(root, views=3)
+            extractor = _images.ColumnPeakExtractor()
+            plain = dataset_runner.build_laserline_device_input(spec, extractor, base_dir=root)
+            spec["laser"] = {"line_sigma_px": 0.84}
+            moved = dataset_runner.build_laserline_device_input(spec, extractor, base_dir=root)
+            before = np.array(plain.input["views"][0]["meta"]["laser_pixels"])
+            after = np.array(moved.input["views"][0]["meta"]["laser_pixels"])
+            target = _images.render_board(*_images.board_poses(3)[0])
+            expected = dataset_runner.correct_pattern_shift(before, target, "cols", 0.84)
+            np.testing.assert_allclose(after, expected, atol=1e-12)
+            self.assertGreater(np.abs(after - before).max(), 0.05)
+
     def test_extractor_failures_are_run_errors(self) -> None:
         class Broken:
             name = "broken"

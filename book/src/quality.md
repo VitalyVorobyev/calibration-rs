@@ -279,7 +279,9 @@ to, so a new view does a little worse.
 camera's line in the rig frame, and needs no target. Use
 `CrossingOptions::curved()` (Python: `CrossingOptions.curved()`) on curved
 surfaces: it fits parabolas over ±12 mm. On a cylinder of 50 mm radius
-straight lines read a false 0.18 mm.
+straight lines read a false 0.18 mm. When the calibration was made with
+`line_sigma_px`, correct the pixels of a line on a printed surface first
+([Lines That Fall on the Pattern](manifest_laser.md#lines-that-fall-on-the-pattern)).
 
 ```python
 lines = [vc.LaserLine(camera, points) for camera, points in enumerate(measured)]
@@ -433,7 +435,10 @@ to the sensor, where no laser reflects into its camera. A snap with glare is not
 judged: change the pose a little and take it again. Each snap is a target image
 and a laser image per camera, and the target must not move between them.
 
-Extract the lines as you did for the calibration, and pass their pixels:
+Extract the lines as you did for the calibration, and pass their pixels. If the
+calibration was made with `line_sigma_px`, correct the new lines first with
+`correct_pattern_shift`, the same value and the snap's own target images
+([Lines That Fall on the Pattern](manifest_laser.md#lines-that-fall-on-the-pattern)):
 
 ```python
 check = vc.check_snap(lasers_export, features, laser_pixels)  # (N, 2) pixels or None per camera

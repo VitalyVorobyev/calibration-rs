@@ -664,8 +664,8 @@ pub mod dataset_runner {
         ViewPoses, build_laserline_device_input, build_planar_input, build_rig_extrinsics_input,
         build_rig_handeye_input, build_rig_handeye_laserline_input,
         build_rig_laserline_device_input, build_single_cam_handeye_input, cached_detection,
-        cached_detection_through, camera_image_sizes, detect_target, detect_target_detail,
-        detection_detail, detection_detail_through, input_files,
+        cached_detection_through, camera_image_sizes, correct_pattern_shift, detect_target,
+        detect_target_detail, detection_detail, detection_detail_through, input_files,
     };
 }
 

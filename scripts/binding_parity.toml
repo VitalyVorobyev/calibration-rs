@@ -282,6 +282,7 @@
 "dataset_runner::DatasetCalibration" = "dataset_runner.DatasetCalibration"
 "dataset_runner::DatasetRun" = "calibrate_dataset"
 "dataset_runner::camera_image_sizes" = "dataset_runner.camera_image_sizes"
+"dataset_runner::correct_pattern_shift" = "dataset_runner.correct_pattern_shift"
 "dataset_runner::input_files" = "dataset_runner.input_files"
 "project::Project" = "project.Project"
 "dataset_runner::PairedViews" = "project.Project.views"

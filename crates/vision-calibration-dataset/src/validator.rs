@@ -798,6 +798,9 @@ fn validate_laser_fields(spec: &DatasetSpec) -> Result<(), ValidationError> {
                 "target_margin_m must be finite and at least 0, got {margin}"
             )));
         }
+        if let Some(sigma) = laser.line_sigma_px {
+            check_line_sigma_px(sigma)?;
+        }
     }
 
     match spec.topology {
@@ -817,6 +820,19 @@ fn validate_laser_fields(spec: &DatasetSpec) -> Result<(), ValidationError> {
             })
         }
         _ => Ok(()),
+    }
+}
+
+/// Whether `sigma` is a laser line's width as `[laser] line_sigma_px` takes
+/// it: shared with the runner's correction, which is also called without a
+/// manifest.
+pub fn check_line_sigma_px(sigma: f64) -> Result<(), ValidationError> {
+    if sigma > 0.0 && sigma <= 5.0 {
+        Ok(())
+    } else {
+        Err(ValidationError::BadLaserExtraction(format!(
+            "line_sigma_px must be above 0 and at most 5 pixels, got {sigma}"
+        )))
     }
 }
 
@@ -1627,6 +1643,42 @@ mod tests {
         }
         let absent = serde_json::to_string(&crate::spec::LaserExtractionSpec::default()).unwrap();
         assert!(!absent.contains("target_margin_m"));
+    }
+
+    #[test]
+    fn a_line_width_is_a_few_pixels() {
+        for (sigma, accepted) in [
+            (0.84, true),
+            (5.0, true),
+            (5.1, false),
+            (0.0, false),
+            (-1.0, false),
+            (f64::NAN, false),
+            (f64::INFINITY, false),
+        ] {
+            let mut spec = laserline_minimal();
+            let mut laser = crate::spec::LaserExtractionSpec::new();
+            laser.line_sigma_px = Some(sigma);
+            spec.laser = Some(laser);
+            match validate(&spec) {
+                Ok(()) => assert!(accepted, "line_sigma_px={sigma}"),
+                Err(e) => {
+                    assert!(!accepted, "line_sigma_px={sigma}");
+                    assert!(matches!(e, ValidationError::BadLaserExtraction(_)), "{e}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_width_round_trips_and_is_absent_by_default() {
+        let mut laser = crate::spec::LaserExtractionSpec::new();
+        let absent = serde_json::to_string(&laser).unwrap();
+        assert!(!absent.contains("line_sigma_px"));
+        laser.line_sigma_px = Some(0.84);
+        let text = serde_json::to_string(&laser).unwrap();
+        let back: crate::spec::LaserExtractionSpec = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, laser);
     }
 
     #[test]

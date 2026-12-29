@@ -283,6 +283,7 @@ min_confidence = 0.30
 scan_axis = "cols"                # the line runs left to right; "rows" if up and down
 min_points = 100                  # a laser frame with fewer points is left out
 # target_margin_m = 0.003         # when the line runs onto the display's frame: leave out what lies 3 mm past the pattern
+# line_sigma_px = 0.84            # the line's measured width: correct its points for the pattern under it
 
 [robot_poses]                     # as in cameras.toml
 path = "poses.csv"
