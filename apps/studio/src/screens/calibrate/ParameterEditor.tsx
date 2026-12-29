@@ -69,9 +69,11 @@ export function ParameterEditor({
   );
   const cameras = views.data?.cameras;
   const viewCount = views.data?.views.length ?? null;
+  const datasetCover =
+    project.dataset.kind === "ok" ? (project.dataset.spec.target_cover ?? null) : null;
   const renderField = useMemo(
-    () => cameraRenderer(working, base, cameras ?? [], viewCount),
-    [working, base, cameras, viewCount],
+    () => cameraRenderer(working, base, cameras ?? [], viewCount, datasetCover),
+    [working, base, cameras, viewCount, datasetCover],
   );
   // Two columns once the sheet has room for a side label and a control twice.
   const wide = width !== null && width >= 560;

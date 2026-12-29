@@ -324,9 +324,8 @@ fn a_rig_handeye_run_drafts_the_project_of_its_lasers_and_that_calibrates() {
         slash(&rig.root.join("rig-lasers-2"))
     );
 
-    // And it calibrates to the lasers' planes (the target detections are the
-    // first project's).
-    copy_dir(&rig.project.join(".detections"), &dir.join(".detections"));
+    // And it calibrates to the lasers' planes, from the target detections it
+    // took over from the first project: its images show no target.
     let run = calibrate(&rig.api, &dir);
     let export = rig
         .api

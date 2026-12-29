@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Its runs are judged by how far apart two laser lines are where they cross:
   over 0.1 mm is a warning, over 0.2 mm a failure. Both limits can be changed
   in the project.
+  The new project takes over the target detections of the run it builds on, so
+  they are not made again.
 - **Calibration Studio shows what a rig's lasers measure in 3D.** In the Scene
   tab of a run that calibrates a rig's lasers, **Laser points** draws every
   laser line of the selected view, coloured by its height error or by camera,
@@ -67,6 +69,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `laser.sigma`, `laser.pos_thresh` and `laser.neg_thresh` no longer change
   what the app finds, and its form does not show them; an extractor of your
   own still receives them.
+
+### Fixed
+
+- **Calibration Studio shows the cover a dataset states** in the parameters
+  of a run. The switch there read as if there were none, although the run used
+  it.
 
 ## [1.8.0] - 2026-12-27
 
