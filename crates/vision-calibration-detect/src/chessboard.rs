@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "schemars")]
 use schemars::JsonSchema;
 
-use crate::chess_options::{ChessCornersConfig, apply_board_override, cov_px};
+use crate::chess_options::{ChessCornersConfig, apply_board_override, cov_px, refuse_upscale};
 use crate::corner_blur::feature_blurs;
 use crate::corner_pass::CornerPass;
 use crate::detail::{
@@ -116,6 +116,10 @@ pub(crate) fn detect_detailed(
     // intersection clustering — `rows`/`cols` from our config are
     // used only for output validation, not as input parameters.
     let mut board_params = ChessboardParams::default();
+    refuse_upscale(
+        cfg.chess_corners,
+        "a chessboard: its detector finds the corners on the image as given",
+    )?;
     apply_board_override(cfg.chess_corners, &mut board_params)?;
     let pass = CornerPass::new(crate::chess_options::with_default_refiner(
         cfg.chess_corners,

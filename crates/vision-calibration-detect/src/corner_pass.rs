@@ -14,7 +14,7 @@ use calib_targets::core::{DetectorConfig, GrayImageView};
 use crate::DetectError;
 use crate::chess_options::{
     ChessCornersConfig, CornerRefiner, UnmatchedCorner, chess_config_for_override, radon_config,
-    radon_locator_settings,
+    radon_locator_settings, saddle_point_for_upscale,
 };
 use crate::detail::{PointRejection, RejectedPoint};
 
@@ -105,6 +105,15 @@ impl CornerPass {
             upscale_2x: false,
             locator,
         })
+    }
+
+    /// The same pass with its finder on the image upscaled twice, its pixel
+    /// quantities rescaled so that they stay the input image's. For a ChESS
+    /// finder; Radon supersamples the image itself.
+    pub(crate) fn upscaled(mut self) -> Self {
+        self.upscale_2x = true;
+        saddle_point_for_upscale(&mut self.finder, 2);
+        self
     }
 
     /// The corner cloud of `image`: empty when a side of it is under
@@ -357,13 +366,12 @@ mod tests {
             height: 120,
         };
         let refiner = Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new()));
-        let mut pass = CornerPass::new(Some(ChessCornersConfig {
+        let pass = CornerPass::new(Some(ChessCornersConfig {
             refiner,
             ..ChessCornersConfig::default()
         }))
-        .unwrap();
-        pass.upscale_2x = true;
-        crate::chess_options::saddle_point_for_upscale(&mut pass.finder, 2);
+        .unwrap()
+        .upscaled();
         let corners = pass.detect(&view).corners;
         assert_eq!(corners.len(), 7 * 5);
         for c in &corners {

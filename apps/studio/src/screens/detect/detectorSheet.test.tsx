@@ -143,6 +143,22 @@ describe("the detector sheet", () => {
     ).toBe("1.5");
   });
 
+  it("offers the upscaled corner search to ChArUco only", () => {
+    const onChange = sheet("charuco", {});
+    const upscale = screen.getByRole("radiogroup", { name: /Upscale/ });
+    fireEvent.click(within(upscale).getByRole("radio", { name: "On" }));
+    expect(onChange.mock.lastCall![0]).toEqual({ chess_corners: { upscale_2x: true } });
+    cleanup();
+    for (const kind of ["chessboard", "puzzleboard"]) {
+      sheet(kind, {});
+      expect(screen.queryByRole("radiogroup", { name: /Upscale/ })).toBeNull();
+      cleanup();
+    }
+    // Refused by the library there, so it stays where it can be cleared.
+    sheet("puzzleboard", { chess_corners: { upscale_2x: false } });
+    expect(screen.getByRole("radiogroup", { name: /Upscale/ })).toBeTruthy();
+  });
+
   it("shows another family's settings while the manifest sets them, so they can be cleared", () => {
     // Blur measurement on a ring grid: refused by the library, offered here to turn off.
     const onChange = sheet("ringgrid", { measure_blur: true });

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "schemars")]
 use schemars::JsonSchema;
 
-use crate::chess_options::{ChessCornersConfig, apply_board_override, cov_px};
+use crate::chess_options::{ChessCornersConfig, CornerStrategy, apply_board_override, cov_px};
 use crate::corner_pass::{CornerPass, Corners};
 use crate::detail::{
     CharucoDetail, CornerDetail, CornerQuality, DetectionDetail, MarkerDetail, RejectedMarker,
@@ -153,8 +153,30 @@ fn params_for(cfg: &CharucoConfig) -> Result<(CharucoParams, CornerPass), Detect
     // corners it replaces. A Radon locator places the front end's corners
     // only: re-detection runs within a small window, where a frame-relative
     // Radon floor has no meaning.
-    let pass = CornerPass::new(cfg.chess_corners)?;
+    let mut pass = CornerPass::new(cfg.chess_corners)?;
     params.chess = pass.finder;
+    if let Some(corners) = cfg.chess_corners.filter(|c| c.upscale_2x) {
+        if corners.strategy == Some(CornerStrategy::Radon) {
+            return Err(DetectError::InvalidConfig(
+                "chess_corners.upscale_2x needs the chess strategy: the radon strategy \
+                 supersamples the image 2x itself"
+                    .to_string(),
+            ));
+        }
+        if corners.covariance.is_some() {
+            return Err(DetectError::InvalidConfig(
+                "chess_corners.covariance is not available with chess_corners.upscale_2x: \
+                 neighbouring pixels of the upscaled image share their noise, which the \
+                 covariance does not model"
+                    .to_string(),
+            ));
+        }
+        // The finder only: re-detection runs on the image as given, with
+        // `params.chess` in its pixels. What small squares lose at native
+        // resolution is the chessboard stage, which labels the corner cloud;
+        // the markers read the same on either image.
+        pass = pass.upscaled();
+    }
     apply_board_override(cfg.chess_corners, &mut params.chessboard)?;
     Ok((params, pass))
 }
@@ -261,7 +283,8 @@ fn prepare(
 ) -> Result<(CtCharucoDetector, Corners), DetectError> {
     let (params, pass) = params_for(cfg)?;
     // ChESS corner pre-detection feeds the ChArUco identifier, with the
-    // same config the detector re-detects corners with.
+    // same config the detector re-detects corners with (on the upscaled
+    // image with `upscale_2x`).
     let corners = pass.detect(&detect::gray_view(luma));
     let detector = CtCharucoDetector::new(params)
         .map_err(|e| DetectError::InvalidConfig(format!("invalid charuco board: {e}")))?;
@@ -583,6 +606,153 @@ mod tests {
             params_for(&cfg).unwrap().0.chess,
             crate::chess_options::chess_config_for_override(cfg.chess_corners).unwrap()
         );
+    }
+
+    // ── Upscaled corner finder ───────────────────────────────────────────────
+
+    /// An 8 × 8 board with `cell_px` pixels per square as a camera with a
+    /// slight lens blur sees it, moved `shift` pixels left and up, with its
+    /// config. The page is one square wider than the board on every side.
+    fn small_board(cell_px: u32, shift: [f32; 2]) -> (image::GrayImage, CharucoConfig) {
+        let dictionary = builtins::builtin_dictionary("DICT_4X4_50").expect("builtin dict");
+        let document = calib_targets::generate::charuco_document(8, 8, 25.4, 0.75, dictionary);
+        let image = crate::corner_blur::known_blur::camera_image(
+            document,
+            cell_px,
+            10.0 * 25.4,
+            0.4,
+            1.0,
+            7,
+        );
+        (
+            crate::corner_pass::subpixel_shifted(&image, shift),
+            CharucoConfig::new(8, 8, 0.0254, 0.01905, "DICT_4X4_50"),
+        )
+    }
+
+    fn with_corners(cfg: &CharucoConfig, corners: Value) -> CharucoConfig {
+        let mut cfg = cfg.clone();
+        cfg.chess_corners = Some(serde_json::from_value(corners).unwrap());
+        cfg
+    }
+
+    /// Number of features, and their error against the render: the mean per
+    /// axis and the RMS, px.
+    fn against_truth(
+        features: &[Feature],
+        cell_px: u32,
+        shift: [f32; 2],
+    ) -> (usize, [f64; 2], f64) {
+        let n = features.len() as f64;
+        let (mut mean, mut sq) = ([0.0; 2], 0.0);
+        for f in features {
+            for k in 0..2 {
+                // Cell borders lie on pixel borders before the shift, pixel
+                // centres at integers.
+                let edge = f64::from(cell_px) * (1.0 + f.world_xyz[k] / 0.0254);
+                let e = f.image_xy[k] - (edge - 0.5 - f64::from(shift[k]));
+                mean[k] += e / n;
+                sq += e * e / n;
+            }
+        }
+        (features.len(), mean, sq.sqrt())
+    }
+
+    /// Squares of about 20 px: the detector finds no board on the image as
+    /// given and the whole board with the corner finder on the upscaled
+    /// copy, at the rendered corners.
+    #[test]
+    fn the_upscaled_finder_finds_a_board_with_small_squares() {
+        for (cell_px, shift) in [(18, [0.0, 0.0]), (18, [0.3, 0.6]), (21, [0.3, 0.6])] {
+            let (img, cfg) = small_board(cell_px, shift);
+            for refiner in [json!(null), json!({ "saddle_point": {} })] {
+                let native = with_corners(&cfg, json!({ "refiner": refiner }));
+                assert_eq!(detect(&native, &img).unwrap(), Vec::new(), "{cell_px} px");
+                let cfg = with_corners(&cfg, json!({ "refiner": refiner, "upscale_2x": true }));
+                let features = detect(&cfg, &img).unwrap();
+                let (n, mean, rms) = against_truth(&features, cell_px, shift);
+                assert_eq!(n, 49, "{cell_px} px: every inner corner");
+                assert!(
+                    mean[0].abs() < 0.03 && mean[1].abs() < 0.03 && rms < 0.08,
+                    "{cell_px} px, {refiner}: mean {mean:?}, rms {rms}"
+                );
+                assert_eq!(detect_detailed(&cfg, &img).unwrap().features, features);
+            }
+        }
+    }
+
+    /// A board both find: with and without the upscaled copy the corners
+    /// are the rendered ones, with no shift by the copy's quarter pixel.
+    #[test]
+    fn the_upscaled_finder_does_not_move_the_corners() {
+        let shift = [0.3, 0.6];
+        let (img, cfg) = small_board(26, shift);
+        for upscale in [false, true] {
+            let cfg = with_corners(
+                &cfg,
+                json!({ "refiner": { "saddle_point": {} }, "upscale_2x": upscale }),
+            );
+            let (n, mean, rms) = against_truth(&detect(&cfg, &img).unwrap(), 26, shift);
+            assert_eq!(n, 49);
+            assert!(
+                mean[0].abs() < 0.01 && mean[1].abs() < 0.01 && rms < 0.02,
+                "upscale {upscale}: mean {mean:?}, rms {rms}"
+            );
+        }
+    }
+
+    /// The setting reaches the corner finder only, off leaves the config's
+    /// JSON (and so its cache key) as it was, and it is refused where it
+    /// has no meaning, before detection.
+    #[test]
+    fn the_upscale_setting_round_trips_and_is_refused_where_it_does_not_apply() {
+        let base: CharucoConfig = serde_json::from_value(board_config()).unwrap();
+        let on = with_corners(
+            &base,
+            json!({ "upscale_2x": true, "refiner": { "saddle_point": {} } }),
+        );
+        let json = serde_json::to_value(&on).unwrap();
+        assert_eq!(json["chess_corners"]["upscale_2x"], true);
+        assert_eq!(serde_json::from_value::<CharucoConfig>(json).unwrap(), on);
+        let off = with_corners(&base, json!({ "upscale_2x": false }));
+        assert_eq!(
+            serde_json::to_value(&off).unwrap()["chess_corners"],
+            json!({})
+        );
+
+        let native = with_corners(&base, json!({ "refiner": { "saddle_point": {} } }));
+        let (params, pass) = params_for(&on).unwrap();
+        assert!(pass.upscale_2x);
+        assert_ne!(params.chess, pass.finder, "the finder's radius is doubled");
+        assert_eq!(params.chess, params_for(&native).unwrap().0.chess);
+
+        let blank = image::GrayImage::new(64, 64);
+        for (corners, why) in [
+            (json!({ "upscale_2x": true, "strategy": "radon" }), "radon"),
+            (
+                json!({ "upscale_2x": true, "covariance": {} }),
+                "covariance",
+            ),
+        ] {
+            let err = detect(&with_corners(&base, corners), &blank).unwrap_err();
+            assert!(matches!(err, DetectError::InvalidConfig(_)), "{err}");
+            assert!(err.to_string().contains(why), "{err}");
+        }
+        let corners: ChessCornersConfig =
+            serde_json::from_value(json!({ "upscale_2x": true })).unwrap();
+        let mut chessboard = crate::ChessboardConfig::new(6, 8, 0.02);
+        chessboard.chess_corners = Some(corners);
+        let mut puzzleboard = crate::PuzzleboardConfig::new(12, 12, 0.012);
+        puzzleboard.chess_corners = Some(corners);
+        for config in [
+            crate::DetectorConfig::Chessboard(chessboard),
+            crate::DetectorConfig::Puzzleboard(puzzleboard),
+        ] {
+            let view = crate::GrayImageView::new(64, 64, blank.as_raw()).unwrap();
+            let err = config.detect(view).unwrap_err();
+            assert!(matches!(err, DetectError::InvalidConfig(_)), "{err}");
+            assert!(err.to_string().contains("upscale_2x applies to"), "{err}");
+        }
     }
 
     // ── Detail ───────────────────────────────────────────────────────────────

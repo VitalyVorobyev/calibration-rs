@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **ChArUco boards with small squares are found.** `upscale_2x = true` in a
+  manifest's `[detector.chess_corners]` section (`ChessCornersConfig::upscale_2x`
+  of the detector) finds a ChArUco board's corners on a copy of the image
+  upscaled 2×. Use it when the squares are about 25 px or smaller: there the
+  detector can lose a part of the board or all of it on a sharp image. Corner
+  positions stay in pixels of the image as given. It is an error for a
+  chessboard, a PuzzleBoard (whose detector always does this), the Radon strategy
+  and together with a corner covariance. Off by default, and then detections,
+  cache keys and files are unchanged.
 - **Laser points past the target's edge can be left out.** With
   `target_margin_m` in a manifest's `[laser]` section, the runner drops laser
   points farther than this outside the pattern, such as those on the raised

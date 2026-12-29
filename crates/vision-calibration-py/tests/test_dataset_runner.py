@@ -204,6 +204,28 @@ class DetectTargetTest(unittest.TestCase):
             with self.assertRaises(Exception):
                 vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": refiner}})
 
+    def test_upscaled_corner_finder(self) -> None:
+        blank = np.zeros((64, 64), dtype=np.uint8)
+        charuco = {
+            "kind": "charuco",
+            "rows": 8,
+            "cols": 8,
+            "square_size_m": 0.02,
+            "marker_size_m": 0.015,
+            "dictionary": "DICT_4X4_50",
+        }
+        upscaled = {"chess_corners": {"upscale_2x": True}}
+        self.assertEqual(len(vc.detect_target(blank, charuco, upscaled)), 0)
+        # A ChArUco setting: refused for the other targets, and with a covariance.
+        for target, detector in (
+            (_images.TARGET, upscaled),
+            ({"kind": "puzzleboard", "layout": "puzzle_12x12", "cell_size_m": 0.012}, upscaled),
+            (charuco, {"chess_corners": {"upscale_2x": True, "covariance": {}}}),
+        ):
+            with self.assertRaises(vc.RunError) as ctx:
+                vc.detect_target(blank, target, detector)
+            self.assertIn("upscale_2x", str(ctx.exception))
+
     def test_puzzleboard_origin_and_corner_options(self) -> None:
         blank = np.zeros((64, 64), dtype=np.uint8)
         target = {"kind": "puzzleboard", "layout": "puzzle_12x12", "cell_size_m": 0.012}

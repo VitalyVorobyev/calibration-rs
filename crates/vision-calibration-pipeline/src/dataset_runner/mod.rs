@@ -642,6 +642,7 @@ fn lower_chess_corners(spec: ChessCornersDetectorSpec) -> Result<ChessCornersCon
         min_corner_strength,
         covariance,
         refiner,
+        upscale_2x,
         ..
     } = spec;
     let unsupported =
@@ -724,6 +725,8 @@ fn lower_chess_corners(spec: ChessCornersDetectorSpec) -> Result<ChessCornersCon
     config.min_corner_strength = min_corner_strength;
     config.covariance = covariance;
     config.refiner = refiner;
+    // `false` is the detector's default and leaves the cache key as it is.
+    config.upscale_2x = upscale_2x.unwrap_or(false);
     Ok(config)
 }
 
@@ -1086,6 +1089,19 @@ fn detector_config(
             ..
         } => {
             refuse_corner_covariance("puzzleboard")?;
+            // Refused here and not only by the detector, whose config does
+            // not tell an explicit `false` from an absent setting.
+            if detector
+                .and_then(|d| d.chess_corners)
+                .is_some_and(|c| c.upscale_2x.is_some())
+            {
+                return Err(RunError::InvalidTargetConfig {
+                    message: "detector.chess_corners.upscale_2x applies to charuco targets, not \
+                              puzzleboard: its detector already finds the chess strategy's \
+                              corners on the image upscaled 2x"
+                        .to_string(),
+                });
+            }
             refuse_family_settings("puzzleboard")?;
             // The manifest names a layout (`"puzzle_130x130"`); the
             // detector needs explicit dimensions. Resolve here so a typo
@@ -1969,6 +1985,37 @@ mod tests {
         ));
     }
 
+    /// The upscaled corner finder reaches a ChArUco detector, `false` lowers
+    /// to no override (the cache key of a manifest without it), and a
+    /// PuzzleBoard refuses either value.
+    #[test]
+    fn the_upscaled_corner_finder_reaches_the_charuco_detector() {
+        let corners = |target: TargetSpec, upscale: bool| {
+            let mut spec = spec_for_target(target);
+            spec.detector = Some(
+                serde_json::from_str(&format!(
+                    r#"{{"chess_corners": {{"upscale_2x": {upscale}}}}}"#
+                ))
+                .unwrap(),
+            );
+            target_to_detector_config(&spec).map(|config| match config {
+                DetectorConfig::Charuco(config) => config.chess_corners,
+                other => panic!("{other:?}"),
+            })
+        };
+        let charuco = || TargetSpec::charuco(8, 8, 0.020, 0.015, "DICT_4X4_50");
+        assert!(corners(charuco(), true).unwrap().unwrap().upscale_2x);
+        assert_eq!(corners(charuco(), false).unwrap(), None);
+        for upscale in [true, false] {
+            let err = corners(TargetSpec::puzzleboard("puzzle_12x12", 0.012), upscale).unwrap_err();
+            assert!(
+                matches!(&err, RunError::InvalidTargetConfig { message }
+                    if message.contains("upscale_2x")),
+                "{err}"
+            );
+        }
+    }
+
     /// Every refiner lowers to the detector's, field for field.
     #[test]
     fn refiners_lower_field_for_field() {
@@ -2512,6 +2559,7 @@ mod tests {
                 "stated",
                 "strategy",
                 "threshold_value",
+                "upscale_2x",
             ])
         );
         assert_eq!(
@@ -2575,6 +2623,7 @@ mod tests {
                 "stated",
                 "strategy",
                 "threshold_value",
+                "upscale_2x",
             ])
         );
     }
