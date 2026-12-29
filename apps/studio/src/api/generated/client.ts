@@ -28,6 +28,7 @@ export interface Commands {
   create_project: { args: T.CreateProjectArgs; reply: T.ProjectView };
   save_project: { args: T.SaveProjectArgs; reply: T.ProjectView };
   project_views: { args: T.ProjectViewsArgs; reply: T.ProjectViews };
+  draft_laser_project: { args: T.DraftLaserProjectArgs; reply: T.LaserProjectDraft };
   list_runs: { args: T.ListRunsArgs; reply: T.ListRunsReply };
   set_run_notes: { args: T.SetRunNotesArgs; reply: T.RunInfo };
   delete_run: { args: T.DeleteRunArgs; reply: T.DeleteRunReply };
@@ -242,6 +243,19 @@ export function createClient(t: Transport, hub: JobHub) {
      */
     projectViews: (args: T.ProjectViewsArgs): Promise<T.ProjectViews> =>
       t.invoke("project_views", args) as Promise<T.ProjectViews>,
+    /**
+     * The project that calibrates the lasers of the rig hand-eye run `run` of
+     * the project in `dir` (workflow `rig_laserline_device`, the run's export
+     * its `upstream_calibration`), as a draft: nothing is written. The target,
+     * cameras, robot poses and exclusions are those the run was made with.
+     * Each camera's laser images are looked for by the name and folder of its
+     * target images and left out where none are found. The lasers' apexes
+     * (`laser_apexes_cam`) are the user's to add. `invalid` (on `run`) for a
+     * run that is not a rig hand-eye calibration made in the project; `io` for
+     * one without its export.
+     */
+    draftLaserProject: (args: T.DraftLaserProjectArgs): Promise<T.LaserProjectDraft> =>
+      t.invoke("draft_laser_project", args) as Promise<T.LaserProjectDraft>,
     /**
      * The project's runs (as `open_project` lists them).
      */

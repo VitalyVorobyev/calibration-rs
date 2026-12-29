@@ -182,7 +182,8 @@ impl ProjectView {
     }
 }
 
-fn display_name(project: &Project) -> String {
+/// The project's name, or its folder's.
+pub(super) fn display_name(project: &Project) -> String {
     project.spec().name.clone().unwrap_or_else(|| {
         project
             .dir()

@@ -115,6 +115,13 @@ export function runsNewestFirst(runs: readonly RunInfo[]): RunInfo[] {
   return [...runs].sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
 }
 
+/** Whether laser planes can be calibrated over `run`: a rig hand-eye
+ * calibration made in its project, whose record says from what. */
+export const carriesLasers = (run: RunInfo): boolean =>
+  run.state.kind === "recorded" &&
+  run.state.source.kind === "calibrated" &&
+  run.state.summary.kind === "rig_handeye";
+
 /** The run a project opens on: its newest that reads. */
 export function defaultRun(runs: readonly RunInfo[]): RunInfo | null {
   return runsNewestFirst(runs).find((r) => r.state.kind !== "unreadable") ?? null;

@@ -8,6 +8,7 @@ import {
   patternMatch,
   placeMessages,
   toFormPath,
+  folderPattern,
 } from "./datasetModel";
 
 const manifest = {
@@ -91,6 +92,13 @@ describe("placing the library's messages", () => {
         { path: null, severity: "warning", text: "c", suggestions: [] },
       ]),
     ).toEqual({ errors: 1, warnings: 2 });
+  });
+});
+
+describe("the pattern of a picked folder", () => {
+  it("is every image in it, in the extension the pattern had", () => {
+    expect(folderPattern("cam0/laser/", "cam0/*.bmp")).toBe("cam0/laser/*.bmp");
+    expect(folderPattern(".", "")).toBe("*.png");
   });
 });
 

@@ -32,6 +32,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`laser_apexes_cam`), as the configuration gave them; the field is absent
   without them. A result of an earlier version on a covered target may need a
   new calibration before `laser_snap` can read it.
+- **Calibration Studio makes the laser project of a rig hand-eye run.**
+  **Calibrate lasers…** in a run's menu drafts the second stage: the run's own
+  target, cameras, robot poses and exclusions, its export as the upstream
+  calibration, and the laser images found by the names and folders of the
+  target images, with how many match. You add the lasers' apexes, typed or
+  pasted as a table, and nothing is written until you create the project.
+  Slightly curved laser lines are fitted with one bend per laser unless you
+  turn that off.
+  Its runs are judged by how far apart two laser lines are where they cross:
+  over 0.1 mm is a warning, over 0.2 mm a failure. Both limits can be changed
+  in the project.
 
 ### Changed
 

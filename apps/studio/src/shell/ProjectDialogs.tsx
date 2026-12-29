@@ -1,4 +1,5 @@
 import { ImportDialog } from "../screens/library/ImportDialog";
+import { LasersDialog } from "../screens/library/LasersDialog";
 import { NewProjectDialog } from "../screens/library/newProject/NewProjectDialog";
 import { useProjectDialog } from "../project/dialogs";
 import { SetDeviceDialog } from "./SetDeviceDialog";
@@ -21,5 +22,13 @@ export function ProjectDialogs() {
       return <ImportDialog key="import" {...(open.dir ? { dir: open.dir } : {})} />;
     case "device":
       return <SetDeviceDialog key={`device:${open.dir}`} />;
+    case "lasers":
+      return (
+        <LasersDialog
+          key={`lasers:${open.dir}|${open.run}`}
+          dir={open.dir}
+          run={open.run}
+        />
+      );
   }
 }

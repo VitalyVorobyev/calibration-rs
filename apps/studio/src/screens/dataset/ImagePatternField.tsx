@@ -1,7 +1,7 @@
 import { SegmentedControl, Textarea } from "@vitavision/ui";
 import { PathField } from "../../components/PathField";
 import type { ImagePattern } from "../../api/generated/types";
-import type { PatternMatch } from "./datasetModel";
+import { folderPattern, type PatternMatch } from "./datasetModel";
 
 /** Where a camera's images are: a glob pattern (with the folder picker
  * writing `<folder>/*.<ext>`) or an explicit list of paths, one a line.
@@ -53,13 +53,9 @@ export function ImagePatternField({
           disabled={disabled}
           placeholder="cam0/*.png"
           onValueChange={(pattern) => onChange({ kind: "glob", pattern })}
-          // A folder picked is every image in it, in the extension the
-          // pattern had (png when it had none).
-          onPick={(folder) => {
-            const ext = /\.[A-Za-z0-9]+$/.exec(value.pattern)?.[0] ?? ".png";
-            const base = folder === "." ? "" : `${folder.replace(/\/$/, "")}/`;
-            onChange({ kind: "glob", pattern: `${base}*${ext}` });
-          }}
+          onPick={(folder) =>
+            onChange({ kind: "glob", pattern: folderPattern(folder, value.pattern) })
+          }
         />
       ) : (
         <Textarea
