@@ -122,9 +122,10 @@ within 1 %.
 
 The published crates depend on no laser-pixel extractor. The pipeline
 defines an open `LaserPixelExtractor` trait and owns everything around the
-call (cache, decode, ROI crop, lifting to source coordinates); the app and
-the bench supply an implementation over `vision-metrology`, tests a
-deterministic fake. Laser pixels are cached under
+call (cache, decode, ROI crop, lifting to source coordinates); the app
+supplies its own line finder (`studio-core`'s `line_finder`, a module without
+calibration types, meant to move to `vision-metrology`), the bench an
+implementation over `vision-metrology`, tests a deterministic fake. Laser pixels are cached under
 the detector name `laser:<extractor>`, so changing extractors re-detects.
 A laser rig's per-view target poses are computed from the laser dataset's
 own robot poses through the frozen hand-eye chain, so laser views need not

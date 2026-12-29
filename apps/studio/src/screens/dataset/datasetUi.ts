@@ -222,8 +222,11 @@ export function datasetUi(
         fields: {
           ...fields,
           laser: {
-            order: ["scan_axis", "sigma", "min_points", "pos_thresh", "neg_thresh"],
+            order: ["scan_axis", "min_points"],
           },
+          // For an extractor with fixed gray-level thresholds: the app's line
+          // finder measures each image's own noise and does not read them.
+          ...hidden(["laser.sigma", "laser.pos_thresh", "laser.neg_thresh"]),
           "laser.scan_axis": { enumLabels: { cols: "Columns", rows: "Rows" } },
         },
       };
