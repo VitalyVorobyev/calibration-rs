@@ -9,12 +9,16 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence, cast
 
+import numpy as np
+from numpy.typing import ArrayLike
+
 from . import _vision_calibration as _native
 from .models import (
     CameraConfig,
     CameraParams,
     CandidateGrid,
     LaserlineDeviceExport,
+    Observation,
     PlanarIntrinsicsConfig,
     PlanarIntrinsicsExport,
     PlanarIntrinsicsInput,
@@ -38,6 +42,7 @@ from .compare import ComparedRun, ModelComparison, RunComparison, _compared_run_
 from .focus import FocusDiagnostic, FocusLens, _focus_diagnostic_from_payload
 from .laser_crossing import CrossingOptions, LaserCrossing, LaserLine, LaserSnap
 from .maps import DistortionMap, ProjectionDifference, ResidualMap
+from .snap_check import SnapCheck, SnapCheckOptions
 from .types import ProgressCallback
 
 
@@ -731,6 +736,83 @@ def laser_snap(
         raise ValueError(f"view must be at least 0, got {view}")
     payload = _native.laser_snap(dict(export), view, _dataclass_payload(options))
     return LaserSnap.from_payload(cast(Mapping[str, Any], payload))
+
+
+def check_snap(
+    result: CalibrationResult | Mapping[str, Any],
+    features: Sequence[Observation | Mapping[str, Any] | None],
+    laser_pixels: Sequence[ArrayLike | None] | None = None,
+    options: SnapCheckOptions | Mapping[str, Any] | None = None,
+) -> SnapCheck:
+    """Whether a rig calibration still holds, from one fresh snap of the
+    target: an image per camera, taken at one moment, at any pose, not used in
+    the calibration.
+
+    One pose of the target is fitted to the features of all cameras with the
+    calibration held, and each camera's own pose of the target is compared
+    with it, in metres. A cover over the target and the blur shifts that the
+    result states are applied, so the snap is of the target the rig was
+    calibrated with, or of one with the same cover.
+
+    A bad detection is found among the features of its own camera, not by the
+    calibration, so a camera that has moved is not mistaken for a set of bad
+    detections. There is no verdict: what is acceptable depends on the rig.
+    The check cannot see an error that moves every camera alike, nor the
+    hand-eye.
+
+    Parameters
+    ----------
+    result:
+        The result of a rig workflow
+        (:mod:`~vision_calibration.rig_extrinsics`,
+        :mod:`~vision_calibration.rig_handeye`,
+        :mod:`~vision_calibration.rig_laserline_device` or
+        :mod:`~vision_calibration.rig_handeye_laserline`), or its export JSON
+        loaded as a dict.
+    features:
+        One entry per camera of the rig, in camera order: the
+        :class:`~vision_calibration.Observation` of the target, or ``None``
+        where the camera does not see it.
+    laser_pixels:
+        One entry per camera: the ``(N, 2)`` pixels of its laser's line on the
+        target, or ``None``. Adds the height of each line against the target
+        and the crossings, as :func:`laser_snap` gives them. For a result with
+        laser planes only.
+    options:
+        ``None`` for the defaults.
+
+    Raises
+    ------
+    ValueError
+        If the result is of a single camera, a list does not have one entry
+        per camera, no camera has enough features, or laser pixels are given
+        for a result without laser planes.
+    RuntimeError
+        If some cameras' features state covariances and others' do not, a
+        feature has no blur and the result has blur shifts, or no pose of the
+        target fits the features.
+    """
+    export = result if isinstance(result, Mapping) else result.export
+    if not export:
+        raise ValueError("the result carries no export; it was not produced by this library")
+    payload = _native.check_snap(
+        dict(export),
+        {
+            "cameras": [
+                obs.to_payload() if isinstance(obs, Observation) else obs for obs in features
+            ]
+        },
+        None
+        if laser_pixels is None
+        else [
+            None
+            if pixels is None
+            else np.asarray(pixels, dtype=np.float64).reshape(-1, 2).tolist()
+            for pixels in laser_pixels
+        ],
+        _dataclass_payload(options),
+    )
+    return SnapCheck.from_payload(cast(Mapping[str, Any], payload))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -1,0 +1,384 @@
+{
+  "$defs": {
+    "CameraOffset": {
+      "description": "How far one camera's own pose of the target is from the pose all cameras\nshare.",
+      "oneOf": [
+        {
+          "description": "The offset, taken at the centre of the features the camera sees.\n\nThe shared pose is a compromise of all cameras, this one included, so\nan offset tells that the cameras disagree, and not by itself which\none has moved. When one camera of many has moved, it shows most of the\nmotion and the others little. With two cameras that see the same part\nof the target from two sides, a sideways motion of one also moves the\npoint where their rays meet: both show an offset, along the normal\nfor the most part, that can be larger than the motion. What two\ncameras disagree by is the difference between their own poses.\n\nThe two σ hold the noise of the features only. An offset of several σ\nis an error of the calibration, or of the detector or the target.",
+          "properties": {
+            "height_m": {
+              "description": "The offset along the target's normal, metres, positive toward\nthe camera.",
+              "format": "double",
+              "type": "number"
+            },
+            "height_sigma_m": {
+              "description": "Standard deviation of `height_m`, metres.",
+              "format": "double",
+              "type": "number"
+            },
+            "in_plane_m": {
+              "description": "The length of the offset in the target's plane, metres.",
+              "format": "double",
+              "type": "number"
+            },
+            "in_plane_sigma_m": {
+              "description": "The root mean square of `in_plane_m` that noise alone gives,\nmetres.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "measured",
+              "type": "string"
+            },
+            "rig_se3_target": {
+              "$ref": "#/$defs/Iso3Schema",
+              "description": "The target's pose in the rig as this camera alone sees it."
+            }
+          },
+          "required": [
+            "kind",
+            "rig_se3_target",
+            "height_m",
+            "height_sigma_m",
+            "in_plane_m",
+            "in_plane_sigma_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The camera has no offset.",
+          "properties": {
+            "kind": {
+              "const": "not_available",
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/$defs/NoOffset",
+              "description": "Why."
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Iso3Schema": {
+      "description": "JSON Schema proxy for [`Iso3`] (`nalgebra::Isometry3<f64>`).\n\n`nalgebra` does not implement [`schemars::JsonSchema`], so `*Export` and\nparameter types that embed [`Iso3`] annotate the field with\n`#[cfg_attr(feature = \"schemars\", schemars(with = \"Iso3Schema\"))]`\n(or `Vec<Iso3Schema>` / `Option<Iso3Schema>`). This proxy mirrors the exact\nserde wire format of `Isometry3`:\n`{ \"rotation\": [qx, qy, qz, qw], \"translation\": [tx, ty, tz] }`.\n\nIt exists only to describe that shape to `schemars`; it is never\nconstructed at runtime.",
+      "properties": {
+        "rotation": {
+          "description": "Unit quaternion `[qx, qy, qz, qw]` (i, j, k, w order).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "translation": {
+          "description": "Translation `[tx, ty, tz]` in meters.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "rotation",
+        "translation"
+      ],
+      "type": "object"
+    },
+    "LaserCrossing": {
+      "description": "Two laser lines where they cross: one point of the surface, measured by\ntwo camera-laser pairs.",
+      "properties": {
+        "angle_deg": {
+          "description": "The angle between the two lines, degrees, at most 90.",
+          "format": "double",
+          "type": "number"
+        },
+        "cameras": {
+          "description": "The two cameras, the lower index first.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "distance_m": {
+          "description": "The distance between the two lines along `normal`, metres: positive\nwhere the first camera's line is nearer the frame's origin.",
+          "format": "double",
+          "type": "number"
+        },
+        "mirror_angle_deg": {
+          "description": "How near the crossing is seen to the laser's mirror reflection,\ndegrees: the smallest\n[`mirror_angle_deg`](super::LaserSnapLine::mirror_angle_deg) of\neither line's points within the half width. `None` when it is not\nknown, as always from [`laser_crossings`], which knows no lasers.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "normal": {
+          "description": "The unit common perpendicular of the two lines, the surface's normal\nthere, on the side of the frame's origin.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "point": {
+          "description": "The crossing, midway between the two fitted lines, metres, in the\nlines' frame.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sigma_m": {
+          "description": "Standard deviation of `distance_m` from the noise of the points,\nmetres. It allows for noise that is correlated over a few\nmillimetres of the line. An error of the calibration is not in it.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cameras",
+        "point",
+        "normal",
+        "distance_m",
+        "sigma_m",
+        "angle_deg"
+      ],
+      "type": "object"
+    },
+    "LaserSnapLine": {
+      "description": "One laser line of a [`LaserSnap`] or a [`SnapCheck`](super::SnapCheck):\nwhat one camera and its laser measure of the target.\n\n`points`, `pixels`, `height_m` and `mirror_angle_deg` have one entry per\npoint, in the order of the laser pixels. A pixel whose ray does not reach\nthe target or the laser's sheet is left out.",
+      "properties": {
+        "camera": {
+          "description": "The camera.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "height_m": {
+          "description": "The height the laser reads at each point against the target's pose,\nmetres, positive toward the camera: how far the target, cover and all,\nwould have to move along its normal for the pixel's light to lie on\nthe laser's sheet. Zero for an exact calibration and an exact pixel.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mirror_angle_deg": {
+          "description": "How near each point is seen to the laser's mirror reflection,\ndegrees: the angle at the point between the direction to the camera\nand the laser ray reflected off the target. At 0 the camera looks\ninto the reflection. `None` when the result does not state where\nthe laser is (its apex).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "pixels": {
+          "description": "The laser pixels.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "points": {
+          "description": "The measured points in the rig frame, metres: where the pixel sees\nthe surface the laser scatters on, moved by `height_m` along the\ntarget's normal.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "camera",
+        "points",
+        "pixels",
+        "height_m"
+      ],
+      "type": "object"
+    },
+    "NoOffset": {
+      "description": "Why a camera has no offset.",
+      "oneOf": [
+        {
+          "const": "too_few_features",
+          "description": "Fewer features than [`SnapCheckOptions::min_features`], or none.",
+          "type": "string"
+        },
+        {
+          "const": "undetermined_pose",
+          "description": "The features do not determine a pose: they lie on a line, or do not\nfit the target.",
+          "type": "string"
+        },
+        {
+          "const": "only_camera",
+          "description": "No other camera can be compared with: the shared pose is this\ncamera's own.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReprojectionStats": {
+      "description": "Summary statistics for reprojection errors.\n\nThe percentiles (`median`, `p95`) interpolate linearly between order\nstatistics of the ascending-sorted errors, the default of numpy and\npandas: the `q`-quantile of `n` errors lies at fractional rank\n`q * (n - 1)`, so the median of an even count is the mean of the middle\ntwo. They are present when the statistics were computed from the errors\n([`from_errors`](Self::from_errors)), and absent when built from\naggregates ([`from_summary`](Self::from_summary)).",
+      "properties": {
+        "count": {
+          "description": "Number of points evaluated.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max": {
+          "description": "Maximum reprojection error in pixels.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "Mean reprojection error in pixels.",
+          "format": "double",
+          "type": "number"
+        },
+        "median": {
+          "description": "Median reprojection error in pixels (the 50th percentile, linearly\ninterpolated); `None` when built from aggregates. `0.0` for no\nerrors, as the other statistics.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p95": {
+          "description": "95th percentile of the reprojection error in pixels, linearly\ninterpolated; `None` when built from aggregates.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rms": {
+          "description": "Root mean square error in pixels.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mean",
+        "rms",
+        "max",
+        "count"
+      ],
+      "type": "object"
+    },
+    "SnapCamera": {
+      "description": "One camera in a [`SnapCheck`].",
+      "properties": {
+        "camera": {
+          "description": "The camera.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "features": {
+          "description": "The features it sees; 0 when it does not see the target.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "$ref": "#/$defs/CameraOffset",
+          "description": "How far the camera's own pose of the target is from the shared one."
+        },
+        "outliers": {
+          "description": "Those left out as bad detections: farther than 5 σ, and 0.1 px, from\nwhere the camera's other features put them. The calibration's\nextrinsics have no part in this.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reprojection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReprojectionStats"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The distances between the features and their predictions at the shared\npose, bad detections left out; absent when there are none."
+        }
+      },
+      "required": [
+        "camera",
+        "features",
+        "outliers",
+        "offset"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A calibration against a fresh snap of its target.",
+  "properties": {
+    "cameras": {
+      "description": "Every camera of the rig, in camera order.",
+      "items": {
+        "$ref": "#/$defs/SnapCamera"
+      },
+      "type": "array"
+    },
+    "crossings": {
+      "description": "The crossings of the lines, as in [`LaserSnap`](super::LaserSnap).",
+      "items": {
+        "$ref": "#/$defs/LaserCrossing"
+      },
+      "type": "array"
+    },
+    "lines": {
+      "description": "The laser line of each camera that has one in the snap, as in\n[`LaserSnap`](super::LaserSnap), its heights against\n`rig_se3_target`. Empty without laser pixels.",
+      "items": {
+        "$ref": "#/$defs/LaserSnapLine"
+      },
+      "type": "array"
+    },
+    "reprojection": {
+      "$ref": "#/$defs/ReprojectionStats",
+      "description": "The distances between the features and their predictions at that\npose, over the cameras it was found from, bad detections left out."
+    },
+    "rig_se3_target": {
+      "$ref": "#/$defs/Iso3Schema",
+      "description": "The target's pose in the rig that fits the features of all cameras\nbest, with the calibration held."
+    }
+  },
+  "required": [
+    "rig_se3_target",
+    "reprojection",
+    "cameras"
+  ],
+  "title": "SnapCheck",
+  "type": "object"
+}

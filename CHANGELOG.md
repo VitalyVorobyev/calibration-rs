@@ -37,6 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   see an error that all lasers share, such as a wrong scale. Crossings seen near
   the laser's mirror reflection are reported but not judged
   (`min_mirror_angle_deg`).
+- **Check whether a rig calibration still holds.** `analysis::check_snap`
+  (Python `check_snap`) takes the result of any rig workflow and one new image's
+  target features per camera, at any pose. It fits one pose of the target to all
+  cameras with the calibration held, and says for each camera how far its own
+  pose of the target is from it, in metres: along the target's normal and in its
+  plane, with σ, or why it cannot be said. With laser pixels it also measures the
+  laser lines and their crossings. Bad detections are left out and counted; a
+  camera that has moved is not mistaken for them. The book gives a procedure for
+  sensors with and without lasers, with an example of limits. The check cannot
+  see an error that moves every camera alike, nor the hand-eye.
 - **The exports of the two rig laser workflows state the lasers' apexes**
   (`laser_apexes_cam`), as the configuration gave them; the field is absent
   without them. A result of an earlier version on a covered target may need a

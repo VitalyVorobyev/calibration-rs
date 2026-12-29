@@ -69,7 +69,7 @@
       "type": "object"
     },
     "LaserSnapLine": {
-      "description": "One laser line of a [`LaserSnap`]: what one camera and its laser measure\nof the target.\n\n`points`, `pixels`, `height_m` and `mirror_angle_deg` have one entry per\npoint, in the order of the export's laser pixels. A pixel whose ray does\nnot reach the target or the laser's sheet is left out.",
+      "description": "One laser line of a [`LaserSnap`] or a [`SnapCheck`](super::SnapCheck):\nwhat one camera and its laser measure of the target.\n\n`points`, `pixels`, `height_m` and `mirror_angle_deg` have one entry per\npoint, in the order of the laser pixels. A pixel whose ray does not reach\nthe target or the laser's sheet is left out.",
       "properties": {
         "camera": {
           "description": "The camera.",
@@ -78,7 +78,7 @@
           "type": "integer"
         },
         "height_m": {
-          "description": "The height the laser reads at each point against the target's\ncalibrated pose, metres, positive toward the camera: how far the\ntarget, cover and all, would have to move along its normal for the\npixel's light to lie on the laser's sheet. Zero for an exact\ncalibration and an exact pixel.",
+          "description": "The height the laser reads at each point against the target's pose,\nmetres, positive toward the camera: how far the target, cover and all,\nwould have to move along its normal for the pixel's light to lie on\nthe laser's sheet. Zero for an exact calibration and an exact pixel.",
           "items": {
             "format": "double",
             "type": "number"

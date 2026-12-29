@@ -49,6 +49,7 @@ from ._api import (
     compare_runs,
     distortion_map,
     fit_focus,
+    check_snap,
     laser_crossings,
     laser_snap,
     projection_difference,
@@ -247,6 +248,14 @@ from .laser_crossing import (
     LaserSnap,
     LaserSnapLine,
 )
+from .snap_check import (
+    CameraOffset,
+    MeasuredCameraOffset,
+    NoCameraOffset,
+    SnapCamera,
+    SnapCheck,
+    SnapCheckOptions,
+)
 from .maps import (
     DisplacementPlane,
     DistortionMap,
@@ -423,6 +432,7 @@ __all__ = [
     "compare_runs",
     "run_projection_difference",
     "fit_focus",
+    "check_snap",
     "laser_crossings",
     "laser_snap",
     "distortion_map",
@@ -469,6 +479,12 @@ __all__ = [
     "LaserLine",
     "LaserSnap",
     "LaserSnapLine",
+    "CameraOffset",
+    "MeasuredCameraOffset",
+    "NoCameraOffset",
+    "SnapCamera",
+    "SnapCheck",
+    "SnapCheckOptions",
     "FoldScore",
     "HeldOutScore",
     "IdenticalRelation",

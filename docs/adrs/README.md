@@ -47,6 +47,7 @@ them; layouts, commands and component wiring go to rustdoc or
 - [0041 — A laser plane may carry a bend](0041-bent-laser-sheet.md)
 - [0042 — Laser lines that cross check each other](0042-laser-crossings.md)
 - [0043 — A bent sheet may carry a shape](0043-laser-sheet-shape.md)
+- [0044 — A calibration is checked on a fresh snap by the cameras' disagreement](0044-snap-check.md)
 
 ## Data and tools
 

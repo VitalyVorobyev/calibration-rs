@@ -286,6 +286,182 @@ lines = [vc.LaserLine(camera, points) for camera, points in enumerate(measured)]
 crossings = vc.laser_crossings(lines, vc.CrossingOptions.curved())
 ```
 
+## Does the calibration still hold?
+
+A calibration is judged on its own images. It does not say whether the cameras
+have moved since: in transport, after a knock, or when the sensor was mounted.
+`check_snap` does, for a rig with two cameras or more. It takes a **snap**: one
+new image of the target per camera, all at one pose of the target.
+
+It fits one pose of the target to all cameras, with the calibration held. Then
+it compares each camera's own pose of the target with that one, in metres.
+
+```rust,no_run
+use vision_calibration::analysis::{CameraOffset, SnapCheckOptions, check_snap};
+use vision_calibration::core::RigViewObs;
+# use vision_calibration::rig_extrinsics::RigExtrinsicsExport;
+# fn main() -> anyhow::Result<()> {
+# let export: RigExtrinsicsExport = unimplemented!("a calibration");
+# let features: RigViewObs = unimplemented!("the target features of the new images");
+
+let check = check_snap(&export, &features, None, &SnapCheckOptions::default())?;
+for c in &check.cameras {
+    match &c.offset {
+        CameraOffset::Measured { height_m, in_plane_m, .. } => println!(
+            "cam{}: height {:+.3} mm, in plane {:.3} mm",
+            c.camera, height_m * 1e3, in_plane_m * 1e3,
+        ),
+        other => println!("cam{}: {other:?}", c.camera),
+    }
+}
+# Ok(())
+# }
+```
+
+In Python, from the images to an answer, for a folder with `0/cam0.png`,
+`0/cam1.png`, …, `4/cam2.png`:
+
+```python
+"""Does a rig calibration still hold? check.py export.json snaps/"""
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import vision_calibration as vc
+from PIL import Image
+
+WARN_MM = 0.04  # an example: see below
+target = {"kind": "puzzleboard", "layout": "puzzle_40x40", "cell_size_m": 0.002}  # your target
+
+export = json.loads(Path(sys.argv[1]).read_text())
+offsets = [[] for _ in export["cameras"]]  # per camera: (height, in plane), mm
+for snap in sorted(p for p in Path(sys.argv[2]).iterdir() if p.is_dir()):
+    features = []
+    for camera in range(len(offsets)):
+        image = np.asarray(Image.open(snap / f"cam{camera}.png").convert("L"))
+        features.append(vc.detect_target(image, target).to_observation())
+    check = vc.check_snap(export, features)
+    print(f"snap {snap.name}: {check.reprojection.rms:.3f} px")
+    for c in check.cameras:
+        if isinstance(c.offset, vc.MeasuredCameraOffset):
+            o = c.offset
+            offsets[c.camera].append((abs(o.height_m) * 1e3, o.in_plane_m * 1e3))
+            print(f"  cam{c.camera}: height {o.height_m * 1e3:+.3f} mm, in plane {o.in_plane_m * 1e3:.3f} mm")
+        else:
+            print(f"  cam{c.camera}: {c.offset.reason}")
+
+for camera, values in enumerate(offsets):
+    if len(values) < 3:
+        print(f"cam{camera}: too few snaps")
+        continue
+    height, in_plane = np.median(values, axis=0)
+    verdict = "ok" if max(height, in_plane) < WARN_MM else "OFF"
+    print(f"cam{camera}: {verdict}, median height {height:.3f} mm, in plane {in_plane:.3f} mm")
+```
+
+The target needs labels that every camera reads alike, such as a PuzzleBoard, a
+ChArUco board or a coded ring grid, and the images the size and cut they had in
+the calibration. A `target_cover` and the blur shifts of the calibration are
+applied. So use the target you calibrated with, or one with the same cover. With
+blur shifts the detector must measure the blur, as in the calibration.
+
+**Each camera** holds:
+
+- `offset`: at the centre of the features the camera sees, how far its own pose
+  puts the target from the shared one. `height_m` is along the target's normal,
+  positive toward the camera, and `in_plane_m` across it. The σ of each is what
+  the noise of the features explains.
+- Or a `reason` why there is no offset: too few features (`min_features`, 10),
+  features that do not determine a pose, or no other camera to compare with.
+- `reprojection`: the distances to the features at the shared pose, pixels.
+- `outliers`: bad detections, which are left out. They are found among the
+  features of the same camera, so a camera that has moved is not taken for a set
+  of bad detections.
+
+### The procedure
+
+When: after the calibration, after mounting, after transport, after a knock, and
+at regular intervals.
+
+1. **Take five snaps**, at five different poses. Tilt the target by 10° to 30°
+   in some of them. In each snap two cameras or more must see the target, and
+   each camera must see a good part of it in three snaps or more. The target
+   must not move while the cameras take their images.
+2. **Run the check on each snap**, and take for each camera the median of its
+   heights, without their sign, and of its in-plane offsets, as the script does.
+3. **Compare the medians with your limits.** Above them, take new snaps. When
+   they say the same, calibrate again.
+4. **Look at a single snap that is far off** the others. The cause is often a
+   bad detection or a target that moved. Take it again.
+
+The first check, right after the calibration, gives the numbers of your sensor
+in good order. Set the limits from them, at about twice the largest median, and
+from the accuracy you need.
+
+**An example of limits**, for one sensor with three cameras at 0.2 m from the
+target. Five calibrations of it were each checked on the snaps of the other
+four. Then an error was put into one of them, in the first camera, to see what a
+sensor that has changed would show:
+
+| | Largest median of five snaps | Largest single value |
+|---|---:|---:|
+| in good order, 20 checks | up to 0.026 mm | up to 0.108 mm |
+| turned by 0.2 mrad | 0.018 to 0.026 mm | 0.071 mm |
+| turned by 0.5 mrad | 0.043 to 0.061 mm | 0.121 mm |
+| moved sideways by 0.1 mm | 0.050 to 0.073 mm | 0.084 mm |
+| moved along its axis by 0.1 mm | 0.037 to 0.076 mm | 0.118 mm |
+| focal length 0.1 % too long | 0.070 to 0.102 mm | 0.168 mm |
+
+There, a warning at 0.04 mm finds a turn of 0.5 mrad, and it did not fire in any
+of the 20 checks in good order. The single value of 0.108 mm came from a camera
+with 53 features in that snap, and no limit on single snaps would tell it from a
+real error. A turn of 0.2 mrad is below what five snaps can show.
+
+**Which camera has moved?** The shared pose is a compromise of all cameras, so
+an offset says that the cameras disagree. With three cameras or more the one
+that has moved mostly has the largest offset. Two cameras cannot say it. When
+both see the same part of the target from two sides, a sideways motion of one
+also moves the point where their rays meet, and both show a height larger than
+the motion.
+
+### With lasers
+
+Take the camera part as above. For the lasers, take snaps with the target square
+to the sensor, where no laser reflects into its camera. A snap with glare is not
+judged: change the pose a little and take it again. Each snap is a target image
+and a laser image per camera, and the target must not move between them.
+
+Extract the lines as you did for the calibration, and pass their pixels:
+
+```python
+check = vc.check_snap(lasers_export, features, laser_pixels)  # (N, 2) pixels or None per camera
+for c in check.crossings:
+    print(c.cameras, f"{c.distance_m * 1e3:+.3f} mm")
+for line in check.lines:
+    print(line.camera, f"{np.median(line.height_m) * 1e3:+.3f} mm")
+```
+
+`crossings` and `lines` are those of [laser lines that
+cross](#laser-lines-that-cross), here on a view the sheets were not fitted to.
+The heights are against the pose the cameras found, so they also show an error
+that all lasers share, which the crossings do not. As above, compare with the
+numbers right after the calibration. If only the laser part is off, calibrate
+the lasers; if the camera part is off, calibrate both.
+
+### What it cannot see
+
+- **An error that moves all cameras alike.** The pose of the target takes it up.
+- **The hand-eye.** The robot has no part in the check. Take a few robot poses
+  and calibrate the hand-eye again to check that.
+- **The size of the target, when it is the one you calibrated with.** An error
+  of the calibration's scale shows only on a target whose true size is known
+  better.
+
+There is no verdict, and `assess` does not read snaps: what is acceptable
+depends on the sensor and on what it measures.
+
 ## Not applicable is not a pass
 
 A check whose inputs the result does not carry is `not_applicable`, with the

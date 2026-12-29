@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "CrossingOptions": {
+      "additionalProperties": false,
+      "description": "How [`laser_crossings`] fits the lines near a crossing.",
+      "properties": {
+        "half_width_m": {
+          "default": 0.008,
+          "description": "Each line is fitted within this distance of the crossing, metres\n(> 0). Default `0.008`, a compromise: a shorter line adds the noise of\nthe line's centres, and a longer one averages away an error of the\nlaser's sheet that changes along the line.",
+          "format": "double",
+          "type": "number"
+        },
+        "shape": {
+          "$ref": "#/$defs/LineShape",
+          "default": "straight",
+          "description": "The shape fitted. Default [`LineShape::Straight`], for a flat\ntarget."
+        }
+      },
+      "type": "object"
+    },
+    "LineShape": {
+      "description": "What is fitted to a laser line near a crossing.",
+      "oneOf": [
+        {
+          "const": "straight",
+          "description": "A straight line: for a flat surface, such as a calibration target.",
+          "type": "string"
+        },
+        {
+          "const": "curved",
+          "description": "A parabola: for a curved surface. On a cylinder of 50 mm radius\nstraight lines over ±8 mm read a false 0.18 mm, parabolas over\n±12 mm 2 µm.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How [`check_snap`] judges a snap.",
+  "properties": {
+    "crossing": {
+      "$ref": "#/$defs/CrossingOptions",
+      "default": {
+        "half_width_m": 0.008,
+        "shape": "straight"
+      },
+      "description": "How the laser lines are fitted near a crossing. The default suits a\nflat target."
+    },
+    "min_features": {
+      "default": 10,
+      "description": "A camera with fewer features than this is left out of the target's\npose and has no offset (at least 4, what a pose takes). Default `10`:\na camera's noise is estimated from its own features, and from 10 of\nthem to about 20 %. How much such a camera can tell is in its σ.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "title": "SnapCheckOptions",
+  "type": "object"
+}

@@ -55,6 +55,13 @@
 //! own target with its lasers: the points, their heights against the
 //! target's pose and the crossings ([`LaserSnap`]).
 //!
+//! # A fresh snap
+//!
+//! [`check_snap`] tells whether a rig calibration still holds, from one new
+//! image of the target per camera: how far each camera's own pose of the
+//! target is from the pose that all share ([`SnapCheck`]), and with laser
+//! pixels what the lasers measure of it.
+//!
 //! # Reprojection report
 //!
 //! A single reprojection number per calibration (e.g. "kuka_1 hand-eye =
@@ -103,9 +110,9 @@ use serde::{Deserialize, Serialize};
 use nalgebra::{Matrix2x6, Matrix6, SVector, Vector2, Vector3, Vector6};
 
 use vision_calibration_core::{
-    BlurShift, Camera, CameraParams, CameraProject, DistortionModel, FxFyCxCy, IntrinsicsModel,
-    Iso3, ProjectionModel, Pt2, Pt3, ReprojectionStats, RigDataset, SensorModel, TargetCover,
-    TargetFeatureResidual, View, compute_rig_target_residuals,
+    BlurShift, Camera, CameraParams, CameraProject, CorrespondenceView, DistortionModel, FxFyCxCy,
+    IntrinsicsModel, Iso3, ProjectionModel, Pt2, Pt3, ReprojectionStats, RigDataset, SensorModel,
+    TargetCover, TargetFeatureResidual, View, compute_rig_target_residuals,
 };
 use vision_calibration_linear::planar_pose::estimate_planar_pose_from_bearings;
 use vision_geometry::pnp;
@@ -149,6 +156,8 @@ mod residual_map;
 pub use residual_map::{
     Bandwidth, BandwidthSelection, ResidualMap, ResidualMapOptions, residual_map,
 };
+mod snap_check;
+pub use snap_check::{CameraOffset, NoOffset, SnapCamera, SnapCheck, SnapCheckOptions, check_snap};
 mod quality;
 pub use quality::{
     CheckKind, CheckStatus, Measurement, QualityCheck, QualityReport, QualityThresholds, Unit,
@@ -864,6 +873,36 @@ where
     out
 }
 
+/// The distance of each feature of `obs` from its prediction with the target
+/// at `cam_se3_target`, seen through `cover` and moved by its blur as
+/// `blur_shift` says when there are such; `None` where a point does not
+/// project to a finite pixel.
+fn prediction_errors(
+    camera: &impl CameraProject,
+    cam_se3_target: &Iso3,
+    obs: &CorrespondenceView,
+    cover: Option<&TargetCover>,
+    blur_shift: Option<&BlurShift>,
+) -> Vec<Option<f64>> {
+    obs.iter()
+        .enumerate()
+        .map(|(i, (p3d, p2d))| {
+            let seen = cover.map_or(*p3d, |c| c.exit_point_in_view(cam_se3_target, p3d));
+            let [du, dv] = match (blur_shift, obs.blur(i)) {
+                (Some(shift), Some(blur)) => shift.shift_px(blur.sigma_px()),
+                _ => [0.0, 0.0],
+            };
+            camera
+                .project_camera_point(&(cam_se3_target * seen).coords)
+                .map(|projected| {
+                    let e = projected.coords - p2d.coords;
+                    (e.x + du).hypot(e.y + dv)
+                })
+                .filter(|e| e.is_finite())
+        })
+        .collect()
+}
+
 /// Reproject one view's corners under `cam_se3_target`, seen through
 /// `cover` when there is one, and push one [`TargetFeatureResidual`] per
 /// corner with the given `pose` / `camera` index.
@@ -969,11 +1008,7 @@ fn rig_stage_residuals<M>(
 
 /// The observations of `camera` in `view` of `dataset`, if it saw the
 /// target there.
-fn rig_obs<M>(
-    dataset: &RigDataset<M>,
-    view: usize,
-    camera: usize,
-) -> Option<&vision_calibration_core::CorrespondenceView> {
+fn rig_obs<M>(dataset: &RigDataset<M>, view: usize, camera: usize) -> Option<&CorrespondenceView> {
     dataset
         .views
         .get(view)
