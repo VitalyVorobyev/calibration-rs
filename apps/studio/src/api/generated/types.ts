@@ -3925,9 +3925,10 @@ export interface ChessCornersDetectorSpec {
    * (bilinear). Absent or `false` (the default) finds them on the image
    * as given.
    *
-   * Set it for boards with small squares (about 25 px and less), where
+   * Set it for boards with small squares (about 35 px and less), where
    * the detector can otherwise lose part of the board or all of it. On
-   * larger squares it gains little and costs time.
+   * larger or softer squares it can lose corners instead, and it costs
+   * time.
    *
    * Positions and the refiner's pixel quantities stay in pixels of the
    * image as given; `threshold_value` and `min_corner_strength` act on

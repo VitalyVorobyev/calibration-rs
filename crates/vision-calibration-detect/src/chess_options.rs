@@ -117,11 +117,12 @@ pub struct ChessCornersConfig {
     /// 2× (bilinear). `false` (the default) finds them on the image as
     /// given.
     ///
-    /// For boards with small squares (about 25 px and less): there the
+    /// For boards with small squares (about 35 px and less): there the
     /// corner response of neighbouring corners and marker edges runs
     /// together at the image's own resolution, and the grid builder can lose
-    /// part of the board or all of it. On larger squares it gains little and
-    /// costs time (the copy has four times the pixels).
+    /// part of the board or all of it. On larger or softer squares it can lose
+    /// corners instead, and it costs time (the copy has four times the
+    /// pixels).
     ///
     /// Only the corner finder sees the copy: markers are read, and the
     /// detector's own re-detection of corners it rejects runs, on the image

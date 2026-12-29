@@ -366,7 +366,9 @@ for camera, values in enumerate(offsets):
 The target needs labels that every camera reads alike, such as a PuzzleBoard, a
 ChArUco board or a coded ring grid, and the images the size and cut they had in
 the calibration. A `target_cover` and the blur shifts of the calibration are
-applied. So use the target you calibrated with, or one with the same cover. With
+applied. So use the target you calibrated with, or one of the same kind with the
+same cover: detectors of different targets place their features a little
+differently, and on some sensors the check shows it (see the limits below). With
 blur shifts the detector must measure the blur, as in the calibration.
 
 **Each camera** holds:
@@ -420,6 +422,15 @@ There, a warning at 0.04 mm finds a turn of 0.5 mrad, and it did not fire in any
 of the 20 checks in good order. The single value of 0.108 mm came from a camera
 with 53 features in that snap, and no limit on single snaps would tell it from a
 real error. A turn of 0.2 mrad is below what five snaps can show.
+
+**The limit belongs to the sensor.** On a rig of six tilted cameras the largest
+median in good order was 0.057 mm over 26 pairs of calibrations, so 0.04 mm would
+warn half the time or more. A limit of 0.06 mm did not fire in good order, and
+found one camera turned by 0.5 mrad in about 80 % of the checks and by 1 mrad in
+all. That holds for the kind of target it was calibrated with. Calibrated on rings and
+checked on a PuzzleBoard, or the other way round, the medians there reached
+0.22 mm with nothing wrong; on the three-camera sensor, the kind of target made
+no such difference.
 
 **Which camera has moved?** The shared pose is a compromise of all cameras, so
 an offset says that the cameras disagree. With three cameras or more the one

@@ -297,14 +297,15 @@ The chessboard, ChArUco and PuzzleBoard detectors all start from a ChESS-family 
 
 ### ChArUco boards with small squares
 
-When a square of the board is about 25 px or smaller in the image, the corners and the marker edges lie so close together that the detector can lose part of the board, or find no board at all on a sharp image. Let it find the corners on a copy of the image upscaled 2×:
+When a square of the board is about 35 px or smaller in the image, the corners and the marker edges lie so close together that the detector can lose part of the board, or find no board at all on a sharp image. Let it find the corners on a copy of the image upscaled 2×:
 
 ```toml
 [detector.chess_corners]
 upscale_2x = true
 ```
 
-- **When to use it.** When views with small squares are lost or keep only a part of the visible corners. On one set of 48 sharp images with squares of about 20 px, it found the board in the 3 images that had given none, and no image lost corners. On larger squares it gains little. It takes longer: on those images, of 0.2 megapixels, 3.6 ms per image instead of 3.0 ms.
+- **When to use it.** When views with small squares are lost or keep only a part of the visible corners. On one set of 48 sharp images with squares of 26 to 36 px, it found the board in the 3 images that had given none, and no image lost corners. It takes longer: on those images, of 0.2 megapixels, 3.6 ms per image instead of 3.0 ms.
+- **When not to.** On larger or softer squares it can lose corners: on 120 images of a tilted camera rig with squares of 44 to 80 px it found 28 % fewer. Count the corners of your own images with and without it.
 - **What stays the same.** Corner positions are in pixels of the image you give, and so are the refiner's pixel quantities. With the saddle point as the refiner, the positions of a corner found both ways differed by 0.014 px RMS there, with no common shift (0.001 px). ChESS's centre of mass, the default for ChArUco, depends more on the resolution: 0.15 px RMS, again with no common shift. Markers are read from the image as given.
 - **What changes.** `threshold_value` and `min_corner_strength` act on the responses of the upscaled copy, so check them again if you set them.
 - **Where it is refused.** The setting is an error for a chessboard, whose detector uses the image as given; for a PuzzleBoard, whose detector always finds its ChESS corners on such a copy; with `strategy = "radon"`, which supersamples the image itself; and with `covariance`, because neighbouring pixels of the copy share their noise and the covariance does not model that.
