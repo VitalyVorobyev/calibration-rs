@@ -14,6 +14,8 @@ use vision_calibration_optim::camera_parameters;
 use crate::Error;
 use crate::common::{CalibratedCameras, split_camera_label};
 
+mod laser_crossing;
+
 /// Cells of the coverage grid, `[columns, rows]`: an image is split into
 /// 8 × 6 equal cells, each an eighth of its width and a sixth of its height.
 const COVERAGE_GRID: [usize; 2] = [8, 6];
@@ -94,6 +96,39 @@ pub struct QualityThresholds {
     /// measured 1.2–5, tilts the data cannot separate from the principal
     /// point or the tangential terms 14–2900.
     pub max_sigma_inflation: f64,
+    /// Largest acceptable distance between two laser lines where they cross
+    /// on the target, metres (> 0): for a pair of cameras the median over
+    /// its views. A pair above it is named and the laser-crossing check
+    /// warns. Default `None`; with neither this nor `laser_crossing_fail_m`
+    /// set there is no such check, because what is acceptable depends on
+    /// what the rig measures. On a sensor of six lasers the worst pair had
+    /// 0.07 to 0.13 mm with bent sheets and 0.20 to 0.29 mm with planes
+    /// fitted to them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub laser_crossing_warn_m: Option<f64>,
+    /// The distance above which the laser-crossing check fails, metres
+    /// (> 0), at least `laser_crossing_warn_m`; the views with a crossing
+    /// above it are named. Default `None`: the check does not fail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub laser_crossing_fail_m: Option<f64>,
+    /// How near the laser's mirror reflection a crossing may be seen to
+    /// count in the laser-crossing check, degrees in `[0, 180]`; `0` counts
+    /// every crossing. Default `20`: under a cover, light from the cover's
+    /// top joins the line there and moves it, by 0.2 to 0.6 mm in height
+    /// below 16° on a sensor of six lasers. Without known laser apexes
+    /// every crossing counts.
+    #[serde(skip_serializing_if = "is_default_mirror_angle")]
+    pub min_mirror_angle_deg: f64,
+}
+
+/// The default of `min_mirror_angle_deg`.
+const MIN_MIRROR_ANGLE_DEG: f64 = 20.0;
+
+/// The default is left out of the JSON, so thresholds that do not set it,
+/// and the digest of a run's inputs that covers them, stay as they were
+/// before the field existed.
+fn is_default_mirror_angle(angle: &f64) -> bool {
+    *angle == MIN_MIRROR_ANGLE_DEG
 }
 
 impl QualityThresholds {
@@ -115,6 +150,9 @@ impl Default for QualityThresholds {
             max_parameter_correlation: 0.99,
             max_second_order_scatter: 1.2,
             max_sigma_inflation: 7.0,
+            laser_crossing_warn_m: None,
+            laser_crossing_fail_m: None,
+            min_mirror_angle_deg: MIN_MIRROR_ANGLE_DEG,
         }
     }
 }
@@ -135,6 +173,28 @@ impl QualityThresholds {
         }
         positive("max_projection_sigma_px", self.max_projection_sigma_px)?;
         positive("max_view_residual", self.max_view_residual)?;
+        for (name, limit) in [
+            ("laser_crossing_warn_m", self.laser_crossing_warn_m),
+            ("laser_crossing_fail_m", self.laser_crossing_fail_m),
+        ] {
+            if let Some(limit) = limit {
+                positive(name, limit)?;
+            }
+        }
+        if let (Some(warn), Some(fail)) = (self.laser_crossing_warn_m, self.laser_crossing_fail_m)
+            && warn > fail
+        {
+            return Err(Error::invalid_input(format!(
+                "quality thresholds need laser_crossing_warn_m ≤ laser_crossing_fail_m, got \
+                 {warn} and {fail}"
+            )));
+        }
+        if !(0.0..=180.0).contains(&self.min_mirror_angle_deg) {
+            return Err(Error::invalid_input(format!(
+                "quality threshold min_mirror_angle_deg must be in [0, 180], got {}",
+                self.min_mirror_angle_deg
+            )));
+        }
         if !(self.variance_test_alpha > 0.0 && self.variance_test_alpha < 1.0) {
             return Err(Error::invalid_input(format!(
                 "quality threshold variance_test_alpha must be in (0, 1), got {}",
@@ -243,6 +303,9 @@ pub enum CheckKind {
     /// Camera parameters whose σ the data inflates by trading them off
     /// against a combination of the camera's other parameters.
     ParameterConditioning,
+    /// How far apart two camera-laser pairs of a rig put the point where
+    /// their lines cross on the target.
+    LaserCrossing,
 }
 
 /// The unit of a measured value.
@@ -261,6 +324,8 @@ pub enum Unit {
     Sigma,
     /// An absolute correlation coefficient in `[0, 1]`.
     Correlation,
+    /// Metres.
+    Metre,
 }
 
 /// A check's measured value and the limit that decided its status.
@@ -296,7 +361,8 @@ pub struct QualityCheck {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measurement: Option<Measurement>,
     /// What the check names: unobservable or at-bound parameter labels,
-    /// correlated parameter pairs (`fx/cx`), or outlier views (`view 3`).
+    /// correlated parameter pairs (`fx/cx`), outlier views (`view 3`), or
+    /// pairs of cameras (`cam1/cam2`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subjects: Vec<String>,
     /// One sentence on the outcome, or on why the check was not applicable.
@@ -362,11 +428,13 @@ pub struct QualityReport {
 /// | [`ParameterCorrelation`](CheckKind::ParameterCorrelation) | the covariance, per camera | warns, naming the camera parameters that trade off almost fully |
 /// | [`CovarianceLinearity`](CheckKind::CovarianceLinearity) | the covariance's second-order error | warns when the worst combination of the shared parameters is predicted to scatter well beyond its σ, naming its parameters |
 /// | [`ParameterConditioning`](CheckKind::ParameterConditioning) | the covariance, per camera | warns, naming the camera parameters whose σ the data inflates by trading them off against a combination of the camera's other parameters, with those partners and, for a sensor tilt, the cause |
+/// | [`LaserCrossing`](CheckKind::LaserCrossing) | the laser pixels of a rig with several lasers | made only when a limit is set (`laser_crossing_warn_m`, `laser_crossing_fail_m`); warns, then fails, on the largest median distance of two laser lines where they cross on the target, naming the pairs above the limit and the views above the failure limit |
 ///
 /// A check whose inputs the result does not carry is
 /// [`NotApplicable`](CheckStatus::NotApplicable), with the reason in its
 /// message: no image size, no stated feature noise, no covariance, or
-/// intrinsics the final solve held fixed, no second-order prediction. It is
+/// intrinsics the final solve held fixed, no second-order prediction, no
+/// laser lines that cross in three views or more. It is
 /// never reported as a pass.
 /// The report's [`Verdict`] is the worst verdict of the assessed checks.
 ///
@@ -413,6 +481,7 @@ pub fn assess<E: CalibratedCameras + ?Sized>(
     ];
     checks.extend(variance_factor(uncertainty, thresholds));
     checks.push(covariance_linearity(uncertainty, thresholds));
+    checks.extend(laser_crossing::laser_crossing(export, thresholds));
     for (camera, (params, size)) in cameras.iter().zip(&sizes).enumerate() {
         checks.push(projection_sigma(export, params, camera, *size, thresholds));
         checks.push(feature_coverage(target, camera, *size, thresholds));

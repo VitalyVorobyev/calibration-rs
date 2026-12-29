@@ -669,6 +669,7 @@ a larger angle to the camera's axis, moves them apart.
 | `uncertainty` | The covariance of the planes with the cameras (`cam0.plane.nx` … `cam0.plane.d`, `cam0.fx`, …), stage 1's share included. Metres and pixels. |
 | `per_cam_stats` | Per camera `mean_laser_error` and `per_view_laser_errors`, in pixels (in metres with `laser_residual_type = "point_to_plane"`). |
 | `target_cover`, `laser_scatter` | What was assumed about the cover. |
+| `laser_apexes_cam` | The lasers' apexes from the configuration (versions after 1.8.0). |
 
 The hand-eye is in stage 1's `cameras_export.json`, under `handeye`. Keep both
 files.
@@ -908,9 +909,11 @@ In this order:
 5. **The distance from the stated apex to the plane**: millimetres.
 6. **The plane's σ**, which is neither the error nor a bound on it:
    [What the plane's σ contains](#what-the-planes-sigma-contains).
-7. **Two captures against each other**, below. This is the check that finds
+7. **The laser lines where they cross**, if your lasers' lines do:
+   [Do the lasers agree?](#do-the-lasers-agree)
+8. **Two captures against each other**, below. This is the check that finds
    what the residuals hide.
-8. **A known object.** Two captures of the same display share the errors of its
+9. **A known object.** Two captures of the same display share the errors of its
    pitch and its thickness. For absolute accuracy, scan a reference part.
 
 What a wrong thickness does, on the synthetic rig (true thickness 1.5 mm):
@@ -954,6 +957,46 @@ from 113–153 µm to 54–73 µm (root mean square of means over
 60 columns). [A Bent Laser Sheet](laserline.md#a-bent-laser-sheet)
 has the model, the check and what the result holds. Measure with
 `triangulate_laser` as above: it follows the bent sheet.
+
+### Do the lasers agree?
+
+Where the lines of two lasers cross on the display, two cameras measure the same
+point. The distance between the two lines there is an error of the
+calibration that no residual shows. This needs a version after 1.8.0:
+
+```python
+"""How far apart the laser lines are where they cross on the display."""
+
+import json
+import sys
+from pathlib import Path
+
+import vision_calibration as vc
+
+lasers = json.loads(Path(sys.argv[1]).read_text())  # lasers_export.json
+for view in range(len(lasers["rig_se3_target"])):
+    for c in vc.laser_snap(lasers, view).crossings:
+        first, second = c.cameras
+        near = " (near the mirror reflection)" if c.mirror_angle_deg < 20 else ""
+        print(f"view {view} cam{first}/cam{second}: {c.distance_m * 1e3:+.3f} mm{near}")
+
+limits = vc.QualityThresholds(laser_crossing_warn_m=0.0001, laser_crossing_fail_m=0.0002)
+report = vc.assess(lasers, limits)
+print(next(c.message for c in report.checks if c.kind == "laser_crossing"))
+```
+
+- A pair of cameras that is off in every view points at those two lasers' sheets.
+  Pairs that are off at the ends of the lines and not in the middle point at
+  [bent sheets](#is-the-lasers-sheet-a-plane).
+- A crossing seen near the laser's mirror reflection is often 0.2 mm or more
+  off, whatever the calibration: the light from the cover's top joins the line. The
+  check leaves those out.
+- **Lines that meet do not prove the heights.** A wrong pitch, thickness or
+  scatter surface moves every laser alike, and the lines still meet. Two
+  captures and a reference part remain necessary.
+
+[Laser lines that cross](quality.md#laser-lines-that-cross) explains each
+number and the check.
 
 ### What the plane's sigma contains
 

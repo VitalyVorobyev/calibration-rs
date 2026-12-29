@@ -45,6 +45,7 @@ them; layouts, commands and component wiring go to rustdoc or
 - [0036 — A transparent cover over the target is a refraction term of the target observation](0036-target-cover-refraction.md)
 - [0037 — A blur-coupled centre shift is a per-camera term of the target observation](0037-blur-coupled-centre-shift.md)
 - [0041 — A laser plane may carry a bend](0041-bent-laser-sheet.md)
+- [0042 — Laser lines that cross check each other](0042-laser-crossings.md)
 
 ## Data and tools
 

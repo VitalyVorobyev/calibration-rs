@@ -51,6 +51,10 @@ export const CHECK_WORDS: Record<CheckKind, { title: string; about: string }> = 
     about:
       "Camera parameters whose σ the data inflates by trading them off against a combination of the camera's other parameters.",
   },
+  laser_crossing: {
+    title: "The laser lines meet where they cross",
+    about: "How far apart two cameras' laser lines are where they cross on the target.",
+  },
 };
 
 export const VERDICT_WORDS: Record<Verdict, string> = {
@@ -89,12 +93,15 @@ const UNIT_TEXT: Record<Unit, string> = {
   ratio: "",
   sigma: "σ̂",
   correlation: "",
+  metre: "mm",
 };
 
-/** A measured value or a limit with its unit (`0.31 px`, `62 %`). */
+/** A measured value or a limit with its unit (`0.31 px`, `62 %`); a length in
+ * metres is written in millimetres. */
 export function measureText(value: number, unit: Unit): string {
   if (unit === "fraction") return `${Number((value * 100).toPrecision(3))} %`;
-  const text = String(Number(value.toPrecision(3))).replace("-", "−");
+  const shown = unit === "metre" ? value * 1e3 : value;
+  const text = String(Number(shown.toPrecision(3))).replace("-", "−");
   const suffix = UNIT_TEXT[unit];
   return suffix ? `${text} ${suffix}` : text;
 }

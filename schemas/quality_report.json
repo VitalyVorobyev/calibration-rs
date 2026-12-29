@@ -47,6 +47,11 @@
           "const": "parameter_conditioning",
           "description": "Camera parameters whose σ the data inflates by trading them off\nagainst a combination of the camera's other parameters.",
           "type": "string"
+        },
+        {
+          "const": "laser_crossing",
+          "description": "How far apart two camera-laser pairs of a rig put the point where\ntheir lines cross on the target.",
+          "type": "string"
         }
       ]
     },
@@ -136,7 +141,7 @@
           "description": "Its outcome."
         },
         "subjects": {
-          "description": "What the check names: unobservable or at-bound parameter labels,\ncorrelated parameter pairs (`fx/cx`), or outlier views (`view 3`).",
+          "description": "What the check names: unobservable or at-bound parameter labels,\ncorrelated parameter pairs (`fx/cx`), outlier views (`view 3`), or\npairs of cameras (`cam1/cam2`).",
           "items": {
             "type": "string"
           },
@@ -176,6 +181,11 @@
         {
           "const": "correlation",
           "description": "An absolute correlation coefficient in `[0, 1]`.",
+          "type": "string"
+        },
+        {
+          "const": "metre",
+          "description": "Metres.",
           "type": "string"
         }
       ]

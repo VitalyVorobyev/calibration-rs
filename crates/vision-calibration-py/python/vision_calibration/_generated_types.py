@@ -513,6 +513,7 @@ CheckKind: TypeAlias = Literal[
     "parameter_correlation",
     "covariance_linearity",
     "parameter_conditioning",
+    "laser_crossing",
 ]
 """What a check examines; `assess` describes each check.
 
@@ -528,6 +529,8 @@ CheckKind: TypeAlias = Literal[
   second order.
 - ``"parameter_conditioning"``: Camera parameters whose σ the data inflates by trading them off
   against a combination of the camera's other parameters.
+- ``"laser_crossing"``: How far apart two camera-laser pairs of a rig put the point where
+  their lines cross on the target.
 """
 
 
@@ -1029,6 +1032,22 @@ class CrossValidationOptions(TypedDict, total=False):
     """Seed of the shuffle that assigns views to folds, any value. Default
     0. Another seed gives another partition; a ranking that changes with
     the seed is not a reliable one.
+    """
+
+
+class CrossingOptions(TypedDict, total=False):
+    """How `laser_crossings` fits the lines near a crossing."""
+
+    half_width_m: float
+    """Each line is fitted within this distance of the crossing, metres
+    (> 0). Default `0.008`: below 4 mm the result is mostly the noise of
+    the line's centres, and over 24 mm an error of the laser's sheet
+    that changes along the line is averaged away.
+    """
+
+    shape: LineShape
+    """The shape fitted. Default `LineShape::Straight`, for a flat
+    target.
     """
 
 
@@ -3409,6 +3428,51 @@ class LaserBend(TypedDict):
     """
 
 
+class _LaserCrossingRequired(TypedDict):
+    """The keys of `LaserCrossing` that every payload has."""
+
+    angle_deg: float
+    """The angle between the two lines, degrees, at most 90."""
+
+    cameras: tuple[int, int] | list[int]
+    """The two cameras, the lower index first."""
+
+    distance_m: float
+    """The distance between the two lines along `normal`, metres: positive
+    where the first camera's line is nearer the frame's origin.
+    """
+
+    normal: tuple[float, float, float] | list[float]
+    """The unit common perpendicular of the two lines, the surface's normal
+    there, on the side of the frame's origin.
+    """
+
+    point: tuple[float, float, float] | list[float]
+    """The crossing, midway between the two fitted lines, metres, in the
+    lines' frame.
+    """
+
+    sigma_m: float
+    """Standard deviation of `distance_m` from the noise of the points,
+    metres. It allows for noise that is correlated over a few
+    millimetres of the line. An error of the calibration is not in it.
+    """
+
+
+class LaserCrossing(_LaserCrossingRequired, total=False):
+    """Two laser lines where they cross: one point of the surface, measured by
+    two camera-laser pairs.
+    """
+
+    mirror_angle_deg: float | None
+    """How near the crossing is seen to the laser's mirror reflection,
+    degrees: the smallest
+    `mirror_angle_deg` of
+    either line's points within the half width. `None` when it is not
+    known, as always from `laser_crossings`, which knows no lasers.
+    """
+
+
 class LaserExtractionSpec(TypedDict, total=False):
     """Laser-line extraction parameters. Consumed by the
     runner's injected `LaserPixelExtractor`; hashed (canonical JSON)
@@ -3481,6 +3545,20 @@ class LaserFeatureResidual(TypedDict):
 
     view: int
     """View index in the input dataset."""
+
+
+class LaserLine(TypedDict):
+    """One laser line on a surface: the points one camera measured on its own
+    laser's line, in one snap.
+    """
+
+    camera: int
+    """The camera that saw the line."""
+
+    points: list[tuple[float, float, float] | list[float]]
+    """The line's points in order along it, metres, in one frame common to
+    every line compared (the rig frame).
+    """
 
 
 class LaserLineTrace(TypedDict):
@@ -3556,6 +3634,65 @@ the laser workflows put its points.
   their own configuration), because a fan does not stay a plane
   inside the cover.
 """
+
+
+class LaserSnap(TypedDict):
+    """One view of a calibration's target as its lasers measure it."""
+
+    crossings: list[LaserCrossing]
+    """The crossings of the lines (`laser_crossings`), each with its
+    mirror angle when the result states where the lasers are.
+    """
+
+    lines: list[LaserSnapLine]
+    """The laser line of each camera that has one in this view, in camera
+    order.
+    """
+
+    view: int
+    """The view, by index in the calibration's input."""
+
+
+class _LaserSnapLineRequired(TypedDict):
+    """The keys of `LaserSnapLine` that every payload has."""
+
+    camera: int
+    """The camera."""
+
+    height_m: list[float]
+    """The height the laser reads at each point against the target's
+    calibrated pose, metres, positive toward the camera: how far the
+    target, cover and all, would have to move along its normal for the
+    pixel's light to lie on the laser's sheet. Zero for an exact
+    calibration and an exact pixel.
+    """
+
+    pixels: list[tuple[float, float] | list[float]]
+    """The laser pixels."""
+
+    points: list[tuple[float, float, float] | list[float]]
+    """The measured points in the rig frame, metres: where the pixel sees
+    the surface the laser scatters on, moved by `height_m` along the
+    target's normal.
+    """
+
+
+class LaserSnapLine(_LaserSnapLineRequired, total=False):
+    """One laser line of a `LaserSnap`: what one camera and its laser measure
+    of the target.
+
+    `points`, `pixels`, `height_m` and `mirror_angle_deg` have one entry per
+    point, in the order of the export's laser pixels. A pixel whose ray does
+    not reach the target or the laser's sheet is left out.
+    """
+
+    mirror_angle_deg: list[float] | None
+    """How near each point is seen to the laser's mirror reflection,
+    degrees: the angle at the point between the direction to the camera
+    and the laser ray reflected off the target. At 0 the camera looks
+    into the reflection. `None` when the result does not state where
+    the laser is (its apex).
+    """
 
 
 class _LaserlineDeviceConfigRequired(TypedDict):
@@ -3839,6 +3976,16 @@ class LibraryScan(_LibraryScanRequired, total=False):
     a project inside another project's folder (projects do not nest),
     each with the reason (`inside the project <folder>`).
     """
+
+
+LineShape: TypeAlias = Literal["straight", "curved"]
+"""What is fitted to a laser line near a crossing.
+
+- ``"straight"``: A straight line: for a flat surface, such as a calibration target.
+- ``"curved"``: A parabola: for a curved surface. On a cylinder of 50 mm radius
+  straight lines over ±8 mm read a false 0.18 mm, parabolas over
+  ±12 mm 2 µm.
+"""
 
 
 class MarkerDetail(TypedDict):
@@ -5246,7 +5393,8 @@ class QualityCheck(_QualityCheckRequired, total=False):
 
     subjects: list[str]
     """What the check names: unobservable or at-bound parameter labels,
-    correlated parameter pairs (`fx/cx`), or outlier views (`view 3`).
+    correlated parameter pairs (`fx/cx`), outlier views (`view 3`), or
+    pairs of cameras (`cam1/cam2`).
     """
 
 
@@ -5291,6 +5439,23 @@ class QualityThresholds(TypedDict, total=False):
     applicable: there is no universal value, since it depends on the
     detector, the target and the image quality. State it to test whether
     the residuals are consistent with it.
+    """
+
+    laser_crossing_fail_m: float | None
+    """The distance above which the laser-crossing check fails, metres
+    (> 0), at least `laser_crossing_warn_m`; the views with a crossing
+    above it are named. Default `None`: the check does not fail.
+    """
+
+    laser_crossing_warn_m: float | None
+    """Largest acceptable distance between two laser lines where they cross
+    on the target, metres (> 0): for a pair of cameras the median over
+    its views. A pair above it is named and the laser-crossing check
+    warns. Default `None`; with neither this nor `laser_crossing_fail_m`
+    set there is no such check, because what is acceptable depends on
+    what the rig measures. On a sensor of six lasers the worst pair had
+    0.07 to 0.13 mm with bent sheets and 0.20 to 0.29 mm with planes
+    fitted to them.
     """
 
     max_parameter_correlation: float
@@ -5340,6 +5505,15 @@ class QualityThresholds(TypedDict, total=False):
     Default `3.0`: the mean of `|r| / σ̂` over Gaussian inliers is about
     1.25, so a view at 3 has residuals well over twice the typical ones,
     as from a misdetection, motion blur or a wrong robot pose.
+    """
+
+    min_mirror_angle_deg: float
+    """How near the laser's mirror reflection a crossing may be seen to
+    count in the laser-crossing check, degrees in `[0, 180]`; `0` counts
+    every crossing. Default `20`: under a cover, light from the cover's
+    top joins the line there and moves it, by 0.2 to 0.6 mm in height
+    below 16° on a sensor of six lasers. Without known laser apexes
+    every crossing counts.
     """
 
     variance_test_alpha: float
@@ -6074,6 +6248,14 @@ class _RigHandeyeLaserlineExportRequired(TypedDict):
 class RigHandeyeLaserlineExport(_RigHandeyeLaserlineExportRequired, total=False):
     """Export format for joint rig hand-eye laserline calibration."""
 
+    laser_apexes_cam: list[tuple[float, float, float] | list[float]]
+    """The apex of each camera's laser fan in that camera's frame, metres,
+    as the configuration stated them (`laserline.laser_apexes_cam`), in
+    camera order: a measurement on the calibration's own covered target
+    needs them (`laser_snap`). Absent when the
+    configuration stated none, and in exports of earlier versions.
+    """
+
     laser_scatter: LaserScatter | None
     """Where the laser lines were taken to scatter on the cover
     (`LaserScatter`); present with a cover.
@@ -6310,6 +6492,14 @@ class _RigLaserlineDeviceExportRequired(TypedDict):
 
 class RigLaserlineDeviceExport(_RigLaserlineDeviceExportRequired, total=False):
     """Export format for rig laserline calibration."""
+
+    laser_apexes_cam: list[tuple[float, float, float] | list[float]]
+    """The apex of each camera's laser fan in that camera's frame, metres,
+    as the configuration stated them (`laser_apexes_cam`), in camera
+    order: a measurement on the calibration's own covered target needs
+    them (`laser_snap`). Absent when the
+    configuration stated none, and in exports of earlier versions.
+    """
 
     laser_residual_type: LaserlineResidualType | None
     """The laser residual the planes were fitted with, which sets the unit
@@ -8578,7 +8768,7 @@ UncertaintyUnavailable: TypeAlias = (
 """Why a result has no covariance."""
 
 
-Unit: TypeAlias = Literal["pixel", "fraction", "ratio", "sigma", "correlation"]
+Unit: TypeAlias = Literal["pixel", "fraction", "ratio", "sigma", "correlation", "metre"]
 """The unit of a measured value.
 
 - ``"pixel"``: Pixels.
@@ -8586,6 +8776,7 @@ Unit: TypeAlias = Literal["pixel", "fraction", "ratio", "sigma", "correlation"]
 - ``"ratio"``: A dimensionless ratio, such as σ̂²/σ₀².
 - ``"sigma"``: Multiples of the estimated noise level σ̂.
 - ``"correlation"``: An absolute correlation coefficient in `[0, 1]`.
+- ``"metre"``: Metres.
 """
 
 
@@ -8742,6 +8933,7 @@ __all__ = [
     "CoverThickness_Estimate",
     "CoverThickness_Stated",
     "CrossValidationOptions",
+    "CrossingOptions",
     "DataOverlap",
     "DataRelation",
     "DataRelation_Identical",
@@ -8839,12 +9031,16 @@ __all__ = [
     "JointTest_Nested",
     "JointTest_NotAvailable",
     "LaserBend",
+    "LaserCrossing",
     "LaserExtractionSpec",
     "LaserFeatureResidual",
+    "LaserLine",
     "LaserLineTrace",
     "LaserPlane",
     "LaserScanAxis",
     "LaserScatter",
+    "LaserSnap",
+    "LaserSnapLine",
     "LaserlineDeviceConfig",
     "LaserlineDeviceExport",
     "LaserlineDeviceInput",
@@ -8859,6 +9055,7 @@ __all__ = [
     "LensFallback_OutsideDomain",
     "LensFallback_QualityFailed",
     "LibraryScan",
+    "LineShape",
     "MarkerDetail",
     "Measurement",
     "ModelComparison",

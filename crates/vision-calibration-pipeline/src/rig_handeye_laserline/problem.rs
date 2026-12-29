@@ -228,6 +228,13 @@ pub struct RigHandeyeLaserlineExport {
     /// ([`LaserScatter`]); present with a cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laser_scatter: Option<LaserScatter>,
+    /// The apex of each camera's laser fan in that camera's frame, metres,
+    /// as the configuration stated them (`laserline.laser_apexes_cam`), in
+    /// camera order: a measurement on the calibration's own covered target
+    /// needs them ([`laser_snap`](crate::analysis::laser_snap)). Absent when the
+    /// configuration stated none, and in exports of earlier versions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub laser_apexes_cam: Vec<[f64; 3]>,
     /// Joint per-camera stats.
     pub per_cam_stats: Vec<RigHandeyeLaserlinePerCamStats>,
     /// Per-camera parameters, each in its camera's model.
@@ -428,14 +435,14 @@ impl ProblemType for RigHandeyeLaserlineProblem {
         output: &Self::Output,
         config: &Self::Config,
     ) -> Result<Self::Export, Error> {
-        export_joint(input, output, config.handeye.target.laser_scatter())
+        export_joint(input, output, config)
     }
 }
 
 pub(crate) fn export_joint(
     input: &RigHandeyeLaserlineInput,
     estimate: &RigHandeyeLaserlineEstimate,
-    laser_scatter: Option<LaserScatter>,
+    config: &RigHandeyeLaserlineConfig,
 ) -> Result<RigHandeyeLaserlineExport, Error> {
     let params = &estimate.params;
     let cam_se3_rig = params.cam_se3_rig.clone();
@@ -482,7 +489,8 @@ pub(crate) fn export_joint(
         laser_planes_rig: estimate.laser_planes_rig.clone(),
         laser_planes_cam: params.laser_planes_cam.clone(),
         target_cover: params.target_cover,
-        laser_scatter,
+        laser_scatter: config.handeye.target.laser_scatter(),
+        laser_apexes_cam: config.laserline.laser_apexes_cam.clone(),
         per_cam_stats: estimate.per_cam_stats.clone(),
         cameras: params.cameras.clone(),
         cam_se3_rig,

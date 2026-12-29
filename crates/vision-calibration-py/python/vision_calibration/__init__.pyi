@@ -199,6 +199,13 @@ from .focus import (
     UndeterminedFocus as UndeterminedFocus,
     FocusViewStats as FocusViewStats,
 )
+from .laser_crossing import (
+    CrossingOptions as CrossingOptions,
+    LaserCrossing as LaserCrossing,
+    LaserLine as LaserLine,
+    LaserSnap as LaserSnap,
+    LaserSnapLine as LaserSnapLine,
+)
 from .maps import (
     DisplacementPlane as DisplacementPlane,
     DistortionMap as DistortionMap,
@@ -411,6 +418,19 @@ def fit_focus(
     view_jackknife: bool = False,
     lens: FocusLens | Mapping[str, Any] | None = None,
 ) -> FocusDiagnostic: ...
+
+
+def laser_crossings(
+    lines: Sequence[LaserLine | Mapping[str, Any]],
+    options: CrossingOptions | Mapping[str, Any] | None = None,
+) -> list[LaserCrossing]: ...
+
+
+def laser_snap(
+    result: CalibrationResult | Mapping[str, Any],
+    view: int,
+    options: CrossingOptions | Mapping[str, Any] | None = None,
+) -> LaserSnap: ...
 
 
 def distortion_map(

@@ -1,0 +1,37 @@
+{
+  "$defs": {
+    "LineShape": {
+      "description": "What is fitted to a laser line near a crossing.",
+      "oneOf": [
+        {
+          "const": "straight",
+          "description": "A straight line: for a flat surface, such as a calibration target.",
+          "type": "string"
+        },
+        {
+          "const": "curved",
+          "description": "A parabola: for a curved surface. On a cylinder of 50 mm radius\nstraight lines over ±8 mm read a false 0.18 mm, parabolas over\n±12 mm 2 µm.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How [`laser_crossings`] fits the lines near a crossing.",
+  "properties": {
+    "half_width_m": {
+      "default": 0.008,
+      "description": "Each line is fitted within this distance of the crossing, metres\n(> 0). Default `0.008`: below 4 mm the result is mostly the noise of\nthe line's centres, and over 24 mm an error of the laser's sheet\nthat changes along the line is averaged away.",
+      "format": "double",
+      "type": "number"
+    },
+    "shape": {
+      "$ref": "#/$defs/LineShape",
+      "default": "straight",
+      "description": "The shape fitted. Default [`LineShape::Straight`], for a flat\ntarget."
+    }
+  },
+  "title": "CrossingOptions",
+  "type": "object"
+}

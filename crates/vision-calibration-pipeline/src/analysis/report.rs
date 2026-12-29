@@ -760,7 +760,7 @@ fn with_sigma(value: f64, sigma: f64) -> String {
 
 /// The name a value serializes to (`planar_intrinsics`, `warn`); for an
 /// internally tagged enum, its `kind`.
-fn name(value: &impl Serialize) -> String {
+pub(super) fn name(value: &impl Serialize) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(name)) => name,
         Ok(serde_json::Value::Object(map)) => match map.get("kind") {

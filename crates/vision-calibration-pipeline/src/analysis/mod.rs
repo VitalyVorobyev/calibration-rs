@@ -5,7 +5,8 @@
 //!
 //! [`assess`] judges any export — observability, convergence, the noise
 //! level, projection uncertainty, feature coverage, outlier views,
-//! parameter correlations and conditioning — and returns a [`QualityReport`] with a
+//! parameter correlations and conditioning, and on request how well a rig's
+//! laser lines agree — and returns a [`QualityReport`] with a
 //! pass / warn / fail [`Verdict`]; see [`QualityThresholds`] for the limits
 //! and their defaults.
 //!
@@ -45,6 +46,14 @@
 //! [`fit_focus`] fits the plane of sharp focus to the per-point blur of a
 //! calibrated planar dataset and derives the depth of field for a stated
 //! blur limit ([`FocusDiagnostic`], [`FocusFit`]).
+//!
+//! # Laser lines that cross
+//!
+//! [`laser_crossings`] compares the lines of a rig's lasers where they cross
+//! on a surface: how far apart two camera-laser pairs put one point
+//! ([`LaserCrossing`]). [`laser_snap`] measures a view of the calibration's
+//! own target with its lasers: the points, their heights against the
+//! target's pose and the crossings ([`LaserSnap`]).
 //!
 //! # Reprojection report
 //!
@@ -120,6 +129,13 @@ pub use focus::{
     DepthOfField, FocusDiagnostic, FocusFit, FocusImageLine, FocusJackknife,
     FocusJackknifeCovariance, FocusLens, FocusOptions, FocusTilt, FocusTiltEstimate,
     FocusViewStats, fit_focus,
+};
+mod laser_snap;
+#[doc(hidden)]
+pub use laser_snap::LaserScene;
+pub use laser_snap::{
+    CrossingOptions, LaserCrossing, LaserLine, LaserSnap, LaserSnapLine, LineShape,
+    laser_crossings, laser_snap,
 };
 mod next_view;
 pub use next_view::{

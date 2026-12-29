@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One laser line on a surface: the points one camera measured on its own\nlaser's line, in one snap.",
+  "properties": {
+    "camera": {
+      "description": "The camera that saw the line.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "points": {
+      "description": "The line's points in order along it, metres, in one frame common to\nevery line compared (the rig frame).",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 3,
+        "minItems": 3,
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "camera",
+    "points"
+  ],
+  "title": "LaserLine",
+  "type": "object"
+}

@@ -924,6 +924,16 @@ pub mod synthetic {
 ///   implies, a [`FocusTilt`](analysis::FocusTilt)
 ///   ([`FocusTiltEstimate`](analysis::FocusTiltEstimate)); or why there is
 ///   none).
+/// - The laser lines of a rig where they cross on a surface, two
+///   camera-laser pairs measuring one point:
+///   [`laser_crossings`](analysis::laser_crossings) takes the points of each
+///   [`LaserLine`](analysis::LaserLine), fitted as
+///   [`CrossingOptions`](analysis::CrossingOptions) says (a
+///   [`LineShape`](analysis::LineShape)), and returns each
+///   [`LaserCrossing`](analysis::LaserCrossing);
+///   [`laser_snap`](analysis::laser_snap) measures a view of a calibration's
+///   own target, returning a [`LaserSnap`](analysis::LaserSnap) of
+///   [`LaserSnapLine`](analysis::LaserSnapLine)s with their crossings.
 /// - Dense diagnostic maps over an [`ImageGrid`](analysis::ImageGrid): the
 ///   lens and sensor displacement of a camera,
 ///   [`distortion_map`](analysis::distortion_map) (a
@@ -981,19 +991,19 @@ pub mod analysis {
     pub use vision_calibration_pipeline::analysis::{
         Bandwidth, BandwidthSelection, BendDifference, CameraDifference, CameraEvidence,
         CandidateGrid, CheckKind, CheckStatus, CompareRunsOptions, ComparedRun, ConfigChange,
-        CovarianceStatus, CrossValidationOptions, DataOverlap, DataRelation, DepthOfField,
-        DifferenceTest, ExclusionChanges, FocusDiagnostic, FocusFit, FocusImageLine,
+        CovarianceStatus, CrossValidationOptions, CrossingOptions, DataOverlap, DataRelation,
+        DepthOfField, DifferenceTest, ExclusionChanges, FocusDiagnostic, FocusFit, FocusImageLine,
         FocusJackknife, FocusJackknifeCovariance, FocusLens, FocusOptions, FocusTilt,
-        FocusTiltEstimate, FocusViewStats, FoldScore, HeldOutScore, JointTest, Measurement,
-        ModelComparison, ModelOutcome, ModelScore, NoTest, ParameterComparison,
-        ParameterDifference, PlaneDifference, PoseDifference, PredictedRigUncertainty,
-        PredictedUncertainty, ProjectionComparison, ProjectionUnavailable, QualityCheck,
-        QualityReport, QualityThresholds, RankedCandidate, RankedRobotPose, RefusalReason,
-        RelationRefusal, ReportOptions, ResidualMap, ResidualMapOptions, RunComparison,
-        RunDifference, RunEvidence, RunSide, Unit, Verdict, assess, candidate_poses,
-        compare_camera_models, compare_runs, fit_focus, html_report, predict_with_robot_poses,
-        predict_with_views, rank_candidates, rank_robot_poses, residual_map,
-        run_projection_difference,
+        FocusTiltEstimate, FocusViewStats, FoldScore, HeldOutScore, JointTest, LaserCrossing,
+        LaserLine, LaserSnap, LaserSnapLine, LineShape, Measurement, ModelComparison, ModelOutcome,
+        ModelScore, NoTest, ParameterComparison, ParameterDifference, PlaneDifference,
+        PoseDifference, PredictedRigUncertainty, PredictedUncertainty, ProjectionComparison,
+        ProjectionUnavailable, QualityCheck, QualityReport, QualityThresholds, RankedCandidate,
+        RankedRobotPose, RefusalReason, RelationRefusal, ReportOptions, ResidualMap,
+        ResidualMapOptions, RunComparison, RunDifference, RunEvidence, RunSide, Unit, Verdict,
+        assess, candidate_poses, compare_camera_models, compare_runs, fit_focus, html_report,
+        laser_crossings, laser_snap, predict_with_robot_poses, predict_with_views, rank_candidates,
+        rank_robot_poses, residual_map, run_projection_difference,
     };
 
     pub use vision_calibration_core::{

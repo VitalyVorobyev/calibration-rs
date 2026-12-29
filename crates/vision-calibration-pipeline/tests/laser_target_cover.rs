@@ -815,6 +815,24 @@ fn pattern_joint_config(
     config
 }
 
+/// An export states the apexes it was fitted with, and reads back with and
+/// without them: an export written before the field has none.
+fn assert_apexes_round_trip<E>(export: &E, apexes: &[[f64; 3]], read: fn(&E) -> &Vec<[f64; 3]>)
+where
+    E: serde::Serialize + serde::de::DeserializeOwned,
+{
+    assert_eq!(read(export), apexes);
+    let mut json = serde_json::to_value(export).unwrap();
+    let back: E = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(read(&back), apexes);
+    let field = json.as_object_mut().unwrap().remove("laser_apexes_cam");
+    assert_eq!(field.is_some(), !apexes.is_empty(), "left out when empty");
+    let old: E = serde_json::from_value(json).unwrap();
+    assert!(read(&old).is_empty());
+    let rewritten = serde_json::to_value(&old).unwrap();
+    assert!(rewritten.get("laser_apexes_cam").is_none());
+}
+
 /// The mean offset (µm) of each camera's true laser points from its fitted
 /// plane, positive on the side of the plane the camera is on: a positive
 /// value says the fitted plane lies beyond the light, seen from the camera.
@@ -889,6 +907,7 @@ fn rig_laserline_device_fits_a_line_on_the_pattern() {
             pattern_config(apexes(&scene), residual),
         );
         assert_eq!(export.laser_scatter, Some(LaserScatter::Pattern));
+        assert_apexes_round_trip(&export, &apexes(&scene), |e| &e.laser_apexes_cam);
         let errors = plane_errors(&scene, &export.laser_planes_cam);
         let residuals: Vec<f64> = export
             .per_cam_stats
@@ -937,6 +956,7 @@ fn rig_laserline_device_fits_a_line_on_the_pattern() {
         RigLaserlineDeviceConfig::default(),
     );
     let none = run(None, RigLaserlineDeviceConfig::default());
+    assert_apexes_round_trip(&none, &[], |e| &e.laser_apexes_cam);
     let top_offsets = offsets_toward_camera(&scene, &top.laser_planes_cam);
     let none_offsets = offsets_toward_camera(&scene, &none.laser_planes_cam);
     eprintln!(
@@ -1105,6 +1125,7 @@ fn joint_laser_calibration_fits_a_line_on_the_pattern() {
         t * 1e3
     );
     assert_eq!(export.laser_scatter, Some(LaserScatter::Pattern));
+    assert_apexes_round_trip(&export, &apexes(&exact), |e| &e.laser_apexes_cam);
     assert!((t - TRUTH_M).abs() < 1e-8, "{t}");
     for (c, (rms, _)) in errors.iter().enumerate() {
         assert!(*rms < 0.05, "camera {c}: {rms} µm");

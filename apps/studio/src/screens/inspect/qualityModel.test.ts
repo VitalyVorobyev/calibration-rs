@@ -28,6 +28,9 @@ describe("measurements", () => {
       "measured 2.04 σ̂, limit 3 σ̂",
     );
     expect(measureText(0.97, "correlation")).toBe("0.97");
+    expect(measurementText({ value: 0.000112, threshold: 0.0001, unit: "metre" })).toBe(
+      "measured 0.112 mm, limit 0.1 mm",
+    );
     expect(measurementText(null)).toBeNull();
     expect(measurementText(undefined)).toBeNull();
   });
@@ -39,7 +42,7 @@ describe("the checks", () => {
       expect(w.title.length).toBeGreaterThan(0);
       expect(w.about.endsWith(".")).toBe(true);
     }
-    expect(Object.keys(CHECK_WORDS)).toHaveLength(9);
+    expect(Object.keys(CHECK_WORDS)).toHaveLength(10);
   });
 
   it("keep the whole result's and the chosen camera's", () => {

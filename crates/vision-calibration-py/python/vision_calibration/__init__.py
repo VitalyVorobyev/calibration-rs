@@ -49,6 +49,8 @@ from ._api import (
     compare_runs,
     distortion_map,
     fit_focus,
+    laser_crossings,
+    laser_snap,
     projection_difference,
     residual_map,
     run_projection_difference,
@@ -236,6 +238,13 @@ from .focus import (
     UndeterminedFocus,
     UndeterminedJackknife,
 )
+from .laser_crossing import (
+    CrossingOptions,
+    LaserCrossing,
+    LaserLine,
+    LaserSnap,
+    LaserSnapLine,
+)
 from .maps import (
     DisplacementPlane,
     DistortionMap,
@@ -411,6 +420,8 @@ __all__ = [
     "compare_runs",
     "run_projection_difference",
     "fit_focus",
+    "laser_crossings",
+    "laser_snap",
     "distortion_map",
     "residual_map",
     "projection_difference",
@@ -450,6 +461,11 @@ __all__ = [
     "TooFewPointsFocus",
     "UndeterminedFocus",
     "FocusViewStats",
+    "CrossingOptions",
+    "LaserCrossing",
+    "LaserLine",
+    "LaserSnap",
+    "LaserSnapLine",
     "FoldScore",
     "HeldOutScore",
     "IdenticalRelation",

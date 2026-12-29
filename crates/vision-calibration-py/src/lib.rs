@@ -689,6 +689,83 @@ fn fit_focus(
     session::to_py(py, &diagnostic)
 }
 
+/// The crossings of laser lines on a surface, and how far apart the lines
+/// are at each.
+///
+/// Parameters
+/// ----------
+/// lines:
+///     Serde payload of `[LaserLine]`, one per camera.
+/// options:
+///     Serde payload of `CrossingOptions`; `None` for the defaults.
+///
+/// Returns
+/// -------
+/// list
+///     Serde payload of `[LaserCrossing]`.
+///
+/// Raises
+/// ------
+/// ValueError
+///     If a payload is invalid.
+#[pyfunction]
+#[pyo3(signature = (lines, options = None))]
+fn laser_crossings(
+    py: Python<'_>,
+    lines: &Bound<'_, PyAny>,
+    options: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    use vision_calibration::analysis::{CrossingOptions, LaserLine};
+
+    let lines: Vec<LaserLine> = session::parse_checked(lines, "lines")?;
+    let options: CrossingOptions =
+        session::parse_optional_checked(options, "options")?.unwrap_or_default();
+    let crossings = py
+        .detach(|| vision_calibration::analysis::laser_crossings(&lines, &options))
+        .map_err(analysis_err)?;
+    session::to_py(py, &crossings)
+}
+
+/// One view of a rig laser calibration's target as its lasers measure it.
+///
+/// Parameters
+/// ----------
+/// export:
+///     A rig laserline device or rig hand-eye laserline export.
+/// view:
+///     The view, by index in the calibration's input.
+/// options:
+///     Serde payload of `CrossingOptions`; `None` for the defaults.
+///
+/// Returns
+/// -------
+/// dict
+///     Serde payload of `LaserSnap`.
+///
+/// Raises
+/// ------
+/// ValueError
+///     If the export is of another workflow or lacks what the measurement
+///     needs, or an argument is out of range.
+#[pyfunction]
+#[pyo3(signature = (export, view, options = None))]
+fn laser_snap(
+    py: Python<'_>,
+    export: &Bound<'_, PyAny>,
+    view: usize,
+    options: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    use vision_calibration::analysis::CrossingOptions;
+
+    let options: CrossingOptions =
+        session::parse_optional_checked(options, "options")?.unwrap_or_default();
+    let export = parse_cameras(export, "export")?;
+    let snap = py
+        .detach(|| vision_calibration::analysis::laser_snap(export.as_ref(), view, &options))
+        .map_err(analysis_err)?;
+    session::to_py(py, &snap)
+}
+
 /// `values` (row-major, `rows` × `columns`) as a 2-D numpy array.
 fn plane<'py>(
     py: Python<'py>,
@@ -1159,6 +1236,8 @@ fn _vision_calibration(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(candidate_poses, m)?)?;
     m.add_function(wrap_pyfunction!(compare_camera_models, m)?)?;
     m.add_function(wrap_pyfunction!(fit_focus, m)?)?;
+    m.add_function(wrap_pyfunction!(laser_crossings, m)?)?;
+    m.add_function(wrap_pyfunction!(laser_snap, m)?)?;
     m.add_function(wrap_pyfunction!(distortion_map, m)?)?;
     m.add_function(wrap_pyfunction!(residual_map, m)?)?;
     m.add_function(wrap_pyfunction!(projection_difference, m)?)?;
