@@ -33,7 +33,7 @@
       ]
     },
     "laser_crossing_warn_m": {
-      "description": "Largest acceptable distance between two laser lines where they cross\non the target, metres (> 0): for a pair of cameras the median over\nits views. A pair above it is named and the laser-crossing check\nwarns. Default `None`; with neither this nor `laser_crossing_fail_m`\nset there is no such check, because what is acceptable depends on\nwhat the rig measures. `0.0001` separated sheets that fit from\nplanes fitted to bent ones on a sensor of six lasers.",
+      "description": "Largest acceptable distance between two laser lines where they cross\non the target, metres (> 0): for a pair of cameras the median over\nits views. A pair above it is named and the laser-crossing check\nwarns. Default `None`; with neither this nor `laser_crossing_fail_m`\nset there is no such check, because what is acceptable depends on\nwhat the rig measures. On a sensor of six lasers the worst pair had\n0.07 to 0.13 mm with bent sheets and 0.20 to 0.29 mm with planes\nfitted to them.",
       "format": "double",
       "type": [
         "number",

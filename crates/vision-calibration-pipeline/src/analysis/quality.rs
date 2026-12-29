@@ -101,8 +101,9 @@ pub struct QualityThresholds {
     /// its views. A pair above it is named and the laser-crossing check
     /// warns. Default `None`; with neither this nor `laser_crossing_fail_m`
     /// set there is no such check, because what is acceptable depends on
-    /// what the rig measures. `0.0001` separated sheets that fit from
-    /// planes fitted to bent ones on a sensor of six lasers.
+    /// what the rig measures. On a sensor of six lasers the worst pair had
+    /// 0.07 to 0.13 mm with bent sheets and 0.20 to 0.29 mm with planes
+    /// fitted to them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub laser_crossing_warn_m: Option<f64>,
     /// The distance above which the laser-crossing check fails, metres
