@@ -324,6 +324,57 @@ class CameraModelSpec(TypedDict):
     """Sensor slot."""
 
 
+class CameraOffset_Measured(TypedDict):
+    """The offset, taken at the centre of the features the camera sees.
+
+    The shared pose is a compromise of all cameras, this one included, so
+    an offset tells that the cameras disagree, and not by itself which
+    one has moved. When one camera of many has moved, it shows most of the
+    motion and the others little. With two cameras that see the same part
+    of the target from two sides, a sideways motion of one also moves the
+    point where their rays meet: both show an offset, along the normal
+    for the most part, that can be larger than the motion. What two
+    cameras disagree by is the difference between their own poses.
+
+    The two σ hold the noise of the features only. An offset of several σ
+    is an error of the calibration, or of the detector or the target.
+    """
+
+    height_m: float
+    """The offset along the target's normal, metres, positive toward
+    the camera.
+    """
+
+    height_sigma_m: float
+    """Standard deviation of `height_m`, metres."""
+
+    in_plane_m: float
+    """The length of the offset in the target's plane, metres."""
+
+    in_plane_sigma_m: float
+    """The root mean square of `in_plane_m` that noise alone gives,
+    metres.
+    """
+
+    kind: Literal["measured"]
+    rig_se3_target: Iso3
+    """The target's pose in the rig as this camera alone sees it."""
+
+
+class CameraOffset_NotAvailable(TypedDict):
+    """The camera has no offset."""
+
+    kind: Literal["not_available"]
+    reason: NoOffset
+    """Why."""
+
+
+CameraOffset: TypeAlias = CameraOffset_Measured | CameraOffset_NotAvailable
+"""How far one camera's own pose of the target is from the pose all cameras
+share.
+"""
+
+
 class _CameraOverrideRequired(TypedDict):
     """The keys of `CameraOverride` that every payload has."""
 
@@ -3755,11 +3806,10 @@ class _LaserSnapLineRequired(TypedDict):
     """The camera."""
 
     height_m: list[float]
-    """The height the laser reads at each point against the target's
-    calibrated pose, metres, positive toward the camera: how far the
-    target, cover and all, would have to move along its normal for the
-    pixel's light to lie on the laser's sheet. Zero for an exact
-    calibration and an exact pixel.
+    """The height the laser reads at each point against the target's pose,
+    metres, positive toward the camera: how far the target, cover and all,
+    would have to move along its normal for the pixel's light to lie on
+    the laser's sheet. Zero for an exact calibration and an exact pixel.
     """
 
     pixels: list[tuple[float, float] | list[float]]
@@ -3773,12 +3823,12 @@ class _LaserSnapLineRequired(TypedDict):
 
 
 class LaserSnapLine(_LaserSnapLineRequired, total=False):
-    """One laser line of a `LaserSnap`: what one camera and its laser measure
-    of the target.
+    """One laser line of a `LaserSnap` or a `SnapCheck`:
+    what one camera and its laser measure of the target.
 
     `points`, `pixels`, `height_m` and `mirror_angle_deg` have one entry per
-    point, in the order of the export's laser pixels. A pixel whose ray does
-    not reach the target or the laser's sheet is left out.
+    point, in the order of the laser pixels. A pixel whose ray does not reach
+    the target or the laser's sheet is left out.
     """
 
     mirror_angle_deg: list[float] | None
@@ -4237,6 +4287,17 @@ class ModelScore(TypedDict):
 
 NoMeta: TypeAlias = None
 """Empty metadata marker for views that do not need extra metadata."""
+
+
+NoOffset: TypeAlias = Literal["too_few_features", "undetermined_pose", "only_camera"]
+"""Why a camera has no offset.
+
+- ``"too_few_features"``: Fewer features than `SnapCheckOptions::min_features`, or none.
+- ``"undetermined_pose"``: The features do not determine a pose: they lie on a line, or do not
+  fit the target.
+- ``"only_camera"``: No other camera can be compared with: the shared pose is this
+  camera's own.
+"""
 
 
 NoTest: TypeAlias = Literal[
@@ -8175,6 +8236,80 @@ class SingleCamHandeyeView(TypedDict):
     """2D-3D correspondences observed in this view."""
 
 
+class _SnapCameraRequired(TypedDict):
+    """The keys of `SnapCamera` that every payload has."""
+
+    camera: int
+    """The camera."""
+
+    features: int
+    """The features it sees; 0 when it does not see the target."""
+
+    offset: CameraOffset
+    """How far the camera's own pose of the target is from the shared one."""
+
+    outliers: int
+    """Those left out as bad detections: farther than 5 σ, and 0.1 px, from
+    where the camera's other features put them. The calibration's
+    extrinsics have no part in this.
+    """
+
+
+class SnapCamera(_SnapCameraRequired, total=False):
+    """One camera in a `SnapCheck`."""
+
+    reprojection: ReprojectionStats | None
+    """The distances between the features and their predictions at the shared
+    pose, bad detections left out; absent when there are none.
+    """
+
+
+class _SnapCheckRequired(TypedDict):
+    """The keys of `SnapCheck` that every payload has."""
+
+    cameras: list[SnapCamera]
+    """Every camera of the rig, in camera order."""
+
+    reprojection: ReprojectionStats
+    """The distances between the features and their predictions at that
+    pose, over the cameras it was found from, bad detections left out.
+    """
+
+    rig_se3_target: Iso3
+    """The target's pose in the rig that fits the features of all cameras
+    best, with the calibration held.
+    """
+
+
+class SnapCheck(_SnapCheckRequired, total=False):
+    """A calibration against a fresh snap of its target."""
+
+    crossings: list[LaserCrossing]
+    """The crossings of the lines, as in `LaserSnap`."""
+
+    lines: list[LaserSnapLine]
+    """The laser line of each camera that has one in the snap, as in
+    `LaserSnap`, its heights against
+    `rig_se3_target`. Empty without laser pixels.
+    """
+
+
+class SnapCheckOptions(TypedDict, total=False):
+    """How `check_snap` judges a snap."""
+
+    crossing: CrossingOptions
+    """How the laser lines are fitted near a crossing. The default suits a
+    flat target.
+    """
+
+    min_features: int
+    """A camera with fewer features than this is left out of the target's
+    pose and has no offset (at least 4, what a pose takes). Default `10`:
+    a camera's noise is estimated from its own features, and from 10 of
+    them to about 20 %. How much such a camera can tell is in its σ.
+    """
+
+
 class SniffAlternative(TypedDict):
     """Another reading of a sniffed folder."""
 
@@ -9044,6 +9179,9 @@ __all__ = [
     "CameraEvidence",
     "CameraFix",
     "CameraModelSpec",
+    "CameraOffset",
+    "CameraOffset_Measured",
+    "CameraOffset_NotAvailable",
     "CameraOverride",
     "CameraParams",
     "CameraSource",
@@ -9209,6 +9347,7 @@ __all__ = [
     "ModelOutcome_Scored",
     "ModelScore",
     "NoMeta",
+    "NoOffset",
     "NoTest",
     "ParameterComparison",
     "ParameterComparison_DifferentModels",
@@ -9373,6 +9512,9 @@ __all__ = [
     "SingleCamHandeyeSolution_EyeInHand",
     "SingleCamHandeyeSolution_EyeToHand",
     "SingleCamHandeyeView",
+    "SnapCamera",
+    "SnapCheck",
+    "SnapCheckOptions",
     "SniffAlternative",
     "SniffReport",
     "SolveTermination",

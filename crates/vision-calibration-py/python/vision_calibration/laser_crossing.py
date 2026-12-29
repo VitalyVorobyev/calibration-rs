@@ -132,7 +132,7 @@ class LaserCrossing:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class LaserSnapLine:
-    """What one camera and its laser measure of the target in one view.
+    """What one camera and its laser measure of the target in one view or snap.
 
     A pixel whose ray does not reach the target or the laser's sheet is left
     out."""
@@ -144,8 +144,8 @@ class LaserSnapLine:
     pixels: NDArray[np.float64]
     """``(N, 2)`` laser pixels."""
     height_m: NDArray[np.float64]
-    """``(N,)`` height the laser reads against the target's calibrated pose,
-    metres, positive toward the camera."""
+    """``(N,)`` height the laser reads against the target's pose, metres,
+    positive toward the camera."""
     mirror_angle_deg: NDArray[np.float64] | None = None
     """``(N,)`` angle between the direction to the camera and the laser ray
     reflected off the target, degrees: at 0 the camera looks into the

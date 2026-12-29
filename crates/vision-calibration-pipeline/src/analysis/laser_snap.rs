@@ -39,12 +39,12 @@ const HEIGHT_CONVERGED_M: f64 = 1e-12;
 /// Newton steps of a height; three or four suffice.
 const MAX_HEIGHT_STEPS: usize = 20;
 
-/// One laser line of a [`LaserSnap`]: what one camera and its laser measure
-/// of the target.
+/// One laser line of a [`LaserSnap`] or a [`SnapCheck`](super::SnapCheck):
+/// what one camera and its laser measure of the target.
 ///
 /// `points`, `pixels`, `height_m` and `mirror_angle_deg` have one entry per
-/// point, in the order of the export's laser pixels. A pixel whose ray does
-/// not reach the target or the laser's sheet is left out.
+/// point, in the order of the laser pixels. A pixel whose ray does not reach
+/// the target or the laser's sheet is left out.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
@@ -58,11 +58,10 @@ pub struct LaserSnapLine {
     pub points: Vec<Pt3>,
     /// The laser pixels.
     pub pixels: Vec<[f64; 2]>,
-    /// The height the laser reads at each point against the target's
-    /// calibrated pose, metres, positive toward the camera: how far the
-    /// target, cover and all, would have to move along its normal for the
-    /// pixel's light to lie on the laser's sheet. Zero for an exact
-    /// calibration and an exact pixel.
+    /// The height the laser reads at each point against the target's pose,
+    /// metres, positive toward the camera: how far the target, cover and all,
+    /// would have to move along its normal for the pixel's light to lie on
+    /// the laser's sheet. Zero for an exact calibration and an exact pixel.
     pub height_m: Vec<f64>,
     /// How near each point is seen to the laser's mirror reflection,
     /// degrees: the angle at the point between the direction to the camera
@@ -100,7 +99,8 @@ pub struct LaserSnap {
 /// cover, as in the calibration.
 ///
 /// The views are the ones the lasers' sheets were fitted to, so the errors
-/// are a little smaller than on a new view.
+/// are a little smaller than on a new view, which
+/// [`check_snap`](super::check_snap) measures.
 ///
 /// # Errors
 ///
@@ -268,10 +268,27 @@ impl<'a> SnapModel<'a> {
                 })?
                 .push(record.observed_px);
         }
+        let (lines, crossings) = self.measure(rig_se3_target, &pixels, options)?;
+        Ok(LaserSnap {
+            view,
+            lines,
+            crossings,
+        })
+    }
+
+    /// What the lasers measure of the target at `rig_se3_target`, from the
+    /// laser pixels of each camera: the line of each camera that has any, and
+    /// the crossings.
+    pub(super) fn measure(
+        &self,
+        rig_se3_target: &Iso3,
+        pixels: &[Vec<[f64; 2]>],
+        options: &CrossingOptions,
+    ) -> Result<(Vec<LaserSnapLine>, Vec<LaserCrossing>), Error> {
         let lines: Vec<LaserSnapLine> = self
             .heads
             .iter()
-            .zip(&pixels)
+            .zip(pixels)
             .enumerate()
             .filter(|(_, (_, pixels))| !pixels.is_empty())
             .map(|(camera, (head, pixels))| head.line(camera, rig_se3_target, pixels))
@@ -284,11 +301,7 @@ impl<'a> SnapModel<'a> {
         for crossing in &mut crossings {
             crossing.mirror_angle_deg = mirror_angle_at(crossing, &lines, options.half_width_m);
         }
-        Ok(LaserSnap {
-            view,
-            lines,
-            crossings,
-        })
+        Ok((lines, crossings))
     }
 }
 

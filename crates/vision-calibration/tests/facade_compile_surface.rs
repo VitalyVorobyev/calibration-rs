@@ -592,6 +592,26 @@ fn laser_crossing_surface_compiles() {
 }
 
 #[test]
+fn snap_check_surface_compiles() {
+    use analysis::{CameraOffset, NoOffset, SnapCamera, SnapCheck, SnapCheckOptions};
+    use vision_calibration::core::RigViewObs;
+
+    let _check = |export: Box<dyn common::CalibratedCameras>| -> Result<SnapCheck, Error> {
+        let features = RigViewObs::new(vec![None, None]);
+        analysis::check_snap(
+            export.as_ref(),
+            &features,
+            None,
+            &SnapCheckOptions::default(),
+        )
+    };
+    let _reason = |camera: &SnapCamera| match camera.offset {
+        CameraOffset::NotAvailable { reason } => Some(reason == NoOffset::OnlyCamera),
+        _ => None,
+    };
+}
+
+#[test]
 fn mvg_module_surface_compiles() {
     use vision_calibration::mvg;
 

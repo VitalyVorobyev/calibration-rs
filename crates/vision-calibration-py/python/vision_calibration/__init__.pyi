@@ -1,5 +1,7 @@
 from typing import Any, Mapping, Sequence
 
+from numpy.typing import ArrayLike as _ArrayLike
+
 from .models import (
     BrownConradyDistortion,
     CameraConfig,
@@ -207,6 +209,14 @@ from .laser_crossing import (
     LaserLine as LaserLine,
     LaserSnap as LaserSnap,
     LaserSnapLine as LaserSnapLine,
+)
+from .snap_check import (
+    CameraOffset as CameraOffset,
+    MeasuredCameraOffset as MeasuredCameraOffset,
+    NoCameraOffset as NoCameraOffset,
+    SnapCamera as SnapCamera,
+    SnapCheck as SnapCheck,
+    SnapCheckOptions as SnapCheckOptions,
 )
 from .maps import (
     DisplacementPlane as DisplacementPlane,
@@ -433,6 +443,14 @@ def laser_snap(
     view: int,
     options: CrossingOptions | Mapping[str, Any] | None = None,
 ) -> LaserSnap: ...
+
+
+def check_snap(
+    result: CalibrationResult | Mapping[str, Any],
+    features: Sequence[Observation | Mapping[str, Any] | None],
+    laser_pixels: Sequence[_ArrayLike | None] | None = None,
+    options: SnapCheckOptions | Mapping[str, Any] | None = None,
+) -> SnapCheck: ...
 
 
 def distortion_map(

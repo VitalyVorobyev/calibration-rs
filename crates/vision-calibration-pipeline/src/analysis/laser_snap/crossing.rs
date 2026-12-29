@@ -118,7 +118,7 @@ impl CrossingOptions {
     ///
     /// [`Error::InvalidInput`] for a half width that is not finite and
     /// positive.
-    pub(super) fn validate(&self) -> Result<(), Error> {
+    pub(in crate::analysis) fn validate(&self) -> Result<(), Error> {
         if self.half_width_m.is_finite() && self.half_width_m > 0.0 {
             Ok(())
         } else {

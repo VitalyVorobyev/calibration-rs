@@ -43,7 +43,7 @@ use vision_calibration_pipeline::analysis::{
     CandidateGrid, CompareRunsOptions, CrossValidationOptions, CrossingOptions, FocusDiagnostic,
     FocusOptions, LaserCrossing, LaserLine, LaserSnap, ModelComparison, PredictedRigUncertainty,
     PredictedUncertainty, QualityReport, QualityThresholds, RankedCandidate, RankedRobotPose,
-    RunComparison,
+    RunComparison, SnapCheck, SnapCheckOptions,
 };
 use vision_calibration_pipeline::device_seed::{DeviceSeed, SeedAggregate};
 use vision_calibration_pipeline::interchange::{ImportedSeed, InterchangeFiles};
@@ -222,6 +222,8 @@ pub fn run(workspace_root: &Path, check: bool) -> Result<()> {
         reads::<CrossingOptions>("crossing_options", "CrossingOptions", &[]),
         writes::<LaserCrossing>("laser_crossing", "LaserCrossing"),
         writes::<LaserSnap>("laser_snap", "LaserSnap"),
+        reads::<SnapCheckOptions>("snap_check_options", "SnapCheckOptions", &[]),
+        writes::<SnapCheck>("snap_check", "SnapCheck"),
         writes::<Progress>("progress", "Progress"),
         writes::<SolveTermination>("solve_termination", "SolveTermination"),
         reads::<ProjectSpec>("project_spec", "ProjectSpec", &[]),

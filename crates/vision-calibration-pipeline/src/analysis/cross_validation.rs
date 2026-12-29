@@ -39,15 +39,15 @@
 use serde::{Deserialize, Serialize};
 
 use vision_calibration_core::{
-    BlurShift, CameraFix, CameraParams, CameraProject, INTRINSICS_PARAM_NAMES, NoMeta,
-    PlanarDataset, ReprojectionStats, RunControl, View, compute_planar_target_residuals,
+    BlurShift, CameraFix, CameraParams, INTRINSICS_PARAM_NAMES, NoMeta, PlanarDataset,
+    ReprojectionStats, RunControl, View, compute_planar_target_residuals,
 };
 use vision_calibration_optim::{
     PlanarIntrinsicsParams, PlanarIntrinsicsSolveOptions, SolveTermination,
     optimize_planar_intrinsics,
 };
 
-use super::seed_view_pose;
+use super::{prediction_errors, seed_view_pose};
 use crate::Error;
 use crate::common::apply_blur_shift;
 use crate::common::config::CameraConfig;
@@ -520,29 +520,11 @@ fn score_held_out_view(
         config.solver.backend_options(control),
     )?;
     let pose = solved.params.cam_se3_target[0];
-    let mut errors = Vec::with_capacity(obs.len());
-    let mut unprojected = 0;
-    for (i, (p3d, p2d)) in obs.points_3d.iter().zip(&obs.points_2d).enumerate() {
-        let seen = cover.map_or(*p3d, |c| c.exit_point_in_view(&pose, p3d));
-        let [du, dv] = match (blur_shift, obs.blur(i)) {
-            (Some(shift), Some(blur)) => shift.shift_px(blur.sigma_px()),
-            _ => [0.0, 0.0],
-        };
-        let error = model
-            .project_camera_point(&(pose * seen).coords)
-            .map(|projected| {
-                let e = projected.coords - p2d.coords;
-                (e.x + du).hypot(e.y + dv)
-            })
-            .filter(|e| e.is_finite());
-        match error {
-            Some(e) => errors.push(e),
-            None => unprojected += 1,
-        }
-    }
+    let predicted = prediction_errors(&model, &pose, obs, cover.as_ref(), blur_shift.as_ref());
+    let errors: Vec<f64> = predicted.iter().flatten().copied().collect();
     Ok(HeldOutView {
+        unprojected: predicted.len() - errors.len(),
         errors,
-        unprojected,
         converged: converged(solved.report.termination),
     })
 }

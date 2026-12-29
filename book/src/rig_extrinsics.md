@@ -162,6 +162,8 @@ println!("Overall: {:.4} px", export.mean_reproj_error);
 # }
 ```
 
+To check later that the cameras have not moved, see [Does the calibration still hold?](quality.md#does-the-calibration-still-hold).
+
 ## Stereo Baseline
 
 For a 2-camera rig, the baseline (distance between camera centers) is:

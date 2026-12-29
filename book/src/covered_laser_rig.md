@@ -1044,6 +1044,10 @@ print(next(c.message for c in report.checks if c.kind == "laser_crossing"))
 [Laser lines that cross](quality.md#laser-lines-that-cross) explains each
 number and the check.
 
+These are the views of the calibration. To see later, after mounting or
+transport, whether the sensor still measures as it did, take new snaps:
+[Does the calibration still hold?](quality.md#does-the-calibration-still-hold)
+
 ### What the plane's sigma contains
 
 On real captures the script may print a σ of 0.2 to 0.5 mm for planes that two

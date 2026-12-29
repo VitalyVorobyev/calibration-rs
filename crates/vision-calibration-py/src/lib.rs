@@ -766,6 +766,61 @@ fn laser_snap(
     session::to_py(py, &snap)
 }
 
+/// Whether a rig calibration still holds, from one fresh snap of the target.
+///
+/// Parameters
+/// ----------
+/// export:
+///     An export of a rig workflow.
+/// features:
+///     Serde payload of `RigViewObs`: the features of each camera, or `None`.
+/// laser_pixels:
+///     Per camera the `[u, v]` pixels of its laser line, or `None`; `None`
+///     for a snap without lasers.
+/// options:
+///     Serde payload of `SnapCheckOptions`; `None` for the defaults.
+///
+/// Returns
+/// -------
+/// dict
+///     Serde payload of `SnapCheck`.
+///
+/// Raises
+/// ------
+/// ValueError
+///     If the export is of one camera, no camera has enough features, or an
+///     argument does not fit the export.
+#[pyfunction]
+#[pyo3(signature = (export, features, laser_pixels = None, options = None))]
+fn check_snap(
+    py: Python<'_>,
+    export: &Bound<'_, PyAny>,
+    features: &Bound<'_, PyAny>,
+    laser_pixels: Option<&Bound<'_, PyAny>>,
+    options: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    use vision_calibration::analysis::SnapCheckOptions;
+    use vision_calibration::core::{Pt2, RigViewObs};
+
+    let features: RigViewObs = session::parse_checked(features, "features")?;
+    let laser_pixels: Option<Vec<Option<Vec<Pt2>>>> =
+        session::parse_optional_checked(laser_pixels, "laser_pixels")?;
+    let options: SnapCheckOptions =
+        session::parse_optional_checked(options, "options")?.unwrap_or_default();
+    let export = parse_cameras(export, "export")?;
+    let check = py
+        .detach(|| {
+            vision_calibration::analysis::check_snap(
+                export.as_ref(),
+                &features,
+                laser_pixels.as_deref(),
+                &options,
+            )
+        })
+        .map_err(analysis_err)?;
+    session::to_py(py, &check)
+}
+
 /// `values` (row-major, `rows` × `columns`) as a 2-D numpy array.
 fn plane<'py>(
     py: Python<'py>,
@@ -1238,6 +1293,7 @@ fn _vision_calibration(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fit_focus, m)?)?;
     m.add_function(wrap_pyfunction!(laser_crossings, m)?)?;
     m.add_function(wrap_pyfunction!(laser_snap, m)?)?;
+    m.add_function(wrap_pyfunction!(check_snap, m)?)?;
     m.add_function(wrap_pyfunction!(distortion_map, m)?)?;
     m.add_function(wrap_pyfunction!(residual_map, m)?)?;
     m.add_function(wrap_pyfunction!(projection_difference, m)?)?;
