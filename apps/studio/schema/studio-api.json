@@ -209,6 +209,17 @@
     },
     {
       "args": {
+        "$ref": "#/definitions/DraftLaserProjectArgs"
+      },
+      "doc": "The project that calibrates the lasers of the rig hand-eye run `run` of\nthe project in `dir` (workflow `rig_laserline_device`, the run's export\nits `upstream_calibration`), as a draft: nothing is written. The target,\ncameras, robot poses and exclusions are those the run was made with.\nEach camera's laser images are looked for by the name and folder of its\ntarget images and left out where none are found. The lasers' apexes\n(`laser_apexes_cam`) are the user's to add. `invalid` (on `run`) for a\nrun that is not a rig hand-eye calibration made in the project; `io` for\none without its export.",
+      "kind": "plain",
+      "name": "draft_laser_project",
+      "reply": {
+        "$ref": "#/definitions/LaserProjectDraft"
+      }
+    },
+    {
+      "args": {
         "$ref": "#/definitions/ListRunsArgs"
       },
       "doc": "The project's runs (as `open_project` lists them).",
@@ -4463,6 +4474,23 @@
         }
       ]
     },
+    "DraftLaserProjectArgs": {
+      "additionalProperties": false,
+      "description": "The project that calibrates the lasers of the rig hand-eye run `run` of\nthe project in `dir` (workflow `rig_laserline_device`, the run's export\nits `upstream_calibration`), as a draft: nothing is written. The target,\ncameras, robot poses and exclusions are those the run was made with.\nEach camera's laser images are looked for by the name and folder of its\ntarget images and left out where none are found. The lasers' apexes\n(`laser_apexes_cam`) are the user's to add. `invalid` (on `run`) for a\nrun that is not a rig hand-eye calibration made in the project; `io` for\none without its export.",
+      "properties": {
+        "dir": {
+          "$ref": "#/definitions/UserPath"
+        },
+        "run": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir",
+        "run"
+      ],
+      "type": "object"
+    },
     "EdgeBitDetail": {
       "description": "One code bit read on a PuzzleBoard edge.",
       "properties": {
@@ -6274,6 +6302,32 @@
       ],
       "type": "object"
     },
+    "LaserDraftCamera": {
+      "description": "A camera of a [`LaserProjectDraft`].",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "laser_frames": {
+          "description": "The laser images the drafted pattern matches; 0 when none were found\nand the draft names none.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "target_frames": {
+          "description": "The target images its pattern matches.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "target_frames",
+        "laser_frames"
+      ],
+      "type": "object"
+    },
     "LaserExtractionSpec": {
       "additionalProperties": false,
       "description": "Laser-line extraction parameters. Consumed by the\nrunner's injected `LaserPixelExtractor`; hashed (canonical JSON)\ninto the detection-cache key so edits re-extract. The runner itself\napplies `min_points` and `target_margin_m`, and the latter is not part of\nthe key.",
@@ -6465,6 +6519,59 @@
       "required": [
         "normal",
         "distance"
+      ],
+      "type": "object"
+    },
+    "LaserProjectDraft": {
+      "description": "A drafted laser project.",
+      "properties": {
+        "cameras": {
+          "description": "The cameras, in manifest order.",
+          "items": {
+            "$ref": "#/definitions/LaserDraftCamera"
+          },
+          "type": "array"
+        },
+        "data_root": {
+          "description": "The folder the dataset's relative paths resolve against, absolute:\nthe source project's. `spec` names it relative to `dir`.",
+          "type": "string"
+        },
+        "dir": {
+          "description": "A folder for it that does not exist yet: beside the source project\nwhen that lies inside a root, else inside the source project.",
+          "type": "string"
+        },
+        "laser_scatter": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LaserScatter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the laser lines scatter on the target's cover, as the run\nstates it: `pattern` needs the lasers' apexes. Absent without a\ncover."
+        },
+        "refused": {
+          "description": "Why the library would refuse the run as an upstream calibration,\nwhatever the draft says (a cover that does not state where the laser\nlines scatter); absent when it takes it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spec": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProjectSpec"
+            }
+          ],
+          "description": "The definition to complete and give to `create_project`."
+        }
+      },
+      "required": [
+        "dir",
+        "data_root",
+        "spec",
+        "cameras"
       ],
       "type": "object"
     },

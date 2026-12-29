@@ -207,12 +207,19 @@ dropped), `compareSet.ts`, `ui.ts`.
 selected node in the address. The project dialogs are mounted by
 `shell/ProjectDialogs.tsx` and opened through `project/dialogs.ts`: New
 project (`newProject/`, five steps over `useNewProject`, rules in
-`newProjectModel.ts`), Import export and Set device. New project writes
+`newProjectModel.ts`), Import export, Set device and Calibrate lasers
+(`LasersDialog.tsx`, rules in `lasersModel.ts`; opened from a rig hand-eye
+run's menu in the run list). New project writes
 nothing until its last step: the layout preview asks `project_views` for the
 draft spec, what the sniffer left in `_unresolved` is asked one field at a
 time, and a folder that reads more than one way is a choice among
 `sniff_folder`'s readings. Quick Start cards are `server_info.samples`;
 `fetch_sample` downloads one into the samples folder and makes it a project.
+Calibrate lasers edits the answer of `draft_laser_project`, which writes
+nothing: the second-stage project (`rig_laserline_device`) from the run's
+recorded inputs, with the laser images `laser_images.rs` finds by the name
+and folder of the target images, counted live by `project_views`; the
+existing `create_project` checks and writes it.
 
 **Dataset** (`screens/dataset/`) edits the manifest as an explicit draft
 (`draftStore.ts`; a change on disk under edits offers rebase, keep or

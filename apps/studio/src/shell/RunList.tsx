@@ -10,7 +10,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { api } from "../api";
 import type { ProjectView, RunInfo } from "../api/generated/types";
-import { runsNewestFirst } from "../project/projectModel";
+import { useProjectDialog } from "../project/dialogs";
+import { carriesLasers, runsNewestFirst } from "../project/projectModel";
 import { useProject } from "../project/projectStore";
 import { useRunEditor } from "../project/runEditor";
 import { lowestRmsRun, runRow, type RunRow } from "../project/runRows";
@@ -185,6 +186,12 @@ export function RunList({ project }: { project: ProjectView | null }) {
                         open("inspect", run.id);
                       },
                       onRerun: () => void rerun(run),
+                      onLasers: carriesLasers(run)
+                        ? () =>
+                            useProjectDialog
+                              .getState()
+                              .show({ kind: "lasers", dir: project.dir, run: run.id })
+                        : null,
                       onEdit: () => {
                         void useProject.getState().openRun(run.id);
                         // The details open under the selected run; the label is first.

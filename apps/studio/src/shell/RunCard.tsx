@@ -13,6 +13,7 @@ import {
   MoreHorizontal,
   Pencil,
   RotateCcw,
+  ScanLine,
   Star,
   Trash2,
 } from "lucide-react";
@@ -31,6 +32,8 @@ export interface RunCardActions {
   onStar: (starred: boolean) => void;
   onOpenInspect: () => void;
   onRerun: () => void;
+  /** Make the project of its lasers; `null` for a run that carries none. */
+  onLasers: (() => void) | null;
   onEdit: () => void;
   onDelete: () => void;
   onCopyId: () => void;
@@ -128,6 +131,11 @@ export function RunCard({
           >
             {canRerun ? "Rerun from this run" : "Rerun (no record of its settings)"}
           </MenuItem>
+          {actions.onLasers && (
+            <MenuItem icon={<ScanLine />} disabled={readOnly} onSelect={actions.onLasers}>
+              Calibrate lasers…
+            </MenuItem>
+          )}
           <MenuItem icon={<Pencil />} onSelect={actions.onEdit}>
             Edit label and notes
           </MenuItem>

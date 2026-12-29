@@ -26,7 +26,7 @@ While the solve runs, the right panel shows a stage checklist (detecting, solvin
 
 Every run of the project is a card in the left panel: its verdict in words, its reprojection RMS (and per camera for a rig), the views and features it used, how many settings it changed from the project's, when it was made and whether the project's dataset, exclusions or thresholds changed since. **Lowest RMS** marks the run with the lowest error among those that did not fail; a lower error is not a better model by itself, so a star is how you mark the run you accept. The tick on a card collects runs for comparison.
 
-Choosing a card opens its details: its label and notes (saved when the field is left), the settings it changed, and how they differ from the editor's now. The card's menu opens the run in Inspect, opens its report, copies its id, deletes it after a confirmation, and **Rerun from this run**, which loads the run's recorded configuration into the editor and compares with it. If the project's exclusions are no longer those of that run, the editor offers to restore them or to keep the current ones. A run of an earlier format or an imported export has no record of its configuration and cannot be rerun.
+Choosing a card opens its details: its label and notes (saved when the field is left), the settings it changed, and how they differ from the editor's now. The card's menu opens the run in Inspect, opens its report, copies its id, deletes it after a confirmation, starts the project of its lasers ([below](#laser-datasets)), and **Rerun from this run**, which loads the run's recorded configuration into the editor and compares with it. If the project's exclusions are no longer those of that run, the editor offers to restore them or to keep the current ones. A run of an earlier format or an imported export has no record of its configuration and cannot be rerun.
 
 ## Walkthrough: Calibrate the KUKA Dataset
 
@@ -39,3 +39,11 @@ Choosing a card opens its details: its label and notes (saved when the field is 
 ## Laser Datasets
 
 Laser datasets run in two stages (`rig_handeye`, then `rig_laserline_device`); the manifest shape is described in [Laser Datasets](manifest_laser.md). Such setups usually need non-default configuration (Scheimpflug sensors, eye-to-hand mounting, point-to-plane laser residuals); set it in the editor and save it as the project default.
+
+The second stage needs no manifest of yours. **Calibrate lasers…** in the menu of a finished `rig_handeye` run drafts it: a project beside the source one with the run's own target, cameras, robot poses and exclusions, and its export as the upstream calibration. The dialog asks for what a run cannot know:
+
+- **Laser images**, a pattern per camera. The app looks for them by the names and folders of the target images (`cam0/target_*.png` → `cam0/laser_*.png`, or a `laser` folder beside them) and shows how many pair with the views; where it finds none, give the pattern.
+- **Each laser's apex**, the point its fan of light spreads from, as x, y and z in millimetres in its camera's frame. Type them, or paste a table with one row per camera.
+- **Lines may be arcs**, on at first: a laser line that is slightly curved on the flat target is fitted with one bend per laser ([A Bent Laser Sheet](laserline.md#a-bent-laser-sheet)), which needs the apexes. Turned off, planes are fitted and the apexes are optional, unless the target has a cover and the lines scatter on the pattern under it.
+
+Nothing is written until **Create project**, which opens the new project on Calibrate. The cover of a target comes with the run: if its line scatters somewhere the run does not state, the dialog says so, and the first project has to state it and run again.

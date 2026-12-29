@@ -167,3 +167,11 @@ export const usesLaser = (t: ProblemKind) => LASER.includes(t);
 /** A single camera with no robot poses needs no pairing. */
 export const usesPairing = (t: ProblemKind, cameras: number) =>
   cameras > 1 || usesPoses(t) || usesLaser(t);
+
+/** The pattern of every image in `folder`, in the extension the pattern
+ * `before` had (png when it had none). */
+export function folderPattern(folder: string, before: string): string {
+  const ext = /\.[A-Za-z0-9]+$/.exec(before)?.[0] ?? ".png";
+  const base = folder === "." ? "" : `${folder.replace(/\/$/, "")}/`;
+  return `${base}*${ext}`;
+}

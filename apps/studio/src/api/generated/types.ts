@@ -1976,6 +1976,7 @@ export interface StudioApiTypes {
   DistortionMap?: DistortionMap;
   DistortionMapArgs?: DistortionMapArgs;
   DistortionParams?: DistortionParams;
+  DraftLaserProjectArgs?: DraftLaserProjectArgs;
   EdgeBitDetail?: EdgeBitDetail;
   EllipseDetail?: EllipseDetail;
   EntryKind?: EntryKind;
@@ -2027,11 +2028,13 @@ export interface StudioApiTypes {
   JointOptimizeConfig?: JointOptimizeConfig;
   JointTest?: JointTest;
   LaserBend?: LaserBend;
+  LaserDraftCamera?: LaserDraftCamera;
   LaserExtractionSpec?: LaserExtractionSpec;
   LaserFeatureResidual?: LaserFeatureResidual;
   LaserFramePairing?: LaserFramePairing;
   LaserLineTrace?: LaserLineTrace;
   LaserPlane?: LaserPlane;
+  LaserProjectDraft?: LaserProjectDraft;
   LaserScanAxis?: LaserScanAxis;
   LaserScatter?: LaserScatter;
   LaserlineDeviceConfig?: LaserlineDeviceConfig;
@@ -6777,6 +6780,21 @@ export interface DistortionMapArgs {
   run: RunRef;
 }
 /**
+ * The project that calibrates the lasers of the rig hand-eye run `run` of
+ * the project in `dir` (workflow `rig_laserline_device`, the run's export
+ * its `upstream_calibration`), as a draft: nothing is written. The target,
+ * cameras, robot poses and exclusions are those the run was made with.
+ * Each camera's laser images are looked for by the name and folder of its
+ * target images and left out where none are found. The lasers' apexes
+ * (`laser_apexes_cam`) are the user's to add. `invalid` (on `run`) for a
+ * run that is not a rig hand-eye calibration made in the project; `io` for
+ * one without its export.
+ */
+export interface DraftLaserProjectArgs {
+  dir: UserPath;
+  run: string;
+}
+/**
  * Result of a single epipolar overlay computation.
  */
 export interface EpipolarOverlay {
@@ -7398,6 +7416,21 @@ export interface JobStatusArgs {
   id: string;
 }
 /**
+ * A camera of a [`LaserProjectDraft`].
+ */
+export interface LaserDraftCamera {
+  id: string;
+  /**
+   * The laser images the drafted pattern matches; 0 when none were found
+   * and the draft names none.
+   */
+  laser_frames: number;
+  /**
+   * The target images its pattern matches.
+   */
+  target_frames: number;
+}
+/**
  * What the laser frame pairing leaves over.
  */
 export interface LaserFramePairing {
@@ -7426,6 +7459,41 @@ export interface UnpairedLaserFrameRef {
    * view belongs to a view another frame of the camera pairs with.
    */
   token?: string | null;
+}
+/**
+ * A drafted laser project.
+ */
+export interface LaserProjectDraft {
+  /**
+   * The cameras, in manifest order.
+   */
+  cameras: LaserDraftCamera[];
+  /**
+   * The folder the dataset's relative paths resolve against, absolute:
+   * the source project's. `spec` names it relative to `dir`.
+   */
+  data_root: string;
+  /**
+   * A folder for it that does not exist yet: beside the source project
+   * when that lies inside a root, else inside the source project.
+   */
+  dir: string;
+  /**
+   * Where the laser lines scatter on the target's cover, as the run
+   * states it: `pattern` needs the lasers' apexes. Absent without a
+   * cover.
+   */
+  laser_scatter?: LaserScatter | null;
+  /**
+   * Why the library would refuse the run as an upstream calibration,
+   * whatever the draft says (a cover that does not state where the laser
+   * lines scatter); absent when it takes it.
+   */
+  refused?: string | null;
+  /**
+   * The definition to complete and give to `create_project`.
+   */
+  spec: ProjectSpec;
 }
 /**
  * Export type for laserline device calibration.

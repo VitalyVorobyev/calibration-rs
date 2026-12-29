@@ -10,8 +10,8 @@ use serde::de::DeserializeOwned;
 
 use super::Ctx;
 use super::commands::{
-    compare, detection, device, device_series, files, forms, jobs, maps, project, resources, runs,
-    seed, session, setup, viewer, views,
+    compare, detection, device, device_series, files, forms, jobs, laser_project, maps, project,
+    resources, runs, seed, session, setup, viewer, views,
 };
 use super::error::{ErrorKind, StudioError};
 use super::jobs::{JobCx, JobTask, Lane};
@@ -175,6 +175,8 @@ pub fn table() -> Vec<CommandSpec> {
         plain("create_project", project::create_project),
         plain("save_project", project::save_project),
         plain("project_views", views::project_views),
+        // A rig hand-eye run's second stage, drafted: its laser planes.
+        plain("draft_laser_project", laser_project::draft_laser_project),
         plain("list_runs", project::list_runs),
         plain("set_run_notes", project::set_run_notes),
         plain("delete_run", project::delete_run),

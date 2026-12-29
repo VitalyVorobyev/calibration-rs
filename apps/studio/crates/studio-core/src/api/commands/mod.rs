@@ -9,6 +9,8 @@ pub mod device_series;
 pub mod files;
 pub mod forms;
 pub mod jobs;
+mod laser_images;
+pub mod laser_project;
 mod map_support;
 pub mod maps;
 pub mod project;
@@ -28,6 +30,8 @@ mod detection_tests;
 mod device_tests;
 #[cfg(test)]
 mod fixture_tests;
+#[cfg(test)]
+mod laser_project_tests;
 #[cfg(test)]
 mod maps_tests;
 #[cfg(test)]
