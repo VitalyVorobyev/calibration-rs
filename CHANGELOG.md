@@ -39,7 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it. On seven captures of two sensors with six lasers each, on views left out of
   the fit, the heights along the lines fell from 95–120 µm to 85–108 µm, and the
   distance between two lasers' lines where they cross from 60–74 µm to 44–57 µm
-  (root mean square). It corrects a camera together with its laser: use it only
+  (root mean square, without the fewer than one point in 200 that lay more than
+  0.7 mm off the target). It corrects a camera together with its laser: use it only
   with the camera, lens and line extraction it was calibrated with. The book says
   when to use it and how to check that it helps. The bend then carries its
   `LaserShape`, which `mvg::laser::triangulate_laser`, `LaserPlane::intersect` and

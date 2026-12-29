@@ -223,10 +223,13 @@ impl Rig {
     }
 }
 
-/// The draft's spec with the lasers' apexes filled in.
+/// The draft's spec with the lasers' apexes filled in, and without the shape
+/// of their sheets: this rig's few short lines determine a bend and not a
+/// shape, which the library refuses.
 fn with_apexes(draft: &Value) -> Value {
     let mut spec = draft["spec"].clone();
     spec["config"]["laser_apexes_cam"] = json!([APEX, APEX]);
+    spec["config"]["optimize"]["estimate_shape"] = json!(false);
     spec
 }
 

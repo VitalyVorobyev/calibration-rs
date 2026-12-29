@@ -384,6 +384,10 @@ On seven captures of those two sensors, on views left out of the fit:
 | Height above the target | 136–164 µm | 95–120 µm | 85–108 µm |
 | Distance of two lasers' lines where they cross | 87–194 µm | 60–74 µm | 44–57 µm |
 
+The heights leave out points more than 0.7 mm off the target, fewer than one in
+200; with every point they are 98–143 µm with a bend and 89–133 µm with the
+shape.
+
 **It corrects the camera and the laser together, not the laser alone.** An
 error of the line's row that depends only on the image column draws the same
 shape, and the calibration cannot tell the two apart: distortion the lens

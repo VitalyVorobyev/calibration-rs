@@ -985,7 +985,8 @@ laser_loss = { kind = "arctan", scale = 0.09 }
 On two sensors with six lasers each and seven captures, on views left out of the
 fit, the heights along the lines were 95–120 µm with the bend and 85–108 µm with
 the shape too, and two lasers' lines missed each other by 60–74 µm and 44–57 µm
-where they cross (root mean square). It costs about half a second for a rig of
+where they cross (root mean square, without the fewer than one point in 200 that
+lay more than 0.7 mm off the target). It costs about half a second for a rig of
 six cameras and 20 views.
 
 - **Check it as the bend:** [leave views out](#leaving-a-view-out), calibrate the
