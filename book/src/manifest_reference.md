@@ -314,7 +314,7 @@ In JSON / TOML: `{}`. It has no options yet.
 
 ## LaserExtractionSpec
 
-Laser-line extraction parameters. Consumed by the runner's injected `LaserPixelExtractor`; hashed (canonical JSON) into the detection-cache key so edits re-extract.
+Laser-line extraction parameters. Consumed by the runner's injected `LaserPixelExtractor`; hashed (canonical JSON) into the detection-cache key so edits re-extract. The runner itself applies `min_points` and `target_margin_m`, and the latter is not part of the key.
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -323,6 +323,7 @@ Laser-line extraction parameters. Consumed by the runner's injected `LaserPixelE
 | `pos_thresh` | number | no | `4.0` | Positive-edge response threshold. |
 | `scan_axis` | [LaserScanAxis](#laserscanaxis) | no | `"cols"` | Scan direction. `cols` walks image columns (one point per column; for laser lines running mostly left-to-right), `rows` walks image rows. |
 | `sigma` | number | no | `1.2` | Gaussian derivative sigma in pixels for the edge detector. |
+| `target_margin_m` | number | no | | How far outside the pattern a laser point may lie, in metres; points farther out are left out of the calibration. For a target whose surroundings are not in its plane, such as the frame of a display: the margin is then the flat border around the pattern, less a millimetre or two. The pattern is the rectangle that holds every feature detected in the run. A point is placed on the target by the features the same camera saw in the same view, to about a millimetre, so a laser image whose camera did not detect the target in that view is left out too. Finite and at least 0. Absent (the default) keeps every point. |
 
 Unknown fields are rejected.
 
