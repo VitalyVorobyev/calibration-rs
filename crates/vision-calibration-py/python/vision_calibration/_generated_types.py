@@ -1040,9 +1040,9 @@ class CrossingOptions(TypedDict, total=False):
 
     half_width_m: float
     """Each line is fitted within this distance of the crossing, metres
-    (> 0). Default `0.008`: below 4 mm the result is mostly the noise of
-    the line's centres, and over 24 mm an error of the laser's sheet
-    that changes along the line is averaged away.
+    (> 0). Default `0.008`, a compromise: a shorter line adds the noise of
+    the line's centres, and a longer one averages away an error of the
+    laser's sheet that changes along the line.
     """
 
     shape: LineShape
