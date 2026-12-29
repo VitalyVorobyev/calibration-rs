@@ -100,6 +100,7 @@ export function detectorFields(
         "refiner",
         "threshold_value",
         "min_corner_strength",
+        "upscale_2x",
         "covariance",
       ],
     },
@@ -159,6 +160,15 @@ export function detectorFields(
     "detector.chess_corners.refiner.saddle_point.min_abs_det": {
       label: "Min |det|",
       implied: refiner?.saddle_point.min_abs_det,
+    },
+    // An `Option<bool>`, shown as `measure_blur` is.
+    "detector.chess_corners.upscale_2x": {
+      label: "Upscale 2×",
+      hint: "Finds the corners on a copy of the image upscaled 2×. Turn it on when the board's squares are about 25 px or smaller in the image and views are lost. ChESS only, and not with a corner covariance.",
+      enumLabels: { true: "On", false: "Off" },
+      implied: false,
+      // Refused for the other targets: shown there only while set, to be cleared.
+      hidden: targetKind !== "charuco" && detector?.chess_corners?.upscale_2x == null,
     },
     "detector.chess_corners.covariance": {
       label: "Corner covariance",

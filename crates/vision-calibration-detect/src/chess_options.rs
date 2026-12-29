@@ -62,8 +62,9 @@ pub struct ChessCornersConfig {
     ///   is `chess-corners`' (`0.28`).
     ///
     /// The response is that of the image the corner finder runs on: the
-    /// PuzzleBoard detector runs ChESS on the image upscaled 2×, whose
-    /// responses are not those of the input image.
+    /// PuzzleBoard detector, and a ChArUco detector with
+    /// [`upscale_2x`](Self::upscale_2x), run ChESS on the image upscaled
+    /// 2×, whose responses are not those of the input image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold_value: Option<f32>,
 
@@ -71,9 +72,10 @@ pub struct ChessCornersConfig {
     /// builder. `None` keeps the detector default (`33.0`).
     ///
     /// The floor is on the strategy's response scale, of the image the
-    /// corner finder runs on (for PuzzleBoard under ChESS, the image
-    /// upscaled 2×). Radon's scores are orders of magnitude larger than
-    /// ChESS's, so the default never binds under Radon.
+    /// corner finder runs on (for PuzzleBoard under ChESS, and with
+    /// [`upscale_2x`](Self::upscale_2x), the image upscaled 2×). Radon's
+    /// scores are orders of magnitude larger than ChESS's, so the default
+    /// never binds under Radon.
     ///
     /// The default drops weakly-firing corners — defocused board edges and
     /// marker-bit saddles fire at ≈15–30 against a sharp board's ≈90+ — which
@@ -110,6 +112,31 @@ pub struct ChessCornersConfig {
     /// they combine with the strategy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refiner: Option<CornerRefiner>,
+
+    /// Find the corners of a ChArUco board on a copy of the image upscaled
+    /// 2× (bilinear). `false` (the default) finds them on the image as
+    /// given.
+    ///
+    /// For boards with small squares (about 25 px and less): there the
+    /// corner response of neighbouring corners and marker edges runs
+    /// together at the image's own resolution, and the grid builder can lose
+    /// part of the board or all of it. On larger squares it gains little and
+    /// costs time (the copy has four times the pixels).
+    ///
+    /// Only the corner finder sees the copy: markers are read, and the
+    /// detector's own re-detection of corners it rejects runs, on the image
+    /// as given. Corner positions, and the pixel quantities of
+    /// [`refiner`](Self::refiner), stay in pixels of the image as given; the
+    /// response thresholds act on the copy's responses.
+    ///
+    /// ChArUco detector and ChESS strategy only. An error for a chessboard,
+    /// for a PuzzleBoard (whose ChESS corner finder always runs on such a
+    /// copy), under the Radon strategy (which supersamples the image 2×
+    /// itself), and together with [`covariance`](Self::covariance):
+    /// neighbouring pixels of the copy share their noise, which the
+    /// covariance does not model.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub upscale_2x: bool,
 }
 
 impl ChessCornersConfig {
@@ -129,7 +156,8 @@ impl ChessCornersConfig {
 ///
 /// Every pixel quantity is in pixels of the input image, also where a
 /// detector runs its corner finder on an upscaled copy (PuzzleBoard under
-/// ChESS), which scales them itself.
+/// ChESS, ChArUco with [`ChessCornersConfig::upscale_2x`]), which scales
+/// them itself.
 ///
 /// Measured on rendered boards with exact ground truth, both are more
 /// accurate than ChESS's own localizer, the saddle point most of all on a
@@ -585,6 +613,20 @@ pub(crate) fn saddle_point_for_upscale(config: &mut DetectorConfig, factor: u32)
         saddle.det_margin /= f4;
         saddle.min_abs_det /= f4;
     }
+}
+
+/// Refuse [`ChessCornersConfig::upscale_2x`] for a detector that does not
+/// take it: `why` names the target and the reason.
+pub(crate) fn refuse_upscale(
+    override_cfg: Option<ChessCornersConfig>,
+    why: &str,
+) -> Result<(), DetectError> {
+    if override_cfg.is_some_and(|cfg| cfg.upscale_2x) {
+        return Err(DetectError::InvalidConfig(format!(
+            "chess_corners.upscale_2x applies to a charuco board, not to {why}"
+        )));
+    }
+    Ok(())
 }
 
 /// The Radon locator's `(max_distance_px, threshold_value, on_unmatched)`,

@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "schemars")]
 use schemars::JsonSchema;
 
-use crate::chess_options::{ChessCornersConfig, apply_board_override, saddle_point_for_upscale};
+use crate::chess_options::{ChessCornersConfig, apply_board_override, refuse_upscale};
 use crate::corner_blur::feature_blurs;
 use crate::corner_pass::CornerPass;
 use crate::detail::{
@@ -99,10 +99,11 @@ pub struct PuzzleboardConfig {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub origin_col: u32,
     /// Optional corner-stage overrides, as for the chessboard and ChArUco
-    /// detectors, except `covariance`: the PuzzleBoard detector reports no
-    /// corner covariance (under the ChESS strategy it finds its corners on
+    /// detectors, except `upscale_2x`, which this detector always does under
+    /// the ChESS strategy, and `covariance`: the PuzzleBoard detector
+    /// reports no corner covariance (under the ChESS strategy it finds its corners on
     /// the image upscaled 2×, whose neighbouring pixels share their noise),
-    /// so a config that asks for one is refused. Pixel quantities (the
+    /// so a config that asks for either is refused. Pixel quantities (the
     /// saddle-point refiner's radius and largest offset, the Radon
     /// locator's distance) are the input image's; the response thresholds
     /// act on the response of the image the corner finder runs on.
@@ -178,6 +179,11 @@ pub(crate) fn detect_detailed(
                 .to_string(),
         ));
     }
+    refuse_upscale(
+        cfg.chess_corners,
+        "a puzzleboard: its detector already finds the chess strategy's corners on the image \
+         upscaled 2x",
+    )?;
     // The detector decodes saddles in millimetres; build the spec in
     // mm, the unit its tolerances are tuned in, and convert metric
     // outputs back to metres below.
@@ -320,14 +326,13 @@ pub(crate) fn detect_detailed(
 /// or blurred tiles at native resolution. The Radon strategy, which
 /// supersamples the image 2× itself, runs on the image as given.
 fn corner_pass(cfg: &PuzzleboardConfig) -> Result<CornerPass, DetectError> {
-    let mut pass = CornerPass::new(crate::chess_options::with_default_refiner(
+    let pass = CornerPass::new(crate::chess_options::with_default_refiner(
         cfg.chess_corners,
     ))?;
-    if matches!(pass.finder.strategy, DetectionStrategy::Chess(_)) {
-        pass.upscale_2x = true;
-        saddle_point_for_upscale(&mut pass.finder, 2);
-    }
-    Ok(pass)
+    Ok(match pass.finder.strategy {
+        DetectionStrategy::Chess(_) => pass.upscaled(),
+        _ => pass,
+    })
 }
 
 /// A board coordinate in mm: master corner index `index` (`I` or `J`) on a

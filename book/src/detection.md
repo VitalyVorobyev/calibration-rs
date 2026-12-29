@@ -70,7 +70,7 @@ origin_col = 101
 
 In Rust, `TargetSpec::puzzleboard_with_origin(layout, cell_size_m, origin_row, origin_col)` builds it, and the detector's `PuzzleboardConfig::with_origin(row, col)` sets the same place.
 
-The corner options of [`[detector.chess_corners]`](#corner-detector-overrides) apply to a PuzzleBoard as to the other chessboard-like targets, except `covariance`, which is refused: the PuzzleBoard detector reports no corner covariance. Under the ChESS strategy the corner detector runs on a copy of the image upscaled 2x (saddle detection degrades on small or blurred tiles) and reports the corners in the image's own pixels; the Radon strategy runs on the image as given (it upsamples internally). The refiners' pixel quantities stay the image's (the detector doubles the saddle point's `radius` and `max_offset` for the upscaled copy, and scales its determinant thresholds to match), but `threshold_value` and `min_corner_strength` act on the response of the image the corner detector runs on, the upscaled copy under ChESS.
+The corner options of [`[detector.chess_corners]`](#corner-detector-overrides) apply to a PuzzleBoard as to the other chessboard-like targets, except `covariance` (the PuzzleBoard detector reports no corner covariance) and `upscale_2x` (it always does this under ChESS), which are refused. Under the ChESS strategy the corner detector runs on a copy of the image upscaled 2x (saddle detection degrades on small or blurred tiles) and reports the corners in the image's own pixels; the Radon strategy runs on the image as given (it upsamples internally). The refiners' pixel quantities stay the image's (the detector doubles the saddle point's `radius` and `max_offset` for the upscaled copy, and scales its determinant thresholds to match), but `threshold_value` and `min_corner_strength` act on the response of the image the corner detector runs on, the upscaled copy under ChESS.
 
 ### Ring Grid
 
@@ -282,17 +282,34 @@ In Python, `Features.blur_psf_px` `(N, 3)` and `Features.blur_cov` `(N, 3, 3)` h
 
 ## Corner Detector Overrides
 
-The chessboard, ChArUco and PuzzleBoard detectors all start from a ChESS-family corner detector. Five optional overrides live in the manifest's `[detector.chess_corners]` table (and in each detector's `chess_corners` field), and each applies to the three targets alike (a PuzzleBoard refuses `covariance`). Left out, each keeps the detector's own behaviour, so a manifest without them detects exactly what it did before they existed. They are hashed into the detection-cache key, so changing any of them re-runs detection.
+The chessboard, ChArUco and PuzzleBoard detectors all start from a ChESS-family corner detector. Six optional overrides live in the manifest's `[detector.chess_corners]` table (and in each detector's `chess_corners` field). Each applies to the three targets alike, with two exceptions: a PuzzleBoard refuses `covariance`, and `upscale_2x` is for ChArUco only. Left out, each keeps the detector's own behaviour, so a manifest without them detects exactly what it did before they existed. They are hashed into the detection-cache key, so changing any of them re-runs detection.
 
 | Field | Meaning |
 |---|---|
 | `strategy` | `"chess"` (the default) or `"radon"`. Radon is several times slower and less biased at a corner's sub-pixel position on sharp, finely sampled boards such as rendered ones. |
-| `threshold_value` | Floor on the corner response, gating which response peaks become corners at all. Absolute under ChESS; under Radon a fraction in `(0, 1]` of the frame's maximum response. The response is that of the image the corner detector runs on (for a PuzzleBoard under ChESS, the image upscaled 2×). |
+| `threshold_value` | Floor on the corner response, gating which response peaks become corners at all. Absolute under ChESS; under Radon a fraction in `(0, 1]` of the frame's maximum response. The response is that of the image the corner detector runs on (for a PuzzleBoard under ChESS, and with `upscale_2x`, the image upscaled 2×). |
 | `min_corner_strength` | Floor on corner strength for entering the grid builder, gating which corners are trusted as lattice nodes. Defaults to `33.0`, which drops weak, defocused corners. |
 | `refiner` | How each corner is placed to sub-pixel accuracy; see [below](#corner-refiners). Left out, the saddle point for a chessboard or a PuzzleBoard under ChESS (from 1.4), otherwise the strategy's own localizer. |
 | `covariance` | Report each corner's position covariance; see [below](#corner-covariance-from-the-detector). Off by default. |
+| `upscale_2x` | Find a ChArUco board's corners on a copy of the image upscaled 2×; see [below](#charuco-boards-with-small-squares). Off by default. |
 
 **Set `min_corner_strength = 0.0` on small or soft image tiles.** There the floor can remove a third of the board, and the resulting sparse, unevenly covered view conditions worse than the weak corners did; the loss shows up as a diverged camera, not as a slightly worse residual.
+
+### ChArUco boards with small squares
+
+When a square of the board is about 25 px or smaller in the image, the corners and the marker edges lie so close together that the detector can lose part of the board, or find no board at all on a sharp image. Let it find the corners on a copy of the image upscaled 2×:
+
+```toml
+[detector.chess_corners]
+upscale_2x = true
+```
+
+- **When to use it.** When views with small squares are lost or keep only a part of the visible corners. On one set of 48 sharp images with squares of about 20 px, it found the board in the 3 images that had given none, and no image lost corners. On larger squares it gains little. It takes longer: on those images, of 0.2 megapixels, 3.6 ms per image instead of 3.0 ms.
+- **What stays the same.** Corner positions are in pixels of the image you give, and so are the refiner's pixel quantities. With the saddle point as the refiner, the positions of a corner found both ways differed by 0.014 px RMS there, with no common shift (0.001 px). ChESS's centre of mass, the default for ChArUco, depends more on the resolution: 0.15 px RMS, again with no common shift. Markers are read from the image as given.
+- **What changes.** `threshold_value` and `min_corner_strength` act on the responses of the upscaled copy, so check them again if you set them.
+- **Where it is refused.** The setting is an error for a chessboard, whose detector uses the image as given; for a PuzzleBoard, whose detector always finds its ChESS corners on such a copy; with `strategy = "radon"`, which supersamples the image itself; and with `covariance`, because neighbouring pixels of the copy share their noise and the covariance does not model that.
+
+In Rust it is `ChessCornersConfig::upscale_2x`, in the manifest types `ChessCornersDetectorSpec::upscale_2x`.
 
 ### Corner refiners
 

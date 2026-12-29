@@ -818,7 +818,7 @@ pub enum RinggridCenterSpec {
 pub struct DetectorSpec {
     /// ChESS corner extractor options shared by the chessboard-like
     /// detectors (plain chessboard, ChArUco and PuzzleBoard; a PuzzleBoard
-    /// refuses `covariance`).
+    /// refuses `covariance`, and `upscale_2x` is for ChArUco only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chess_corners: Option<ChessCornersDetectorSpec>,
 
@@ -1020,8 +1020,8 @@ pub struct ChessCornersDetectorSpec {
     /// Under ChESS it is an absolute floor on the raw response: a corner is
     /// kept when its response exceeds it. Under Radon it is a fraction in
     /// `(0, 1]` of the frame's maximum response. The response is that of the
-    /// image the corner finder runs on: for a PuzzleBoard under ChESS, the
-    /// image upscaled 2×.
+    /// image the corner finder runs on: for a PuzzleBoard under ChESS, and
+    /// with `upscale_2x`, the image upscaled 2×.
     ///
     /// A sibling `threshold_mode` key is rejected by `deny_unknown_fields`:
     /// the corner detector has no threshold mode.
@@ -1031,8 +1031,8 @@ pub struct ChessCornersDetectorSpec {
     /// Minimum corner strength for a detected corner to enter the grid
     /// builder. `None` keeps the detector default (`33.0`). The floor is on
     /// the strategy's response scale, of the image the corner finder runs on
-    /// (for a PuzzleBoard under ChESS, the image upscaled 2×); under Radon
-    /// the default never binds.
+    /// (for a PuzzleBoard under ChESS, and with `upscale_2x`, the image
+    /// upscaled 2×); under Radon the default never binds.
     ///
     /// The default drops weakly-firing corners, which is the right trade
     /// whenever corners are plentiful. Set `0.0` to disable it on small or
@@ -1081,6 +1081,27 @@ pub struct ChessCornersDetectorSpec {
     /// [`CornerRefinerSpec`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refiner: Option<CornerRefinerSpec>,
+
+    /// Find a ChArUco board's corners on a copy of the image upscaled 2×
+    /// (bilinear). Absent or `false` (the default) finds them on the image
+    /// as given.
+    ///
+    /// Set it for boards with small squares (about 25 px and less), where
+    /// the detector can otherwise lose part of the board or all of it. On
+    /// larger squares it gains little and costs time.
+    ///
+    /// Positions and the refiner's pixel quantities stay in pixels of the
+    /// image as given; `threshold_value` and `min_corner_strength` act on
+    /// the copy's responses.
+    ///
+    /// For the `charuco` target under the ChESS strategy only. An error for
+    /// a chessboard, for a PuzzleBoard (whose ChESS corner finder always
+    /// runs on such a copy, so `false` is an error there too), under the
+    /// Radon strategy (which supersamples the image 2× itself), and
+    /// together with `covariance` (neighbouring pixels of the copy share
+    /// their noise, which the covariance does not model).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upscale_2x: Option<bool>,
 }
 
 /// How a corner is placed to sub-pixel accuracy. The manifest's copy of the
@@ -1093,8 +1114,8 @@ pub struct ChessCornersDetectorSpec {
 /// spelling.
 ///
 /// Pixel quantities are in pixels of the input image for every target,
-/// also for a PuzzleBoard, whose detector runs ChESS on the image upscaled
-/// 2× and scales them itself.
+/// also where ChESS runs on the image upscaled 2× (a PuzzleBoard, and a
+/// ChArUco board with `upscale_2x`): the detector scales them itself.
 ///
 /// Measured on rendered boards with exact ground truth, both place corners
 /// closer to the truth than ChESS's own localizer, the saddle point most of

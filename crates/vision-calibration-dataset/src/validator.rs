@@ -2,9 +2,10 @@
 //! otherwise surface as a fail-fast `AskUser` event downstream.
 
 use crate::spec::{
-    CornerRefinerSpec, CornerStrategySpec, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec,
-    ImageNoiseSpec, ImagePattern, ProblemKind, RinggridCenterSpec, RinggridCodingSpec,
-    RinggridDetectorSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
+    ChessCornersDetectorSpec, CornerRefinerSpec, CornerStrategySpec, DATASET_SPEC_VERSION,
+    DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern, ProblemKind, RinggridCenterSpec,
+    RinggridCodingSpec, RinggridDetectorSpec, RobotPoseFormat, RobotPoseSource, RotationFormat,
+    TargetSpec,
 };
 use std::ops::RangeInclusive;
 
@@ -530,6 +531,9 @@ fn validate_detector_override(spec: &DatasetSpec) -> Result<(), ValidationError>
     {
         validate_refiner(refiner, chess.strategy)?;
     }
+    if let Some(chess) = &detector.chess_corners {
+        validate_upscale(chess, &spec.target)?;
+    }
     validate_family_settings(&spec.target, detector)
 }
 
@@ -613,6 +617,49 @@ fn validate_refiner(
         }
     }
     Ok(())
+}
+
+/// `chess_corners.upscale_2x`: a ChArUco setting, under the ChESS strategy
+/// and without a corner covariance. `false` changes nothing and is accepted,
+/// except for a PuzzleBoard, whose detector upscales in any case.
+fn validate_upscale(
+    chess: &ChessCornersDetectorSpec,
+    target: &TargetSpec,
+) -> Result<(), ValidationError> {
+    let bad = |message: &str| {
+        Err(ValidationError::BadDetectorOverride(format!(
+            "chess_corners.upscale_2x {message}"
+        )))
+    };
+    match (chess.upscale_2x, target) {
+        (Some(_), TargetSpec::Puzzleboard { .. }) => bad(
+            "applies to the charuco target, not puzzleboard: its detector already finds the \
+             chess strategy's corners on the image upscaled 2x",
+        ),
+        (None | Some(false), _) => Ok(()),
+        (Some(true), TargetSpec::Chessboard { .. }) => bad(
+            "applies to the charuco target, not chessboard: its detector finds the corners on \
+             the image as given",
+        ),
+        (Some(true), TargetSpec::Ringgrid { .. }) => {
+            bad("applies to the charuco target, not ringgrid")
+        }
+        (Some(true), TargetSpec::Charuco { .. }) => {
+            if chess.strategy == Some(CornerStrategySpec::Radon) {
+                return bad(
+                    "needs the chess strategy: the radon strategy supersamples the image 2x \
+                     itself",
+                );
+            }
+            if chess.covariance.is_some() {
+                return bad(
+                    "cannot be combined with chess_corners.covariance: neighbouring pixels of \
+                     the upscaled image share their noise, which the covariance does not model",
+                );
+            }
+            Ok(())
+        }
+    }
 }
 
 /// The saddle-point refiner's radius range, pixels: the detector's
@@ -1707,6 +1754,7 @@ mod tests {
                 strategy: None,
                 covariance: None,
                 refiner: None,
+                upscale_2x: None,
             }),
             ..DetectorSpec::default()
         });
@@ -1942,6 +1990,64 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// The upscaled corner finder is a ChArUco setting under the ChESS
+    /// strategy, without a covariance; it round-trips, and is left out of
+    /// the JSON when absent.
+    #[test]
+    fn the_upscaled_corner_finder_is_validated_and_round_trips() {
+        let with = |target: TargetSpec, json: &str| {
+            let mut spec = planar_chessboard_minimal();
+            spec.target = target;
+            spec.detector = Some(serde_json::from_str(json).unwrap());
+            validate(&spec)
+        };
+        let charuco = || TargetSpec::charuco(8, 8, 0.020, 0.015, "DICT_4X4_50");
+        let chessboard = || TargetSpec::chessboard(9, 6, 0.025);
+        let puzzleboard = || TargetSpec::puzzleboard("puzzle_12x12", 0.012);
+        let on = r#"{"chess_corners":{"upscale_2x":true}}"#;
+        let off = r#"{"chess_corners":{"upscale_2x":false}}"#;
+        with(charuco(), on).unwrap();
+        with(charuco(), off).unwrap();
+        with(chessboard(), off).unwrap();
+        with(
+            charuco(),
+            r#"{"chess_corners":{"upscale_2x":true,"refiner":{"radon_locator":{}}}}"#,
+        )
+        .unwrap();
+        for (target, json, why) in [
+            (chessboard(), on, "not chessboard"),
+            (puzzleboard(), on, "not puzzleboard"),
+            // The detector upscales in any case: `false` cannot be honoured.
+            (puzzleboard(), off, "not puzzleboard"),
+            (
+                charuco(),
+                r#"{"chess_corners":{"upscale_2x":true,"strategy":"radon"}}"#,
+                "needs the chess strategy",
+            ),
+            (
+                charuco(),
+                r#"{"chess_corners":{"upscale_2x":true,"covariance":{}}}"#,
+                "chess_corners.covariance",
+            ),
+        ] {
+            let err = with(target, json).unwrap_err();
+            assert!(
+                matches!(err, ValidationError::BadDetectorOverride(_)),
+                "{err}"
+            );
+            assert!(err.to_string().contains(why), "{err}");
+        }
+
+        let json = r#"{"upscale_2x":true}"#;
+        let spec: ChessCornersDetectorSpec = serde_json::from_str(json).unwrap();
+        assert_eq!(spec.upscale_2x, Some(true));
+        assert_eq!(serde_json::to_string(&spec).unwrap(), json);
+        assert_eq!(
+            serde_json::to_string(&ChessCornersDetectorSpec::default()).unwrap(),
+            "{}"
+        );
     }
 
     /// Each refiner's ranges are checked, and the Radon locator needs the
