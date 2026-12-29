@@ -963,6 +963,17 @@
           "description": "The angle between the two normals, degrees.",
           "format": "double",
           "type": "number"
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShapeDifference"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The shapes of the laser's sheet beyond its bend, when either plane\nhas one."
         }
       },
       "required": [
@@ -1478,6 +1489,48 @@
           "type": "string"
         }
       ]
+    },
+    "ShapeDifference": {
+      "description": "The shape of a laser's sheet beyond its bend\n([`LaserShape`](vision_calibration_core::LaserShape)) in two runs. A\nplane without a shape counts as having none to correct.\n\nEach run gives its shape over the fan its own lines covered, so the two\nlists of coefficients are not compared one by one, and the difference has\nno test.",
+      "properties": {
+        "other_rad": {
+          "description": "The other run's, radians, over its own fan and to the side of its own\nnormal; `None` for a plane without a shape.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "reference_rad": {
+          "description": "The reference's coefficients of order 3 to 6, radians; `None` for a\nplane without a shape.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "rms_rad": {
+          "description": "The root mean square over the reference's fan (over the other's when\nthe reference has no shape) of the difference of the two corrections\ntoward the same points, radians: times the distance from the laser,\nhow far apart they put the sheet.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "reference_rad",
+        "other_rad",
+        "rms_rad"
+      ],
+      "type": "object"
     },
     "UncertaintyUnavailable": {
       "description": "Why a result has no covariance.",

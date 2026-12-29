@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use nalgebra::{DMatrix, DVector, UnitQuaternion, Vector3, Vector6};
 use serde::{Deserialize, Serialize};
 use vision_calibration_core::{
-    CameraModelSpec, CameraParams, Compensation, FitRegion, Handeye, ImageGrid, Iso3,
+    CameraModelSpec, CameraParams, Compensation, FitRegion, Handeye, ImageGrid, Iso3, LaserPlane,
     ParameterCovariance, ProjectionDifference, ProjectionDifferenceOptions, ReprojectionStats,
     Uncertainty, UncertaintyUnavailable, projection_difference,
 };
@@ -636,6 +636,10 @@ pub struct PlaneDifference {
     /// The bends of the laser's sheet, when either plane has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bend: Option<BendDifference>,
+    /// The shapes of the laser's sheet beyond its bend, when either plane
+    /// has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<ShapeDifference>,
 }
 
 /// The bend of a laser's sheet
@@ -657,6 +661,30 @@ pub struct BendDifference {
     /// The test of the difference, when the data relation supports one;
     /// between two runs that both estimated a bend.
     pub test: DifferenceTest,
+}
+
+/// The shape of a laser's sheet beyond its bend
+/// ([`LaserShape`](vision_calibration_core::LaserShape)) in two runs. A
+/// plane without a shape counts as having none to correct.
+///
+/// Each run gives its shape over the fan its own lines covered, so the two
+/// lists of coefficients are not compared one by one, and the difference has
+/// no test.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct ShapeDifference {
+    /// The reference's coefficients of order 3 to 6, radians; `None` for a
+    /// plane without a shape.
+    pub reference_rad: Option<[f64; 4]>,
+    /// The other run's, radians, over its own fan and to the side of its own
+    /// normal; `None` for a plane without a shape.
+    pub other_rad: Option<[f64; 4]>,
+    /// The root mean square over the reference's fan (over the other's when
+    /// the reference has no shape) of the difference of the two corrections
+    /// toward the same points, radians: times the distance from the laser,
+    /// how far apart they put the sheet.
+    pub rms_rad: f64,
 }
 
 /// Where two calibrations of a camera project the same rays.
@@ -1558,9 +1586,40 @@ fn plane_differences(
                 distance_over_reference_sigma: ratio(delta, var_a.map(f64::sqrt)),
                 distance_test: scale.scalar_test(delta, var_a, var_b),
                 bend,
+                shape: shape_difference(pa, pb, sign),
             })
         })
         .collect()
+}
+
+/// The difference of the shapes of the sheets of `a` and `b`, whose normal
+/// times `sign` is on the side of `a`'s; `None` when neither has one.
+fn shape_difference(a: &LaserPlane, b: &LaserPlane, sign: f64) -> Option<ShapeDifference> {
+    /// Directions over the fan: the polynomials have at most six waves.
+    const SAMPLES: usize = 101;
+
+    let shape = |plane: &LaserPlane| plane.bend().and_then(|bend| bend.shape().copied());
+    let (shape_a, shape_b) = (shape(a), shape(b));
+    let (fan, normal) = match (&shape_a, &shape_b) {
+        (Some(fan), _) => (fan, a.normal()),
+        (None, Some(fan)) => (fan, b.normal()),
+        (None, None) => return None,
+    };
+    let middle = Vector3::from(fan.middle());
+    let across = normal.cross(&middle);
+    let squares: f64 = (0..SAMPLES)
+        .map(|i| {
+            let t = 2.0 * i as f64 / (SAMPLES - 1) as f64 - 1.0;
+            let (sin, cos) = (t * fan.half_angle_rad()).sin_cos();
+            let toward = middle * cos + across * sin;
+            (sign * b.shape_toward(&toward) - a.shape_toward(&toward)).powi(2)
+        })
+        .sum();
+    Some(ShapeDifference {
+        reference_rad: shape_a.map(|shape| shape.coefficients_rad()),
+        other_rad: shape_b.map(|shape| shape.coefficients_rad()),
+        rms_rad: (squares / SAMPLES as f64).sqrt(),
+    })
 }
 
 /// The angle between two unit vectors, radians, accurate near zero.

@@ -598,6 +598,22 @@ pub(crate) struct SheetBend {
     /// The gradient `g` of `|q|` that the plane carries: a constant of the
     /// solve, which fixes the plane the bend is given with.
     pub gradient: [f64; 3],
+    /// The fan of the sheet's shape, if that is modelled too: its
+    /// coefficients are one more parameter block, 4-D Euclidean, after the
+    /// bend's.
+    pub shape: Option<SheetFan>,
+}
+
+/// The fan a shape of a laser's sheet is given over, as factor data: the
+/// sheet leaves its bent plane by `|q| Σ cₖ Pₖ(t)`
+/// ([`vision_calibration_core::LaserShape`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SheetFan {
+    /// The fan's middle, a unit vector in the plane: a constant of the
+    /// solve, as the gradient of the bend is.
+    pub middle: [f64; 3],
+    /// Half the fan's angle, radians.
+    pub half_angle_rad: f64,
 }
 
 /// A feature whose observed centre is shifted by its blur: the
@@ -684,7 +700,8 @@ pub(crate) enum FactorKind {
     /// Parameters: the camera blocks implied by `model`, then the chain
     /// blocks implied by `chain` (which include the laser-plane blocks),
     /// then, on a cover, the cover's thickness, then, with a
-    /// [`bend`](SheetBend), the bend.
+    /// [`bend`](SheetBend), the bend and, with its
+    /// [`shape`](SheetBend::shape), the shape.
     ///
     /// Residual: 1D signed distance in meters, scaled by `√w`.
     LaserPointToPlane {
@@ -838,12 +855,19 @@ impl FactorKind {
                         role: "cover_thickness",
                     });
                 }
-                if bend.is_some() {
+                if let Some(bend) = bend {
                     slots.push(ParamSlotSpec {
                         dim: 1,
                         manifold: ManifoldKind::Euclidean,
                         role: "laser_bend",
                     });
+                    if bend.shape.is_some() {
+                        slots.push(ParamSlotSpec {
+                            dim: 4,
+                            manifold: ManifoldKind::Euclidean,
+                            role: "laser_shape",
+                        });
+                    }
                 }
                 slots
             }
@@ -1141,6 +1165,16 @@ impl ProblemIR {
                     return Err(Error::invalid_input(format!(
                         "residual {r_idx}: a laser's bend needs a finite apex and gradient, \
                          got {bend:?}"
+                    )));
+                }
+                if let Some(fan) = &bend.shape
+                    && !(fan.middle.iter().all(|v| v.is_finite())
+                        && fan.half_angle_rad > 0.0
+                        && fan.half_angle_rad.is_finite())
+                {
+                    return Err(Error::invalid_input(format!(
+                        "residual {r_idx}: the shape of a laser's sheet needs a finite middle \
+                         of its fan and a positive half angle, got {fan:?}"
                     )));
                 }
                 if *chain != LaserChain::SinglePose {

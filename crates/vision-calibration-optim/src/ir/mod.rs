@@ -9,7 +9,7 @@ pub(crate) use custom::{CustomFactor, CustomNoise, CustomResidual};
 
 pub(crate) use types::{
     BlurCoupling, Bound, CoverRefraction, FactorKind, LaserChain, LaserSurface, ManifoldKind,
-    ProblemIR, ReprojChain, ReprojSqrtInfo, ResidualBlock, SheetBend,
+    ProblemIR, ReprojChain, ReprojSqrtInfo, ResidualBlock, SheetBend, SheetFan,
 };
 pub use types::{CameraModelSpec, DistortionKind, FixedMask, HandeyeMode, RobustLoss, SensorKind};
 

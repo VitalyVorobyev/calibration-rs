@@ -21,9 +21,11 @@ only where there is a target.
 
 **The local fit.** On a target a straight line over ±8 mm. On other surfaces a
 parabola over ±12 mm: on a cylinder of 50 mm radius the straight fit reads a
-false 0.18 mm, the parabola 2 µm (*measured*, exact points). Below ±4 mm the
-result is mostly the line finder's noise; at ±24 mm the error of a sheet
-fitted as a plane is averaged away. A line must reach across the crossing on
+false 0.18 mm, the parabola 2 µm (*measured*, exact points). A shorter line
+adds the line finder's noise, a longer one averages real error away: over seven
+captures the RMS distance at ±1, ±8 and ±24 mm was 88, 65 and 42 µm with a bend
+and 200, 173 and 131 µm with planes (*measured*). ±8 mm is a compromise between
+the two; no window marks itself out. A line must reach across the crossing on
 both sides; otherwise there is no result, never an extrapolated one. The
 error bar allows for noise correlated along the line. Taking points as
 independent understates it about fivefold.

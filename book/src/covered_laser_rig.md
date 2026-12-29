@@ -383,6 +383,7 @@ it.
 Needs Python 3.11 and `pip install "vision-calibration>=1.5"`.
 """
 
+import copy
 import json
 import sys
 import tomllib
@@ -518,6 +519,13 @@ def plane_sigma(uncertainty, camera, plane, point):
         n, apex = np.array(plane.normal_xyz), np.array(plane.bend.apex)
         q = point - (apex - (n @ apex + plane.distance) * n)
         names, g = [*names, "bend"], [*g, np.dot(plane.bend.gradient, q) - np.linalg.norm(q)]
+        for k in range(4 if plane.bend.shape is not None else 0):  # and its shape's coefficients
+            changed = copy.deepcopy(plane)  # the distance is linear in each
+            c = list(changed.bend.shape.coefficients_rad)
+            c[k] += 1e-4
+            changed.bend.shape.coefficients_rad = tuple(c)
+            names.append(f"shape{k + 3}")
+            g.append((changed.point_distance(point) - plane.point_distance(point)) / 1e-4)
     at = [uncertainty.labels.index(f"cam{camera}.plane.{c}") for c in names]
     covariance = np.array(uncertainty.covariance)[np.ix_(at, at)]
     return float(np.sqrt(g @ covariance @ g))
@@ -537,6 +545,9 @@ def report_lasers(config, result):
         )
         if plane.bend is not None:
             print(f"        bend {plane.bend.bend_rad * 1e3:+.2f} mrad")
+            if plane.bend.shape is not None:
+                shape = ", ".join(f"{c * 1e3:+.2f}" for c in plane.bend.shape.coefficients_rad)
+                print(f"        shape {shape} mrad")
         on_axis = plane.intersect([0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
         if np.isfinite(on_axis).all():  # the plane cuts the optical axis ahead of the camera
             text = f"        crosses the optical axis at {on_axis[2] * 1e3:.2f} mm"
@@ -663,7 +674,7 @@ a larger angle to the camera's axis, moves them apart.
 
 | Field | Meaning |
 |---|---|
-| `laser_planes_cam` | One plane per camera in its camera frame: unit `normal` $n$ and `distance` $d$ with $n \cdot p + d = 0$, metres. In Python `normal_xyz` and `distance`. The sign of the pair is arbitrary. With [`estimate_bend`](#is-the-lasers-sheet-a-plane) each also holds its `bend`. |
+| `laser_planes_cam` | One plane per camera in its camera frame: unit `normal` $n$ and `distance` $d$ with $n \cdot p + d = 0$, metres. In Python `normal_xyz` and `distance`. The sign of the pair is arbitrary. With [`estimate_bend`](#is-the-lasers-sheet-a-plane) each also holds its `bend`, and with [`estimate_shape`](#is-there-more-than-the-bend) the bend its `shape`. |
 | `laser_planes_rig` | The same planes in the rig frame, which is camera 0's. |
 | `cameras`, `cam_se3_rig` | The camera models and positions of stage 1. |
 | `uncertainty` | The covariance of the planes with the cameras (`cam0.plane.nx` … `cam0.plane.d`, `cam0.fx`, …), stage 1's share included. Metres and pixels. |
@@ -958,6 +969,41 @@ from 113–153 µm to 54–73 µm (root mean square of means over
 has the model, the check and what the result holds. Measure with
 `triangulate_laser` as above: it follows the bent sheet.
 
+### Is there more than the bend?
+
+With the bend, the residuals along a camera's line may still have the same waves
+in every view. Four more numbers per laser take them away:
+
+```text
+[optimize]
+estimate_bend = true
+estimate_shape = true
+laser_residual_type = "line_dist_normalized"
+laser_loss = { kind = "arctan", scale = 0.09 }
+```
+
+On two sensors with six lasers each and seven captures, on views left out of the
+fit, the heights along the lines were 95–120 µm with the bend and 85–108 µm with
+the shape too, and two lasers' lines missed each other by 60–74 µm and 44–57 µm
+where they cross (root mean square, without the fewer than one point in 200 that
+lay more than 0.7 mm off the target). It costs about half a second for a rig of
+six cameras and 20 views.
+
+- **Check it as the bend:** [leave views out](#leaving-a-view-out), calibrate the
+  lasers with the bend alone and with both, and keep the shape only if the heights
+  in the views left out are lower for most cameras. To use all views, repeat with other
+  views left out, for example five times with every fifth view.
+- **Let every line cross the whole fan.** Each part of it needs three lines, and
+  the correction is held constant beyond where three lines reach: outside, a line is
+  corrected by the bend and the value at the fan's end only.
+- **It belongs to these cameras.** Lens errors and the bias of the line extraction draw
+  the same shape as the laser's sheet. Repeat the calibration when a
+  camera, its lens or the extraction changes, and never copy the shape to
+  another unit.
+
+[The sheet's shape beyond the bend](laserline.md#the-sheets-shape-beyond-the-bend)
+has the model and its limits.
+
 ### Do the lasers agree?
 
 Where the lines of two lasers cross on the display, two cameras measure the same
@@ -1085,8 +1131,8 @@ python compare_planes.py capture_a/lasers_export.json capture_b/lasers_export.js
 ```
 
 `intersect` and `point_distance` follow the [bend](#is-the-lasers-sheet-a-plane)
-of the laser's sheet if a plane has one. Comparing the normals and distances
-alone would hide a difference of the bends.
+of the laser's sheet, and its shape, if a plane has them. Comparing the normals and
+distances alone would hide a difference of the bends.
 
 On two synthetic captures of the same rig:
 

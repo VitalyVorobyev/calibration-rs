@@ -1,7 +1,7 @@
 use super::*;
 use nalgebra::Vector3;
 use vision_calibration_core::{
-    BrownConrady5, FxFyCxCy, LaserBend, ScheimpflugParams, make_pinhole_camera,
+    BrownConrady5, FxFyCxCy, LaserBend, LaserShape, ScheimpflugParams, make_pinhole_camera,
     pinhole_camera_params,
 };
 
@@ -307,6 +307,18 @@ fn the_bends_of_the_laser_planes_are_aggregated() {
     assert_eq!(bend.gradient(), [0.9, 0.0, 0.0]);
     assert_eq!(spread(&aggregate, "cam0.laser_plane.bend_rad").max, 0.030);
     assert!(aggregate.omitted.is_empty(), "{:?}", aggregate.omitted);
+
+    // A shape is of its own unit: left out, and named.
+    let mut shaped = units.clone();
+    let plane = shaped[1].cameras[0].laser_plane.take().unwrap();
+    let shape = LaserShape::new([1.0, 0.0, 0.0], 0.3, [1e-3, 0.0, 0.0, 0.0]).unwrap();
+    let bend = plane.bend().unwrap().with_shape(shape);
+    shaped[1].cameras[0].laser_plane = Some(plane.with_bend(bend).unwrap());
+    let aggregate = DeviceSeed::aggregate(&shaped).unwrap();
+    assert_eq!(aggregate.omitted, ["cam0.laser_plane.bend.shape"]);
+    let plane = aggregate.seed.cameras[0].laser_plane.as_ref().unwrap();
+    assert_eq!(plane.bend().unwrap().bend_rad(), 0.012);
+    assert!(plane.bend().unwrap().shape().is_none());
 
     let plane = units[2].cameras[0].laser_plane.take().unwrap();
     units[2].cameras[0].laser_plane = Some(plane.without_bend());

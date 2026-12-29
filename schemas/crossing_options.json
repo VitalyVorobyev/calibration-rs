@@ -22,7 +22,7 @@
   "properties": {
     "half_width_m": {
       "default": 0.008,
-      "description": "Each line is fitted within this distance of the crossing, metres\n(> 0). Default `0.008`: below 4 mm the result is mostly the noise of\nthe line's centres, and over 24 mm an error of the laser's sheet\nthat changes along the line is averaged away.",
+      "description": "Each line is fitted within this distance of the crossing, metres\n(> 0). Default `0.008`, a compromise: a shorter line adds the noise of\nthe line's centres, and a longer one averages away an error of the\nlaser's sheet that changes along the line.",
       "format": "double",
       "type": "number"
     },

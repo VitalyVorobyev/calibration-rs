@@ -4,7 +4,7 @@ use crate::test_support::{Lcg, fisheye_params, iso, pinhole_params};
 use crate::types::Captures;
 use nalgebra::{DVector, UnitQuaternion};
 use vision_calibration_core::{
-    CameraParams, DistortionParams, Iso3, LaserBend, LaserPlane, ProjectionParams,
+    CameraParams, DistortionParams, Iso3, LaserBend, LaserPlane, LaserShape, ProjectionParams,
     ScheimpflugParams, SensorParams, Vec3,
 };
 
@@ -496,6 +496,16 @@ fn jacobians_match_central_differences() {
 /// covariance that correlates the two by those motions.
 #[test]
 fn the_covariance_of_points_on_a_bent_sheet_is_their_motion() {
+    check_points_on_a_sheet(false);
+}
+
+/// The same with the four coefficients of the sheet's shape after its bend.
+#[test]
+fn the_covariance_of_points_on_a_shaped_sheet_is_their_motion() {
+    check_points_on_a_sheet(true);
+}
+
+fn check_points_on_a_sheet(shaped: bool) {
     let cal = Calibration::new(true);
     let n = cal.plane.normal().into_inner();
     let e1 = n.cross(&Vec3::x()).normalize();
@@ -506,13 +516,35 @@ fn the_covariance_of_points_on_a_bent_sheet_is_their_motion() {
         0.03,
     )
     .unwrap();
+    let foot = Vec3::new(-0.1, 0.35, 0.8);
+    let foot = foot - n * (n.dot(&foot) + cal.plane.distance());
+    // A fan about the points, the outer ones beyond it.
+    let shape = shaped.then(|| {
+        let flat_rig = cal.rig_with(
+            cal.cam1.clone(),
+            cal.cam1_se3_rig,
+            cal.plane.clone(),
+            Uncertainty::default(),
+        );
+        let seen = points(&flat_rig, &cal.observations(1e-6));
+        let middle = seen
+            .iter()
+            .map(|p| (cal.cam1_se3_rig * Pt3::from(*p)).coords);
+        let middle = middle.fold(Vec3::zeros(), |sum, p| sum + (p - foot).normalize());
+        let middle = (middle - n * n.dot(&middle)).normalize();
+        LaserShape::new(middle.into(), 0.25, [2e-3, -1e-3, 1.5e-3, 1e-3]).unwrap()
+    });
+    let bend = shape.map_or(bend, |shape| bend.with_shape(shape));
     let bent = cal.plane.clone().with_bend(bend).unwrap();
+    let extra = if shaped { 5 } else { 1 };
 
     // The covariance with a bend beside the plane, correlated with its
     // distance (0.4) and its first tangent (-0.4).
-    let tangent = DMatrix::from_fn(cal.sigma_z.nrows() + 1, cal.sigma_z.nrows() + 1, |a, b| {
-        let last = cal.sigma_z.nrows();
+    // The shape's orders, independent of the plane, correlate with the bend.
+    let plain = cal.sigma_z.nrows();
+    let tangent = DMatrix::from_fn(plain + extra, plain + extra, |a, b| {
         let sigma_bend: f64 = 4e-3;
+        let sigma_shape: f64 = 3e-4;
         let (row, col) = (a.min(b), a.max(b));
         let to_bend = |i: usize| {
             let r = match i {
@@ -522,24 +554,32 @@ fn the_covariance_of_points_on_a_bent_sheet_is_their_motion() {
             };
             r * cal.sigma_z[(i, i)].sqrt() * sigma_bend
         };
-        match (row == last, col == last) {
-            (true, _) => sigma_bend * sigma_bend,
-            (false, true) => to_bend(row),
-            (false, false) => cal.sigma_z[(row, col)],
+        match (row, col) {
+            _ if col < plain => cal.sigma_z[(row, col)],
+            _ if row == plain && col == plain => sigma_bend * sigma_bend,
+            _ if col == plain => to_bend(row),
+            _ if row == col => sigma_shape * sigma_shape,
+            _ if row == plain => 0.3 * sigma_bend * sigma_shape,
+            _ => 0.0,
         }
     });
     assert!(tangent.clone().cholesky().is_some(), "positive definite");
     let (rows, cols) = cal.embed.shape();
-    let mut embed = DMatrix::zeros(rows + 1, cols + 1);
+    let mut embed = DMatrix::zeros(rows + extra, cols + extra);
     embed.view_mut((0, 0), (rows, cols)).copy_from(&cal.embed);
-    embed[(rows, cols)] = 1.0;
+    for i in 0..extra {
+        embed[(rows + i, cols + i)] = 1.0;
+    }
     let sigma_c = &embed * &tangent * embed.transpose();
     let mut labels = cal.labels.clone();
     labels.push(CalibratedRig::bend_label(1, true));
+    if shaped {
+        labels.extend(CalibratedRig::shape_labels(1, true));
+    }
     let covariance = ParameterCovariance::new(
         labels.clone(),
-        (0..=rows)
-            .map(|r| (0..=rows).map(|c| sigma_c[(r, c)]).collect())
+        (0..labels.len())
+            .map(|r| (0..labels.len()).map(|c| sigma_c[(r, c)]).collect())
             .collect(),
         Vec::new(),
         100,
@@ -569,7 +609,11 @@ fn the_covariance_of_points_on_a_bent_sheet_is_their_motion() {
     // The gradient keeps its value; a tilted normal has a part of it along
     // itself, which `with_bend` accepts at this step.
     let moved = |n: Vec3, d: f64, kappa: f64| {
-        let bend = LaserBend::new(bend.apex(), bend.gradient(), kappa).unwrap();
+        let mut moved = LaserBend::new(bend.apex(), bend.gradient(), kappa).unwrap();
+        if let Some(shape) = bend.shape() {
+            moved = moved.with_shape(*shape);
+        }
+        let bend = moved;
         let plane = LaserPlane::new(n.normalize(), d).unwrap();
         flat(&points(
             &rig_of(plane.with_bend(bend).unwrap()),
@@ -614,6 +658,22 @@ fn the_covariance_of_points_on_a_bent_sheet_is_their_motion() {
         assert!(error < 1e-6, "{name}: relative error {error:e}");
     }
 
+    for k in 0..shape.map_or(0, |_| 4) {
+        let moved = |h: f64| {
+            let shape = shape.expect("a shaped sheet");
+            let mut c = shape.coefficients_rad();
+            c[k] += h;
+            let shape = LaserShape::new(shape.middle(), shape.half_angle_rad(), c).unwrap();
+            let plane = cal.plane.clone().with_bend(bend.with_shape(shape)).unwrap();
+            flat(&points(&rig_of(plane), &observations))
+        };
+        let label = &CalibratedRig::shape_labels(1, true)[k];
+        let numeric = (moved(h) - moved(-h)) / (2.0 * h);
+        assert!(numeric.norm() > 1e-3, "{label}: the points move");
+        let error = (&column(label) - &numeric).norm() / numeric.norm();
+        assert!(error < 1e-6, "{label}: relative error {error:e}");
+    }
+
     // The covariance the call states, cross terms included.
     let (sigma, _) = stated(&rig, &observations);
     let mut j = DMatrix::zeros(3 * observations.len(), labels.len());
@@ -625,7 +685,7 @@ fn the_covariance_of_points_on_a_bent_sheet_is_their_motion() {
     assert!(error < 1e-6, "relative Frobenius error {error:e}");
     // The bend's correlation with the plane is part of it.
     let mut uncorrelated = sigma_c.clone();
-    for i in 0..rows {
+    for i in (0..labels.len()).filter(|i| *i != rows) {
         uncorrelated[(i, rows)] = 0.0;
         uncorrelated[(rows, i)] = 0.0;
     }

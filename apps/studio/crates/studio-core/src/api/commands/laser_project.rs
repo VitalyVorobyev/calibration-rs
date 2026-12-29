@@ -35,13 +35,15 @@ const LASER_CROSSING_WARN_M: f64 = 1e-4;
 const LASER_CROSSING_FAIL_M: f64 = 2e-4;
 
 /// The drafted changes to the workflow's configuration: each laser's sheet
-/// may be bent, and points off its line are left aside. That loss is only
+/// may be bent and have a shape beyond the bend, and points off its line are
+/// left aside. That loss is only
 /// safe together with the bend: without one it takes the ends of an arc for
 /// wrong points.
 const CONFIG: &str = r#"
 [optimize]
 laser_residual_type = "line_dist_normalized"
 estimate_bend = true
+estimate_shape = true
 laser_loss = { kind = "arctan", scale = 0.09 }
 "#;
 

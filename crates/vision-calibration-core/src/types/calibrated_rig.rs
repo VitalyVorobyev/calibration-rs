@@ -23,7 +23,8 @@ use crate::{Error, Iso3};
 /// camera ([`with_laser_planes`](Self::with_laser_planes)), in that camera's
 /// own frame; their labels in the uncertainty are `plane.nx`, `plane.ny`,
 /// `plane.nz` and `plane.d` (`cam1.plane.nx` in a rig), with `plane.bend`
-/// for a plane with a [`LaserBend`](crate::LaserBend).
+/// for a plane with a [`LaserBend`](crate::LaserBend) and `plane.shape3` to
+/// `plane.shape6` for one with a [`LaserShape`](crate::LaserShape).
 ///
 /// A rig from a hand-eye calibration also carries its hand-eye
 /// ([`with_handeye`](Self::with_handeye)), so a measurement can be stated in
@@ -91,7 +92,8 @@ impl CalibratedRig {
     /// one) lists in part: its four labels are `plane.nx`, `plane.ny`,
     /// `plane.nz`, `plane.d` (with the `cam<i>.` prefix in a rig of two or
     /// more cameras, as the camera parameters have), with `plane.bend` as a
-    /// fifth for a plane with a bend, and a plane is estimated
+    /// fifth for a plane with a bend and `plane.shape3` to `plane.shape6`
+    /// for one with a shape, and a plane is estimated
     /// whole or held fixed. A plane the covariance does not list at all was
     /// held fixed and counts as exact.
     pub fn with_laser_planes(mut self, planes: Vec<Option<LaserPlane>>) -> Result<Self, Error> {
@@ -117,6 +119,17 @@ impl CalibratedRig {
                     return Err(Error::invalid_input(format!(
                         "camera {i}'s laser plane has no bend, but the calibration's covariance \
                          lists one ({bend}): the plane is not the one that was estimated"
+                    )));
+                }
+                let shape = Self::shape_labels(i, multi_camera);
+                let lists_shape = shape.iter().any(|l| covariance.index(l).is_some());
+                if plane.bend().is_some_and(|bend| bend.shape().is_some()) {
+                    labels.extend(shape);
+                } else if lists_shape {
+                    return Err(Error::invalid_input(format!(
+                        "camera {i}'s laser plane has no shape, but the calibration's covariance \
+                         lists one ({} …): the plane is not the one that was estimated",
+                        shape[0]
                     )));
                 }
                 let listed = labels
@@ -159,6 +172,20 @@ impl CalibratedRig {
         } else {
             "plane.bend".to_string()
         }
+    }
+
+    /// The covariance labels of the shape of camera `camera`'s laser sheet
+    /// ([`LaserShape`](crate::LaserShape)): `plane.shape3` to
+    /// `plane.shape6`, prefixed as [`plane_labels`](Self::plane_labels).
+    #[doc(hidden)]
+    pub fn shape_labels(camera: usize, multi_camera: bool) -> [String; 4] {
+        [3, 4, 5, 6].map(|order| {
+            if multi_camera {
+                format!("cam{camera}.plane.shape{order}")
+            } else {
+                format!("plane.shape{order}")
+            }
+        })
     }
 
     /// The same rig on a robot, fixed by `handeye`.
@@ -448,6 +475,25 @@ mod tests {
             .with_laser_planes(vec![Some(plane())])
             .unwrap_err();
         assert!(err.to_string().contains("has no bend"), "{err}");
+
+        // And so is a shape, with its bend.
+        let shape = crate::LaserShape::new([1.0, 0.0, 0.0], 0.3, [1e-4; 4]).unwrap();
+        let shaped = plane().with_bend(bend.with_shape(shape)).unwrap();
+        let orders = [3, 4, 5, 6].map(|k| format!("plane.shape{k}"));
+        let nine: Vec<&str> = five
+            .iter()
+            .copied()
+            .chain(orders.iter().map(String::as_str))
+            .collect();
+        let planes = |plane: &LaserPlane| vec![Some(plane.clone())];
+        assert!(rig(&nine).with_laser_planes(planes(&shaped)).is_ok());
+        for part in [&nine[..5], &nine[..8]] {
+            let err = rig(part).with_laser_planes(planes(&shaped)).unwrap_err();
+            assert!(err.to_string().contains("in part"), "{err}");
+        }
+        let bent = plane().with_bend(bend).unwrap();
+        let err = rig(&nine).with_laser_planes(planes(&bent)).unwrap_err();
+        assert!(err.to_string().contains("has no shape"), "{err}");
     }
 
     #[test]

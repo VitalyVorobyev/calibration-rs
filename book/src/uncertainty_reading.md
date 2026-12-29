@@ -65,7 +65,9 @@ In JSON the field is `{"status": "available", "labels": [...], "covariance":
     `plane.ny`, `plane.nz` and `plane.d` (metres). The normal is a unit
     vector, so its three components have a covariance of rank 2. With
     [`estimate_bend`](laserline.md#a-bent-laser-sheet) the bend of the
-    laser's sheet follows as `plane.bend` (radians).
+    laser's sheet follows as `plane.bend` (radians), and with
+    [`estimate_shape`](laserline.md#the-sheets-shape-beyond-the-bend) the
+    coefficients of its shape as `plane.shape3` to `plane.shape6` (radians).
 
   In a result with several cameras, each camera's labels carry its index:
   `cam1.fx`, `cam1.k1`, `cam1.cam_se3_rig.tx`. `std_dev(label)` is the square

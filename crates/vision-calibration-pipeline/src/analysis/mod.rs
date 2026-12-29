@@ -117,7 +117,7 @@ pub use compare::{
     ConfigChange, CovarianceStatus, DataOverlap, DataRelation, DifferenceTest, ExclusionChanges,
     JointTest, NoTest, ParameterComparison, ParameterDifference, PlaneDifference, PoseDifference,
     ProjectionComparison, ProjectionUnavailable, RefusalReason, RelationRefusal, RunComparison,
-    RunDifference, RunEvidence, RunSide, compare_runs, run_projection_difference,
+    RunDifference, RunEvidence, RunSide, ShapeDifference, compare_runs, run_projection_difference,
 };
 mod cross_validation;
 pub use cross_validation::{

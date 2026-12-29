@@ -259,6 +259,21 @@ pub struct PlaneOptimizeConfig {
     /// the extraction or the lens, which the bend would then take up.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub estimate_bend: bool,
+    /// Estimate the shape of each laser's sheet beyond its bend too
+    /// ([`LaserShape`](vision_calibration_core::LaserShape)): four more
+    /// coefficients per camera, radians, of a smooth correction over the fan of
+    /// the laser's rays, for a line that keeps a repeatable error along it
+    /// with the bend. Needs `estimate_bend`. The covariance then lists
+    /// `cam<i>.plane.shape3` to `cam<i>.plane.shape6`. At least three lines must cross every part of the
+    /// fan; fewer, or lines too noisy, are an error.
+    ///
+    /// Default: `false`. It takes varied views of long lines, and takes up
+    /// every error that depends only on the place along the line, the
+    /// lens's and the extraction's with the laser's, so the result holds for the camera and the
+    /// extraction it was fitted with. Turn it on when views the fit did not
+    /// use show that it helps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub estimate_shape: bool,
 }
 
 impl Default for PlaneOptimizeConfig {
@@ -267,6 +282,7 @@ impl Default for PlaneOptimizeConfig {
             laser_residual_type: LaserlineResidualType::default(),
             laser_loss: RobustLoss::Huber { scale: 1.0 },
             estimate_bend: false,
+            estimate_shape: false,
         }
     }
 }
@@ -470,6 +486,10 @@ impl ProblemType for RigLaserlineDeviceProblem {
             config.optimize.estimate_bend,
             &config.laser_apexes_cam,
             "laser_apexes_cam",
+        )?;
+        crate::common::config::check_estimate_shape(
+            config.optimize.estimate_shape,
+            config.optimize.estimate_bend,
         )?;
         Ok(())
     }

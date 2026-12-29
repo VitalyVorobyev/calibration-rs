@@ -1040,9 +1040,9 @@ class CrossingOptions(TypedDict, total=False):
 
     half_width_m: float
     """Each line is fitted within this distance of the crossing, metres
-    (> 0). Default `0.008`: below 4 mm the result is mostly the noise of
-    the line's centres, and over 24 mm an error of the laser's sheet
-    that changes along the line is averaged away.
+    (> 0). Default `0.008`, a compromise: a shorter line adds the noise of
+    the line's centres, and a longer one averages away an error of the
+    laser's sheet that changes along the line.
     """
 
     shape: LineShape
@@ -1510,6 +1510,22 @@ class DeviceOptimizeConfig(_DeviceOptimizeConfigRequired, total=False):
     Default: `false`, a plane. Turn it on when a check on views the fit
     did not use shows that it helps: a line's shape can also come from
     the extraction or the lens, which the bend would then take up.
+    """
+
+    estimate_shape: bool
+    """Estimate the shape of the laser's sheet beyond its bend too
+    (`LaserShape`): four more
+    coefficients, radians, of a smooth correction over the fan of
+    the laser's rays, for a line that keeps a repeatable error along it
+    with the bend. Needs `estimate_bend`. The covariance then lists
+    `plane.shape3` to `plane.shape6`. At least three lines must cross every part of the
+    fan; fewer, or lines too noisy, are an error.
+
+    Default: `false`. It takes varied views of long lines, and takes up
+    every error that depends only on the place along the line, the
+    lens's and the extraction's with the laser's, so the result holds for the camera and the
+    extraction it was fitted with. Turn it on when views the fit did not
+    use show that it helps.
     """
 
 
@@ -3383,7 +3399,26 @@ a variance.
 """
 
 
-class LaserBend(TypedDict):
+class _LaserBendRequired(TypedDict):
+    """The keys of `LaserBend` that every payload has."""
+
+    apex: tuple[float, float, float] | list[float]
+    """The laser's apex in the plane's frame, metres. Only its foot on the
+    plane matters.
+    """
+
+    bend_rad: float
+    """The bend `κ`, radians, positive where the sheet leaves the plane to
+    the side its normal points to.
+    """
+
+    gradient: tuple[float, float, float] | list[float]
+    """The gradient `g` of `|q|` that the plane carries, a vector in the
+    plane, dimensionless.
+    """
+
+
+class LaserBend(_LaserBendRequired, total=False):
     """The bend of a laser's light sheet: how it leaves the plane it is given
     with.
 
@@ -3408,24 +3443,15 @@ class LaserBend(TypedDict):
     plane is then as close to the sheet as a plane can be. `g` is a choice
     of coordinates and not a measured value, so it has no uncertainty.
 
+    A bend may carry a `LaserShape`, a finer correction over the fan, whose
+    term is added to the right side.
+
     Every value is finite, and `κ` is below
     `MAX_BEND_RAD` in size.
     """
 
-    apex: tuple[float, float, float] | list[float]
-    """The laser's apex in the plane's frame, metres. Only its foot on the
-    plane matters.
-    """
-
-    bend_rad: float
-    """The bend `κ`, radians, positive where the sheet leaves the plane to
-    the side its normal points to.
-    """
-
-    gradient: tuple[float, float, float] | list[float]
-    """The gradient `g` of `|q|` that the plane carries, a vector in the
-    plane, dimensionless.
-    """
+    shape: LaserShape | None
+    """The shape of the sheet beyond its bend, when one was estimated."""
 
 
 class _LaserCrossingRequired(TypedDict):
@@ -3634,6 +3660,54 @@ the laser workflows put its points.
   their own configuration), because a fan does not stay a plane
   inside the cover.
 """
+
+
+class LaserShape(TypedDict):
+    """The shape of a laser's light sheet beyond its `LaserBend`: a smooth
+    correction over the fan the laser lines covered.
+
+    With `q` as in `LaserBend` and `φ` its angle in the plane from the
+    fan's `middle` (positive from it toward `n̂ × middle`), the sheet's
+    equation gains
+
+    ```text
+    n̂ · p + d = κ (|q| − g · q) + |q| Σ cₖ Pₖ(t),   k = 3 … 6
+    t = φ / half_angle, held at −1 and 1 beyond the fan
+    ```
+
+    with the Legendre polynomials `Pₖ` and a rounded hold: where `|φ|` is 95
+    to 105 % of the half angle, `|t| = 1 − 5 (1.05 − |φ| / half_angle)²`, so
+    the sheet has no kink at the fan's ends. Their first two orders are the
+    plane's own and the next is the bend's, so the sum starts at the third.
+    The coefficients `cₖ` are in radians: at a coefficient of 0.1 mrad a
+    sheet 0.2 m from the laser leaves the bent one by up to 20 µm.
+
+    Beyond the fan the correction keeps the value of the fan's end: lines
+    say nothing of the sheet there, and a polynomial grows without bound.
+
+    The correction belongs to the camera as much as to the laser. An error
+    of the line's row that depends only on the image column, from the lens
+    or the extraction, draws the same shape: use it with the camera and the
+    line extraction it was fitted with.
+
+    Every value is finite, `middle` has unit length, `half_angle` is above 0
+    and below 90°, and each coefficient is below
+    `MAX_COEFFICIENT_RAD` in size.
+    """
+
+    coefficients_rad: tuple[float, float, float, float] | list[float]
+    """The coefficients of the Legendre polynomials of order 3, 4, 5 and 6,
+    radians, positive where the sheet leaves the plane to the side its
+    normal points to.
+    """
+
+    half_angle_rad: float
+    """Half the angle of that fan, radians."""
+
+    middle: tuple[float, float, float] | list[float]
+    """The middle of the fan the laser lines covered: a unit vector in the
+    plane, from the apex's foot.
+    """
 
 
 class LaserSnap(TypedDict):
@@ -4560,6 +4634,11 @@ class PlaneDifference(_PlaneDifferenceRequired, total=False):
     bend: BendDifference | None
     """The bends of the laser's sheet, when either plane has one."""
 
+    shape: ShapeDifference | None
+    """The shapes of the laser's sheet beyond its bend, when either plane
+    has one.
+    """
+
 
 class _PlaneOptimizeConfigRequired(TypedDict):
     """The keys of `PlaneOptimizeConfig` that every payload has."""
@@ -4598,6 +4677,22 @@ class PlaneOptimizeConfig(_PlaneOptimizeConfigRequired, total=False):
     Default: `false`, planes. Turn it on when a check on views the fit
     did not use shows that it helps: a line's shape can also come from
     the extraction or the lens, which the bend would then take up.
+    """
+
+    estimate_shape: bool
+    """Estimate the shape of each laser's sheet beyond its bend too
+    (`LaserShape`): four more
+    coefficients per camera, radians, of a smooth correction over the fan of
+    the laser's rays, for a line that keeps a repeatable error along it
+    with the bend. Needs `estimate_bend`. The covariance then lists
+    `cam<i>.plane.shape3` to `cam<i>.plane.shape6`. At least three lines must cross every part of the
+    fan; fewer, or lines too noisy, are an error.
+
+    Default: `false`. It takes varied views of long lines, and takes up
+    every error that depends only on the place along the line, the
+    lens's and the extraction's with the laser's, so the result holds for the camera and the
+    extraction it was fitted with. Turn it on when views the fit did not
+    use show that it helps.
     """
 
 
@@ -7842,6 +7937,34 @@ SensorParams: TypeAlias = (
 """Serializable sensor model parameters."""
 
 
+class ShapeDifference(TypedDict):
+    """The shape of a laser's sheet beyond its bend
+    (`LaserShape`) in two runs. A
+    plane without a shape counts as having none to correct.
+
+    Each run gives its shape over the fan its own lines covered, so the two
+    lists of coefficients are not compared one by one, and the difference has
+    no test.
+    """
+
+    other_rad: tuple[float, float, float, float] | list[float] | None
+    """The other run's, radians, over its own fan and to the side of its own
+    normal; `None` for a plane without a shape.
+    """
+
+    reference_rad: tuple[float, float, float, float] | list[float] | None
+    """The reference's coefficients of order 3 to 6, radians; `None` for a
+    plane without a shape.
+    """
+
+    rms_rad: float
+    """The root mean square over the reference's fan (over the other's when
+    the reference has no shape) of the difference of the two corrections
+    toward the same points, radians: times the distance from the laser,
+    how far apart they put the sheet.
+    """
+
+
 class _SingleCamHandeyeConfigRequired(TypedDict):
     """The keys of `SingleCamHandeyeConfig` that every payload has."""
 
@@ -9039,6 +9162,7 @@ __all__ = [
     "LaserPlane",
     "LaserScanAxis",
     "LaserScatter",
+    "LaserShape",
     "LaserSnap",
     "LaserSnapLine",
     "LaserlineDeviceConfig",
@@ -9219,6 +9343,7 @@ __all__ = [
     "SensorParams_Homography",
     "SensorParams_Identity",
     "SensorParams_Scheimpflug",
+    "ShapeDifference",
     "SingleCamHandeyeConfig",
     "SingleCamHandeyeExport",
     "SingleCamHandeyeInput",

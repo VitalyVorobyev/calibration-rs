@@ -107,6 +107,18 @@ describe("the spec of the form", () => {
     expect(JSON.stringify(cleared)).not.toContain("laser_images");
   });
 
+  it("drops the shape alone, and with the bend", () => {
+    const optimize = (over: Partial<LasersForm>) =>
+      lasersSpec(DRAFT, form(over)).config?.["optimize"];
+    expect(optimize({})).toHaveProperty("estimate_shape", true);
+    expect(optimize({ shape: false })).toEqual({
+      laser_residual_type: "line_dist_normalized",
+      estimate_bend: true,
+      laser_loss: { kind: "arctan", scale: 0.09 },
+    });
+    expect(optimize({ bend: false })).not.toHaveProperty("estimate_shape");
+  });
+
   it("drops the bend and the loss that is only safe with it together", () => {
     const spec = lasersSpec(DRAFT, form({ bend: false }));
     expect(spec.config).toEqual({

@@ -582,13 +582,13 @@ pub mod core {
         CorrespondenceView, DistortionKind, DistortionModel, DistortionParams, Division,
         Equidistant, FixedParams, FrameKind, FrameRef, FxFyCxCy, Handeye, HomographySensor,
         IdentitySensor, ImageManifest, IntrinsicsModel, Iso3, KannalaBrandt4, LaserBend,
-        LaserPlane, Mat3, NoDistortion, NoMeta, NoiseLevel, ParameterCovariance, Pinhole,
-        PinholeCamera, PixelRect, PlanarDataset, PointBlur, PointCovariance, ProjectionKind,
-        ProjectionModel, ProjectionParams, Pt2, Pt3, RationalPolynomial, Ray, Real, ResidualKind,
-        ResidualNoise, RigDataset, RigView, RigViewObs, RobotFrame, RobotPose, ScheimpflugParams,
-        SecondOrderError, SensorKind, SensorModel, SensorParams, TargetCover, ThinPrism,
-        Uncertainty, UncertaintyUnavailable, Vec2, Vec3, View, ViewCovariance, distort_to_pixel,
-        make_pinhole_camera, pinhole_camera_params, pixel_to_normalized,
+        LaserPlane, LaserShape, Mat3, NoDistortion, NoMeta, NoiseLevel, ParameterCovariance,
+        Pinhole, PinholeCamera, PixelRect, PlanarDataset, PointBlur, PointCovariance,
+        ProjectionKind, ProjectionModel, ProjectionParams, Pt2, Pt3, RationalPolynomial, Ray, Real,
+        ResidualKind, ResidualNoise, RigDataset, RigView, RigViewObs, RobotFrame, RobotPose,
+        ScheimpflugParams, SecondOrderError, SensorKind, SensorModel, SensorParams, TargetCover,
+        ThinPrism, Uncertainty, UncertaintyUnavailable, Vec2, Vec3, View, ViewCovariance,
+        distort_to_pixel, make_pinhole_camera, pinhole_camera_params, pixel_to_normalized,
     };
 
     /// The error type carried by [`crate::Error::Core`].
@@ -1000,10 +1000,10 @@ pub mod analysis {
         PoseDifference, PredictedRigUncertainty, PredictedUncertainty, ProjectionComparison,
         ProjectionUnavailable, QualityCheck, QualityReport, QualityThresholds, RankedCandidate,
         RankedRobotPose, RefusalReason, RelationRefusal, ReportOptions, ResidualMap,
-        ResidualMapOptions, RunComparison, RunDifference, RunEvidence, RunSide, Unit, Verdict,
-        assess, candidate_poses, compare_camera_models, compare_runs, fit_focus, html_report,
-        laser_crossings, laser_snap, predict_with_robot_poses, predict_with_views, rank_candidates,
-        rank_robot_poses, residual_map, run_projection_difference,
+        ResidualMapOptions, RunComparison, RunDifference, RunEvidence, RunSide, ShapeDifference,
+        Unit, Verdict, assess, candidate_poses, compare_camera_models, compare_runs, fit_focus,
+        html_report, laser_crossings, laser_snap, predict_with_robot_poses, predict_with_views,
+        rank_candidates, rank_robot_poses, residual_map, run_projection_difference,
     };
 
     pub use vision_calibration_core::{

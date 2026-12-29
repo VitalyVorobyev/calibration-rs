@@ -208,6 +208,7 @@ fn solve(
     upstream: &RigLaserlineUpstream,
     initial: &[LaserPlane],
     apexes: Option<&[[f64; 3]]>,
+    shape: bool,
     backend: SolverBackend,
 ) -> RigLaserlineEstimate {
     let options = BackendSolveOptions {
@@ -227,10 +228,11 @@ fn solve(
             LaserPlane::new(n.normalize(), p.distance() + 0.003).unwrap()
         })
         .collect();
-    let solve = RigLaserlineSolveOptions {
+    let mut solve = RigLaserlineSolveOptions {
         bend_apexes_cam: apexes.map(<[_]>::to_vec),
         ..Default::default()
     };
+    solve.laserline.estimate_shape = shape;
     optimize_rig_laserline(dataset, upstream, &start, &solve, &options).unwrap()
 }
 
@@ -375,15 +377,24 @@ fn planes(estimate: &RigLaserlineEstimate, reference: &[LaserPlane]) -> Vec<f64>
                 (n, d) = ((n + turn) / length, (d - turn.dot(&tip)) / length);
                 kappa / length
             });
-            [n.x, n.y, n.z, d].into_iter().chain(bend)
+            // The fan of a shape follows the solve's own lines as well; on a
+            // sheet without a shape the coefficients do not depend on it.
+            let shape = p.bend().and_then(|bend| bend.shape());
+            assert!(shape.is_none() || s > 0.0);
+            let shape = shape.into_iter().flat_map(|s| s.coefficients_rad());
+            [n.x, n.y, n.z, d].into_iter().chain(bend).chain(shape)
         })
         .collect()
 }
 
-fn plane_labels(bend: bool) -> Vec<String> {
+/// The labels of `rows` of each camera's parameters.
+fn plane_labels(rows: usize) -> Vec<String> {
+    const NAMES: [&str; 9] = [
+        "nx", "ny", "nz", "d", "bend", "shape3", "shape4", "shape5", "shape6",
+    ];
     (0..CAMERAS)
         .flat_map(|c| {
-            ["nx", "ny", "nz", "d", "bend"][..if bend { 5 } else { 4 }]
+            NAMES[..rows]
                 .iter()
                 .map(move |p| format!("cam{c}.plane.{p}"))
         })
@@ -399,6 +410,7 @@ fn the_upstream_share_is_the_planes_motion() {
     check_upstream_share(
         scene(),
         None,
+        false,
         &[
             Coordinate::Fx(0),
             Coordinate::K1(1),
@@ -419,6 +431,7 @@ fn the_upstream_share_includes_the_cover_thickness() {
     check_upstream_share(
         covered_scene(Some(cover)),
         None,
+        false,
         &[
             Coordinate::Cover,
             Coordinate::Fx(0),
@@ -435,6 +448,24 @@ fn the_upstream_share_includes_the_bend() {
     check_upstream_share(
         (dataset, upstream, truth),
         Some(&apexes),
+        false,
+        &[
+            Coordinate::P1(0),
+            Coordinate::K1(1),
+            Coordinate::Fx(0),
+            Coordinate::Target(2, 0),
+        ],
+    );
+}
+
+/// And its shape: errors of the lens over the image's columns become one.
+#[test]
+fn the_upstream_share_includes_the_shape() {
+    let (dataset, upstream, truth, apexes) = bent_scene();
+    check_upstream_share(
+        (dataset, upstream, truth),
+        Some(&apexes),
+        true,
         &[
             Coordinate::P1(0),
             Coordinate::K1(1),
@@ -447,6 +478,7 @@ fn the_upstream_share_includes_the_bend() {
 fn check_upstream_share(
     (dataset, upstream, truth): (RigLaserlineDataset, RigLaserlineUpstream, Vec<LaserPlane>),
     apexes: Option<&[[f64; 3]]>,
+    shape: bool,
     coordinates: &[Coordinate],
 ) {
     let estimate = solve(
@@ -454,6 +486,7 @@ fn check_upstream_share(
         &upstream,
         &truth,
         apexes,
+        shape,
         SolverBackend::TinySolver,
     );
     let reference = estimate.laser_planes_cam;
@@ -465,7 +498,14 @@ fn check_upstream_share(
         let solve_at = |h: f64| {
             let moved = coordinate.moved(&upstream, h);
             planes(
-                &solve(&dataset, &moved, &truth, apexes, SolverBackend::TinySolver),
+                &solve(
+                    &dataset,
+                    &moved,
+                    &truth,
+                    apexes,
+                    shape,
+                    SolverBackend::TinySolver,
+                ),
                 &reference,
             )
         };
@@ -480,9 +520,20 @@ fn check_upstream_share(
 
         let mut with = upstream.clone();
         with.uncertainty = coordinate.alone(sigma);
-        let estimate = solve(&dataset, &with, &truth, apexes, SolverBackend::TinySolver);
+        let estimate = solve(
+            &dataset,
+            &with,
+            &truth,
+            apexes,
+            shape,
+            SolverBackend::TinySolver,
+        );
         let cov = estimate.uncertainty.covariance().expect("covariance");
-        let labels = plane_labels(apexes.is_some());
+        let labels = plane_labels(match (apexes, shape) {
+            (None, _) => 4,
+            (Some(_), false) => 5,
+            (Some(_), true) => 9,
+        });
         let at = |c: &ParameterCovariance, l: &str| c.index(l).expect(l);
         let scale = largest * largest * sigma * sigma;
         let mut worst: f64 = 0.0;
@@ -552,8 +603,22 @@ fn both_backends_give_the_upstream_share() {
         0,
         0,
     ));
-    let tiny = solve(&dataset, &upstream, &truth, None, SolverBackend::TinySolver);
-    let factrs = solve(&dataset, &upstream, &truth, None, SolverBackend::Factrs);
+    let tiny = solve(
+        &dataset,
+        &upstream,
+        &truth,
+        None,
+        false,
+        SolverBackend::TinySolver,
+    );
+    let factrs = solve(
+        &dataset,
+        &upstream,
+        &truth,
+        None,
+        false,
+        SolverBackend::Factrs,
+    );
     let (a, b) = (
         tiny.uncertainty.covariance().unwrap(),
         factrs.uncertainty.covariance().unwrap(),

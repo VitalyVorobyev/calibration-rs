@@ -295,6 +295,28 @@ camera_residual! {
 }
 
 camera_residual! {
+    /// Laser of a bent sheet with a shape, `[camera, cam_se3_target, plane,
+    /// bend, shape]`.
+    LaserSinglePoseShaped: Residual5 { residual5, residual5_values, residual5_jacobian },
+    out = 1,
+    chain = [V2 pose: SE3, V3 plane: PlaneVar, V4 bend: VectorVar<1>, V5 shape: VectorVar<4>]
+}
+
+camera_residual! {
+    /// Laser of a bent sheet with a shape on a cover, `[camera,
+    /// cam_se3_target, plane, cover_thickness, bend, shape]`.
+    LaserSinglePoseCoveredShaped: Residual6 { residual6, residual6_values, residual6_jacobian },
+    out = 1,
+    chain = [
+        V2 pose: SE3,
+        V3 plane: PlaneVar,
+        V4 cover: VectorVar<1>,
+        V5 bend: VectorVar<1>,
+        V6 shape: VectorVar<4>
+    ]
+}
+
+camera_residual! {
     /// Laser on a cover (its top surface or the pattern under it), `[camera, cam_se3_rig,
     /// rig_se3_target, plane, cover_thickness]`.
     LaserRigCovered: Residual5 { residual5, residual5_values, residual5_jacobian },
@@ -504,15 +526,38 @@ pub(super) fn build_factor(kernel: Kernel, keys: &[Key], loss: RobustLoss) -> Fa
                 // another.
                 FactorKind::LaserPointToPlane {
                     surface,
-                    bend: Some(_),
+                    bend: Some(bend),
                     ..
                 }
                 | FactorKind::LaserLineDistance {
                     surface,
-                    bend: Some(_),
+                    bend: Some(bend),
                     ..
                 } => {
-                    if surface.on_cover() {
+                    if bend.shape.is_some() && surface.on_cover() {
+                        FactorBuilder::new6_unchecked(
+                            LaserSinglePoseCoveredShaped::<N, { N + 15 }>::new(model, kernel),
+                            keys[0],
+                            keys[1],
+                            keys[2],
+                            keys[3],
+                            keys[4],
+                            keys[5],
+                        )
+                        .robust(robust)
+                        .build()
+                    } else if bend.shape.is_some() {
+                        FactorBuilder::new5_unchecked(
+                            LaserSinglePoseShaped::<N, { N + 14 }>::new(model, kernel),
+                            keys[0],
+                            keys[1],
+                            keys[2],
+                            keys[3],
+                            keys[4],
+                        )
+                        .robust(robust)
+                        .build()
+                    } else if surface.on_cover() {
                         FactorBuilder::new5_unchecked(
                             LaserSinglePoseCoveredBent::<N, { N + 11 }>::new(model, kernel),
                             keys[0],

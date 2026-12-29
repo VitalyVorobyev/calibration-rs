@@ -383,6 +383,13 @@ impl ProblemType for RigHandeyeLaserlineProblem {
                  against it (rig laserline device), which does",
             ));
         }
+        if config.laserline.optimize.estimate_shape {
+            return Err(Error::invalid_input(
+                "laserline.optimize.estimate_shape: the joint laser calibration does not estimate \
+                 the shape of a laser's sheet; calibrate the rig's hand-eye first and the lasers \
+                 against it (rig laserline device), which does",
+            ));
+        }
         RigLaserlineDeviceProblem::validate_config(&config.laserline)?;
         config.solver.validate()?;
         crate::common::config::validate_robust_loss(

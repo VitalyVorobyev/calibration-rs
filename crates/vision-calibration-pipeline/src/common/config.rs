@@ -1025,6 +1025,25 @@ pub(crate) fn bend_laser_apexes(
     Ok(Some(apexes.to_vec()))
 }
 
+/// Check that the shape of a laser's sheet is asked for beside its bend.
+///
+/// # Errors
+///
+/// [`crate::Error::InvalidInput`] for `estimate_shape` without
+/// `estimate_bend`.
+pub(crate) fn check_estimate_shape(
+    estimate_shape: bool,
+    estimate_bend: bool,
+) -> Result<(), crate::Error> {
+    if estimate_shape && !estimate_bend {
+        return Err(crate::Error::invalid_input(
+            "optimize.estimate_shape without optimize.estimate_bend: the shape of a laser's \
+             sheet is what the bend leaves; set both",
+        ));
+    }
+    Ok(())
+}
+
 /// The calibration target beyond its nominal points: what the cameras see
 /// of it. Default: the pattern seen directly, each feature observed where
 /// its point projects.

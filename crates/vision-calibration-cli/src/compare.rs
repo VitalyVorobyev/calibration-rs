@@ -223,6 +223,16 @@ fn render_difference(out: &mut String, d: &RunDifference, reference: &str, other
                 scalar_test(&bend.test)
             );
         }
+        if let Some(shape) = &plane.shape {
+            let has = |v: &Option<[f64; 4]>| if v.is_some() { "yes" } else { "none" };
+            let _ = writeln!(
+                out,
+                "    shape beyond the bend: {} -> {}, {:.6} rad apart (rms over the fan)",
+                has(&shape.reference_rad),
+                has(&shape.other_rad),
+                shape.rms_rad
+            );
+        }
     }
 }
 

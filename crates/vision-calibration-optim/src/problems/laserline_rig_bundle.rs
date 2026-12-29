@@ -39,11 +39,11 @@ use crate::problems::laserline_bundle::{
 use crate::uncertainty::{self, COVER_THICKNESS, handeye_pose_names, pose_labels};
 use nalgebra::DMatrix;
 use serde::{Deserialize, Serialize};
+use vision_calibration_core::{CalibratedRig, LaserPlane, se3_adjoint};
 use vision_calibration_core::{
     CameraFix, CameraParams, CorrespondenceView, Iso3, ParameterCovariance, Pt2, TargetCover,
     Uncertainty, View,
 };
-use vision_calibration_core::{LaserPlane, se3_adjoint};
 
 /// Per-view observations for a rig-level laserline calibration.
 ///
@@ -351,7 +351,8 @@ pub struct RigLaserlineEstimate {
     /// the planes; without one it is conditional on the upstream
     /// calibration, and planes of different cameras are uncorrelated. Each
     /// camera's plane is solved on its own, so each camera has its own noise
-    /// levels. A plane with an estimated bend also lists `cam<i>.plane.bend`.
+    /// levels. A plane with an estimated bend also lists `cam<i>.plane.bend`,
+    /// one with a shape `cam<i>.plane.shape3` to `cam<i>.plane.shape6`.
     #[serde(default)]
     pub uncertainty: Uncertainty,
 }
@@ -514,6 +515,19 @@ pub fn optimize_rig_laserline(
                     sigma_rad, max_rad, ..
                 } => Error::BendUndetermined {
                     camera: cam_idx,
+                    sigma_rad,
+                    max_rad,
+                },
+                Error::ShapeUndetermined {
+                    lines,
+                    min_lines,
+                    sigma_rad,
+                    max_rad,
+                    ..
+                } => Error::ShapeUndetermined {
+                    camera: cam_idx,
+                    lines,
+                    min_lines,
                     sigma_rad,
                     max_rad,
                 },
@@ -709,7 +723,7 @@ impl<'a> UpstreamShare<'a> {
         self.find(COVER_THICKNESS).is_some()
     }
 
-    /// `A = ∂plane/∂u` of camera `camera`'s plane, 4 rows (5 with a bend) ×
+    /// `A = ∂plane/∂u` of camera `camera`'s plane, 4 rows (5 with a bend, 9 with its shape) ×
     /// the columns of `u` so far, from its sensitivity to what its solve held (`view_of[k]` is
     /// the rig view of the solve's view `k`).
     fn plane_columns(
@@ -799,14 +813,15 @@ impl<'a> UpstreamShare<'a> {
         // `A` over every plane, in the order of `planes.labels`.
         let mut a = DMatrix::zeros(p, n);
         for (camera, plane) in planes_of.iter().enumerate() {
-            // The last only for a plane with a bend, whose `A` has its row.
-            for (row, local) in ["plane.nx", "plane.ny", "plane.nz", "plane.d", "plane.bend"]
-                .iter()
-                .enumerate()
-                .take(plane.nrows())
-            {
+            // The bend and the shape only for a plane with them, whose `A`
+            // has their rows.
+            let labels = CalibratedRig::plane_labels(camera, self.multi_camera)
+                .into_iter()
+                .chain([CalibratedRig::bend_label(camera, self.multi_camera)])
+                .chain(CalibratedRig::shape_labels(camera, self.multi_camera));
+            for (row, label) in labels.enumerate().take(plane.nrows()) {
                 let at = planes
-                    .index(&self.camera_label(camera, local))
+                    .index(&label)
                     .expect("the planes' covariance lists each camera's plane");
                 for column in 0..plane.ncols() {
                     a[(at, column)] = plane[(row, column)];

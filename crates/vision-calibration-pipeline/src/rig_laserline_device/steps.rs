@@ -287,6 +287,7 @@ pub fn step_optimize(
     let solve_opts = RigLaserlineSolveOptions {
         laserline: LaserlineSolveOptions {
             laser_loss: cfg.optimize.laser_loss,
+            estimate_shape: cfg.optimize.estimate_shape,
             ..LaserlineSolveOptions::default()
         },
         laser_residual_type: cfg.optimize.laser_residual_type,

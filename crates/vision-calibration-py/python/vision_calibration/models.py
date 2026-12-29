@@ -187,11 +187,14 @@ class PlaneOptimizeConfig:
     distance, metres for point-to-plane). ``estimate_bend`` also estimates
     the bend of each laser's sheet (:class:`LaserBend`), and needs the
     config's ``laser_apexes_cam``; default ``False``, planes.
+    ``estimate_shape`` also estimates the shape of each laser's sheet beyond its
+    bend (:class:`LaserShape`), and needs ``estimate_bend``; default ``False``.
     """
 
     laser_loss: RobustLoss = field(default_factory=_loss_huber)
     laser_residual_type: LaserlineResidualType = "line_dist_normalized"
     estimate_bend: bool = False
+    estimate_shape: bool = False
 
     def to_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -200,6 +203,8 @@ class PlaneOptimizeConfig:
         }
         if self.estimate_bend:
             payload["estimate_bend"] = True
+        if self.estimate_shape:
+            payload["estimate_shape"] = True
         return payload
 
     @classmethod
@@ -1758,6 +1763,8 @@ class DeviceOptimizeConfig:
     :class:`LaserlineDeviceConfig`. ``estimate_bend`` also estimates the bend
     of the laser's sheet (:class:`LaserBend`), and needs the config's
     ``laser_apex``; default ``False``, a plane.
+    ``estimate_shape`` also estimates the shape of the laser's sheet beyond its
+    bend (:class:`LaserShape`), and needs ``estimate_bend``; default ``False``.
     """
 
     reprojection_loss: RobustLoss = field(default_factory=_loss_huber)
@@ -1768,6 +1775,7 @@ class DeviceOptimizeConfig:
     fix_plane: bool = False
     laser_residual_type: LaserlineResidualType = "line_dist_normalized"
     estimate_bend: bool = False
+    estimate_shape: bool = False
 
     def to_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -1781,6 +1789,8 @@ class DeviceOptimizeConfig:
         }
         if self.estimate_bend:
             payload["estimate_bend"] = True
+        if self.estimate_shape:
+            payload["estimate_shape"] = True
         return payload
 
     @classmethod
@@ -2313,6 +2323,52 @@ def _rows(values: ArrayLike, dim: int, name: str) -> tuple[NDArray[np.float64], 
 
 
 @dataclass(slots=True)
+class LaserShape:
+    """The shape of a laser's light sheet beyond its :class:`LaserBend`: a
+    smooth correction over the fan the laser lines covered.
+
+    With ``q`` as in :class:`LaserBend` and ``φ`` its angle in the plane from
+    the unit vector ``middle`` (positive toward ``n × middle``), the right
+    side of the sheet's equation gains ``|q| Σ cₖ Pₖ(t)``: the Legendre
+    polynomials ``Pₖ`` of the orders 3 to 6 at ``t = φ / half_angle_rad``,
+    which is held at −1 and 1 beyond the fan. ``coefficients_rad`` are the
+    four ``cₖ``, in radians and below 0.01 in size.
+
+    The correction belongs to the camera and the line extraction as much as
+    to the laser: use it with those it was fitted with.
+    """
+
+    middle: Vec3
+    half_angle_rad: float
+    coefficients_rad: tuple[float, float, float, float]
+
+    def __post_init__(self) -> None:
+        self.middle = _as_vec3(list(self.middle))
+        self.half_angle_rad = float(self.half_angle_rad)
+        values = [float(c) for c in self.coefficients_rad]
+        if len(values) != 4:
+            raise ValueError(f"coefficients_rad must have 4 values, got {len(values)}")
+        self.coefficients_rad = (values[0], values[1], values[2], values[3])
+
+    def to_payload(self) -> dict[str, Any]:
+        """Convert to Rust/serde shape."""
+        return {
+            "middle": list(self.middle),
+            "half_angle_rad": self.half_angle_rad,
+            "coefficients_rad": list(self.coefficients_rad),
+        }
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> "LaserShape":
+        """Parse a shape from serde payload."""
+        return cls(
+            middle=cast(Vec3, tuple(payload["middle"])),
+            half_angle_rad=float(payload["half_angle_rad"]),
+            coefficients_rad=cast(Any, tuple(payload["coefficients_rad"])),
+        )
+
+
+@dataclass(slots=True)
 class LaserBend:
     """The bend of a laser's light sheet: how it leaves the plane it is given
     with.
@@ -2324,7 +2380,9 @@ class LaserBend:
     0.2 in size, positive where the sheet leaves the plane to the side its
     normal points to. ``g`` is ``gradient``, a dimensionless vector in the
     plane that says which plane the bend is given with: the one closest to
-    the sheet over the laser points of the calibration.
+    the sheet over the laser points of the calibration. ``shape`` is set when
+    the calibration estimated one (``optimize.estimate_shape``): a finer
+    correction over the fan.
 
     Measure with :meth:`LaserPlane.intersect` and
     :meth:`LaserPlane.point_distance`, which follow the bent sheet.
@@ -2333,6 +2391,7 @@ class LaserBend:
     apex: Vec3
     gradient: Vec3
     bend_rad: float
+    shape: LaserShape | None = None
 
     def __post_init__(self) -> None:
         self.apex = _as_vec3(list(self.apex))
@@ -2341,11 +2400,14 @@ class LaserBend:
 
     def to_payload(self) -> dict[str, Any]:
         """Convert to Rust/serde shape."""
-        return {
+        payload: dict[str, Any] = {
             "apex": list(self.apex),
             "gradient": list(self.gradient),
             "bend_rad": self.bend_rad,
         }
+        if self.shape is not None:
+            payload["shape"] = self.shape.to_payload()
+        return payload
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> "LaserBend":
@@ -2354,6 +2416,11 @@ class LaserBend:
             apex=cast(Vec3, tuple(payload["apex"])),
             gradient=cast(Vec3, tuple(payload["gradient"])),
             bend_rad=float(payload["bend_rad"]),
+            shape=(
+                None
+                if payload.get("shape") is None
+                else LaserShape.from_payload(cast(Mapping[str, Any], payload["shape"]))
+            ),
         )
 
 

@@ -7,8 +7,8 @@
 use nalgebra::{Translation3, UnitQuaternion, Vector3};
 use vision_calibration_core::{
     BrownConrady5, CameraParams, DistortionKind, DistortionParams, FxFyCxCy, Iso3, LaserBend,
-    LaserPlane, ParameterCovariance, PerFeatureResiduals, ProjectionParams, SensorParams,
-    TargetFeatureResidual, Uncertainty, UncertaintyUnavailable,
+    LaserPlane, LaserShape, ParameterCovariance, PerFeatureResiduals, ProjectionParams,
+    SensorParams, TargetFeatureResidual, Uncertainty, UncertaintyUnavailable,
 };
 use vision_calibration_optim::LaserlineStats;
 
@@ -807,6 +807,54 @@ fn bends_compare_with_their_planes_signs() {
     let bend = d.laser_planes[0].bend.as_ref().expect("one is bent");
     assert_eq!((bend.other_rad, bend.delta_rad), (None, -0.010));
     assert!(matches!(bend.test, DifferenceTest::NotAvailable { .. }));
+    // Bends without a shape say nothing about one.
+    assert!(d.laser_planes[0].shape.is_none());
+    assert!(!json.contains("\"shape\""));
+}
+
+/// The shapes of two sheets compare by the angle between them over the
+/// reference's fan, whatever the signs of the planes and however each fan is
+/// written.
+#[test]
+fn shapes_compare_as_sheets() {
+    let n = Vector3::new(0.0, 0.6, 0.8);
+    let shaped = |sign: f64, coefficients: [f64; 4]| {
+        let mut export = with_bend(laser(n * sign, -0.30 * sign, 1e-8), 0.01 * sign, 1e-6);
+        let shape = LaserShape::new([1.0, 0.0, 0.0], 0.3, coefficients).unwrap();
+        let bend = export.laser_plane.bend().unwrap().with_shape(shape);
+        export.laser_plane = export.laser_plane.with_bend(bend).unwrap();
+        export
+    };
+    let c = [1e-3, -2e-3, 5e-4, 7e-4];
+    let a = shaped(1.0, c);
+    let shape_of = |b: &LaserlineDeviceExport| {
+        let d = compare_two(&a, b, DataRelation::Independent);
+        d.laser_planes[0]
+            .shape
+            .clone()
+            .expect("the reference has one")
+    };
+    // The same sheet from the other side: a height above the normal changes
+    // its sign, and the angle about it its direction.
+    let same = shape_of(&shaped(-1.0, [c[0], -c[1], c[2], -c[3]]));
+    assert!(same.rms_rad < 1e-15, "{same:?}");
+    // One order more: its root mean square over the fan is 1/√(2k + 1), here
+    // with the rounded ends of the fan, and the samples at them.
+    let one = shape_of(&shaped(1.0, [c[0] + 1e-3, c[1], c[2], c[3]]));
+    assert!((one.rms_rad - 1e-3 / 7f64.sqrt()).abs() < 3e-5, "{one:?}");
+    assert_eq!(one.reference_rad, Some(c));
+    let bent = shape_of(&with_bend(laser(n, -0.30, 1e-8), 0.010, 1e-6));
+    assert_eq!(bent.other_rad, None);
+    assert!(bent.rms_rad > 5e-4, "{bent:?}");
+    // And from the side of the run without one.
+    let plain = with_bend(laser(n, -0.30, 1e-8), 0.010, 1e-6);
+    let d = compare_two(&plain, &a, DataRelation::Independent);
+    let turned = d.laser_planes[0].shape.as_ref().unwrap();
+    assert_eq!((turned.reference_rad, turned.other_rad), (None, Some(c)));
+    assert!((turned.rms_rad - bent.rms_rad).abs() < 1e-15);
+    let json = serde_json::to_string(&d.laser_planes[0]).unwrap();
+    let back: PlaneDifference = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, d.laser_planes[0]);
 }
 
 // ── Configuration, inputs, wire ─────────────────────────────────────────────

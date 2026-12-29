@@ -197,25 +197,38 @@ Each model follows AGENTS.md §10 (a camera model).
 - [ ] CAL-LASER-BEND-JOINT - `rig_handeye_laserline` refuses
   `laserline.optimize.estimate_bend` (ADR 0041). Its factors take the bend
   only on a single-pose chain: add it to the hand-eye chains, with the bend's
-  covariance beside the hand-eye. **Done when:** recovery and a no-gain test
+  covariance beside the hand-eye, and the shape (`estimate_shape`, ADR 0043)
+  with it. **Done when:** recovery and a no-gain test
   pass on both backends and a joint Monte-Carlo agrees with σ of the bend, the
   plane and a point in the base frame.
 - [ ] CAL-LASER-BEND-BUILDER - `optim::problem` refuses a plane with a bend in
-  `add_plane` (ADR 0041). **Done when:** a bent plane can be held fixed or
+  `add_plane` (ADR 0041), with or without a shape (ADR 0043). **Done when:** a
+  bent plane can be held fixed or
   estimated there, equal to the laser workflows' result.
 - [ ] CAL-LASER-BEND-COMPARE - `compare_runs` compares the normals and
   distances of two bent planes as stated, each with its own fit's gradient
   `g`; for one sheet they differ by `κ Δg`, which its angle and distance test
   take for a change (ADR 0041). Restate the other plane with the reference's
   `g` first. **Done when:** two captures of one bent sheet with different
-  coverage pass the test at its stated rate.
+  coverage pass the test at its stated rate. The shapes are compared as an RMS
+  angle without a test (ADR 0043): two fans, so no common coefficients.
 - [ ] CAL-LASER-BEND-PER-CAMERA - `optimize.estimate_bend` covers every camera
   of a rig, so one narrow fan refuses the bends of all. An additive choice of
   cameras. **Done when:** a rig fits bends for the named cameras and planes
-  for the others, asked for by a real rig.
+  for the others, asked for by a real rig. `optimize.estimate_shape` alike.
+- [ ] CAL-LASER-UNSEEN-TARGET-VIEWS - A camera's line is left out of its plane
+  in the views where that camera did not detect the target, although the rig
+  knows the target's pose there from the others. On one private capture a camera
+  gave 13 of its 19 lines to the fit. Use them. It moves results: measure on
+  held-out views first, opt-in until a major release. **Done when:** the gain is
+  measured on captures where a camera misses the target in several views.
+- [ ] CAL-LASER-SHAPE-APP - Calibration Studio shows a laser's bend and not its
+  shape (ADR 0043): no value in the inspector, and the 3-D view draws the bend
+  alone (up to 0.1 mm off, invisible at its scale). **Done when:** the inspector
+  states the shape's size over the fan with its σ.
 - [ ] CAL-LASER-BEND-CAUSE - Whether the arc is the sheet's or a bias of the
   line extraction along the image columns: one device, on one display (ADR
-  0041). **Done when:** a flat matte plate at several depths, or the line on a
+  0041); and the same for the shape beyond it (ADR 0043). **Done when:** a flat matte plate at several depths, or the line on a
   wall, decides it, and a second device's held-out heights with and without
   the bend are recorded. Reopens the default for a major release.
 - [~] CAL-LASER-WRONG-SURFACE - Leave out line sections that scattered on

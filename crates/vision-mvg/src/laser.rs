@@ -26,7 +26,9 @@
 //! plane's place in `F`: `nᵀp + d − κ (|q| − gᵀq) = 0`, `q` from the
 //! apex's foot on the plane. Its gradient is then the last row of `A`, its
 //! derivatives by `n`, `d` and `κ` take the places of `pᵀ`, `1` and add a
-//! column for the bend; the apex and `g` are constants.
+//! column for the bend; the apex and `g` are constants. A shape of the sheet
+//! ([`LaserShape`](vision_calibration_core::LaserShape)) adds its term
+//! `−|q| Σ cₖ Pₖ` and four columns more, its fan a constant.
 //!
 //! The capture's pose `rig_se3_world` carries `q` into the frame the points
 //! are stated in, `x = rig_se3_world⁻¹ q`, rotating every derivative above;
@@ -377,8 +379,8 @@ struct CameraColumns {
     /// `(column of ∂π/∂θ, column in c)` of each parameter the covariance lists.
     theta: Vec<(usize, usize)>,
     /// The first of the four plane columns `nx ny nz d`, followed by
-    /// `bend` for a plane with one, when the calibration estimated the
-    /// plane.
+    /// `bend` for a plane with one and by the shape's four for a sheet with
+    /// one, when the calibration estimated the plane.
     plane: Option<usize>,
     /// The first of the six extrinsic columns `rx ry rz tx ty tz`, when the
     /// calibration estimated the camera's pose.
@@ -447,6 +449,10 @@ fn linearize(
         let mut plane_labels = CalibratedRig::plane_labels(k, multi).to_vec();
         if rig.laser_plane(k).is_some_and(|p| p.bend().is_some()) {
             plane_labels.push(CalibratedRig::bend_label(k, multi));
+        }
+        let bend = rig.laser_plane(k).and_then(|p| p.bend());
+        if bend.is_some_and(|bend| bend.shape().is_some()) {
+            plane_labels.extend(CalibratedRig::shape_labels(k, multi));
         }
         let plane = if plane_labels.iter().all(|l| covariance.index(l).is_some()) {
             let mut first = 0;
@@ -532,7 +538,8 @@ fn linearize(
             j_c.fixed_view_mut::<3, 1>(3 * i, ccol).copy_from(&column);
         }
         // ∂p/∂n = −A⁻¹ [0; pᵀ], ∂p/∂d = −A⁻¹ [0; 1] on a plane; on a bent
-        // sheet its own derivatives, and one for the bend.
+        // sheet its own derivatives, and one for the bend and each order
+        // of its shape.
         if let Some(first) = cols.plane {
             let g3 = g.column(2).into_owned();
             let d_normal = -(r * (g3 * s.sheet.d_normal.transpose()));
@@ -543,6 +550,11 @@ fn linearize(
             if let Some(d_bend) = s.sheet.d_bend {
                 j_c.fixed_view_mut::<3, 1>(3 * i, first + 4)
                     .copy_from(&(-(r * g3) * d_bend));
+            }
+            // The shape comes only with a bend, after it.
+            for (k, d) in s.sheet.d_shape.iter().flatten().enumerate() {
+                j_c.fixed_view_mut::<3, 1>(3 * i, first + 5 + k)
+                    .copy_from(&(-(r * g3) * *d));
             }
         }
         // The extrinsic: q moves by [q]ₓ ω − v, x by its rotation.

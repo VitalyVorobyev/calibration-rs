@@ -147,6 +147,7 @@ pub struct DeviceOptimizeConfig {
     pub fix_plane: bool,
     pub laser_residual_type: LaserlineResidualType, // Default: LineDistNormalized
     pub estimate_bend: bool,           // The bend of the laser's sheet, below. Default: false
+    pub estimate_shape: bool,          // Its shape beyond the bend, below. Default: false
 }
 ```
 
@@ -358,6 +359,97 @@ in the JSON, with `apex`, `gradient` ($\mathbf{g}$) and `bend_rad` ($\kappa$).
   σ takes the pixels as independent. On the six-laser sensor a bootstrap over views gave
   2 to 4 times the σ from the pixels' noise. Use the spread between captures.
 
+### The sheet's shape beyond the bend
+
+After the bend, a real line may still leave the sheet in the same places in
+every view: on two sensors with six lasers each, by 40 to 55 µm of height (root
+mean square), with peaks of 90 µm. `optimize.estimate_shape`, together with
+`estimate_bend`, adds four numbers per laser that describe this **shape**.
+With $\varphi$ the angle of $\mathbf{q}$ in the plane from the middle of the
+fan, the sheet becomes
+
+$$\hat{\mathbf{n}}^T \mathbf{p} + d = \kappa \left( |\mathbf{q}| - \mathbf{g}^T \mathbf{q} \right) + |\mathbf{q}| \sum_{k=3}^{6} c_k P_k(t), \qquad t = \varphi / h$$
+
+with the Legendre polynomials $P_k$ and half the fan's angle $h$. Orders 0 to 2
+are the plane and the bend, so the sum starts at 3. The fan is where the
+calibration's lines were: from the third line start to the third-last line end.
+**Beyond it the correction keeps its value at the fan's end** (it is rounded
+off from 95 to 105 % of $h$), because a polynomial left to run is millimetres
+off within a few degrees.
+
+On seven captures of those two sensors, on views left out of the fit:
+
+| Root mean square | Plane | Bend | Bend and shape |
+|---|---:|---:|---:|
+| Height above the target | 136–164 µm | 95–120 µm | 85–108 µm |
+| Distance of two lasers' lines where they cross | 87–194 µm | 60–74 µm | 44–57 µm |
+
+The heights leave out points more than 0.7 mm off the target, fewer than one in
+200; with every point they are 98–143 µm with a bend and 89–133 µm with the
+shape.
+
+**It corrects the camera and the laser together, not the laser alone.** An
+error of the line's row that depends only on the image column draws the same
+shape, and the calibration cannot tell the two apart: distortion the lens
+model misses, or a biased line extraction. So:
+
+- use the result with the camera, the lens setting and the line extraction it
+  was calibrated with;
+- the shape of one sensor is of no use to another, even of the same type. It
+  repeated between captures of one sensor;
+- on a surface where the extraction behaves differently than on the target, the
+  part of the shape that comes from the extraction does not hold.
+
+**When to use it:** after the bend, when the laser residuals along the line
+still have the same waves in all views of a camera, and only if it lowers the
+heights on views left out, as [above](#checking-that-it-helps): compare the bend
+against the bend with the shape. Four more numbers follow noise as well as a
+sheet: on a synthetic sheet without a shape, the points became about 1.4 times
+as wrong as with the bend alone, a few micrometres.
+
+**What it needs** beyond the bend's needs: at least three lines in every part of
+the fan (each eighth of it). Fewer, or lines too noisy for four more numbers, are an
+error that names the camera (`Error::ShapeUndetermined` of the optimization
+crate), never silently a bend. Lines that span the whole fan serve best: when
+most lines end well inside it, the shape near its ends rests on a few of them.
+
+```rust
+use vision_calibration::laserline_device::LaserlineDeviceProblem;
+use vision_calibration::session::CalibrationSession;
+# fn main() -> anyhow::Result<()> {
+let mut session = CalibrationSession::<LaserlineDeviceProblem>::new();
+session.update_config(|c| {
+    c.laser_apex = Some([0.0, 0.05, 0.0]);
+    c.optimize.estimate_bend = true;
+    c.optimize.estimate_shape = true;
+})?;
+// The shape is an addition to the bend: refused without it.
+assert!(session.update_config(|c| c.optimize.estimate_bend = false).is_err());
+# Ok(())
+# }
+```
+
+**Reading it.** The bend carries its shape: `LaserBend::shape()`, `shape` in
+Python and in the JSON, with `middle` (a unit vector in the plane, $\varphi$ is
+positive from it toward $\hat{\mathbf{n}} \times$ `middle`), `half_angle_rad`
+($h$) and `coefficients_rad` ($c_3$ to $c_6$). `triangulate_laser`, `intersect`
+and `point_distance` follow it. A version of the library before the shape reads
+the plane and the bend, which measure as a fit of the bend alone does (within
+3 µm of height on those captures). The coefficients belong to their fan: compare
+the shapes of two calibrations through [a comparison](comparing_calibrations.md)
+or the points they measure, not number by number.
+
+The covariance lists `plane.shape3` to `plane.shape6` after the bend, radians.
+The errors along a real line are correlated and look like a shape: from view to
+view the coefficients varied 3 to 5 times as much as the pixels' noise explains.
+From six views on, the covariance is scaled up by what the views scatter
+(`view_scatter`, [Parameter Uncertainty](uncertainty.md)), which covers most of
+that: on synthetic lines with smooth errors of their own, ten views, the σ was up
+to 1.3 times too small instead of 2.5, and the shapes of two captures of one real
+sensor differed by less than their stated σ. With fewer views the σ is the pixels'
+alone and too small. An error that is the same in every view, of the lens or the
+extraction, is never part of it.
+
 ## Complete Example
 
 ```rust,no_run
@@ -390,7 +482,7 @@ if let Some(cov) = export.uncertainty.covariance() {
 `export.laser_plane` the laser plane in the camera frame. The export's `uncertainty` covers the camera's free
 parameters (intrinsics, distortion and, for a tilted sensor, the tilt) and the
 laser plane (`plane.nx`, `plane.ny`, `plane.nz`, `plane.d`, in the camera
-frame, and `plane.bend` if a bend was estimated), with each view's target pose as a per-view block; see
+frame, and `plane.bend` and `plane.shape3` to `plane.shape6` if a bend and a shape were estimated), with each view's target pose as a per-view block; see
 [Parameter Uncertainty](uncertainty.md). The rig laserline result labels
 each camera's plane `cam<i>.plane.nx` … and lists, in front of them, the
 upstream calibration's camera parameters and extrinsics when the upstream

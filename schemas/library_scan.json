@@ -882,6 +882,10 @@
           "description": "Estimate the bend of the laser's sheet\n([`LaserBend`](vision_calibration_core::LaserBend)): one more\nparameter, radians, for a laser whose fan leaves a plane (its line on\na flat target is an arc). Needs `laser_apex`, and excludes\n`fix_plane`. The plane then carries the bend, and the covariance\nlists `plane.bend`. Lines that do not determine a bend, their fan too\nnarrow, are an error.\n\nDefault: `false`, a plane. Turn it on when a check on views the fit\ndid not use shows that it helps: a line's shape can also come from\nthe extraction or the lens, which the bend would then take up.",
           "type": "boolean"
         },
+        "estimate_shape": {
+          "description": "Estimate the shape of the laser's sheet beyond its bend too\n([`LaserShape`](vision_calibration_core::LaserShape)): four more\ncoefficients, radians, of a smooth correction over the fan of\nthe laser's rays, for a line that keeps a repeatable error along it\nwith the bend. Needs `estimate_bend`. The covariance then lists\n`plane.shape3` to `plane.shape6`. At least three lines must cross every part of the\nfan; fewer, or lines too noisy, are an error.\n\nDefault: `false`. It takes varied views of long lines, and takes up\nevery error that depends only on the place along the line, the\nlens's and the extraction's with the laser's, so the result holds for the camera and the\nextraction it was fitted with. Turn it on when views the fit did not\nuse show that it helps.",
+          "type": "boolean"
+        },
         "fix_plane": {
           "description": "Fix laser plane parameters during optimization, with the bend of a\nseeded plane that has one.",
           "type": "boolean"
@@ -1808,7 +1812,7 @@
       "type": "object"
     },
     "LaserBend": {
-      "description": "The bend of a laser's light sheet: how it leaves the plane it is given\nwith.\n\nA line laser projects a cone rather than a plane when its beam does not\nmeet the line optics at a right angle. With the plane `n̂ · p + d = 0`,\nthe foot `a` on it of the laser's apex (the point its fan of rays spreads\nfrom) and `q = p − a`, a point of the sheet satisfies\n\n```text\nn̂ · p + d = κ (|q| − g · q)\n```\n\na circular cone with its tip at `a`. `κ`, the bend, is in radians: the\nangle between the sheet's rays and the plane at a right angle to the\ncone's axis, to first order. At `κ = 0` the sheet is the plane.\n\n`g`, dimensionless, is a vector in the plane that says which plane the\nbend is given with. The term `κ g · q` is linear in `q`, so another `g` tilts the plane\nand leaves the sheet where it is. The calibration takes the\nleast-squares gradient of `|q|` over its laser points, which makes the\nplane the one closest to the sheet there: a reader that knows only the\nplane is then as close to the sheet as a plane can be. `g` is a choice\nof coordinates and not a measured value, so it has no uncertainty.\n\nEvery value is finite, and `κ` is below\n[`MAX_BEND_RAD`](Self::MAX_BEND_RAD) in size.",
+      "description": "The bend of a laser's light sheet: how it leaves the plane it is given\nwith.\n\nA line laser projects a cone rather than a plane when its beam does not\nmeet the line optics at a right angle. With the plane `n̂ · p + d = 0`,\nthe foot `a` on it of the laser's apex (the point its fan of rays spreads\nfrom) and `q = p − a`, a point of the sheet satisfies\n\n```text\nn̂ · p + d = κ (|q| − g · q)\n```\n\na circular cone with its tip at `a`. `κ`, the bend, is in radians: the\nangle between the sheet's rays and the plane at a right angle to the\ncone's axis, to first order. At `κ = 0` the sheet is the plane.\n\n`g`, dimensionless, is a vector in the plane that says which plane the\nbend is given with. The term `κ g · q` is linear in `q`, so another `g` tilts the plane\nand leaves the sheet where it is. The calibration takes the\nleast-squares gradient of `|q|` over its laser points, which makes the\nplane the one closest to the sheet there: a reader that knows only the\nplane is then as close to the sheet as a plane can be. `g` is a choice\nof coordinates and not a measured value, so it has no uncertainty.\n\nA bend may carry a [`LaserShape`], a finer correction over the fan, whose\nterm is added to the right side.\n\nEvery value is finite, and `κ` is below\n[`MAX_BEND_RAD`](Self::MAX_BEND_RAD) in size.",
       "properties": {
         "apex": {
           "description": "The laser's apex in the plane's frame, metres. Only its foot on the\nplane matters.",
@@ -1834,6 +1838,17 @@
           "maxItems": 3,
           "minItems": 3,
           "type": "array"
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LaserShape"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The shape of the sheet beyond its bend, when one was estimated."
         }
       },
       "required": [
@@ -1954,6 +1969,42 @@
           "type": "string"
         }
       ]
+    },
+    "LaserShape": {
+      "description": "The shape of a laser's light sheet beyond its [`LaserBend`]: a smooth\ncorrection over the fan the laser lines covered.\n\nWith `q` as in [`LaserBend`] and `φ` its angle in the plane from the\nfan's `middle` (positive from it toward `n̂ × middle`), the sheet's\nequation gains\n\n```text\nn̂ · p + d = κ (|q| − g · q) + |q| Σ cₖ Pₖ(t),   k = 3 … 6\nt = φ / half_angle, held at −1 and 1 beyond the fan\n```\n\nwith the Legendre polynomials `Pₖ` and a rounded hold: where `|φ|` is 95\nto 105 % of the half angle, `|t| = 1 − 5 (1.05 − |φ| / half_angle)²`, so\nthe sheet has no kink at the fan's ends. Their first two orders are the\nplane's own and the next is the bend's, so the sum starts at the third.\nThe coefficients `cₖ` are in radians: at a coefficient of 0.1 mrad a\nsheet 0.2 m from the laser leaves the bent one by up to 20 µm.\n\nBeyond the fan the correction keeps the value of the fan's end: lines\nsay nothing of the sheet there, and a polynomial grows without bound.\n\nThe correction belongs to the camera as much as to the laser. An error\nof the line's row that depends only on the image column, from the lens\nor the extraction, draws the same shape: use it with the camera and the\nline extraction it was fitted with.\n\nEvery value is finite, `middle` has unit length, `half_angle` is above 0\nand below 90°, and each coefficient is below\n[`MAX_COEFFICIENT_RAD`](Self::MAX_COEFFICIENT_RAD) in size.",
+      "properties": {
+        "coefficients_rad": {
+          "description": "The coefficients of the Legendre polynomials of order 3, 4, 5 and 6,\nradians, positive where the sheet leaves the plane to the side its\nnormal points to.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "half_angle_rad": {
+          "description": "Half the angle of that fan, radians.",
+          "format": "double",
+          "type": "number"
+        },
+        "middle": {
+          "description": "The middle of the fan the laser lines covered: a unit vector in the\nplane, from the apex's foot.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "middle",
+        "half_angle_rad",
+        "coefficients_rad"
+      ],
+      "type": "object"
     },
     "LaserlineDeviceConfig": {
       "additionalProperties": false,
@@ -2208,6 +2259,10 @@
       "properties": {
         "estimate_bend": {
           "description": "Estimate the bend of each laser's sheet\n([`LaserBend`](vision_calibration_core::LaserBend)): one more\nparameter per camera, radians, for a laser whose fan leaves a plane\n(its line on a flat target is an arc). Needs\n`laser_apexes_cam`. The planes then carry the\nbend, and their covariance lists `cam<i>.plane.bend`. Lines that do\nnot determine a bend, their fan too narrow, are an error.\n\nDefault: `false`, planes. Turn it on when a check on views the fit\ndid not use shows that it helps: a line's shape can also come from\nthe extraction or the lens, which the bend would then take up.",
+          "type": "boolean"
+        },
+        "estimate_shape": {
+          "description": "Estimate the shape of each laser's sheet beyond its bend too\n([`LaserShape`](vision_calibration_core::LaserShape)): four more\ncoefficients per camera, radians, of a smooth correction over the fan of\nthe laser's rays, for a line that keeps a repeatable error along it\nwith the bend. Needs `estimate_bend`. The covariance then lists\n`cam<i>.plane.shape3` to `cam<i>.plane.shape6`. At least three lines must cross every part of the\nfan; fewer, or lines too noisy, are an error.\n\nDefault: `false`. It takes varied views of long lines, and takes up\nevery error that depends only on the place along the line, the\nlens's and the extraction's with the laser's, so the result holds for the camera and the\nextraction it was fitted with. Turn it on when views the fit did not\nuse show that it helps.",
           "type": "boolean"
         },
         "laser_loss": {

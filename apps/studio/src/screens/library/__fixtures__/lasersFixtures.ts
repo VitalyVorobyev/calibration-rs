@@ -21,6 +21,7 @@ export const LASERS_DRAFT: LaserProjectDraft = {
       optimize: {
         laser_residual_type: "line_dist_normalized",
         estimate_bend: true,
+        estimate_shape: true,
         laser_loss: { kind: "arctan", scale: 0.09 },
       },
     },
