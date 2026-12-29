@@ -181,6 +181,34 @@ fn apexes_are_needed_under_a_cover_only() {
     assert!(snap.crossings.iter().all(|c| c.mirror_angle_deg.is_none()));
 }
 
+/// The fit refracts a laser's rays from the stated apex's foot on the plane,
+/// so an apex stated off the plane changes no height.
+#[test]
+fn an_apex_stated_off_the_plane_reads_as_its_foot() {
+    for bend_rad in [0.0, 0.004] {
+        let exact = Rig {
+            cover: Some((glass(), LaserScatter::Pattern)),
+            bend_rad,
+            ..Rig::default()
+        }
+        .export();
+        let mut stated = exact.clone();
+        for (apex, plane) in stated
+            .laser_apexes_cam
+            .iter_mut()
+            .zip(&exact.laser_planes_cam)
+        {
+            *apex = (Pt3::from(*apex) + plane.normal().into_inner() * 0.001).into();
+        }
+        for view in 0..exact.rig_se3_target.len() {
+            for line in &snap(&stated, view).lines {
+                let worst = line.height_m.iter().fold(0.0, |m: f64, h| m.max(h.abs()));
+                assert!(worst < 1e-9, "camera {}: {worst:e} m", line.camera);
+            }
+        }
+    }
+}
+
 /// The mirror angle against the reflected ray built by hand: at 0 the
 /// camera sits on it.
 #[test]
