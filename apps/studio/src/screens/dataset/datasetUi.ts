@@ -222,7 +222,14 @@ export function datasetUi(
         fields: {
           ...fields,
           laser: {
-            order: ["scan_axis", "sigma", "min_points", "pos_thresh", "neg_thresh"],
+            order: [
+              "scan_axis",
+              "sigma",
+              "min_points",
+              "target_margin_m",
+              "pos_thresh",
+              "neg_thresh",
+            ],
           },
           "laser.scan_axis": { enumLabels: { cols: "Columns", rows: "Rows" } },
         },

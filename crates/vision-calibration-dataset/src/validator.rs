@@ -744,6 +744,13 @@ fn validate_laser_fields(spec: &DatasetSpec) -> Result<(), ValidationError> {
                 laser.min_points
             )));
         }
+        if let Some(margin) = laser.target_margin_m
+            && !(margin.is_finite() && margin >= 0.0)
+        {
+            return Err(ValidationError::BadLaserExtraction(format!(
+                "target_margin_m must be finite and at least 0, got {margin}"
+            )));
+        }
     }
 
     match spec.topology {
@@ -1550,6 +1557,29 @@ mod tests {
                 "min_points={min_points} should be rejected"
             );
         }
+    }
+
+    #[test]
+    fn a_target_margin_is_a_length() {
+        for (margin, accepted) in [
+            (0.0, true),
+            (0.003, true),
+            (-0.001, false),
+            (f64::NAN, false),
+        ] {
+            let mut spec = laserline_minimal();
+            spec.laser = Some(crate::spec::LaserExtractionSpec {
+                target_margin_m: Some(margin),
+                ..Default::default()
+            });
+            assert_eq!(
+                validate(&spec).is_ok(),
+                accepted,
+                "target_margin_m={margin}"
+            );
+        }
+        let absent = serde_json::to_string(&crate::spec::LaserExtractionSpec::default()).unwrap();
+        assert!(!absent.contains("target_margin_m"));
     }
 
     #[test]

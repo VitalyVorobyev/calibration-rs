@@ -91,6 +91,7 @@ mod convert_options;
 mod distortion_aware;
 mod handeye;
 mod laser;
+mod laser_outline;
 mod lens;
 mod pairing;
 mod planar;

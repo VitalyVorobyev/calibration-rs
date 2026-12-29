@@ -336,7 +336,7 @@
     },
     "LaserExtractionSpec": {
       "additionalProperties": false,
-      "description": "Laser-line extraction parameters. Consumed by the\nrunner's injected `LaserPixelExtractor`; hashed (canonical JSON)\ninto the detection-cache key so edits re-extract.",
+      "description": "Laser-line extraction parameters. Consumed by the\nrunner's injected `LaserPixelExtractor`; hashed (canonical JSON)\ninto the detection-cache key so edits re-extract. The runner itself\napplies `min_points` and `target_margin_m`, and the latter is not part of\nthe key.",
       "properties": {
         "min_points": {
           "default": 20,
@@ -367,6 +367,15 @@
           "description": "Gaussian derivative sigma in pixels for the edge detector.",
           "format": "double",
           "type": "number"
+        },
+        "target_margin_m": {
+          "description": "How far outside the pattern a laser point may lie, in metres;\npoints farther out are left out of the calibration. For a target whose\nsurroundings are not in its plane, such as the frame of a display: the\nmargin is then the flat border around the pattern, less a millimetre or\ntwo. The pattern is the rectangle that holds every feature detected in\nthe run. A point is placed on the target by the features the same\ncamera saw in the same view, to about a millimetre, so a laser image\nwhose camera did not detect the target in that view is left out too.\nFinite and at least 0. Absent (the default) keeps every point.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "type": "object"
