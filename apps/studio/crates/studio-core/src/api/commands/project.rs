@@ -17,6 +17,7 @@ use vision_calibration::project::{
 };
 
 use super::forms::config_fields;
+use super::laser_project;
 use crate::api::{Ctx, ErrorKind, StudioError};
 use crate::runs::{open_project as open_checked, slash};
 use crate::scope::UserPath;
@@ -228,6 +229,7 @@ pub fn create_project(ctx: &Ctx, args: CreateProjectArgs) -> Result<ProjectView,
     let dir = ctx.scope.check_lexical(Path::new(args.dir.as_str()))?;
     check_spec_paths(ctx, &dir, &args.spec)?;
     let project = Project::create(&dir, args.spec)?;
+    laser_project::take_detections(ctx, &project);
     let view = ProjectView::of(ctx, &project)?;
     ctx.settings.touch_recent(project.dir());
     ctx.events.project_changed(project.dir());

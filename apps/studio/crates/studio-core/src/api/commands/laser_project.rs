@@ -12,7 +12,7 @@ use vision_calibration::analysis::QualityThresholds;
 use vision_calibration::common::RigLaserlineView;
 use vision_calibration::dataset::{DatasetSpec, LaserExtractionSpec, LaserScatter, ProblemKind};
 use vision_calibration::dataset_runner::ConfigPatch;
-use vision_calibration::project::{DatasetSource, ProjectSpec, RunInputs, RunSource};
+use vision_calibration::project::{DatasetSource, Project, ProjectSpec, RunInputs, RunSource};
 use vision_calibration::rig_handeye::RigHandeyeExport;
 use vision_calibration::rig_laserline_device::{
     RigLaserlineDataset, RigLaserlineDeviceInput, RigLaserlineDeviceProblem,
@@ -161,6 +161,46 @@ fn quality() -> QualityThresholds {
     quality.laser_crossing_warn_m = Some(LASER_CROSSING_WARN_M);
     quality.laser_crossing_fail_m = Some(LASER_CROSSING_FAIL_M);
     quality
+}
+
+/// Gives the new project `project` the detections stored by the project whose
+/// run it is calibrated over: both look at the same target images, and
+/// finding a target can take minutes. The entries are named by their image's
+/// content and detector, so one that does not apply is never read. Only a
+/// saving of time: what cannot be copied is detected again.
+pub(super) fn take_detections(ctx: &Ctx, project: &Project) {
+    let copy = || -> Option<()> {
+        let upstream = project.dataset().ok()?.upstream_calibration?;
+        let export = project.data_root().ok()?.join(upstream);
+        let export = ctx.scope.check(&export).ok()?;
+        // <project>/runs/<run>/<export>
+        let source = Project::open(export.ancestors().nth(3)?).ok()?;
+        let from = ctx.scope.check(&source.detection_cache_dir()).ok()?;
+        let to = project.detection_cache_dir();
+        if from == to {
+            return None;
+        }
+        std::fs::create_dir_all(&to).ok()?;
+        for entry in std::fs::read_dir(from).ok()?.flatten() {
+            let name = entry.file_name();
+            let target = to.join(&name);
+            if !entry.file_type().is_ok_and(|kind| kind.is_file())
+                || Path::new(&name).extension().is_none_or(|e| e != "json")
+                || target.exists()
+            {
+                continue;
+            }
+            // Whole or not at all, as the cache writes its own.
+            let part = target.with_extension("part");
+            if std::fs::copy(entry.path(), &part).is_err()
+                || std::fs::rename(&part, &target).is_err()
+            {
+                let _ = std::fs::remove_file(&part);
+            }
+        }
+        Some(())
+    };
+    let _ = copy();
 }
 
 /// What `run` was calibrated from, when it is a rig hand-eye calibration
