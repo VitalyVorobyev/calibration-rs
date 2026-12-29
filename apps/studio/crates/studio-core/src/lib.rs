@@ -32,6 +32,7 @@ pub mod disparity;
 pub mod epipolar;
 pub mod images;
 pub mod laser;
+pub mod line_finder;
 pub mod maps;
 pub mod planes;
 pub mod pose_values;
