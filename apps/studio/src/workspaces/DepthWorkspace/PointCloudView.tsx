@@ -2,6 +2,8 @@ import { OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { useSceneColors } from "@vitavision/three-react";
 import { useMemo } from "react";
+import { ColouredPoints } from "../../components/ColouredPoints";
+import { showGizmos } from "../../lib/gizmoLayer";
 
 interface PointCloudViewProps {
   /** Flat `[x, y, z, …]` positions (reference-camera frame, metres). */
@@ -36,14 +38,9 @@ export function PointCloudView({ positions, colors }: PointCloudViewProps) {
       camera={{ position: frame.cameraPos, fov: 40, near: 0.001, far: 100 }}
       gl={{ antialias: true }}
       style={{ background: theme.background }}
+      onCreated={showGizmos}
     >
-      <points>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-          <bufferAttribute attach="attributes-color" args={[colors, 3]} />
-        </bufferGeometry>
-        <pointsMaterial size={2} sizeAttenuation={false} vertexColors />
-      </points>
+      <ColouredPoints positions={positions} colors={colors} />
       {/* Reference-camera frame gizmo at the origin. */}
       <axesHelper args={[frame.radius * 0.4]} />
       <OrbitControls

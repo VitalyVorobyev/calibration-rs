@@ -66,3 +66,30 @@ export function sceneScale(radius: number): SceneScale {
     maxDistance: Math.max(20, r * 20),
   };
 }
+
+export interface SceneFit {
+  cameraPos: [number, number, number];
+  target: [number, number, number];
+  scale: SceneScale;
+}
+
+/** Compute an OrbitControls target + camera position that frames the
+ * rig + target boards, and the marker scale of that extent. Falls back to
+ * a sensible default when no rig data is available. */
+export function sceneFit(
+  camSe3Rig: readonly Iso3Wire[],
+  rigSe3Target: readonly Iso3Wire[],
+): SceneFit {
+  const { center, radius } = sceneExtent(camSe3Rig, rigSe3Target);
+  const scale = sceneScale(radius);
+  if (camSe3Rig.length + rigSe3Target.length === 0) {
+    return { cameraPos: [0.5, 0.4, 0.5], target: [0, 0, 0], scale };
+  }
+  // Place the camera three radii back along an isometric-ish vector.
+  const k = (Math.max(radius, scale.frustumDepth) * 3) / Math.hypot(1, 0.7, 1);
+  return {
+    cameraPos: [center[0] + k, center[1] + k * 0.7, center[2] + k],
+    target: center,
+    scale,
+  };
+}

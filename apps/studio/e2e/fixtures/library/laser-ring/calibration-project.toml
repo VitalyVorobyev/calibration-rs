@@ -1,0 +1,90 @@
+version = 2
+name = "laser-ring"
+
+[dataset.manifest]
+version = 1
+topology = "rig_laserline_device"
+
+[[dataset.manifest.cameras]]
+id = "cam0"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "target/cam0_*.png"
+
+[dataset.manifest.cameras.laser_images]
+kind = "glob"
+pattern = "laser/cam0_*.png"
+
+[[dataset.manifest.cameras]]
+id = "cam1"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "target/cam1_*.png"
+
+[dataset.manifest.cameras.laser_images]
+kind = "glob"
+pattern = "laser/cam1_*.png"
+
+[[dataset.manifest.cameras]]
+id = "cam2"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "target/cam2_*.png"
+
+[dataset.manifest.cameras.laser_images]
+kind = "glob"
+pattern = "laser/cam2_*.png"
+
+[[dataset.manifest.cameras]]
+id = "cam3"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "target/cam3_*.png"
+
+[dataset.manifest.cameras.laser_images]
+kind = "glob"
+pattern = "laser/cam3_*.png"
+
+[[dataset.manifest.cameras]]
+id = "cam4"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "target/cam4_*.png"
+
+[dataset.manifest.cameras.laser_images]
+kind = "glob"
+pattern = "laser/cam4_*.png"
+
+[[dataset.manifest.cameras]]
+id = "cam5"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "target/cam5_*.png"
+
+[dataset.manifest.cameras.laser_images]
+kind = "glob"
+pattern = "laser/cam5_*.png"
+
+[dataset.manifest.target]
+kind = "chessboard"
+rows = 8
+cols = 8
+square_size_m = 0.01
+
+[quality]
+variance_test_alpha = 0.01
+max_projection_sigma_px = 1.0
+coverage_warn_below = 0.5
+coverage_fail_below = 0.3
+max_view_residual = 3.0
+max_parameter_correlation = 0.99
+max_second_order_scatter = 1.2
+max_sigma_inflation = 7.0
+laser_crossing_warn_m = 0.0001
+laser_crossing_fail_m = 0.0002

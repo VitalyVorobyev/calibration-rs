@@ -1,9 +1,11 @@
 import { Badge, Button, Callout, ErrorBox, InfoHint, Skeleton } from "@vitavision/ui";
-import { useLocation, useNavigate } from "react-router";
+import { Fragment } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "../../api";
 import type { QualityCheck, RunRef } from "../../api/generated/types";
 import { useQuery } from "../../session/query";
 import { parsePlace, placePath, type InspectTab } from "../../shell/screens";
+import { laserPointsPath } from "../../workspaces/Viewer3DWorkspace/laser/useSceneAddress";
 import { CameraFrame } from "./CameraFrame";
 import {
   CHECK_WORDS,
@@ -11,6 +13,7 @@ import {
   measurementText,
   STATUS_WORDS,
   statusTone,
+  subjectView,
   tally,
   VERDICT_WORDS,
 } from "./qualityModel";
@@ -24,6 +27,7 @@ const SHOW: Partial<Record<QualityCheck["kind"], { tab: InspectTab; label: strin
   parameter_correlation: { tab: "parameters", label: "Show the parameters" },
   parameter_conditioning: { tab: "parameters", label: "Show the parameters" },
   covariance_linearity: { tab: "parameters", label: "Show the parameters" },
+  laser_crossing: { tab: "scene", label: "Show the laser points" },
 };
 
 /** The checks of the run's quality report: each with its verdict, what was
@@ -98,7 +102,11 @@ function Check({ check }: { check: QualityCheck }) {
             variant="ghost"
             className="ml-auto"
             onClick={() =>
-              void navigate(placePath({ ...parsePlace(pathname, search), tab: show.tab }))
+              void navigate(
+                check.kind === "laser_crossing"
+                  ? laserPointsPath(pathname, search)
+                  : placePath({ ...parsePlace(pathname, search), tab: show.tab }),
+              )
             }
           >
             {show.label}
@@ -108,7 +116,27 @@ function Check({ check }: { check: QualityCheck }) {
       {measured && <p className="font-mono text-xs text-fg">{measured}</p>}
       <p className="text-xs text-fg">{check.message}</p>
       {(check.subjects?.length ?? 0) > 0 && (
-        <p className="font-mono text-xs text-fg-muted">{check.subjects!.join(", ")}</p>
+        <p className="font-mono text-xs text-fg-muted">
+          {check.subjects!.map((subject, i) => {
+            const view = check.kind === "laser_crossing" ? subjectView(subject) : null;
+            return (
+              <Fragment key={subject}>
+                {i > 0 && ", "}
+                {view === null ? (
+                  subject
+                ) : (
+                  <Link
+                    className="text-signal underline underline-offset-2"
+                    title={`Show the laser points of view ${view}`}
+                    to={laserPointsPath(pathname, search, view)}
+                  >
+                    {subject}
+                  </Link>
+                )}
+              </Fragment>
+            );
+          })}
+        </p>
       )}
     </li>
   );

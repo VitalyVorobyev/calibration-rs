@@ -1,17 +1,18 @@
 import { OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { GIZMO_LAYER } from "@vitavision/three";
 import { FrameAxes, useSceneColors } from "@vitavision/three-react";
-import { useMemo, type RefObject } from "react";
+import { useMemo, type ReactNode, type RefObject } from "react";
+import { showGizmos } from "../../lib/gizmoLayer";
 import { useStore } from "../../store";
 import type { AnyExport, Iso3Wire, LaserPlaneWire, CameraWire } from "../../store/types";
 import type { TargetFeatureResidual } from "../../types";
 import { CameraFrustum } from "./CameraFrustum";
 import type { ImageSize } from "./cameraImageSizes";
+import { FOV_DEG } from "./laser/framing";
 import { laserFanPose } from "./laserFanPose";
 import { LaserPlane } from "./LaserPlane";
 import { LaserTargetCuts } from "./LaserTargetCuts";
-import { sceneExtent, sceneScale, type SceneScale } from "./sceneScale";
+import { sceneFit } from "./sceneScale";
 import { TargetBoard } from "./TargetBoard";
 
 interface SceneProps {
@@ -19,6 +20,8 @@ interface SceneProps {
   showAllPoses: boolean;
   /** Render `laser_planes_rig` as bounded translucent quads. */
   showLaserPlanes: boolean;
+  /** Whether the target boards and what the lasers draw on them show. */
+  showTargets: boolean;
   /** Each camera's image size in pixels (`cameraImageSizes`): the border
    * its frustum outlines. A camera without one is drawn as its axes. */
   cameraDimensions: Map<number, ImageSize>;
@@ -26,6 +29,8 @@ interface SceneProps {
   labelPortal: RefObject<HTMLElement | null>;
   /** Hears, per camera, why its outline leaves the distortion out. */
   onOutlineError?: ((camera: number, message: string | null) => void) | undefined;
+  /** More to draw, in the rig frame. */
+  children?: ReactNode;
 }
 
 // Stable fallbacks for the optional export arrays. `data.cam_se3_rig ?? []`
@@ -43,9 +48,11 @@ export function Scene({
   data,
   showAllPoses,
   showLaserPlanes,
+  showTargets,
   cameraDimensions,
   labelPortal,
   onOutlineError,
+  children,
 }: SceneProps) {
   // Tokens via `@vitavision/three-react`; index.css aliases its token
   // names onto this app's palette.
@@ -63,10 +70,7 @@ export function Scene({
   // target board fit comfortably. Computed once per export — not on
   // every selection — so the user keeps their orbit pose while
   // navigating.
-  const fit = useMemo(
-    () => computeFit(camSe3Rig, rigSe3Target),
-    [camSe3Rig, rigSe3Target],
-  );
+  const fit = useMemo(() => sceneFit(camSe3Rig, rigSe3Target), [camSe3Rig, rigSe3Target]);
   // Marker sizes follow the scene's extent, not a fixed length.
   const scale = fit.scale;
 
@@ -82,11 +86,13 @@ export function Scene({
     return m;
   }, [data]);
 
-  const visiblePoses: number[] = showAllPoses
-    ? rigSe3Target.map((_, i) => i)
-    : [selectedPose].filter((i) => i >= 0 && i < rigSe3Target.length);
+  const visiblePoses: number[] = !showTargets
+    ? []
+    : showAllPoses
+      ? rigSe3Target.map((_, i) => i)
+      : [selectedPose].filter((i) => i >= 0 && i < rigSe3Target.length);
   const activePose =
-    selectedPose >= 0 && selectedPose < rigSe3Target.length
+    showTargets && selectedPose >= 0 && selectedPose < rigSe3Target.length
       ? rigSe3Target[selectedPose]
       : null;
   const activePoseResiduals =
@@ -108,19 +114,13 @@ export function Scene({
       orthographic={false}
       camera={{
         position: fit.cameraPos,
-        fov: 35,
+        fov: FOV_DEG,
         near: scale.near,
         far: scale.far,
       }}
       gl={{ antialias: true }}
       style={{ background: colors.background }}
-      // `@vitavision/three` puts its gizmos on GIZMO_LAYER. A canvas other
-      // than the package's `SceneCanvas` must enable it on its camera and
-      // raycaster, or they are neither drawn nor picked.
-      onCreated={({ camera, raycaster }) => {
-        camera.layers.enable(GIZMO_LAYER);
-        raycaster.layers.enable(GIZMO_LAYER);
-      }}
+      onCreated={showGizmos}
     >
       <ambientLight intensity={0.5} />
       <directionalLight position={[1, 2, 1]} intensity={0.4} />
@@ -187,6 +187,8 @@ export function Scene({
         />
       )}
 
+      {children}
+
       <OrbitControls
         target={fit.target}
         makeDefault
@@ -197,28 +199,4 @@ export function Scene({
       />
     </Canvas>
   );
-}
-
-interface FitResult {
-  cameraPos: [number, number, number];
-  target: [number, number, number];
-  scale: SceneScale;
-}
-
-/** Compute an OrbitControls target + camera position that frames the
- * rig + target boards, and the marker scale of that extent. Falls back to
- * a sensible default when no rig data is available. */
-function computeFit(camSe3Rig: Iso3Wire[], rigSe3Target: Iso3Wire[]): FitResult {
-  const { center, radius } = sceneExtent(camSe3Rig, rigSe3Target);
-  const scale = sceneScale(radius);
-  if (camSe3Rig.length + rigSe3Target.length === 0) {
-    return { cameraPos: [0.5, 0.4, 0.5], target: [0, 0, 0], scale };
-  }
-  // Place the camera three radii back along an isometric-ish vector.
-  const k = (Math.max(radius, scale.frustumDepth) * 3) / Math.hypot(1, 0.7, 1);
-  return {
-    cameraPos: [center[0] + k, center[1] + k * 0.7, center[2] + k],
-    target: center,
-    scale,
-  };
 }

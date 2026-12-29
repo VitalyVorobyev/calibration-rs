@@ -10,8 +10,8 @@ use serde::de::DeserializeOwned;
 
 use super::Ctx;
 use super::commands::{
-    compare, detection, device, device_series, files, forms, jobs, laser_project, maps, project,
-    resources, runs, seed, session, setup, viewer, views,
+    compare, detection, device, device_series, files, forms, jobs, laser_points, laser_project,
+    maps, project, resources, runs, seed, session, setup, viewer, views,
 };
 use super::error::{ErrorKind, StudioError};
 use super::jobs::{JobCx, JobTask, Lane};
@@ -203,6 +203,9 @@ pub fn table() -> Vec<CommandSpec> {
         plain("camera_parameter_values", maps::camera_parameter_values),
         plain("projection_uncertainty", viewer::projection_uncertainty),
         job("disparity", Lane::Heavy, viewer::disparity),
+        // What a rig's lasers measure: a view's target, or any object.
+        plain("laser_snap", laser_points::laser_snap),
+        plain("object_snap", laser_points::object_snap),
         // A run's diagnostic maps (one grid per camera) and residuals.
         plain("distortion_map", maps::distortion_map),
         plain("residual_map", maps::residual_map),

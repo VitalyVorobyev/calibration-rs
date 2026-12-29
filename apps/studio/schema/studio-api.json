@@ -455,6 +455,28 @@
     },
     {
       "args": {
+        "$ref": "#/definitions/LaserSnapArgs"
+      },
+      "doc": "View `view` of a rig laser run (`rig_laserline_device`,\n`rig_handeye_laserline`) as its lasers measure the target: every laser\nline's points in the rig frame, their heights against the target's pose,\nand the distance of every two lines where they cross. No image is read.\n`invalid`, in the library's words, for another workflow's run, a view the\nrun does not have, or an export that lacks what the measurement needs.",
+      "kind": "plain",
+      "name": "laser_snap",
+      "reply": {
+        "$ref": "#/definitions/CalibrationSnap"
+      }
+    },
+    {
+      "args": {
+        "$ref": "#/definitions/ObjectSnapArgs"
+      },
+      "doc": "One laser image per camera of any object, measured by the run's\ncalibration: each laser's line is found in its camera's image, its\npoints measured in the rig frame, and every two lines compared where they\ncross. The images are read as the calibration read its own: a camera's\nregion of interest and the lasers' scan axis are those the run was made\nwith (the project's, for an imported run). The object is taken to be\nbare: no cover is corrected for. Nothing is stored. `invalid` for a run\nwithout laser planes, a camera the run does not have or that is named\ntwice, and an image of another size than the camera's.",
+      "kind": "plain",
+      "name": "object_snap",
+      "reply": {
+        "$ref": "#/definitions/ObjectSnap"
+      }
+    },
+    {
+      "args": {
         "$ref": "#/definitions/DistortionMapArgs"
       },
       "doc": "The lens and sensor displacement of camera `camera` of the run over its\nimage: three layers, each a plane of `dx`, `dy` and `magnitude` in\npixels, `actual − reference` at the same ray (where the ray lands minus\nwhere it would land without the stage), indexed by the camera's own\npixel. `distortion` is the lens alone (the camera without its sensor\ntilt minus the camera without distortion), `sensor` what the sensor\nmodel adds (zero for an untilted sensor), `total` their sum. `NaN` where\nno ray reaches a node. `columns` (default 64, at most 1024) sets the\ngrid every map of the camera shares.",
@@ -1118,6 +1140,57 @@
           "type": "object"
         }
       ]
+    },
+    "CalibrationSnap": {
+      "description": "A view of a calibration as its lasers measure it.",
+      "properties": {
+        "crossings": {
+          "description": "Where two lines cross, by their cameras.",
+          "items": {
+            "$ref": "#/definitions/LaserCrossing"
+          },
+          "type": "array"
+        },
+        "heights": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BlobRef"
+            }
+          ],
+          "description": "The height the laser reads at each point against the target's pose:\none little-endian `f32` per point, metres, positive toward the\ncamera."
+        },
+        "limits": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CrossingLimits"
+            }
+          ],
+          "description": "What a crossing's distance is held to."
+        },
+        "lines": {
+          "description": "The laser lines, in camera order: how many of the points each has.",
+          "items": {
+            "$ref": "#/definitions/SnapLine"
+          },
+          "type": "array"
+        },
+        "positions": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BlobRef"
+            }
+          ],
+          "description": "Every line's points, one line after the other: little-endian `f32`\n`x, y, z`, metres, rig frame."
+        }
+      },
+      "required": [
+        "lines",
+        "positions",
+        "heights",
+        "crossings",
+        "limits"
+      ],
+      "type": "object"
     },
     "CameraConfig": {
       "additionalProperties": false,
@@ -2485,6 +2558,36 @@
       "required": [
         "dir",
         "spec"
+      ],
+      "type": "object"
+    },
+    "CrossingLimits": {
+      "description": "The run's quality thresholds on crossings; the project's for a run\nwithout a record of its own.",
+      "properties": {
+        "fail_m": {
+          "description": "Metres; absent when none is set.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_mirror_angle_deg": {
+          "description": "A crossing seen nearer than this to the laser's mirror reflection,\ndegrees, is not judged.",
+          "format": "double",
+          "type": "number"
+        },
+        "warn_m": {
+          "description": "Metres; absent when none is set.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "min_mirror_angle_deg"
       ],
       "type": "object"
     },
@@ -6302,6 +6405,74 @@
       ],
       "type": "object"
     },
+    "LaserCrossing": {
+      "description": "Two laser lines where they cross: one point of the surface, measured by\ntwo camera-laser pairs.",
+      "properties": {
+        "angle_deg": {
+          "description": "The angle between the two lines, degrees, at most 90.",
+          "format": "double",
+          "type": "number"
+        },
+        "cameras": {
+          "description": "The two cameras, the lower index first.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "distance_m": {
+          "description": "The distance between the two lines along `normal`, metres: positive\nwhere the first camera's line is nearer the frame's origin.",
+          "format": "double",
+          "type": "number"
+        },
+        "mirror_angle_deg": {
+          "description": "How near the crossing is seen to the laser's mirror reflection,\ndegrees: the smallest\n[`mirror_angle_deg`](super::LaserSnapLine::mirror_angle_deg) of\neither line's points within the half width. `None` when it is not\nknown, as always from [`laser_crossings`], which knows no lasers.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "normal": {
+          "description": "The unit common perpendicular of the two lines, the surface's normal\nthere, on the side of the frame's origin.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "point": {
+          "description": "The crossing, midway between the two fitted lines, metres, in the\nlines' frame.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sigma_m": {
+          "description": "Standard deviation of `distance_m` from the noise of the points,\nmetres. It allows for noise that is correlated over a few\nmillimetres of the line. An error of the calibration is not in it.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cameras",
+        "point",
+        "normal",
+        "distance_m",
+        "sigma_m",
+        "angle_deg"
+      ],
+      "type": "object"
+    },
     "LaserDraftCamera": {
       "description": "A camera of a [`LaserProjectDraft`].",
       "properties": {
@@ -6604,6 +6775,26 @@
           "type": "string"
         }
       ]
+    },
+    "LaserSnapArgs": {
+      "additionalProperties": false,
+      "description": "View `view` of a rig laser run (`rig_laserline_device`,\n`rig_handeye_laserline`) as its lasers measure the target: every laser\nline's points in the rig frame, their heights against the target's pose,\nand the distance of every two lines where they cross. No image is read.\n`invalid`, in the library's words, for another workflow's run, a view the\nrun does not have, or an export that lacks what the measurement needs.",
+      "properties": {
+        "run": {
+          "$ref": "#/definitions/RunRef"
+        },
+        "view": {
+          "description": "The view, by index in the export's `rig_se3_target`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "run",
+        "view"
+      ],
+      "type": "object"
     },
     "LaserlineDeviceConfig": {
       "additionalProperties": false,
@@ -7288,6 +7479,59 @@
           "type": "string"
         }
       ]
+    },
+    "ObjectSnap": {
+      "description": "An object as the rig's lasers measure it.",
+      "properties": {
+        "crossings": {
+          "description": "Where two lines cross, by their cameras, each line fitted there with\na parabola. Their mirror angles are not known.",
+          "items": {
+            "$ref": "#/definitions/LaserCrossing"
+          },
+          "type": "array"
+        },
+        "lines": {
+          "description": "The laser line of each image, in camera order; one with no points is\nan image no line was found in.",
+          "items": {
+            "$ref": "#/definitions/SnapLine"
+          },
+          "type": "array"
+        },
+        "positions": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BlobRef"
+            }
+          ],
+          "description": "Every line's points, as `CalibrationSnap.positions`."
+        }
+      },
+      "required": [
+        "lines",
+        "positions",
+        "crossings"
+      ],
+      "type": "object"
+    },
+    "ObjectSnapArgs": {
+      "additionalProperties": false,
+      "description": "One laser image per camera of any object, measured by the run's\ncalibration: each laser's line is found in its camera's image, its\npoints measured in the rig frame, and every two lines compared where they\ncross. The images are read as the calibration read its own: a camera's\nregion of interest and the lasers' scan axis are those the run was made\nwith (the project's, for an imported run). The object is taken to be\nbare: no cover is corrected for. Nothing is stored. `invalid` for a run\nwithout laser planes, a camera the run does not have or that is named\ntwice, and an image of another size than the camera's.",
+      "properties": {
+        "images": {
+          "items": {
+            "$ref": "#/definitions/SnapImage"
+          },
+          "type": "array"
+        },
+        "run": {
+          "$ref": "#/definitions/RunRef"
+        }
+      },
+      "required": [
+        "run",
+        "images"
+      ],
+      "type": "object"
     },
     "OpenProjectArgs": {
       "additionalProperties": false,
@@ -14328,6 +14572,47 @@
           "type": "object"
         }
       ]
+    },
+    "SnapImage": {
+      "additionalProperties": false,
+      "description": "One camera's laser image.",
+      "properties": {
+        "camera": {
+          "description": "The camera, by index in the run's export.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "$ref": "#/definitions/UserPath"
+        }
+      },
+      "required": [
+        "camera",
+        "path"
+      ],
+      "type": "object"
+    },
+    "SnapLine": {
+      "description": "One laser line of a snap.",
+      "properties": {
+        "camera": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "Its points, in order along the line.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "camera",
+        "points"
+      ],
+      "type": "object"
     },
     "SniffAlternative": {
       "description": "Another reading of a sniffed folder.",

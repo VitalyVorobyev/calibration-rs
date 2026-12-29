@@ -20,6 +20,9 @@ demo-data
 # generate:api:ts script runs prettier over it) and stays checked.
 schema
 
+# Written by studio-core's `write_laser_ring`, the export on one line.
+e2e/fixtures/library/laser-ring/runs
+
 # Prettier's markdown formatter mis-reformats blockquote continuation
 # lines that contain a code span split across the wrap (observed
 # corrupting README.md's Tauri-context callout) — out of scope for this

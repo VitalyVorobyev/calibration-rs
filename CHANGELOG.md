@@ -43,6 +43,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Its runs are judged by how far apart two laser lines are where they cross:
   over 0.1 mm is a warning, over 0.2 mm a failure. Both limits can be changed
   in the project.
+- **Calibration Studio shows what a rig's lasers measure in 3D.** In the Scene
+  tab of a run that calibrates a rig's lasers, **Laser points** draws every
+  laser line of the selected view, coloured by its height error or by camera,
+  with a marker at each crossing and a table of how far apart the lines are
+  there, with a verdict against the run's limits. The height errors can be
+  drawn 10 or 50 times as large, since one of 50 µm cannot be seen at true
+  scale. **Open snap…** measures any object the same way, from one laser image
+  per camera. The laser-crossing check in the Quality tab links to the views it
+  names.
 
 ### Changed
 

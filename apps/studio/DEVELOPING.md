@@ -31,7 +31,8 @@ the git-ignored `data/kuka_1/runs/`.
 
 - **Frontend** (`src/`): `shell/` (the frame), `screens/<screen>/`,
   `workspaces/` (the Scene, Frames, Epipolar and Depth viewers Inspect
-  mounts; Frames is `DiagnoseWorkspace/`), `session/` (the shared stores),
+  mounts; Frames is `DiagnoseWorkspace/`; the Scene's laser points are
+  `Viewer3DWorkspace/laser/`), `session/` (the shared stores),
   `project/` (the open project, its unsaved edits, the working
   configuration, their pure rules), `store/` (the run the viewers show,
   `index.ts`; the export discriminator `exportKind.ts`), `components/`
@@ -343,6 +344,9 @@ The package rule is AGENTS.md §12. What is the app's own:
   "none", and choosing a kind starts from a real one (`FieldUi.seeds`, e.g.
   `screens/dataset/targetUi.ts`), never zeros. A layout used on two screens is
   one module (`targetUi.ts`).
+- Points in 3D are blobs (`fetchFloats`) drawn with `components/ColouredPoints`
+  (Depth and the Scene's laser points); a canvas that draws them passes
+  `lib/gizmoLayer.ts`'s `showGizmos` as `onCreated`.
 - `components/FrameCanvas.tsx` draws overlays as batched SVG layers (one
   `<path>` per colour, never one element per feature), in the detectors'
   coordinates (the centre of pixel *i* is at *i*).
@@ -472,7 +476,9 @@ project, two cameras at 160×120, one view short, an unrecorded `run-001`),
 `rig-four-cam/` (four cameras, manifest inline), `referenced-demo/` (a
 manifest file of its own), `stereo-sn0042/` and `stereo-sn0042-field/` (two
 projects of `Stereo-X1 / SN-0042`, imported runs), `stereo-sn0057/` (a second
-unit), `captures-pair/` (a folder of images, not a project) and `vcal-run/`
+unit), `laser-ring/` (six cameras with a laser each, two of them calibrated
+off, an imported run and the laser images of a stepped object, written by
+studio-core's ignored `write_laser_ring`), `captures-pair/` (a folder of images, not a project) and `vcal-run/`
 (a bare `vcal run -o` export).
 
 The specs (`e2e/server/`):
@@ -488,7 +494,8 @@ The specs (`e2e/server/`):
   detector settings previewed.
 - `run`: Calibrate on `planar-demo` (an edit, rerun, star, label, cancel, a
   validation message) and a failing `rig-demo`.
-- `inspect`: a run of `planar-demo`, then every per-camera tab.
+- `inspect`: a run of `planar-demo`, then every per-camera tab; the laser
+  points and crossings of `laser-ring`, of a view and of an object.
 - `compare`, `compare-screen`: the imported `stereo-sn0042` runs (no test,
   and why), two `planar-demo` runs and their projection difference.
 - `device`, `device-screen`: `SN-0042`'s history and trends, the type's
