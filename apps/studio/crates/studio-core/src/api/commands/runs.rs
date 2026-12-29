@@ -10,10 +10,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use vision_calibration::analysis::QualityReport;
 use vision_calibration::control::{Progress, RunControl};
-use vision_calibration::dataset_runner::ConfigPatch;
-use vision_calibration::project::{ProjectRunOptions, RunInfo, RunNotes};
+use vision_calibration::dataset_runner::{CalibrationConfig, ConfigPatch};
+use vision_calibration::project::{Project, ProjectError, ProjectRunOptions, RunInfo, RunNotes};
 
 use crate::api::{Ctx, ErrorKind, JobCx, StudioError};
+use crate::laser::LineExtractor;
 use crate::runs::{RunRef, open_project, resolve, slash};
 use crate::scope::UserPath;
 
@@ -56,9 +57,21 @@ pub fn calibrate(
     options.report_html = true;
     let reports = job.clone();
     let control = run_control(job, move |report| reports.emit(&report));
-    let run = project.calibrate(&options, Some(&crate::laser::VmLaserExtractor), &control)?;
+    let lasers = line_extractor(&project, &options.config_patch)?;
+    let run = project.calibrate(&options, Some(&lasers), &control)?;
     ctx.events.project_changed(project.dir());
     Ok(run)
+}
+
+/// The laser-line extractor of a run with `patch` over the project's own
+/// configuration.
+fn line_extractor(project: &Project, patch: &ConfigPatch) -> Result<LineExtractor, StudioError> {
+    let dataset = project.dataset()?;
+    let patch = project.spec().config.then(patch);
+    let config =
+        CalibrationConfig::patched(dataset.topology, &patch).map_err(ProjectError::Config)?;
+    let axis = dataset.laser.unwrap_or_default().scan_axis;
+    Ok(LineExtractor::for_run(&config, axis))
 }
 
 /// Solver iterations forwarded at most this often: a small solve iterates

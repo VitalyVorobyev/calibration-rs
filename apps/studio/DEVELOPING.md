@@ -45,7 +45,8 @@ the git-ignored `data/kuka_1/runs/`.
   `RunCache`), `images.rs`, `blobs.rs`, `planes.rs`, `maps.rs`,
   `detections.rs`, `seeds.rs` (the paths a `[seed]` names, judged before the
   library follows them), `pose_values.rs` (a run's poses and laser planes
-  with their σ), `uncertainty.rs`, `epipolar.rs`, `disparity.rs`, `laser.rs`,
+  with their σ), `uncertainty.rs`, `epipolar.rs`, `disparity.rs`, `laser.rs`
+  (the library's extractor trait over `line_finder/`),
   `bin/studio_schema.rs`. Projects and runs are the library's: the app has
   no project format, runner or run writer of its own.
 - **Server** (`crates/studio-server/src/`): see "The server". **Desktop

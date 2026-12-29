@@ -33,6 +33,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without them. A result of an earlier version on a covered target may need a
   new calibration before `laser_snap` can read it.
 
+### Changed
+
+- **Calibration Studio finds laser lines with a new line finder**, made for a
+  line on a flat target. It follows one smooth line across the image, measures
+  the image's noise instead of using fixed thresholds, and leaves out what is
+  not on the target's plane, such as the frame around a display, and glare.
+  Where a second line runs beside the true one, as the reflection at the top
+  of a cover does, it separates the two when they are at least about 1.6
+  pixels apart. On a rig without a cover the height error on views left out
+  of the fit is unchanged and the scatter along a line falls from 49 to
+  35 µm. Laser lines are found again on a project's next run. The manifest's
+  `laser.sigma`, `laser.pos_thresh` and `laser.neg_thresh` no longer change
+  what the app finds, and its form does not show them; an extractor of your
+  own still receives them.
+
 ## [1.8.0] - 2026-12-27
 
 Calibration is several times faster on the default backend, and a laser's
