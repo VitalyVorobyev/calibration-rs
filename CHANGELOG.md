@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Laser points past the target's edge can be left out.** With
+  `target_margin_m` in a manifest's `[laser]` section, the runner drops laser
+  points farther than this outside the pattern, such as those on the raised
+  frame of a display. It places them by the features of the same image, so it
+  needs no calibration and works in all three laser workflows, with any
+  extractor; cached extractions stay valid. Absent, nothing changes.
+
 ### Changed
 
 - **Calibration Studio finds laser lines with a new line finder**, made for a

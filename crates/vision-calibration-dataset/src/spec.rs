@@ -371,7 +371,9 @@ pub enum ImagePattern {
 
 /// Laser-line extraction parameters. Consumed by the
 /// runner's injected `LaserPixelExtractor`; hashed (canonical JSON)
-/// into the detection-cache key so edits re-extract.
+/// into the detection-cache key so edits re-extract. The runner itself
+/// applies `min_points` and `target_margin_m`, and the latter is not part of
+/// the key.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
 #[serde(deny_unknown_fields, default)]
@@ -394,6 +396,18 @@ pub struct LaserExtractionSpec {
     /// unconstrained.
     #[cfg_attr(feature = "schemars", schemars(range(min = 2)))]
     pub min_points: u32,
+    /// How far outside the pattern a laser point may lie, in metres;
+    /// points farther out are left out of the calibration. For a target whose
+    /// surroundings are not in its plane, such as the frame of a display: the
+    /// margin is then the flat border around the pattern, less a millimetre or
+    /// two. The pattern is the rectangle that holds every feature detected in
+    /// the run. A point is placed on the target by the features the same
+    /// camera saw in the same view, to about a millimetre, so a laser image
+    /// whose camera did not detect the target in that view is left out too.
+    /// Finite and at least 0. Absent (the default) keeps every point.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_margin_m: Option<f64>,
 }
 
 impl Default for LaserExtractionSpec {
@@ -404,6 +418,7 @@ impl Default for LaserExtractionSpec {
             pos_thresh: 4.0,
             neg_thresh: 4.0,
             min_points: 20,
+            target_margin_m: None,
         }
     }
 }

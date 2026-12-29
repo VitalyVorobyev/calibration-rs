@@ -222,7 +222,7 @@ export function datasetUi(
         fields: {
           ...fields,
           laser: {
-            order: ["scan_axis", "min_points"],
+            order: ["scan_axis", "min_points", "target_margin_m"],
           },
           // For an extractor with fixed gray-level thresholds: the app's line
           // finder measures each image's own noise and does not read them.

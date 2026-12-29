@@ -3412,7 +3412,9 @@ class LaserBend(TypedDict):
 class LaserExtractionSpec(TypedDict, total=False):
     """Laser-line extraction parameters. Consumed by the
     runner's injected `LaserPixelExtractor`; hashed (canonical JSON)
-    into the detection-cache key so edits re-extract.
+    into the detection-cache key so edits re-extract. The runner itself
+    applies `min_points` and `target_margin_m`, and the latter is not part of
+    the key.
     """
 
     min_points: int
@@ -3437,6 +3439,18 @@ class LaserExtractionSpec(TypedDict, total=False):
 
     sigma: float
     """Gaussian derivative sigma in pixels for the edge detector."""
+
+    target_margin_m: float | None
+    """How far outside the pattern a laser point may lie, in metres;
+    points farther out are left out of the calibration. For a target whose
+    surroundings are not in its plane, such as the frame of a display: the
+    margin is then the flat border around the pattern, less a millimetre or
+    two. The pattern is the rectangle that holds every feature detected in
+    the run. A point is placed on the target by the features the same
+    camera saw in the same view, to about a millimetre, so a laser image
+    whose camera did not detect the target in that view is left out too.
+    Finite and at least 0. Absent (the default) keeps every point.
+    """
 
 
 class LaserFeatureResidual(TypedDict):

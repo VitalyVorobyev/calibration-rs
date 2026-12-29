@@ -37,6 +37,7 @@ use crate::rig_handeye_laserline::RigHandeyeLaserlineInput;
 use crate::rig_laserline_device::RigLaserlineDeviceInput;
 
 use super::convert_options::{ConvertOptions, kept};
+use super::laser_outline::TargetOutline;
 use super::pairing::pair_views;
 use super::poses::{load_manifest_robot_poses, match_poses_to_tokens};
 use super::require_pose_pairing;
@@ -286,6 +287,19 @@ pub(crate) fn build_laserline_device_input_with(
         ));
         view_paths.push(path.clone());
         laser_paths.push(laser_path.clone());
+    }
+
+    if let Some(margin) = laser_spec.target_margin_m
+        && let Some(outline) = TargetOutline::new(views.iter().map(|view| &view.obs), margin)
+    {
+        let all = views.into_iter().zip(view_paths).zip(laser_paths);
+        ((views, view_paths), laser_paths) = all
+            .filter_map(|((mut view, target), laser)| {
+                view.meta.laser_pixels = outline.keep(&view.obs, &view.meta.laser_pixels);
+                let usable = view.meta.laser_pixels.len() >= laser_spec.min_points as usize;
+                usable.then_some(((view, target), laser))
+            })
+            .unzip();
     }
 
     let usable_views = views.len();
@@ -586,7 +600,11 @@ fn extract_rig_laser(
         })
         .sum();
     let mut lasers = ImageProgress::lasers(control, laser_count);
-    for (_obs, token) in &core.views {
+    let outline = laser_spec.target_margin_m.and_then(|margin| {
+        let seen = core.views.iter().flat_map(|(obs, _)| &obs.cameras);
+        TargetOutline::new(seen.flatten(), margin)
+    });
+    for (obs, token) in &core.views {
         let mut slots: Vec<Option<Vec<Pt2>>> = Vec::with_capacity(num_cameras);
         let mut path_slots: Vec<Option<PathBuf>> = Vec::with_capacity(num_cameras);
         for cam_idx in 0..num_cameras {
@@ -595,7 +613,7 @@ fn extract_rig_laser(
                 path_slots.push(None);
                 continue;
             };
-            let view_pixels = lasers.read(|| {
+            let mut view_pixels = lasers.read(|| {
                 extract_laser_pixels(
                     laser_extractor,
                     &laser_spec,
@@ -605,6 +623,14 @@ fn extract_rig_laser(
                     detection,
                 )
             })?;
+            if let Some(outline) = &outline {
+                // Without the target in this image there is nothing to place
+                // its laser points by.
+                view_pixels = obs.cameras[cam_idx]
+                    .as_ref()
+                    .map(|seen| outline.keep(seen, &view_pixels))
+                    .unwrap_or_default();
+            }
             if view_pixels.len() < laser_spec.min_points as usize {
                 slots.push(None);
                 path_slots.push(None);
@@ -635,9 +661,13 @@ fn extract_rig_laser(
 
 /// Cache-key config for laser extraction: the canonical
 /// `LaserExtractionSpec` JSON plus the crop the pixels were extracted in.
+/// `target_margin_m` is left out: the runner applies it to the extracted
+/// pixels, so changing it need not extract them again.
 fn laser_key_config(laser_spec: &LaserExtractionSpec, roi: Option<[u32; 4]>) -> Value {
+    let mut extraction = *laser_spec;
+    extraction.target_margin_m = None;
     let mut config =
-        serde_json::to_value(laser_spec).expect("LaserExtractionSpec serializes to a JSON object");
+        serde_json::to_value(extraction).expect("LaserExtractionSpec serializes to a JSON object");
     if let (Some(roi), Value::Object(map)) = (roi, &mut config) {
         map.insert("_roi".to_string(), serde_json::json!(roi));
         map.insert(
@@ -1179,6 +1209,86 @@ mod tests {
         assert!(result.laser_paths[2].ends_with("laser_2.png"));
         // Everything was served from the cache.
         assert_eq!(fake.calls.load(Ordering::SeqCst), 0);
+    }
+
+    /// The test board's corners run from pixel (100, 50), 1600 px per metre,
+    /// and the cached laser line along row 50 from column 0: a margin of 0.05 m
+    /// ends 80 px left of the board, at column 20.
+    fn on_target() -> LaserExtractionSpec {
+        let mut spec = LaserExtractionSpec::new();
+        spec.target_margin_m = Some(0.05);
+        spec
+    }
+
+    #[test]
+    fn a_target_margin_drops_laser_points_beside_the_board() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = FsDetectionCache::new(tmp.path().join("cache"));
+        // View 1's line has too few points left on the target.
+        for (view, points) in [120, 30, 120, 120].into_iter().enumerate() {
+            let target = format!("target_{view}.png");
+            seed_target(tmp.path(), &cache, &target, board_features());
+            let laser = format!("laser_{view}.png");
+            seed_laser(tmp.path(), &cache, &laser, laser_features(points));
+        }
+        let mut spec = laserline_spec(
+            &[
+                "target_0.png",
+                "target_1.png",
+                "target_2.png",
+                "target_3.png",
+            ],
+            &["laser_0.png", "laser_1.png", "laser_2.png", "laser_3.png"],
+        );
+        spec.laser = Some(on_target());
+        let fake = FakeLaser::new(30);
+        let control = RunControl::default();
+        let detection = Detection::Cached(&cache);
+        let result =
+            build_laserline_device_input(&spec, tmp.path(), detection, &fake, &control).unwrap();
+        assert_eq!((result.usable_views, result.total_views), (3, 4));
+        assert!(result.view_paths[1].ends_with("target_2.png"));
+        assert!(result.laser_paths[1].ends_with("laser_2.png"));
+        let pixels = &result.input.views[0].meta.laser_pixels;
+        assert_eq!((pixels.len(), pixels[0].x), (100, 20.0));
+        // The margin is no part of the cache key: nothing was extracted.
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_target_margin_needs_the_target_in_the_laser_view() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = FsDetectionCache::new(tmp.path().join("cache"));
+        seed_rig_views(tmp.path(), &cache, 3);
+        for cam in 0..2 {
+            for view in 0..3 {
+                let laser = format!("cam{cam}/laser_{view}.png");
+                seed_laser(tmp.path(), &cache, &laser, laser_features(120));
+            }
+        }
+        // Camera 1 does not find the target in view 2.
+        seed_target(tmp.path(), &cache, "cam1/target_2.png", Vec::new());
+        let mut spec = rig_laserline_spec(tmp.path(), 3);
+        let slots = |spec: &DatasetSpec| -> Vec<Vec<Option<usize>>> {
+            let fake = FakeLaser::new(30);
+            let control = RunControl::default();
+            let detection = Detection::Cached(&cache);
+            build_rig_laserline_device_input(spec, tmp.path(), detection, &fake, &control)
+                .unwrap()
+                .input
+                .dataset
+                .views
+                .iter()
+                .map(|view| {
+                    let count = |pixels: &Option<Vec<Pt2>>| pixels.as_ref().map(Vec::len);
+                    view.laser_pixels.iter().map(count).collect()
+                })
+                .collect()
+        };
+        assert_eq!(slots(&spec), vec![vec![Some(120), Some(120)]; 3]);
+        spec.laser = Some(on_target());
+        let kept = vec![Some(100), Some(100)];
+        assert_eq!(slots(&spec), [kept.clone(), kept, vec![Some(100), None]]);
     }
 
     /// An excluded view leaves its laser frame out with it: neither image
