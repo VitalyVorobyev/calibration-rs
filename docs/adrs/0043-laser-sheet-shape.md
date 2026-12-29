@@ -106,7 +106,7 @@ tell whether the shape helps. Rule 2 hardly ever fires alone: 3 σ is 0.1 to
   The gain over the bend is 9 to 12 µm of height and 14 to 17 µm at the crossings,
   in every capture. A separate fitting code gives the same numbers within 2 µm.
   The heights leave out points over 0.7 mm off the display under both the bend
-  and the shape (0.04–0.43 % of them, glare the line finder let through); with
+  and the shape (0.04–0.43 % of them; their cause was not looked into); with
   every point they are 98–143 µm and 89–133 µm, and the gain is the same.
   The last column is what an older reader measures.
 - *Measured*: all 42 fits (all views and five folds of seven captures) pass the
