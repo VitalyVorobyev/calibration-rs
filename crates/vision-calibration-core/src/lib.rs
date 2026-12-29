@@ -141,8 +141,8 @@ pub use residuals::{
 pub use types::{
     BlurShift, CalibratedRig, CombinationTerm, CorrespondenceView, FeatureResidualHistogram,
     FrameKind, FrameRef, Handeye, ImageManifest, LaserBend, LaserFeatureResidual, LaserLineTrace,
-    LaserPlane, NoiseLevel, ParameterCovariance, PerFeatureResiduals, PixelRect, PointBlur,
-    PointCovariance, REPROJECTION_HISTOGRAM_EDGES_PX, ReprojectionStats, ResidualKind,
+    LaserPlane, LaserShape, NoiseLevel, ParameterCovariance, PerFeatureResiduals, PixelRect,
+    PointBlur, PointCovariance, REPROJECTION_HISTOGRAM_EDGES_PX, ReprojectionStats, ResidualKind,
     ResidualNoise, RobotFrame, RobotPose, SecondOrderError, TargetCover, TargetFeatureResidual,
     Uncertainty, UncertaintyUnavailable, ViewCovariance,
 };
@@ -165,7 +165,7 @@ pub use types::stated_covariance;
 // Workspace-internal: the derivatives of a laser's sheet the measurement crates
 // propagate. Hidden from the docs and outside the semver promise.
 #[doc(hidden)]
-pub use types::SheetDerivatives;
+pub use types::{SheetDerivatives, laser_fan_position, laser_shape_basis};
 // The frame Jacobians the measurement crates share; outside the semver
 // promise.
 #[doc(hidden)]

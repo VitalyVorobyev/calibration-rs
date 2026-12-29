@@ -21,7 +21,9 @@ use crate::factors::camera_blocks::CameraBlocks;
 use crate::factors::chain::{Pose, laser_chain_pose, laser_plane_slots, se3_from_view};
 use crate::ir::{CameraModelSpec, LaserChain, LaserSurface, SheetBend};
 use nalgebra::{DVector, DVectorView, Quaternion, RealField, SVector, UnitQuaternion, Vector3};
-use vision_calibration_core::{cover_laser_entry_point, cover_top_surface_z};
+use vision_calibration_core::{
+    cover_laser_entry_point, cover_top_surface_z, laser_fan_position, laser_shape_basis,
+};
 
 /// Generic residual for laser plane constraint (point-to-plane distance).
 ///
@@ -267,7 +269,10 @@ pub(crate) struct PatternScatter<T> {
 pub(crate) struct BendTerm<T> {
     /// The bend `κ`, radians.
     pub kappa: T,
-    /// The apex and the gradient the plane carries.
+    /// The coefficients of the sheet's shape, radians, exactly when the data
+    /// has its fan.
+    pub shape: Option<[T; 4]>,
+    /// The apex, the gradient the plane carries and the shape's fan.
     pub data: SheetBend,
 }
 
@@ -302,7 +307,7 @@ impl<T: RealField> SheetPoint<T> {
 ///   (`scatter`): how far, along the plane's normal, the light seen at the
 ///   pixel entered the cover from where the pixel's ray leaves it;
 /// - `−κ (|q| − g · q)` for a bent sheet (`bend`), `q` that point from the
-///   apex's foot on the plane.
+///   apex's foot on the plane, and `−|q| Σ cₖ Pₖ` for its shape.
 ///
 /// `None` as for [`sheet_point`].
 #[inline]
@@ -342,8 +347,15 @@ pub(crate) fn sheet_plane_offset<T: RealField>(
     let apex = constant(bend.data.apex);
     let foot = apex.clone() - normal.clone() * (normal.dot(&apex) + plane_distance[0].clone());
     let q = point.in_camera() - foot;
-    let excess = q.norm() - constant(bend.data.gradient).dot(&q);
-    let bent = -(bend.kappa.clone() * excess);
+    let r = q.norm();
+    let excess = r.clone() - constant(bend.data.gradient).dot(&q);
+    let mut bent = -(bend.kappa.clone() * excess);
+    if let (Some(fan), Some(coefficients)) = (&bend.data.shape, &bend.shape) {
+        let t = laser_fan_position(&q, &normal, &fan.middle, fan.half_angle_rad);
+        for (c, p) in coefficients.iter().zip(laser_shape_basis(&t)) {
+            bent -= r.clone() * c.clone() * p;
+        }
+    }
     Some(match refracted {
         Some(refracted) => refracted + bent,
         None => bent,
@@ -441,7 +453,7 @@ fn undefined_residual<T: RealField>() -> SVector<T, 1> {
 ///
 /// The parameter blocks are the full IR-ordered list: the camera blocks of
 /// the model, the chain blocks, then, on a cover, the cover's thickness,
-/// then, for a bent sheet, its bend.
+/// then, for a bent sheet, its bend and, with a shape, its coefficients.
 pub(crate) struct LaserFrame<'a, T: RealField> {
     camera: CameraBlocks<'a, T>,
     /// The pose of the surface the line lies on, as a block: the target's,
@@ -483,11 +495,18 @@ impl<'a, T: RealField> LaserFrame<'a, T> {
     ) -> Self {
         let (camera, mut blocks) = CameraBlocks::split(model, params);
         let bend = bend.map(|data| {
+            let shape = data.shape.is_some().then(|| {
+                let shape = blocks
+                    .split_off_last()
+                    .expect("a shaped sheet's laser residual ends with its shape block");
+                std::array::from_fn(|k| shape[k].clone())
+            });
             let kappa = blocks
                 .split_off_last()
                 .expect("a bent sheet's laser residual ends with its bend block");
             BendTerm {
                 kappa: kappa[0].clone(),
+                shape,
                 data: *data,
             }
         });

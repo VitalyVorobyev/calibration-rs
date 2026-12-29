@@ -2,10 +2,11 @@
 //!
 //! A laser plane is parameterized as (n̂, d) where n̂ is a unit normal vector
 //! and d is the signed distance from the camera origin. It may carry a
-//! [`LaserBend`]: how far the laser's light sheet leaves the plane.
+//! [`LaserBend`]: how far the laser's light sheet leaves the plane, with a
+//! finer correction over the fan, the [`LaserShape`].
 
 use crate::{Error, Iso3, Pt3};
-use nalgebra::{Unit, Vector3};
+use nalgebra::{RealField, Unit, Vector3};
 use serde::{Deserialize, Serialize};
 
 /// The bend of a laser's light sheet: how it leaves the plane it is given
@@ -32,6 +33,9 @@ use serde::{Deserialize, Serialize};
 /// plane is then as close to the sheet as a plane can be. `g` is a choice
 /// of coordinates and not a measured value, so it has no uncertainty.
 ///
+/// A bend may carry a [`LaserShape`], a finer correction over the fan, whose
+/// term is added to the right side.
+///
 /// Every value is finite, and `κ` is below
 /// [`MAX_BEND_RAD`](Self::MAX_BEND_RAD) in size.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -48,6 +52,9 @@ pub struct LaserBend {
     /// The bend `κ`, radians, positive where the sheet leaves the plane to
     /// the side its normal points to.
     bend_rad: f64,
+    /// The shape of the sheet beyond its bend, when one was estimated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shape: Option<LaserShape>,
 }
 
 /// The wire form of [`LaserBend`], validated on conversion; it also
@@ -65,13 +72,19 @@ struct LaserBendRaw {
     /// The bend `κ`, radians, positive where the sheet leaves the plane to
     /// the side its normal points to.
     bend_rad: f64,
+    /// The shape of the sheet beyond its bend, when one was estimated.
+    shape: Option<LaserShape>,
 }
 
 impl TryFrom<LaserBendRaw> for LaserBend {
     type Error = Error;
 
     fn try_from(raw: LaserBendRaw) -> Result<Self, Self::Error> {
-        Self::new(raw.apex, raw.gradient, raw.bend_rad)
+        let bend = Self::new(raw.apex, raw.gradient, raw.bend_rad)?;
+        Ok(match raw.shape {
+            Some(shape) => bend.with_shape(shape),
+            None => bend,
+        })
     }
 }
 
@@ -105,7 +118,26 @@ impl LaserBend {
             apex,
             gradient,
             bend_rad,
+            shape: None,
         })
+    }
+
+    /// The same bend with the shape `shape` of its sheet.
+    pub fn with_shape(mut self, shape: LaserShape) -> Self {
+        self.shape = Some(shape);
+        self
+    }
+
+    /// The bend alone, without the shape of its sheet.
+    pub fn without_shape(mut self) -> Self {
+        self.shape = None;
+        self
+    }
+
+    /// The shape of the sheet beyond its bend; `None` when none was
+    /// estimated.
+    pub fn shape(&self) -> Option<&LaserShape> {
+        self.shape.as_ref()
     }
 
     /// The laser's apex in the plane's frame, metres.
@@ -123,6 +155,215 @@ impl LaserBend {
     pub fn bend_rad(&self) -> f64 {
         self.bend_rad
     }
+}
+
+/// The shape of a laser's light sheet beyond its [`LaserBend`]: a smooth
+/// correction over the fan the laser lines covered.
+///
+/// With `q` as in [`LaserBend`] and `φ` its angle in the plane from the
+/// fan's `middle` (positive from it toward `n̂ × middle`), the sheet's
+/// equation gains
+///
+/// ```text
+/// n̂ · p + d = κ (|q| − g · q) + |q| Σ cₖ Pₖ(t),   k = 3 … 6
+/// t = φ / half_angle, held at −1 and 1 beyond the fan
+/// ```
+///
+/// with the Legendre polynomials `Pₖ` and a rounded hold: where `|φ|` is 95
+/// to 105 % of the half angle, `|t| = 1 − 5 (1.05 − |φ| / half_angle)²`, so
+/// the sheet has no kink at the fan's ends. Their first two orders are the
+/// plane's own and the next is the bend's, so the sum starts at the third.
+/// The coefficients `cₖ` are in radians: at a coefficient of 0.1 mrad a
+/// sheet 0.2 m from the laser leaves the bent one by up to 20 µm.
+///
+/// Beyond the fan the correction keeps the value of the fan's end: lines
+/// say nothing of the sheet there, and a polynomial grows without bound.
+///
+/// The correction belongs to the camera as much as to the laser. An error
+/// of the line's row that depends only on the image column, from the lens
+/// or the extraction, draws the same shape: use it with the camera and the
+/// line extraction it was fitted with.
+///
+/// Every value is finite, `middle` has unit length, `half_angle` is above 0
+/// and below 90°, and each coefficient is below
+/// [`MAX_COEFFICIENT_RAD`](Self::MAX_COEFFICIENT_RAD) in size.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(try_from = "LaserShapeRaw")]
+#[non_exhaustive]
+pub struct LaserShape {
+    /// The middle of the fan the laser lines covered: a unit vector in the
+    /// plane, from the apex's foot.
+    middle: [f64; 3],
+    /// Half the angle of that fan, radians.
+    half_angle_rad: f64,
+    /// The coefficients of the Legendre polynomials of order 3, 4, 5 and 6,
+    /// radians, positive where the sheet leaves the plane to the side its
+    /// normal points to.
+    coefficients_rad: [f64; 4],
+}
+
+/// The wire form of [`LaserShape`], validated on conversion; it also
+/// describes its JSON Schema.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemars", schemars(rename = "LaserShape"))]
+struct LaserShapeRaw {
+    /// The middle of the fan the laser lines covered: a unit vector in the
+    /// plane, from the apex's foot.
+    middle: [f64; 3],
+    /// Half the angle of that fan, radians.
+    half_angle_rad: f64,
+    /// The coefficients of the Legendre polynomials of order 3, 4, 5 and 6,
+    /// radians, positive where the sheet leaves the plane to the side its
+    /// normal points to.
+    coefficients_rad: [f64; 4],
+}
+
+impl TryFrom<LaserShapeRaw> for LaserShape {
+    type Error = Error;
+
+    fn try_from(raw: LaserShapeRaw) -> Result<Self, Self::Error> {
+        Self::new(raw.middle, raw.half_angle_rad, raw.coefficients_rad)
+    }
+}
+
+impl LaserShape {
+    /// The size a coefficient stays below, radians: at 0.01 a sheet 0.2 m
+    /// from the laser is 2 mm off its bent plane, which is no longer a
+    /// correction of one.
+    pub const MAX_COEFFICIENT_RAD: f64 = 0.01;
+
+    /// The shape with the coefficients `coefficients_rad` (radians, of the
+    /// orders 3 to 6) over the fan of half the angle `half_angle_rad`
+    /// (radians) about the unit vector `middle` in the plane.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidInput`] for a value that is not finite, a `middle`
+    /// that is not of unit length (within `1e-9`), a half angle outside
+    /// `(0, π/2)`, or a coefficient of
+    /// [`MAX_COEFFICIENT_RAD`](Self::MAX_COEFFICIENT_RAD) or more.
+    pub fn new(
+        middle: [f64; 3],
+        half_angle_rad: f64,
+        coefficients_rad: [f64; 4],
+    ) -> Result<Self, Error> {
+        let length = Vector3::from(middle).norm();
+        if !length.is_finite() || (length - 1.0).abs() > UNIT_NORMAL_TOLERANCE {
+            return Err(Error::invalid_input(format!(
+                "the middle of a laser's fan must be a finite vector of unit length, got \
+                 {middle:?}"
+            )));
+        }
+        // NaN fails this and the next.
+        if !(half_angle_rad > 0.0 && half_angle_rad < std::f64::consts::FRAC_PI_2) {
+            return Err(Error::invalid_input(format!(
+                "half the angle of a laser's fan must be above 0 and below π/2, got \
+                 {half_angle_rad}"
+            )));
+        }
+        if !coefficients_rad
+            .iter()
+            .all(|c| c.abs() < Self::MAX_COEFFICIENT_RAD)
+        {
+            return Err(Error::invalid_input(format!(
+                "the coefficients of a laser sheet's shape must be finite and below {} rad in \
+                 size, got {coefficients_rad:?}",
+                Self::MAX_COEFFICIENT_RAD
+            )));
+        }
+        Ok(Self {
+            middle,
+            half_angle_rad,
+            coefficients_rad,
+        })
+    }
+
+    /// The middle of the fan the laser lines covered, a unit vector in the
+    /// plane.
+    pub fn middle(&self) -> [f64; 3] {
+        self.middle
+    }
+
+    /// Half the angle of that fan, radians.
+    pub fn half_angle_rad(&self) -> f64 {
+        self.half_angle_rad
+    }
+
+    /// The coefficients of the orders 3 to 6, radians.
+    pub fn coefficients_rad(&self) -> [f64; 4] {
+        self.coefficients_rad
+    }
+}
+
+/// Half the width of the rounding at the ends of a [`LaserShape`]'s fan, of
+/// its half angle.
+///
+/// With a hard hold the sheet has a kink where a line ends. While the camera
+/// is estimated too, points cross it from one step to the next and one solve
+/// in twenty of a single simulated camera stopped short of its minimum; with a
+/// rounding of 2, 5 or 10 % none did.
+const END_WIDTH: f64 = 0.05;
+
+/// `t` of the point `q` (from the apex's foot) in the fan about `middle` on
+/// the plane of normal `normal`: `φ / half_angle`, held at −1 and 1 beyond
+/// the fan ([`LaserShape`]). Workspace-internal.
+#[doc(hidden)]
+#[inline]
+pub fn laser_fan_position<T: RealField>(
+    q: &Vector3<T>,
+    normal: &Vector3<T>,
+    middle: &[f64; 3],
+    half_angle_rad: f64,
+) -> T {
+    let constant = |c: f64| T::from_f64(c).unwrap();
+    let middle = Vector3::from(middle.map(constant));
+    let (x, y) = (middle.dot(q), normal.cross(&middle).dot(q));
+    let r = (x.clone() * x.clone() + y.clone() * y.clone()).sqrt();
+    // The half-angle form of atan2(y, x): one branch over the whole circle.
+    let angle = (y / (r + x)).atan() * constant(2.0);
+    let t = angle / constant(half_angle_rad);
+    let size = t.clone().abs();
+    let left = constant(1.0 + END_WIDTH) - size.clone();
+    if size <= constant(1.0 - END_WIDTH) {
+        t
+    } else if left <= T::zero() {
+        T::one().copysign(t)
+    } else {
+        (T::one() - left.clone() * left / constant(4.0 * END_WIDTH)).copysign(t)
+    }
+}
+
+/// The slope of [`laser_fan_position`] by `φ / half_angle` where it is `t`.
+fn laser_fan_slope(t: f64) -> f64 {
+    ((1.0 - t.abs()) / END_WIDTH).clamp(0.0, 1.0).sqrt()
+}
+
+/// The Legendre polynomials of order 3 to 6 at `t` ([`LaserShape`]).
+/// Workspace-internal.
+#[doc(hidden)]
+#[inline]
+pub fn laser_shape_basis<T: RealField>(t: &T) -> [T; 4] {
+    let c = |c: f64| T::from_f64(c).unwrap();
+    let t2 = t.clone() * t.clone();
+    [
+        (t2.clone() * c(2.5) - c(1.5)) * t.clone(),
+        (t2.clone() * c(4.375) - c(3.75)) * t2.clone() + c(0.375),
+        ((t2.clone() * c(7.875) - c(8.75)) * t2.clone() + c(1.875)) * t.clone(),
+        ((t2.clone() * c(14.4375) - c(19.6875)) * t2.clone() + c(6.5625)) * t2 - c(0.3125),
+    ]
+}
+
+/// The derivatives of [`laser_shape_basis`] by `t`.
+fn laser_shape_slopes(t: f64) -> [f64; 4] {
+    let t2 = t * t;
+    [
+        7.5 * t2 - 1.5,
+        (17.5 * t2 - 7.5) * t,
+        (39.375 * t2 - 26.25) * t2 + 1.875,
+        ((86.625 * t2 - 78.75) * t2 + 13.125) * t,
+    ]
 }
 
 /// Laser plane in camera frame: unit normal + signed distance.
@@ -201,7 +442,7 @@ const MIN_INCIDENCE_SINE: f64 = 1e-9;
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct SheetDerivatives {
-    /// `n̂ · p + d − κ (|q| − g · q)`, metres.
+    /// `n̂ · p + d − κ (|q| − g · q) − |q| Σ cₖ Pₖ`, metres.
     pub value: f64,
     /// By the point: the sheet's normal there, of unit length up to the
     /// square of the bend.
@@ -212,6 +453,8 @@ pub struct SheetDerivatives {
     pub d_distance: f64,
     /// By the bend; `None` for a plane without one.
     pub d_bend: Option<f64>,
+    /// By the coefficients of the shape; `None` for a sheet without one.
+    pub d_shape: Option<[f64; 4]>,
 }
 
 impl LaserPlane {
@@ -251,8 +494,8 @@ impl LaserPlane {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidInput`] when the bend's gradient points out of the
-    /// plane by more than `1e-3`.
+    /// [`Error::InvalidInput`] when the bend's gradient, or the middle of
+    /// its shape's fan, points out of the plane by more than `1e-3`.
     pub fn with_bend(mut self, bend: LaserBend) -> Result<Self, Error> {
         let off_plane = self.normal.dot(&Vector3::from(bend.gradient));
         if off_plane.abs() > GRADIENT_TOLERANCE {
@@ -261,6 +504,16 @@ impl LaserPlane {
                  {off_plane} along the normal",
                 bend.gradient
             )));
+        }
+        if let Some(shape) = &bend.shape {
+            let off_plane = self.normal.dot(&Vector3::from(shape.middle));
+            if off_plane.abs() > GRADIENT_TOLERANCE {
+                return Err(Error::invalid_input(format!(
+                    "the middle of a laser's fan must lie in its plane, got {:?}, which points \
+                     {off_plane} along the normal",
+                    shape.middle
+                )));
+            }
         }
         self.bend = Some(bend);
         Ok(self)
@@ -272,7 +525,8 @@ impl LaserPlane {
         self
     }
 
-    /// The bend of the laser's sheet; `None` when the sheet is the plane.
+    /// The bend of the laser's sheet, with its [`LaserShape`] when one was
+    /// estimated; `None` when the sheet is the plane.
     pub fn bend(&self) -> Option<&LaserBend> {
         self.bend.as_ref()
     }
@@ -319,9 +573,34 @@ impl LaserPlane {
             None => off_plane,
             Some(bend) => {
                 let q = point.coords - self.apex_foot(bend);
-                off_plane - bend.bend_rad * (q.norm() - Vector3::from(bend.gradient).dot(&q))
+                let bent = bend.bend_rad * (q.norm() - Vector3::from(bend.gradient).dot(&q));
+                off_plane - bent - q.norm() * self.shape_toward(&q)
             }
         }
+    }
+
+    /// `Σ cₖ Pₖ`, radians, of the sheet's [`LaserShape`] in the direction `q`
+    /// from the foot of the laser's apex: how far, per metre from it, the
+    /// sheet leaves its bent plane. Zero without a shape. Workspace-internal:
+    /// hidden from the docs and outside the semver promise.
+    #[doc(hidden)]
+    pub fn shape_toward(&self, q: &Vector3<f64>) -> f64 {
+        let Some(shape) = self.bend.as_ref().and_then(LaserBend::shape) else {
+            return 0.0;
+        };
+        let t = laser_fan_position(
+            q,
+            &self.normal.into_inner(),
+            &shape.middle,
+            shape.half_angle_rad,
+        );
+        let basis = laser_shape_basis(&t);
+        shape
+            .coefficients_rad
+            .iter()
+            .zip(basis)
+            .map(|(c, p)| c * p)
+            .sum()
     }
 
     /// The foot of `bend`'s apex on the plane, the tip of the cone.
@@ -391,6 +670,7 @@ impl LaserPlane {
                 d_normal: point.coords,
                 d_distance: 1.0,
                 d_bend: None,
+                d_shape: None,
             };
         };
         let kappa = bend.bend_rad;
@@ -405,13 +685,48 @@ impl LaserPlane {
         let excess = r - gradient.dot(&q);
         // q moves with the plane as its foot does: ∂q/∂n = n aᵀ + h I and
         // ∂q/∂d = n.
-        SheetDerivatives {
+        let mut at = SheetDerivatives {
             value: off_plane - kappa * excess,
             d_point: n - w * kappa,
             d_normal: point.coords - (apex * w.dot(&n) + w * height) * kappa,
             d_distance: 1.0 - kappa * w.dot(&n),
             d_bend: Some(-excess),
-        }
+            d_shape: None,
+        };
+        let Some(shape) = &bend.shape else {
+            return at;
+        };
+        let t = laser_fan_position(&q, &n, &shape.middle, shape.half_angle_rad);
+        let basis = laser_shape_basis(&t);
+        let sum = |values: &[f64; 4]| -> f64 {
+            let terms = shape.coefficients_rad.iter().zip(values);
+            terms.map(|(c, v)| c * v).sum()
+        };
+        let height_per_metre = sum(&basis);
+        // By the angle.
+        let slope = sum(&laser_shape_slopes(t)) * laser_fan_slope(t) / shape.half_angle_rad;
+        // The angle's derivatives, of atan2(across · q, middle · q) with
+        // across = n × middle: by q, and by n with q held.
+        let middle = Vector3::from(shape.middle);
+        let across = n.cross(&middle);
+        let (x, y) = (middle.dot(&q), across.dot(&q));
+        let rho2 = x * x + y * y;
+        let (angle_by_q, angle_by_n) = if rho2 > 0.0 {
+            (
+                (across * x - middle * y) / rho2,
+                middle.cross(&q) * (x / rho2),
+            )
+        } else {
+            (Vector3::zeros(), Vector3::zeros())
+        };
+        let by_q =
+            q.try_normalize(0.0).unwrap_or_default() * height_per_metre + angle_by_q * (r * slope);
+        at.value -= r * height_per_metre;
+        at.d_point -= by_q;
+        at.d_normal -= apex * by_q.dot(&n) + by_q * height + angle_by_n * (r * slope);
+        at.d_distance -= by_q.dot(&n);
+        at.d_shape = Some(basis.map(|p| -r * p));
+        at
     }
 
     /// Transform this plane from frame A to frame B.
@@ -424,7 +739,7 @@ impl LaserPlane {
     /// `n_A · p_A + d_A = (R n_A) · p_B + (d_A - (R n_A) · t) = 0`.
     ///
     /// A [`bend`](Self::bend) moves with the plane: its apex as a point, its
-    /// gradient as a direction.
+    /// gradient and the middle of its shape's fan as directions.
     pub fn transform_by(&self, t_b_a: &Iso3) -> Self {
         let r = t_b_a.rotation.to_rotation_matrix();
         let t = t_b_a.translation.vector;
@@ -437,6 +752,10 @@ impl LaserPlane {
                 apex: (t_b_a * Pt3::from(bend.apex)).into(),
                 gradient: (r * Vector3::from(bend.gradient)).into(),
                 bend_rad: bend.bend_rad,
+                shape: bend.shape.map(|shape| LaserShape {
+                    middle: (r * Vector3::from(shape.middle)).into(),
+                    ..shape
+                }),
             }),
         }
     }
@@ -692,6 +1011,181 @@ mod tests {
             let a = plane.intersect(&Pt3::origin(), &ray).unwrap();
             let b = other.intersect(&Pt3::origin(), &ray).unwrap();
             assert!((a - b).norm() < 1e-14, "{}", (a - b).norm());
+        }
+    }
+
+    /// [`bent`] with a shape of the size real sheets have, over a fan of
+    /// 0.3 rad to each side.
+    fn shaped(kappa: f64, size: f64) -> LaserPlane {
+        let plane = bent(kappa);
+        let bend = *plane.bend().unwrap();
+        let middle = Vector3::from(bend.gradient()).normalize();
+        let shape = LaserShape::new(
+            middle.into(),
+            0.3,
+            [size, -0.7 * size, 0.5 * size, 0.9 * size],
+        );
+        plane.with_bend(bend.with_shape(shape.unwrap())).unwrap()
+    }
+
+    #[test]
+    fn a_shape_is_validated_and_survives_json() {
+        let plane = shaped(0.012, 1e-3);
+        let json = serde_json::to_string(&plane).unwrap();
+        let back: LaserPlane = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.bend(), plane.bend());
+        assert_eq!(serde_json::to_string(&back).unwrap(), json);
+        // Without a shape the wire form is the one of a bend alone.
+        let bend = plane.bend().unwrap().without_shape();
+        assert!(bend.shape().is_none());
+        assert!(!serde_json::to_string(&bend).unwrap().contains("shape"));
+
+        let x = [1.0, 0.0, 0.0];
+        assert!(LaserShape::new(x, 0.3, [0.0; 4]).is_ok());
+        assert!(LaserShape::new([0.9, 0.0, 0.0], 0.3, [0.0; 4]).is_err());
+        assert!(LaserShape::new([f64::NAN, 0.0, 0.0], 0.3, [0.0; 4]).is_err());
+        for half in [0.0, -0.1, 1.6, f64::NAN] {
+            assert!(LaserShape::new(x, half, [0.0; 4]).is_err(), "{half}");
+        }
+        for c in [0.01, -0.01, f64::NAN] {
+            assert!(LaserShape::new(x, 0.3, [0.0, c, 0.0, 0.0]).is_err(), "{c}");
+        }
+        // The middle lies in the plane, also read from JSON.
+        let off = LaserShape::new([0.0, 0.0, 1.0], 0.3, [0.0; 4]).unwrap();
+        let bend = LaserBend::new([0.0; 3], x, 0.01).unwrap().with_shape(off);
+        let flat = LaserPlane::new(Vector3::z(), -0.5).unwrap();
+        let err = flat.with_bend(bend).unwrap_err();
+        assert!(err.to_string().contains("fan"), "{err}");
+        let bad = json.replace(r#""half_angle_rad":0.3"#, r#""half_angle_rad":3.0"#);
+        assert_ne!(bad, json);
+        assert!(serde_json::from_str::<LaserPlane>(&bad).is_err());
+    }
+
+    /// The basis is orthogonal and starts past the plane's and the bend's
+    /// orders: Legendre's, by its recurrence.
+    #[test]
+    fn the_shape_is_of_legendre_polynomials() {
+        for i in -10..=10 {
+            let t = f64::from(i) / 10.0;
+            let mut p = [1.0, t, 0.0, 0.0, 0.0, 0.0, 0.0];
+            for k in 1..6 {
+                let n = k as f64;
+                p[k + 1] = ((2.0 * n + 1.0) * t * p[k] - n * p[k - 1]) / (n + 1.0);
+            }
+            let (basis, slopes) = (laser_shape_basis(&t), laser_shape_slopes(t));
+            let h = 1e-6;
+            let (up, down) = (laser_shape_basis(&(t + h)), laser_shape_basis(&(t - h)));
+            for k in 0..4 {
+                assert!((basis[k] - p[k + 3]).abs() < 1e-14, "P{} at {t}", k + 3);
+                let slope = (up[k] - down[k]) / (2.0 * h);
+                assert!((slopes[k] - slope).abs() < 1e-8, "P{}' at {t}", k + 3);
+            }
+        }
+    }
+
+    #[test]
+    fn a_shape_follows_its_fan_and_is_held_beyond_it() {
+        let plane = shaped(0.0, 1e-3);
+        let bend = *plane.bend().unwrap();
+        let foot = plane.apex_foot(&bend);
+        let n = plane.normal().into_inner();
+        let middle = Vector3::from(bend.shape().unwrap().middle());
+        let across = n.cross(&middle);
+        // How far the sheet is off the plane at the angle `phi`, per metre.
+        let off = |phi: f64| {
+            let q = (middle * phi.cos() + across * phi.sin()) * 0.2;
+            -plane.point_distance(&Pt3::from(foot + q)) / 0.2
+        };
+        let at = |t: f64| {
+            let c = bend.shape().unwrap().coefficients_rad();
+            let p = laser_shape_basis(&t);
+            (0..4).map(|k| c[k] * p[k]).sum::<f64>()
+        };
+        for t in [-0.95, -0.6, 0.0, 0.35, 0.9499] {
+            assert!((off(0.3 * t) - at(t)).abs() < 1e-15, "{t}");
+        }
+        // Rounded at the ends, without a step in the value or the slope.
+        for (t, held) in [(0.95, 0.95), (1.0, 0.9875), (1.02, 0.9955), (1.05, 1.0)] {
+            for sign in [1.0, -1.0] {
+                let (at, off) = (at(sign * held), off(0.3 * sign * t));
+                assert!((off - at).abs() < 1e-15, "{t}: {off} for {at}");
+            }
+        }
+        // Every polynomial is 1 at the end.
+        for beyond in [0.316, 0.5, 1.2, 3.0] {
+            assert!((off(beyond) - 1.7e-3).abs() < 1e-15, "{beyond}");
+            assert!((off(-beyond) - at(-1.0)).abs() < 1e-15, "-{beyond}");
+        }
+    }
+
+    #[test]
+    fn a_ray_meets_a_shaped_sheet_and_the_sheet_moves_with_its_plane() {
+        use nalgebra::{Rotation3, Translation3};
+        let t = Iso3::from_parts(
+            Translation3::new(0.1, -0.05, 0.2),
+            Rotation3::from_euler_angles(0.2, -0.1, 0.15).into(),
+        );
+        let origin = Pt3::new(0.001, -0.002, 0.0);
+        for size in [1e-3, -5e-3] {
+            let plane = shaped(0.015, size);
+            for i in -40..=40 {
+                // Across the fan and well past both its ends.
+                let ray = Vector3::new(f64::from(i) * 0.02, -0.1, 1.0);
+                let p = plane.intersect(&origin, &ray).unwrap();
+                assert!(plane.point_distance(&p).abs() < 1e-14, "{size} {i}");
+                let moved = plane.transform_by(&t).intersect(&(t * origin), &(t * ray));
+                assert!((t * p - moved.unwrap()).norm() < 1e-14, "{size} {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn shaped_sheet_derivatives_match_finite_differences() {
+        let plane = shaped(0.03, 4e-3);
+        let bend = *plane.bend().unwrap();
+        let shape = *bend.shape().unwrap();
+        let (n, d) = (plane.normal().into_inner(), plane.distance());
+        let foot = plane.apex_foot(&bend);
+        let middle = Vector3::from(shape.middle());
+        let value = |n: Vector3<f64>, d: f64, c: [f64; 4], p: Pt3| {
+            LaserPlane {
+                normal: Unit::new_unchecked(n),
+                distance: d,
+                bend: Some(LaserBend {
+                    shape: Some(LaserShape {
+                        coefficients_rad: c,
+                        ..shape
+                    }),
+                    ..bend
+                }),
+            }
+            .point_distance(&p)
+        };
+        // In the fan, close to its ends on both sides of each, and beyond.
+        for phi in [-0.5, -0.301, -0.299, -0.1, 0.0, 0.2, 0.299, 0.301, 0.7] {
+            let q = (middle * f64::cos(phi) + n.cross(&middle) * f64::sin(phi)) * 0.17;
+            let p = Pt3::from(foot + q + n * 2e-4);
+            let at = plane.sheet_at(&p);
+            assert!((at.value - plane.point_distance(&p)).abs() < 1e-16);
+            let (h, c) = (1e-6, shape.coefficients_rad());
+            for axis in 0..3 {
+                let e = Vector3::ith(axis, h);
+                let by_point = (value(n, d, c, p + e) - value(n, d, c, p - e)) / (2.0 * h);
+                assert!((by_point - at.d_point[axis]).abs() < 1e-8, "{phi} {axis}");
+                let by_normal = (value(n + e, d, c, p) - value(n - e, d, c, p)) / (2.0 * h);
+                assert!((by_normal - at.d_normal[axis]).abs() < 1e-8, "{phi} {axis}");
+            }
+            let by_distance = (value(n, d + h, c, p) - value(n, d - h, c, p)) / (2.0 * h);
+            assert!((by_distance - at.d_distance).abs() < 1e-8, "{phi}");
+            for k in 0..4 {
+                let step = |s: f64| {
+                    let mut c = c;
+                    c[k] += s;
+                    value(n, d, c, p)
+                };
+                let by_c = (step(h) - step(-h)) / (2.0 * h);
+                assert!((by_c - at.d_shape.unwrap()[k]).abs() < 1e-9, "{phi} {k}");
+            }
         }
     }
 }

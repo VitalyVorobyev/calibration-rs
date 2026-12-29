@@ -168,6 +168,9 @@ impl<'ir> ResidualProbe<'ir> {
 }
 
 /// A factor's residual at `f64`.
+// Nearly every evaluator is a kernel, so a box would save nothing and cost an
+// indirection per residual.
+#[allow(clippy::large_enum_variant)]
 enum Evaluator<'ir> {
     BuiltIn(Kernel),
     Custom(&'ir dyn CustomFactor),

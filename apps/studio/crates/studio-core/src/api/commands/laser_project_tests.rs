@@ -268,6 +268,7 @@ fn a_rig_handeye_run_drafts_the_project_of_its_lasers_and_that_calibrates() {
         json!({
             "laser_residual_type": "line_dist_normalized",
             "estimate_bend": true,
+            "estimate_shape": true,
             "laser_loss": { "kind": "arctan", "scale": 0.09 }
         })
     );

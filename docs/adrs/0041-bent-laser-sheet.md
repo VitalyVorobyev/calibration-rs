@@ -113,8 +113,12 @@ regardless of its scatter refused a real camera whose κ repeated to about
   reads only the planes would be wrong silently.
 - **The cone by its axis and opening angle.** The axis differs from the plane's
   normal by about κ, so a reader of the normal would be wrong by a degree.
-- **A free polynomial over the fan**, 3 to 5 numbers per laser: little better than
-  one number (57 against 61 µm in the first analysis).
+- **A polynomial over the fan in place of the bend.** The first analysis found 3 to
+  5 numbers per laser little better than one (57 against 61 µm). That was measured
+  with an older line finder on five captures, and does not hold: with a better
+  finder, orders 3 to 6 on top of the bend lower the height on views left out by
+  9 to 12 µm in each of seven captures. They are an option of their own,
+  [ADR 0043](0043-laser-sheet-shape.md), on top of the bend and not in its place.
 - **A row correction per column in the extractor.** Belongs to one image size
   and one extractor, not to the calibration's geometry.
 - **Estimating the apex.** It moves the points by micrometres and is as good
@@ -138,4 +142,6 @@ regardless of its scatter refused a real camera whose κ repeated to about
 - With the bend a redescending `laser_loss` becomes usable: without it the arc's
   ends count as outliers. It replaces a rule that rejects line sections on a
   wrong surface (backlog CAL-LASER-WRONG-SURFACE, parked).
+- The bend may carry a shape, four more numbers over the fan
+  ([ADR 0043](0043-laser-sheet-shape.md)).
 - The joint workflow and the problem builder are open (backlog).

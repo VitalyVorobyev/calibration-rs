@@ -18,7 +18,7 @@ use crate::ir::{CameraModelSpec, HandeyeMode, ManifoldKind, ParamBlock, ProblemI
 use crate::params::blur_shift::BLUR_SHIFT_BLOCK;
 use crate::params::camera::camera_block_labels;
 use crate::params::cover::COVER_BLOCK;
-use crate::params::laser_plane::PLANE_BEND_BLOCK;
+use crate::params::laser_plane::{PLANE_BEND_BLOCK, PLANE_SHAPE_BLOCK};
 use crate::params::pose_se3::se3_dvec_to_iso3;
 
 /// How one IR block's coordinates are named.
@@ -371,7 +371,7 @@ fn fixed_labels(ir: &ProblemIR, labels: &[BlockLabels]) -> Vec<String> {
 
 /// Labels for the blocks of a single-camera planar IR (the camera blocks of
 /// a camera of model `camera`, `pose/<view>`, a laserline's `plane_n`,
-/// `plane_d` and `plane_bend`, a target cover's `cover`, and the camera's `blur_shift`).
+/// `plane_d`, `plane_bend` and `plane_shape`, a target cover's `cover`, and the camera's `blur_shift`).
 pub(crate) fn planar_block_labels(block: &ParamBlock, camera: CameraModelSpec) -> BlockLabels {
     if let Some(labels) = camera_block_labels(&block.name, camera, str::to_string) {
         return labels;
@@ -380,6 +380,7 @@ pub(crate) fn planar_block_labels(block: &ParamBlock, camera: CameraModelSpec) -
         "plane_n" => BlockLabels::shared(PLANE_NORMAL, &PLANE_NORMAL_LABELS),
         "plane_d" => BlockLabels::shared(PLANE_DISTANCE, &[PLANE_DISTANCE]),
         PLANE_BEND_BLOCK => BlockLabels::shared(PLANE_BEND, &[PLANE_BEND]),
+        PLANE_SHAPE_BLOCK => BlockLabels::shared(PLANE_SHAPE, &PLANE_SHAPE_LABELS),
         COVER_BLOCK => BlockLabels::shared(COVER_THICKNESS, &[COVER_THICKNESS]),
         BLUR_SHIFT_BLOCK => BlockLabels::shared(BLUR_SHIFT, &BLUR_SHIFT_LABELS),
         name => {
@@ -521,6 +522,15 @@ const PLANE_NORMAL_LABELS: [&str; 3] = ["plane.nx", "plane.ny", "plane.nz"];
 const PLANE_DISTANCE: &str = "plane.d";
 /// The bend of a laser's sheet, radians.
 const PLANE_BEND: &str = "plane.bend";
+/// The coefficients of the shape of a laser's sheet, by their order,
+/// radians.
+const PLANE_SHAPE: &str = "plane.shape";
+const PLANE_SHAPE_LABELS: [&str; 4] = [
+    "plane.shape3",
+    "plane.shape4",
+    "plane.shape5",
+    "plane.shape6",
+];
 
 /// The names of a hand-eye calibration's two poses in mode `mode`: the
 /// hand-eye (`gripper_se3_rig`, `rig_se3_base`) and the target's

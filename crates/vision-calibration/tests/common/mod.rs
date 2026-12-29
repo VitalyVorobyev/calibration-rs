@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 pub mod laser;
+pub mod laser_sheet;
 
 use vision_calibration::common::CalibratedCameras;
 use vision_calibration::core::{

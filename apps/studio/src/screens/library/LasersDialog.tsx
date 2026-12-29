@@ -165,6 +165,13 @@ export function LasersDialog({ dir, run }: { dir: string; run: string }) {
               label="Lines may be arcs"
               description="A laser line on a flat target that is slightly curved is fitted with one bend per laser. Needs the apexes."
             />
+            <Checkbox
+              checked={form.bend && form.shape}
+              disabled={!form.bend}
+              onCheckedChange={(shape) => setForm({ ...form, shape })}
+              label="Correct each line's fine shape too"
+              description="Takes away waves along a line that repeat in every view, a few hundredths of a millimetre. Needs at least three lines across every part of a laser's fan, and is valid for these cameras and lasers only."
+            />
             <p className="text-xs text-fg-muted">
               {draft.laser_scatter === "pattern" &&
                 "The run's target has a cover and the lines scatter on the pattern under it, so the apexes are needed. "}

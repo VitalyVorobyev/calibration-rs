@@ -19,25 +19,25 @@ use crate::factors::laserline::{
 use crate::ir::ReprojSqrtInfo;
 use crate::ir::{
     FactorKind, FixedMask, LaserChain, LaserSurface, ManifoldKind, ProblemIR, ReprojChain,
-    ResidualBlock, RobustLoss, SheetBend,
+    ResidualBlock, RobustLoss, SheetBend, SheetFan,
 };
 use crate::params::camera::{
     CameraBlockInput, add_camera_blocks, camera_block_values, camera_spec, unpack_camera,
 };
 use crate::params::cover::{COVER_BLOCK, add_cover_block};
 use crate::params::laser_plane::{
-    PLANE_BEND_BLOCK, distance_to_dvec, normal_to_dvec, plane_from_split_dvec,
+    PLANE_BEND_BLOCK, PLANE_SHAPE_BLOCK, distance_to_dvec, normal_to_dvec, plane_from_split_dvec,
 };
 use crate::params::pose_se3::{iso3_to_se3_dvec, se3_dvec_to_iso3};
 use crate::uncertainty;
-use nalgebra::{DVector, Matrix2, Matrix4, Vector2, Vector3, Vector4};
+use nalgebra::{DVector, Matrix2, SMatrix, SVector, Vector2, Vector3, Vector4};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vision_calibration_core::{
     CameraFix, CameraModel, CameraModelSpec, CameraParams, Iso3, Pt2, TargetCover, Uncertainty,
     View,
 };
-use vision_calibration_core::{LaserBend, LaserPlane};
+use vision_calibration_core::{LaserBend, LaserPlane, LaserShape, laser_shape_basis};
 
 /// Metadata for a laserline view (laser pixels + optional weights).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -333,7 +333,8 @@ pub struct LaserlineEstimate {
     /// Covariance of the refined parameters: the camera's free parameters
     /// (intrinsics, distortion and, for a tilted sensor, the tilt) and the
     /// laser plane (`plane.nx … plane.d`, in the camera frame, and
-    /// `plane.bend` with an estimated bend), with each
+    /// `plane.bend` with an estimated bend, `plane.shape3` to `plane.shape6`
+    /// with a shape), with each
     /// view's target pose as a per-view block.
     #[serde(default)]
     pub uncertainty: Uncertainty,
@@ -434,6 +435,9 @@ pub struct LaserlineSolveOptions {
     /// and a bend of the initial plane is dropped with the plane's other
     /// initial values.
     pub bend_apex: Option<[f64; 3]>,
+    /// Estimate the shape of the sheet beyond its bend too
+    /// ([`LaserShape`]); needs [`bend_apex`](Self::bend_apex).
+    pub estimate_shape: bool,
     /// Laser residual type: point-to-plane distance or line-distance in normalized plane
     pub laser_residual_type: LaserlineResidualType,
 }
@@ -451,6 +455,7 @@ impl Default for LaserlineSolveOptions {
             fix_poses: Vec::new(),
             fix_plane: false,
             bend_apex: None,
+            estimate_shape: false,
             laser_residual_type: LaserlineResidualType::LineDistNormalized, // New default
         }
     }
@@ -689,6 +694,7 @@ impl LaserCameraModel {
     ) -> Option<f64> {
         let bend = plane.bend().map(|bend| BendTerm {
             kappa: bend.bend_rad(),
+            shape: bend.shape().map(LaserShape::coefficients_rad),
             data: sheet_bend(bend),
         });
         if surface.pattern.is_none() && bend.is_none() {
@@ -887,6 +893,10 @@ fn sheet_bend(bend: &LaserBend) -> SheetBend {
     SheetBend {
         apex: bend.apex(),
         gradient: bend.gradient(),
+        shape: bend.shape().map(|shape| SheetFan {
+            middle: shape.middle(),
+            half_angle_rad: shape.half_angle_rad(),
+        }),
     }
 }
 
@@ -908,24 +918,98 @@ fn sheet_bend(bend: &LaserBend) -> SheetBend {
 /// not hundreds of measurements of its shape.
 const MAX_BEND_SIGMA_RAD: f64 = LaserBend::MAX_BEND_RAD / 3.0;
 
+/// The largest standard deviation of a coefficient of a sheet's shape,
+/// radians, that is still estimated, by the rule of [`MAX_BEND_SIGMA_RAD`].
+const MAX_SHAPE_SIGMA_RAD: f64 = LaserShape::MAX_COEFFICIENT_RAD / 3.0;
+
+/// The lines that must cross every part of the fan a shape is given over.
+///
+/// The shape is fitted along the line, so where one line alone shows a part
+/// of the fan its own errors, correlated along it, become the shape. The fan
+/// ends where fewer lines reach, and the shape is held constant from there.
+/// In simulations of a flat sheet, a fan that ended at the outermost line made
+/// the shape's points up to 1.6 times as wrong as the bend's. A fan three
+/// lines reach made them 1.0 to 1.2 times as wrong when three or more lines
+/// span it, and up to 1.4 times when most lines end well inside it.
+const MIN_SHAPE_LINES: usize = 3;
+
+/// The equal parts of the fan the lines are counted in. A gap is noticed for
+/// certain from two parts on, a quarter of the fan, which is about half the
+/// shortest wave of the polynomials.
+const SHAPE_FAN_PARTS: usize = 8;
+
+/// The fan `(middle, half)`, radians, over which a shape is fitted to lines
+/// whose points are seen at the angles `lines`: from the third line start to
+/// the third-last line end ([`MIN_SHAPE_LINES`]).
+///
+/// A few points of a line far beyond its body (a reflection, a piece of
+/// another surface) can put an end where hardly a line is. An end whose part
+/// of the fan too few lines cross moves in to the lines before that part.
+///
+/// # Errors
+///
+/// The number of lines that cross the least covered part of the fan, when it
+/// is below [`MIN_SHAPE_LINES`]: a gap inside the fan, which is not bridged.
+fn shape_fan(lines: &[Vec<f64>]) -> Result<(f64, f64), usize> {
+    // The part of the lines looked at: the ends that moved in are outside.
+    let (mut from, mut to) = (f64::NEG_INFINITY, f64::INFINITY);
+    loop {
+        let ends = |of: fn(f64, f64) -> f64| {
+            let inside = |l: &Vec<f64>| {
+                let inside = l.iter().copied().filter(|a| (from..=to).contains(a));
+                inside.reduce(of)
+            };
+            let mut ends: Vec<f64> = lines.iter().filter_map(inside).collect();
+            ends.sort_by(f64::total_cmp);
+            ends
+        };
+        let (starts, stops) = (ends(f64::min), ends(f64::max));
+        if starts.len() < MIN_SHAPE_LINES {
+            return Err(starts.len());
+        }
+        let low = starts[MIN_SHAPE_LINES - 1];
+        let high = stops[stops.len() - MIN_SHAPE_LINES];
+        if low >= high {
+            // No angle is between the ends of three lines.
+            return Err(MIN_SHAPE_LINES - 1);
+        }
+        let edge = |i: usize| low + (high - low) * i as f64 / SHAPE_FAN_PARTS as f64;
+        let crossing: [usize; SHAPE_FAN_PARTS] = std::array::from_fn(|part| {
+            let part = edge(part)..=edge(part + 1);
+            let crosses = |line: &&Vec<f64>| line.iter().any(|a| part.contains(a));
+            lines.iter().filter(crosses).count()
+        });
+        let least = crossing.into_iter().min().unwrap_or(0);
+        if least >= MIN_SHAPE_LINES {
+            return Ok((0.5 * (low + high), 0.5 * (high - low)));
+        } else if crossing[SHAPE_FAN_PARTS - 1] < MIN_SHAPE_LINES {
+            to = edge(SHAPE_FAN_PARTS - 1);
+        } else if crossing[0] < MIN_SHAPE_LINES {
+            from = edge(1);
+        } else {
+            return Err(least);
+        }
+    }
+}
+
 /// The bend a solve starts from: none, from the apex `apex`, with the
 /// gradient of the least-squares fit of `|q|` by `g · q` over the laser
 /// points at the initial plane, so the estimated plane stays the one closest
-/// to the sheet ([`LaserBend`]).
+/// to the sheet ([`LaserBend`]). With `shape` it carries a [`LaserShape`] of
+/// zero coefficients over the fan the lines cover ([`shape_fan`]).
 ///
 /// # Errors
 ///
 /// [`Error::InvalidInput`] for an apex that is not finite, and
-/// [`Error::BendUndetermined`] (its camera 0) when the lines do not determine
-/// a bend ([`MAX_BEND_SIGMA_RAD`]).
+/// [`Error::BendUndetermined`] or [`Error::ShapeUndetermined`] (their camera
+/// 0) when the lines do not determine a bend ([`MAX_BEND_SIGMA_RAD`]) or a
+/// shape ([`MIN_SHAPE_LINES`], [`MAX_SHAPE_SIGMA_RAD`]).
 fn initial_bend(
     dataset: &LaserlineDataset,
     initial: &LaserlineParams,
     apex: [f64; 3],
+    shape: bool,
 ) -> Result<LaserBend, Error> {
-    /// The standard deviation of a normal variable over its median absolute
-    /// deviation.
-    const MAD_TO_SIGMA: f64 = 1.4826;
     /// Half the pixel step of the differences that turn a pixel into a
     /// distance from the plane.
     const HALF_STEP_PX: f64 = 0.5;
@@ -1020,49 +1104,95 @@ fn initial_bend(
         .filter(|g| g.iter().all(|v| v.is_finite()))
         .ok_or_else(|| undetermined(f64::INFINITY))?;
 
-    // The fit of the lines, in pixels, by the plane's change (two tilts and
-    // an offset) and the bend, each view with the weight of one measurement.
+    // The lines are fitted, in pixels, by the plane's change (two tilts and
+    // an offset) and the bend, each with the weight of one measurement.
     let scale = (qq.trace() / points.len() as f64).sqrt();
     let mut count = vec![0usize; dataset.num_views()];
     for p in &points {
         count[p.view] += 1;
     }
-    let row = |p: &Point| {
+    let bend_row = |p: &Point| {
         let bend = p.q.norm() - gradient.dot(&p.q);
         Vector4::new(p.q.x / scale, p.q.y / scale, 1.0, bend / scale) / p.metres_per_px
     };
-    let (mut normal_matrix, mut rhs) = (Matrix4::zeros(), Vector4::zeros());
-    for p in &points {
-        let (a, weight) = (row(p), 1.0 / count[p.view] as f64);
-        normal_matrix += a * a.transpose() * weight;
-        rhs += a * (weight * p.off_plane / p.metres_per_px);
-    }
-    let bend_information = normal_matrix[(3, 3)];
-    let Some(inverse) = normal_matrix
-        .cholesky()
-        .map(|c| c.inverse())
-        // What is left of rounding when the plane explains the bend.
-        .filter(|inverse| inverse[(3, 3)] * bend_information < 1e12)
-    else {
-        return Err(undetermined(f64::INFINITY));
-    };
-    let solution = inverse * rhs;
-    // The scatter of the pixels about the fit; a median, so stray pixels do
-    // not count as noise.
-    let mut scatter: Vec<f64> = points
-        .iter()
-        .map(|p| (p.off_plane / p.metres_per_px - row(p).dot(&solution)).abs())
-        .collect();
-    scatter.sort_by(f64::total_cmp);
-    let sigma = MAD_TO_SIGMA * scatter[scatter.len() / 2] * inverse[(3, 3)].sqrt() / scale;
+    let line = |p: &Point| (p.off_plane / p.metres_per_px, 1.0 / count[p.view] as f64);
+    let sigma = line_fit_sigma(points.iter().map(|p| (bend_row(p), line(p))), 3) / scale;
     if sigma.is_nan() || sigma >= MAX_BEND_SIGMA_RAD {
         return Err(undetermined(sigma));
     }
-    Ok(LaserBend::new(
-        apex,
-        (e1 * gradient.x + e2 * gradient.y).into(),
-        0.0,
-    )?)
+    let bend = LaserBend::new(apex, (e1 * gradient.x + e2 * gradient.y).into(), 0.0)?;
+    if !shape {
+        return Ok(bend);
+    }
+
+    let undetermined = |lines: usize, sigma_rad: f64| Error::ShapeUndetermined {
+        camera: 0,
+        lines,
+        min_lines: MIN_SHAPE_LINES,
+        sigma_rad,
+        max_rad: MAX_SHAPE_SIGMA_RAD,
+    };
+    // Angles from the points' mean direction: no fan reaches around the apex.
+    let toward = points.iter().fold(Vector2::zeros(), |sum, p| sum + p.q);
+    let angle = |q: &Vector2<f64>| toward.perp(q).atan2(toward.dot(q));
+    let mut angles = vec![Vec::new(); dataset.num_views()];
+    for p in &points {
+        angles[p.view].push(angle(&p.q));
+    }
+    let (middle, half) = shape_fan(&angles).map_err(|lines| undetermined(lines, f64::INFINITY))?;
+    let shape_row = |p: &Point| {
+        let t = ((angle(&p.q) - middle) / half).clamp(-1.0, 1.0);
+        let r = p.q.norm() / scale / p.metres_per_px;
+        let (bend, shape) = (bend_row(p), laser_shape_basis(&t));
+        SVector::<f64, 8>::from_fn(|i, _| if i < 4 { bend[i] } else { r * shape[i - 4] })
+    };
+    let sigma = line_fit_sigma(points.iter().map(|p| (shape_row(p), line(p))), 4) / scale;
+    if sigma.is_nan() || sigma >= MAX_SHAPE_SIGMA_RAD {
+        return Err(undetermined(MIN_SHAPE_LINES, sigma));
+    }
+    let toward = toward.normalize();
+    let (sin, cos) = middle.sin_cos();
+    let middle = Vector2::new(
+        toward.x * cos - toward.y * sin,
+        toward.y * cos + toward.x * sin,
+    );
+    let middle = (e1 * middle.x + e2 * middle.y).normalize();
+    Ok(bend.with_shape(LaserShape::new(middle.into(), half, [0.0; 4])?))
+}
+
+/// The largest standard deviation of the parameters from `first` on in the
+/// least-squares fit of `rows`, each `(its derivatives, (its value, its
+/// weight))`: the weighted normal matrix's inverse times the rows' scatter
+/// about the fit. Infinite when the rows leave a parameter free.
+fn line_fit_sigma<const N: usize>(
+    rows: impl Iterator<Item = (SVector<f64, N>, (f64, f64))> + Clone,
+    first: usize,
+) -> f64 {
+    /// The standard deviation of a normal variable over its median absolute
+    /// deviation.
+    const MAD_TO_SIGMA: f64 = 1.4826;
+
+    let (mut normal_matrix, mut rhs) = (SMatrix::<f64, N, N>::zeros(), SVector::zeros());
+    for (a, (value, weight)) in rows.clone() {
+        normal_matrix += a * a.transpose() * weight;
+        rhs += a * (weight * value);
+    }
+    let Some(inverse) = normal_matrix.cholesky().map(|c| c.inverse()) else {
+        return f64::INFINITY;
+    };
+    // What is left of rounding when the others explain a parameter.
+    if (first..N).any(|i| inverse[(i, i)] * normal_matrix[(i, i)] >= 1e12) {
+        return f64::INFINITY;
+    }
+    let solution = inverse * rhs;
+    // The scatter of the pixels about the fit; a median, so stray pixels do
+    // not count as noise.
+    let mut scatter: Vec<f64> = rows
+        .map(|(a, (value, _))| (value - a.dot(&solution)).abs())
+        .collect();
+    scatter.sort_by(f64::total_cmp);
+    let largest = (first..N).fold(0.0, |max: f64, i| max.max(inverse[(i, i)]));
+    MAD_TO_SIGMA * scatter[scatter.len() / 2] * largest.sqrt()
 }
 
 /// Back-project a laser pixel and intersect its ray with the target plane
@@ -1166,10 +1296,27 @@ fn extract_solution(
         let gradient = Vector3::from(start.gradient());
         let along = normal.dot(&gradient);
         let gradient = gradient - normal * along;
-        let kappa = kappa / (1.0 + kappa * along);
-        let bend = LaserBend::new(start.apex(), gradient.into(), kappa).map_err(|e| {
-            Error::numerical(format!("the estimated bend of the laser's sheet: {e}"))
-        })?;
+        let divisor = 1.0 + kappa * along;
+        let mut bend =
+            LaserBend::new(start.apex(), gradient.into(), kappa / divisor).map_err(|e| {
+                Error::numerical(format!("the estimated bend of the laser's sheet: {e}"))
+            })?;
+        if let Some(start) = start.shape() {
+            let shape = solution
+                .params
+                .get(PLANE_SHAPE_BLOCK)
+                .ok_or_else(|| Error::numerical("missing the laser sheet's shape in solution"))?;
+            // The same division; and the fan's middle in the plane, which
+            // leaves every angle in it as it was.
+            let middle = Vector3::from(start.middle());
+            let middle = (middle - normal * normal.dot(&middle)).normalize();
+            let coefficients = std::array::from_fn(|k| shape[k] / divisor);
+            let shape = LaserShape::new(middle.into(), start.half_angle_rad(), coefficients)
+                .map_err(|e| {
+                    Error::numerical(format!("the estimated shape of the laser's sheet: {e}"))
+                })?;
+            bend = bend.with_shape(shape);
+        }
         plane = plane.with_bend(bend)?;
     }
 
@@ -1201,7 +1348,8 @@ fn extract_solution(
 /// list names a parameter the model does not have, the line-distance
 /// residual is asked of a projection that bends lines, a bend is asked of a
 /// held plane or of lines that do not determine it
-/// ([`Error::BendUndetermined`]), or IR construction or the solver backend
+/// ([`Error::BendUndetermined`]), a shape is asked without a bend or of lines
+/// that do not determine it ([`Error::ShapeUndetermined`]), or IR construction or the solver backend
 /// fails.
 ///
 /// # Example
@@ -1231,6 +1379,11 @@ pub fn optimize_laserline(
     if !opts.fix_plane {
         initial.laser_plane = initial.laser_plane.without_bend();
     }
+    if opts.estimate_shape && opts.bend_apex.is_none() {
+        return Err(Error::invalid_input(
+            "the shape of a laser's sheet is estimated beside its bend: state the bend's apex",
+        ));
+    }
     if let Some(apex) = opts.bend_apex {
         if opts.fix_plane {
             return Err(Error::invalid_input(
@@ -1239,7 +1392,7 @@ pub fn optimize_laserline(
         }
         // The checks of the IR, before the bend's start reads the views.
         build_laserline_ir(dataset, &initial, opts)?;
-        let bend = initial_bend(dataset, &initial, apex)?;
+        let bend = initial_bend(dataset, &initial, apex, opts.estimate_shape)?;
         initial.laser_plane = initial.laser_plane.with_bend(bend)?;
     }
     let (ir, initial_map) = build_laserline_ir(dataset, &initial, opts)?;
@@ -1262,7 +1415,8 @@ pub(crate) enum HeldParameter {
 
 /// How a laser plane solved with its camera and target poses held fixed
 /// moves with them: `∂(nx, ny, nz, d)/∂c`, 4 × the held parameters, with a
-/// fifth row for the bend of a plane that has one.
+/// fifth row for the bend of a plane that has one and four more for its
+/// shape.
 pub(crate) struct PlaneSensitivity {
     pub columns: Vec<HeldParameter>,
     pub matrix: nalgebra::DMatrix<f64>,
@@ -1325,12 +1479,15 @@ pub(crate) fn plane_sensitivity(
     let block_of = |name: &str| ir.params.iter().position(|p| p.name == name);
     let (normal, distance) = (block_of("plane_n"), block_of("plane_d"));
     let bend = block_of(PLANE_BEND_BLOCK);
-    let mut matrix = nalgebra::DMatrix::zeros(4 + usize::from(bend.is_some()), consider.len());
+    let shape = block_of(PLANE_SHAPE_BLOCK);
+    let size = 4 + usize::from(bend.is_some()) + 4 * usize::from(shape.is_some());
+    let mut matrix = nalgebra::DMatrix::zeros(size, consider.len());
     for (r, c) in rows.iter().enumerate() {
         let at = match Some(c.block) {
             b if b == normal => c.index,
             b if b == distance => 3,
             b if b == bend => 4,
+            b if b == shape => 5 + c.index,
             _ => {
                 return Err(Error::numerical(
                     "the plane's solve has free coordinates besides the plane",
@@ -1428,19 +1585,29 @@ fn build_laserline_ir(
         distance_name.to_owned(),
         distance_to_dvec(&initial.laser_plane),
     );
+    // The bend's block and, with a shape, its own after it.
     let bend = initial.laser_plane.bend().map(|bend| {
-        let fixed = if opts.fix_plane {
-            FixedMask::all_fixed(1)
-        } else {
-            FixedMask::all_free()
+        let mut add = |name: &str, values: DVector<f64>| {
+            let fixed = if opts.fix_plane {
+                FixedMask::all_fixed(values.len())
+            } else {
+                FixedMask::all_free()
+            };
+            let id = ir.add_param_block(name, values.len(), ManifoldKind::Euclidean, fixed, None);
+            initial_map.insert(name.to_owned(), values);
+            id
         };
-        let id = ir.add_param_block(PLANE_BEND_BLOCK, 1, ManifoldKind::Euclidean, fixed, None);
-        initial_map.insert(
-            PLANE_BEND_BLOCK.to_owned(),
+        let mut ids = vec![add(
+            PLANE_BEND_BLOCK,
             DVector::from_element(1, bend.bend_rad()),
-        );
-        (id, sheet_bend(bend))
+        )];
+        ids.extend(bend.shape().map(|shape| {
+            let coefficients = shape.coefficients_rad();
+            add(PLANE_SHAPE_BLOCK, DVector::from_row_slice(&coefficients))
+        }));
+        (ids, sheet_bend(bend))
     });
+    let sheet = bend.as_ref().map(|(_, data)| *data);
     // The cover's thickness, held: one camera's views do not determine it.
     let cover = initial
         .target_cover
@@ -1492,7 +1659,7 @@ fn build_laserline_ir(
                     laser_pixel: [laser_pixel.x, laser_pixel.y],
                     w,
                     surface,
-                    bend: bend.map(|(_, data)| data),
+                    bend: sheet,
                 },
                 LaserlineResidualType::LineDistNormalized => FactorKind::LaserLineDistance {
                     model: spec,
@@ -1500,13 +1667,13 @@ fn build_laserline_ir(
                     laser_pixel: [laser_pixel.x, laser_pixel.y],
                     w,
                     surface,
-                    bend: bend.map(|(_, data)| data),
+                    bend: sheet,
                 },
             };
 
             let mut params = camera_blocks.with(&[pose_id, normal_id, distance_id]);
             params.extend(cover.map(|(id, _)| id));
-            params.extend(bend.map(|(id, _)| id));
+            params.extend(bend.iter().flat_map(|(ids, _)| ids));
             ir.add_residual_block(ResidualBlock {
                 params,
                 loss: opts.laser_loss,
@@ -2006,6 +2173,11 @@ mod tests {
     /// Lines on a target at eight poses, arched by two pixels and with half a
     /// pixel of deviation from any sheet, and the plane they were made about.
     fn lines_about_a_plane() -> (LaserlineDataset, LaserlineParams) {
+        lines_of(0.045)
+    }
+
+    /// Lines that reach `half` metres to both sides.
+    fn lines_of(half: f64) -> (LaserlineDataset, LaserlineParams) {
         let k = FxFyCxCy {
             fx: 1000.0,
             fy: 1000.0,
@@ -2033,7 +2205,7 @@ mod tests {
             let laser_pixels = (0..25)
                 .map(|i| {
                     // A point of the plane, moved onto the target.
-                    let direction = Vector3::new(0.025 * (i as f64 - 12.0), 0.0, 1.0);
+                    let place = (i as f64 - 12.0) / 12.0;
                     let across = plane.normal().cross(&normal).normalize();
                     let start = Vector3::new(0.0, 0.0, pose.translation.vector.z);
                     let line = normal.cross(&across).normalize();
@@ -2041,10 +2213,10 @@ mod tests {
                         - line
                             * ((plane.normal().dot(&start) + plane.distance())
                                 / plane.normal().dot(&line));
-                    let p = foot + across * (direction.x * 0.15);
+                    let p = foot + across * (place * half);
                     let px = model.project_point(&Pt3::from(p)).unwrap();
                     let off = 0.5 * (7.0 * a + 1.7 * i as f64).sin();
-                    let arch = 2.0 * ((i as f64 - 12.0) / 12.0).powi(2);
+                    let arch = 2.0 * place.powi(2);
                     Pt2::new(px.x + off, px.y - off + arch)
                 })
                 .collect();
@@ -2072,7 +2244,7 @@ mod tests {
         opts.fix.intrinsics = Some(["fx", "fy", "cx", "cy"].map(String::from).to_vec());
         opts.fix.distortion = Some(["k1", "k2", "k3", "p1", "p2"].map(String::from).to_vec());
         let apex = [0.0, -0.031, 0.002];
-        let bend = initial_bend(&dataset, &initial, apex).unwrap();
+        let bend = initial_bend(&dataset, &initial, apex, false).unwrap();
         let normal = initial.laser_plane.normal().into_inner();
         for (backend, residual, tolerance) in [
             (
@@ -2139,12 +2311,12 @@ mod tests {
     fn a_bend_the_lines_do_not_determine_is_an_error() {
         let (dataset, initial) = lines_about_a_plane();
         let apex = [0.0, -0.031, 0.002];
-        assert!(initial_bend(&dataset, &initial, apex).is_ok());
+        assert!(initial_bend(&dataset, &initial, apex, false).is_ok());
         let mut narrow = dataset.clone();
         for view in &mut narrow.views {
             view.meta.laser_pixels = view.meta.laser_pixels[12..14].to_vec();
         }
-        let err = initial_bend(&narrow, &initial, apex).unwrap_err();
+        let err = initial_bend(&narrow, &initial, apex, false).unwrap_err();
         assert!(
             matches!(err, Error::BendUndetermined { sigma_rad, .. } if sigma_rad > 0.1),
             "{err}"
@@ -2153,8 +2325,144 @@ mod tests {
         for view in &mut empty.views {
             view.meta.laser_pixels.clear();
         }
-        let err = initial_bend(&empty, &initial, apex).unwrap_err();
+        let err = initial_bend(&empty, &initial, apex, false).unwrap_err();
         assert!(matches!(err, Error::BendUndetermined { .. }), "{err}");
-        assert!(initial_bend(&empty, &initial, [f64::NAN; 3]).is_err());
+        assert!(initial_bend(&empty, &initial, [f64::NAN; 3], false).is_err());
+    }
+
+    /// A shape is refused when the lines leave a coefficient as uncertain as
+    /// any admissible one. On a wide fan that is before the bend is.
+    #[test]
+    fn a_shape_the_lines_do_not_determine_is_an_error() {
+        const AMP: f64 = 6.0;
+        let (dataset, initial) = lines_of(0.12);
+        let apex = [0.0, -0.031, 0.002];
+        let bend = initial_bend(&dataset, &initial, apex, true).unwrap();
+        assert_eq!(bend.shape().unwrap().coefficients_rad(), [0.0; 4]);
+        let mut noisy = dataset.clone();
+        for view in &mut noisy.views {
+            for (i, px) in view.meta.laser_pixels.iter_mut().enumerate() {
+                px.y += if i % 2 == 0 { AMP } else { -AMP };
+            }
+        }
+        assert!(initial_bend(&noisy, &initial, apex, false).is_ok());
+        let err = initial_bend(&noisy, &initial, apex, true).unwrap_err();
+        let Error::ShapeUndetermined {
+            lines, sigma_rad, ..
+        } = err
+        else {
+            panic!("{err}");
+        };
+        assert_eq!(lines, MIN_SHAPE_LINES);
+        assert!(sigma_rad.is_finite() && sigma_rad > MAX_SHAPE_SIGMA_RAD);
+        assert!(err.to_string().contains("uncertain"), "{err}");
+    }
+
+    /// The sheet of the solve's own numbers, whose gradient and fan's middle
+    /// have come off the final plane, is the sheet the estimate states.
+    #[test]
+    fn an_estimate_states_the_sheet_of_the_solve() {
+        let (dataset, initial) = lines_about_a_plane();
+        let apex = [0.0, -0.031, 0.002];
+        let mut initial = initial;
+        let bend = initial_bend(&dataset, &initial, apex, true).unwrap();
+        initial.laser_plane = initial.laser_plane.with_bend(bend).unwrap();
+        let mut opts = LaserlineSolveOptions {
+            fix_poses: (0..dataset.num_views()).collect(),
+            ..Default::default()
+        };
+        opts.bend_apex = Some(apex);
+        opts.estimate_shape = true;
+        let (ir, map) = build_laserline_ir(&dataset, &initial, &opts).unwrap();
+        let mut solution = backend::solve(&ir, &map, &BackendSolveOptions::default()).unwrap();
+        // Numbers far beyond a real solve's: the plane turned by 0.15 rad.
+        let (kappa, c) = (0.15, [5e-3, -6e-3, 6e-3, 6e-3]);
+        let start = initial.laser_plane.normal().into_inner();
+        let turned = (start + Vector3::from(bend.gradient()) * 0.15).normalize();
+        let (normal, distance) = (turned, initial.laser_plane.distance());
+        let mut set = |name: &str, values: Vec<f64>| {
+            let names: Vec<String> = solution.params.keys().cloned().collect();
+            let name = names.iter().find(|n| *n == name).expect(name);
+            solution
+                .params
+                .insert(name.clone(), DVector::from_vec(values));
+        };
+        set("plane_n", normal.iter().copied().collect());
+        set("plane_d", vec![distance]);
+        set(PLANE_BEND_BLOCK, vec![kappa]);
+        set(PLANE_SHAPE_BLOCK, c.to_vec());
+        let spec = camera_spec(&initial.camera).unwrap();
+        let estimate =
+            extract_solution(&ir, solution, spec, dataset.num_views(), &initial).unwrap();
+        let sheet = &estimate.params.laser_plane;
+        let tip = Vector3::from(apex);
+        let tip = tip - normal * (normal.dot(&tip) + distance);
+        let fan = bend.shape().unwrap();
+        // Toward the fan's middle: there its angle is zero for both planes,
+        // elsewhere it differs a little for a point off the plane.
+        for r in [0.12, 0.15, 0.2] {
+            let toward = tip + Vector3::from(fan.middle()) * r;
+            let above = Pt3::from(toward + normal * 0.05);
+            let p = sheet.intersect(&above, &-normal).unwrap();
+            // The equation the residuals hold at their solution.
+            let q = p.coords - tip;
+            let t = vision_calibration_core::laser_fan_position(
+                &q,
+                &normal,
+                &fan.middle(),
+                fan.half_angle_rad(),
+            );
+            let shape = vision_calibration_core::laser_shape_basis(&t);
+            let shape: f64 = c.iter().zip(shape).map(|(c, p)| c * p).sum();
+            let bent = kappa * (q.norm() - Vector3::from(bend.gradient()).dot(&q));
+            let off = normal.dot(&p.coords) + distance - bent - q.norm() * shape;
+            // The coefficients as the solve has them would leave 10 µm.
+            assert!(off.abs() < 1e-6, "{r}: {off}");
+        }
+    }
+
+    /// The fan of a shape: from the third line start to the third-last end,
+    /// an end moved in where isolated points alone reach it, and no fan over
+    /// a gap or of two lines.
+    #[test]
+    fn a_shapes_fan_is_where_three_lines_are() {
+        let line = |from: f64, to: f64| -> Vec<f64> {
+            let n = ((to - from) / 1e-3).round() as usize;
+            (0..=n).map(|i| from + 1e-3 * i as f64).collect()
+        };
+        let near = |found: Result<(f64, f64), usize>, low: f64, high: f64| {
+            let (middle, half) = found.unwrap();
+            assert!((middle - half - low).abs() < 1.5e-3, "{middle} {half}");
+            assert!((middle + half - high).abs() < 1.5e-3, "{middle} {half}");
+        };
+        let full = || line(-0.3, 0.3);
+        near(shape_fan(&[full(), full(), full()]), -0.3, 0.3);
+        // One and two long lines do not widen it.
+        let short = || line(-0.2, 0.1);
+        let lines = [full(), full(), short(), short(), short()];
+        near(shape_fan(&lines), -0.2, 0.1);
+        // Neither do three isolated points beside them, on either side.
+        for sign in [1.0, -1.0] {
+            let mut fragment = short();
+            fragment.push(0.27);
+            let mut lines = vec![full(), full(), fragment, short(), short()];
+            // The full lines' own last points: outside the last part.
+            lines[1].retain(|a| *a < 0.15);
+            lines[1].push(0.29);
+            for a in lines.iter_mut().flatten() {
+                *a *= sign;
+            }
+            let (low, high) = if sign > 0.0 { (-0.2, 0.1) } else { (-0.1, 0.2) };
+            near(shape_fan(&lines), low, high);
+        }
+        // A gap is not bridged; two lines are too few, and so are lines that
+        // do not overlap.
+        let gap = || [line(-0.3, -0.1), line(0.1, 0.3)].concat();
+        assert_eq!(shape_fan(&[full(), full(), gap(), gap()]), Err(2));
+        assert_eq!(shape_fan(&[full(), full()]), Err(2));
+        assert_eq!(shape_fan(&[full(), full(), Vec::new()]), Err(2));
+        let apart = [line(-0.3, -0.2), line(-0.1, 0.1), line(0.2, 0.3)];
+        assert_eq!(shape_fan(&apart), Err(2));
+        assert_eq!(shape_fan(&[]), Err(0));
     }
 }

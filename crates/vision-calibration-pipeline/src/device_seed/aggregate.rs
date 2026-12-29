@@ -204,6 +204,13 @@ impl DeviceSeed {
                     let bent = planes.iter().filter(|p| p.bend().is_some()).count();
                     if bent > 0 && bent < planes.len() {
                         omitted.push(format!("{id}.laser_plane.bend"));
+                    } else if planes
+                        .iter()
+                        .any(|p| p.bend().is_some_and(|bend| bend.shape().is_some()))
+                    {
+                        // Two shapes are given over two fans: their
+                        // coefficients have no median.
+                        omitted.push(format!("{id}.laser_plane.bend.shape"));
                     }
                 }
                 None if of_units.iter().any(|c| c.laser_plane.is_some()) => {
@@ -449,7 +456,7 @@ fn canonical(q: Vector4<f64>) -> Vector4<f64> {
 
 /// The median of camera `id`'s laser planes, each first given the sign
 /// `distance > 0`, with the median bend of their sheets when every plane
-/// has one.
+/// has one. A shape beyond the bend is left out.
 fn median_plane(
     id: &str,
     planes: &[&LaserPlane],

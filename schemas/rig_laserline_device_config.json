@@ -23,6 +23,10 @@
           "description": "Estimate the bend of each laser's sheet\n([`LaserBend`](vision_calibration_core::LaserBend)): one more\nparameter per camera, radians, for a laser whose fan leaves a plane\n(its line on a flat target is an arc). Needs\n`laser_apexes_cam`. The planes then carry the\nbend, and their covariance lists `cam<i>.plane.bend`. Lines that do\nnot determine a bend, their fan too narrow, are an error.\n\nDefault: `false`, planes. Turn it on when a check on views the fit\ndid not use shows that it helps: a line's shape can also come from\nthe extraction or the lens, which the bend would then take up.",
           "type": "boolean"
         },
+        "estimate_shape": {
+          "description": "Estimate the shape of each laser's sheet beyond its bend too\n([`LaserShape`](vision_calibration_core::LaserShape)): four more\ncoefficients per camera, radians, of a smooth correction over the fan of\nthe laser's rays, for a line that keeps a repeatable error along it\nwith the bend. Needs `estimate_bend`. The covariance then lists\n`cam<i>.plane.shape3` to `cam<i>.plane.shape6`. At least three lines must cross every part of the\nfan; fewer, or lines too noisy, are an error.\n\nDefault: `false`. It takes varied views of long lines, and takes up\nevery error that depends only on the place along the line, the\nlens's and the extraction's with the laser's, so the result holds for the camera and the\nextraction it was fitted with. Turn it on when views the fit did not\nuse show that it helps.",
+          "type": "boolean"
+        },
         "laser_loss": {
           "$ref": "#/$defs/RobustLoss",
           "description": "Robust loss on the laser residuals, its scale in the residual's unit:\npixels for the line distance, meters for point-to-plane. Default\nHuber at 1, a pixel for the line distance; for point-to-plane a\nscale of 1 m is plain least squares in effect, so state one in\nmeters to robustify it."

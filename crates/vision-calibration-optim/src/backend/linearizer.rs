@@ -1249,6 +1249,16 @@ mod tests {
         for change in [
             |bend: &mut SheetBend| bend.apex[0] += 0.02,
             |bend: &mut SheetBend| bend.gradient[1] += 0.1,
+            |bend: &mut SheetBend| {
+                if let Some(fan) = &mut bend.shape {
+                    fan.middle[1] += 0.1;
+                }
+            },
+            |bend: &mut SheetBend| {
+                if let Some(fan) = &mut bend.shape {
+                    fan.half_angle_rad *= 0.9;
+                }
+            },
         ] {
             vary(&|f| {
                 if let FactorKind::LaserPointToPlane {

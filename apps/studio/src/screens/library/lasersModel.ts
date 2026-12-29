@@ -20,6 +20,9 @@ export interface LasersForm {
   apexes: ApexText[];
   /** The lines may be arcs: one bend fitted per laser. */
   bend: boolean;
+  /** Also what the arcs leave over, four more numbers per laser; only beside
+   * the bend. */
+  shape: boolean;
 }
 
 export const AXES = ["x", "y", "z"] as const;
@@ -32,6 +35,7 @@ export function lasersForm(draft: LaserProjectDraft): LasersForm {
     images: cameras.map((c) => c.laser_images ?? null),
     apexes: cameras.map(() => NO_APEX),
     bend: true,
+    shape: true,
   };
 }
 
@@ -115,6 +119,13 @@ export function lasersSpec(draft: LaserProjectDraft, form: LasersForm): ProjectS
     return images === null ? rest : { ...rest, laser_images: images };
   });
   const config: Record<string, unknown> = { ...draft.spec.config };
+  if (!form.bend || !form.shape) {
+    const { estimate_shape: _shape, ...optimize } = (config["optimize"] ?? {}) as Record<
+      string,
+      unknown
+    >;
+    config["optimize"] = optimize;
+  }
   if (!form.bend) {
     // The two go together: without a bend that loss takes the ends of an
     // arc for wrong points.

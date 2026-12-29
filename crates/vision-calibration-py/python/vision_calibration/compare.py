@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 __all__ = [
     "AvailableCovariance",
     "BendDifference",
+    "ShapeDifference",
     "CameraDifference",
     "CameraEvidence",
     "ComparedProjection",
@@ -1091,6 +1092,47 @@ class BendDifference:
 
 
 @dataclass(frozen=True, slots=True)
+class ShapeDifference:
+    """The shape of a laser's sheet beyond its bend in two runs. A plane
+    without a shape counts as having none to correct.
+
+    Each run gives its shape over the fan its own lines covered, so the two
+    lists of coefficients are not compared one by one, and the difference has
+    no test."""
+
+    reference_rad: tuple[float, ...] | None
+    """The reference's coefficients of order 3 to 6, radians; ``None`` for a
+    plane without a shape."""
+    other_rad: tuple[float, ...] | None
+    """The other run's, radians, over its own fan and to the side of its own
+    normal; ``None`` for a plane without a shape."""
+    rms_rad: float
+    """The root mean square over the reference's fan (over the other's when
+    the reference has no shape) of the difference of the two corrections
+    toward the same points, radians: times the distance from the laser, how
+    far apart they put the sheet."""
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> ShapeDifference:
+        def side(key: str) -> tuple[float, ...] | None:
+            values = payload.get(key)
+            return None if values is None else tuple(float(v) for v in values)
+
+        return cls(
+            reference_rad=side("reference_rad"),
+            other_rad=side("other_rad"),
+            rms_rad=float(payload["rms_rad"]),
+        )
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "reference_rad": None if self.reference_rad is None else list(self.reference_rad),
+            "other_rad": None if self.other_rad is None else list(self.other_rad),
+            "rms_rad": self.rms_rad,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class PlaneDifference:
     """A camera's laser plane in two runs, in the camera's frame."""
 
@@ -1112,10 +1154,14 @@ class PlaneDifference:
     one."""
     bend: BendDifference | None = None
     """The bends of the laser's sheet; ``None`` when neither plane has one."""
+    shape: ShapeDifference | None = None
+    """The shapes of the laser's sheet beyond its bend; ``None`` when neither
+    plane has one."""
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> PlaneDifference:
         bend = payload.get("bend")
+        shape = payload.get("shape")
         return cls(
             camera=str(payload["camera"]),
             normal_angle_deg=float(payload["normal_angle_deg"]),
@@ -1125,6 +1171,7 @@ class PlaneDifference:
             distance_over_reference_sigma=_opt_float(payload.get("distance_over_reference_sigma")),
             distance_test=_difference_test_from_payload(payload["distance_test"]),
             bend=None if bend is None else BendDifference.from_payload(bend),
+            shape=None if shape is None else ShapeDifference.from_payload(shape),
         )
 
     def to_payload(self) -> dict[str, Any]:
@@ -1139,6 +1186,8 @@ class PlaneDifference:
         }
         if self.bend is not None:
             payload["bend"] = self.bend.to_payload()
+        if self.shape is not None:
+            payload["shape"] = self.shape.to_payload()
         return payload
 
 

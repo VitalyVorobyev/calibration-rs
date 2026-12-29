@@ -51,6 +51,37 @@ pub enum Error {
         max_rad: f64,
     },
 
+    /// The laser lines of a camera do not determine the shape of its laser's
+    /// sheet ([`LaserShape`](vision_calibration_core::LaserShape)): too few
+    /// of them cross a part of the fan, or they are too noisy. Raised before
+    /// the solve.
+    #[error(
+        "camera {camera}: the laser lines do not determine a shape of the laser's sheet: {}. More \
+         views whose lines span the whole fan determine it; else fit the bend alone, without the \
+         shape, for all cameras",
+        if lines < min_lines {
+            format!("a part of its fan is crossed by {lines} of them, {min_lines} are needed")
+        } else {
+            format!("its coefficients are uncertain by {sigma_rad:.4} rad, {max_rad:.4} is accepted")
+        }
+    )]
+    #[non_exhaustive]
+    ShapeUndetermined {
+        /// The camera, by index in the input (0 for a single camera).
+        camera: usize,
+        /// The number of lines that cross the least covered part of the fan.
+        lines: usize,
+        /// The number an estimate needs there.
+        min_lines: usize,
+        /// The largest standard deviation of a coefficient, radians, each
+        /// line counted as one measurement as uncertain as its pixels
+        /// scatter; infinite when the lines leave one free, or too few cross
+        /// a part of the fan.
+        sigma_rad: f64,
+        /// The largest such standard deviation an estimate accepts.
+        max_rad: f64,
+    },
+
     /// The run control's token was cancelled; the solve returned no
     /// result.
     #[error("cancelled")]

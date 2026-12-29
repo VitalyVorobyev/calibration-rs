@@ -15,7 +15,7 @@ use nalgebra::{DVector, UnitQuaternion, Vector3};
 use crate::backend::{factrs_backend, linearizer};
 use crate::ir::{
     CameraModelSpec, FactorKind, FixedMask, HandeyeMode, LaserChain, ProblemIR, ReprojChain,
-    ReprojSqrtInfo, ResidualBlock, RobustLoss, SheetBend,
+    ReprojSqrtInfo, ResidualBlock, RobustLoss, SheetBend, SheetFan,
 };
 
 const MODELS: [CameraModelSpec; 10] = [
@@ -70,6 +70,7 @@ pub(super) fn fixture(role: &str, dim: usize) -> DVector<f64> {
         ("plane_distance", 1) => DVector::from_row_slice(&[-0.33]),
         ("cover_thickness", 1) => DVector::from_row_slice(&[0.0015]),
         ("laser_bend", 1) => DVector::from_row_slice(&[0.012]),
+        ("laser_shape", 4) => DVector::from_row_slice(&[1.1e-3, -0.6e-3, 0.4e-3, 0.9e-3]),
         other => panic!("no fixture for {other:?}"),
     }
 }
@@ -227,30 +228,46 @@ pub(super) fn covered_laser_factors() -> Vec<FactorKind> {
 }
 
 /// Every laser factor of a bent sheet: the single-pose ones, with the line
-/// on the target, on its cover's top surface and on the pattern under it.
+/// on the target, on its cover's top surface and on the pattern under it,
+/// each with the bend alone, with a shape over a fan around the pixel's point
+/// and with one over a fan that ends before it.
 pub(super) fn bent_laser_factors() -> Vec<FactorKind> {
     let sheet = SheetBend {
         apex: [0.04, -0.02, 0.01],
         gradient: [0.6, 0.5, 0.0],
+        shape: None,
     };
+    let shaped = |half_angle_rad: f64| SheetBend {
+        shape: Some(SheetFan {
+            middle: [0.8, 0.6, 0.0],
+            half_angle_rad,
+        }),
+        ..sheet
+    };
+    let sheets = [sheet, shaped(3.1), shaped(1e-3)];
     all_factors()
         .into_iter()
         .chain(covered_laser_factors())
-        .filter_map(|mut factor| match &mut factor {
-            FactorKind::LaserPointToPlane {
-                chain: LaserChain::SinglePose,
-                bend,
-                ..
-            }
-            | FactorKind::LaserLineDistance {
-                chain: LaserChain::SinglePose,
-                bend,
-                ..
-            } => {
-                *bend = Some(sheet);
-                Some(factor)
-            }
-            _ => None,
+        .flat_map(|factor| {
+            sheets.into_iter().filter_map(move |sheet| {
+                let mut factor = factor.clone();
+                match &mut factor {
+                    FactorKind::LaserPointToPlane {
+                        chain: LaserChain::SinglePose,
+                        bend,
+                        ..
+                    }
+                    | FactorKind::LaserLineDistance {
+                        chain: LaserChain::SinglePose,
+                        bend,
+                        ..
+                    } => {
+                        *bend = Some(sheet);
+                        Some(factor)
+                    }
+                    _ => None,
+                }
+            })
         })
         .collect()
 }
@@ -258,7 +275,7 @@ pub(super) fn bent_laser_factors() -> Vec<FactorKind> {
 #[test]
 fn covered_and_bent_laser_factors_linearize_identically_in_both_backends() {
     let bent = bent_laser_factors();
-    assert_eq!(bent.len(), MODELS.len() * 3 * 2);
+    assert_eq!(bent.len(), MODELS.len() * 3 * 2 * 3);
     for factor in covered_laser_factors().into_iter().chain(bent) {
         let (ir, init) = one_residual_ir(factor.clone(), RobustLoss::None);
         let (rt, jt, _) = linearizer::linearize_at(&ir, &init);
@@ -272,8 +289,8 @@ fn covered_and_bent_laser_factors_linearize_identically_in_both_backends() {
             (&jt - &jf).amax() <= 1e-9 * j_scale,
             "{factor:?}: Jacobians differ"
         );
-        // The geometry is defined here, and the thickness or the bend
-        // reaches the residual (its column is the last).
+        // The geometry is defined here, and the thickness, the bend or the
+        // shape reaches the residual (its column is the last).
         assert!(rt[0].abs() < 1e5, "{factor:?}: residual {rt}");
         let last = jt.ncols() - 1;
         assert!(

@@ -181,6 +181,21 @@ pub struct DeviceOptimizeConfig {
     /// the extraction or the lens, which the bend would then take up.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub estimate_bend: bool,
+    /// Estimate the shape of the laser's sheet beyond its bend too
+    /// ([`LaserShape`](vision_calibration_core::LaserShape)): four more
+    /// coefficients, radians, of a smooth correction over the fan of
+    /// the laser's rays, for a line that keeps a repeatable error along it
+    /// with the bend. Needs `estimate_bend`. The covariance then lists
+    /// `plane.shape3` to `plane.shape6`. At least three lines must cross every part of the
+    /// fan; fewer, or lines too noisy, are an error.
+    ///
+    /// Default: `false`. It takes varied views of long lines, and takes up
+    /// every error that depends only on the place along the line, the
+    /// lens's and the extraction's with the laser's, so the result holds for the camera and the
+    /// extraction it was fitted with. Turn it on when views the fit did not
+    /// use show that it helps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub estimate_shape: bool,
     /// Laser residual type.
     pub laser_residual_type: LaserlineResidualType,
 }
@@ -195,6 +210,7 @@ impl Default for DeviceOptimizeConfig {
             fix_poses: Vec::new(),
             fix_plane: false,
             estimate_bend: false,
+            estimate_shape: false,
             laser_residual_type: LaserlineResidualType::LineDistNormalized,
         }
     }
@@ -261,6 +277,7 @@ impl LaserlineDeviceConfig {
             fix_poses: self.optimize.fix_poses.clone(),
             fix_plane: self.optimize.fix_plane,
             bend_apex: self.laser_apex.filter(|_| self.optimize.estimate_bend),
+            estimate_shape: self.optimize.estimate_shape,
             laser_residual_type: self.optimize.laser_residual_type,
         }
     }
@@ -397,6 +414,10 @@ impl ProblemType for LaserlineDeviceProblem {
             config.optimize.estimate_bend,
             config.laser_apex.as_slice(),
             "laser_apex",
+        )?;
+        crate::common::config::check_estimate_shape(
+            config.optimize.estimate_shape,
+            config.optimize.estimate_bend,
         )?;
         if config.optimize.estimate_bend && config.optimize.fix_plane {
             return Err(Error::invalid_input(

@@ -140,6 +140,8 @@ QUICK_GATES: list[Gate] = [
     # The bend of a laser's sheet, 300 rig laser fits; not yet measured on CI
     # (8 s locally).
     ("vision-calibration", "laser_bend", (), 15),
+    # Its shape, 600 rig laser fits; not yet measured on CI (8 s locally).
+    ("vision-calibration", "laser_shape", (), 30),
 ]
 
 GATES = LONG_GATES + QUICK_GATES
