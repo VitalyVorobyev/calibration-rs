@@ -222,11 +222,14 @@ export function datasetUi(
         fields: {
           ...fields,
           laser: {
-            order: ["scan_axis", "min_points", "target_margin_m"],
+            order: ["scan_axis", "min_points", "target_margin_m", "line_sigma_px"],
           },
           // For an extractor with fixed gray-level thresholds: the app's line
           // finder measures each image's own noise and does not read them.
           ...hidden(["laser.sigma", "laser.pos_thresh", "laser.neg_thresh"]),
+          "laser.line_sigma_px": {
+            hint: "The laser line's Gaussian σ across the line, in pixels, measured on plain white. With it each laser point is corrected for the pattern under it, from the target image of the same view; absent, nothing is corrected. Open snap… measures an object without this correction.",
+          },
           "laser.scan_axis": { enumLabels: { cols: "Columns", rows: "Rows" } },
         },
       };

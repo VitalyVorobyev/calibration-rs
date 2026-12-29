@@ -91,6 +91,7 @@ NATIVE_SUBMODULE_SURFACE: dict[str, tuple[str, str]] = {
     "detect_target_detail": ("dataset_runner.py", "detect_target_detail"),
     "detection_detail": ("dataset_runner.py", "detection_detail"),
     "cached_detection": ("dataset_runner.py", "cached_detection"),
+    "correct_pattern_shift": ("dataset_runner.py", "correct_pattern_shift"),
     "project_scan_library": ("project.py", "scan_library"),
     "project_representative_run": ("project.py", "representative_run"),
     "project_compare_recorded_runs": ("project.py", "compare_recorded_runs"),

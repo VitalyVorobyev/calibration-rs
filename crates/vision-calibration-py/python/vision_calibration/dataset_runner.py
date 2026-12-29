@@ -94,6 +94,7 @@ __all__ = [
     "build_single_cam_handeye_input",
     "calibrate_dataset",
     "camera_image_sizes",
+    "correct_pattern_shift",
     "input_files",
     "detect_target",
     "detect_target_detail",
@@ -937,5 +938,65 @@ def cached_detection(
             _cache_arg(cache),
             _base_dir_arg(base_dir),
             None if lens is None else dict(lens),
+        ),
+    )
+
+
+def correct_pattern_shift(
+    laser_pixels: ArrayLike,
+    target_image: ArrayLike,
+    scan_axis: Literal["cols", "rows"],
+    line_sigma_px: float,
+) -> NDArray[np.float64]:
+    """Laser points corrected for the brightness of the pattern under the line.
+
+    Where the target's brightness changes across the laser line, the line's
+    measured centre is pulled toward the brighter side, by about the square of
+    the line's width times the slope of the logarithm of the brightness. This
+    moves each point back along the scan direction by that much. A dataset run
+    does it for the points of the calibration when the manifest's ``laser``
+    section states ``line_sigma_px``; points measured with such a calibration
+    need the same correction, by this function. It is of first order: most of
+    the shift goes, not all of it.
+
+    Parameters
+    ----------
+    laser_pixels:
+        The line's points, ``(N, 2)`` as ``(x, y)``.
+    target_image:
+        The image of the same camera and the same pose without the laser, in
+        the frame of ``laser_pixels`` (cropped alike): a ``(H, W)`` ``uint8``
+        grayscale array. Nothing may have moved between the two images, and
+        its white must not be saturated.
+    scan_axis:
+        The axis the points were extracted along: ``"cols"`` has one point per
+        image column and corrects ``y``, ``"rows"`` one per row and corrects
+        ``x``.
+    line_sigma_px:
+        The Gaussian standard deviation of the line's profile along the scan
+        direction, on plain white, in pixels: above 0 and at most 5. It
+        belongs to one extractor and one focus of the laser.
+
+    Returns
+    -------
+    numpy.ndarray
+        The corrected points, ``(N, 2)``, in the same order.
+
+    Raises
+    ------
+    ValueError
+        If the width is out of its range, or a point is not finite or lies
+        outside the image.
+    TypeError
+        If the image is not a 2-D ``uint8`` array, or ``scan_axis`` is
+        neither of the two.
+    """
+    return cast(
+        "NDArray[np.float64]",
+        _native.correct_pattern_shift(
+            np.ascontiguousarray(laser_pixels, dtype=np.float64),
+            _gray_image(target_image),
+            scan_axis,
+            float(line_sigma_px),
         ),
     )

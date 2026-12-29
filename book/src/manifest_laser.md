@@ -7,7 +7,7 @@ This chapter extends [The Dataset Manifest](manifest.md) with the laser-specific
 ## How the Manifest Describes Laser Data
 
 - `laser_images` per camera mirrors `images`: a glob or an explicit list. It pairs with the target views through the same `pose_pairing`: with `by_index` the i-th laser image pairs with the i-th target image, with `shared_filename_token` the same regex runs on both filename sets. A target view without a laser frame is a gap; a laser frame without a target view is an error.
-- `[laser]` tunes the extraction: `scan_axis` (`cols` walks image columns, one point per column, for lines running mostly left to right; `rows` walks rows, for vertical lines), `sigma` (Gaussian derivative scale in pixels), `pos_thresh` and `neg_thresh` (edge-response thresholds) and `min_points` (the smallest usable extraction, at least 2) and `target_margin_m` (how far outside the pattern a laser point may lie; see [Lines That Run Past the Target](#lines-that-run-past-the-target)). The runner itself applies `min_points` and `target_margin_m`; the other settings are handed to your extractor, which uses those it understands. Omit the table for the defaults: extraction tuning has safe defaults and is not an ambiguity the runner refuses to guess.
+- `[laser]` tunes the extraction: `scan_axis` (`cols` walks image columns, one point per column, for lines running mostly left to right; `rows` walks rows, for vertical lines), `sigma` (Gaussian derivative scale in pixels), `pos_thresh` and `neg_thresh` (edge-response thresholds), `min_points` (the smallest usable extraction, at least 2), `target_margin_m` (how far outside the pattern a laser point may lie; see [Lines That Run Past the Target](#lines-that-run-past-the-target)) and `line_sigma_px` (the line's width, to correct its points for the pattern under it; see [Lines That Fall on the Pattern](#lines-that-fall-on-the-pattern)). The runner itself applies `min_points`, `target_margin_m` and `line_sigma_px`; the other settings are handed to your extractor, which uses those it understands. Omit the table for the defaults: extraction tuning has safe defaults and is not an ambiguity the runner refuses to guess.
 - `RigLaserlineDevice` is a *second stage*: `upstream_calibration` points at a frozen `RigHandeyeExport` JSON. Each laser view takes its board pose from the upstream run's pose of the same view. The upstream export's `diagnostics.image_manifest` (which the dataset runner fills) names the images of each of its views, and a laser view is the upstream view that shows one of its target images (the same file, or the same path within the dataset folder) or, under `shared_filename_token` pairing, carries its token. A view the upstream run left out, or one that matches two of its views, is an error (`RunError::UpstreamViewMatch`): the upstream run has no board pose for it. An upstream export without an image manifest is matched by the view's numeric token or its position among the kept views; an upstream export without per-view board poses gives each laser view its pose through the frozen hand-eye chain at the laser dataset's own robot pose. The export's covariance comes with it, in the terms of the input (the cameras and extrinsics as they are, the hand-eye and target poses as each laser view's board pose), so the planes' covariance carries the upstream calibration's share.
 - `RigHandeyeLaserline` is the joint solve: it computes its own hand-eye warm start and takes no `upstream_calibration`.
 
@@ -80,6 +80,61 @@ target_margin_m = 0.003   # keep points up to 3 mm outside the pattern
 The pattern is the rectangle that holds every feature detected in the run, and the margin is what lies flat around it. The runner places each laser point on the target by the features the same camera saw in the same view, so this needs no calibration and works in all three laser workflows. The placing leaves lens distortion out and is good to about a millimetre: take a margin a millimetre or two smaller than the flat border. A laser image whose camera did not detect the target in that view cannot be placed and is left out. Without the option every point is kept.
 
 The margin is applied to the points the extractor returned, cached or not, so changing it does not extract them again.
+
+## Lines That Fall on the Pattern
+
+A laser line is a few pixels wide, and it is as bright as the surface it falls on. Where the pattern gets darker across the line, at the edge of a square or a ring, one side of the line loses light and its measured centre moves toward the brighter side. For a line of Gaussian width $s$ on a surface of reflectance $R$ the shift is about
+
+$$ s^2 \, \frac{d \ln R}{dy} $$
+
+along the scan direction $y$: a few tenths of a pixel at a sharp edge. The target image of the same view shows $R$ at the same pixels, so the runner can take the shift back when it knows the line's width:
+
+```toml
+[laser]
+line_sigma_px = 0.84      # the line's Gaussian σ, pixels: measure your own
+```
+
+Without the option the points stay as extracted. On nine captures of a six-laser rig, judged across captures, the gap between neighbouring lines fell from 30 to 24 µm RMS.
+
+**Measure the width; there is no default.** Take laser images in which the line falls on plain white, a blank part of the target or a sheet of white paper at the same distance. In each scan line (a column for `scan_axis = "cols"`) fit a Gaussian with a constant background to the gray levels across the line, and take the median of its σ. The line must not be saturated there. The number belongs to one extractor and one focus of the laser: measure it again after a change of the working distance, the lens or the laser's focus. An extractor that finds the centre in another way than by the whole profile, such as from the pixels above half the peak, is pulled by another amount, so check the number on its points.
+
+**What it needs:**
+
+- a target image for every laser image, of the same camera, the same view and the same size. A laser image without one is an error (`RunError::LaserPairing`), and so is another size (`RunError::ImageSizeMismatch`). The image is read also where the target was not found in it or its detection was rejected. An image [excluded](projects.md#leaving-data-out) from the calibration is not read, and its laser image is then an error too: exclude the whole view, take the laser image out of `laser_images`, or leave `line_sigma_px` out.
+- nothing moved between the two images. A shift of a pixel puts the correction on the wrong side of an edge.
+- a target image that is exposed and not saturated: clipped white has lost its slopes, and a black image has none.
+
+It is a correction to first order. It takes the logarithm of the brightness as straight across the line, so at edges as sharp as the line is wide a part of the shift stays. It adds no term to the uncertainty.
+
+`target_margin_m` leaves points out first, and the points that stay are corrected, so the choice of points does not depend on the correction. Like the margin it is applied to the points the extractor returned, cached or not, in all three laser workflows.
+
+**Correct what you measure later in the same way.** A calibration made with `line_sigma_px` describes corrected lines. When a laser line on a printed or textured surface is measured with it, correct those points too, by the same function with an image of the same scene without the laser:
+
+```rust
+use vision_calibration::core::Pt2;
+use vision_calibration::dataset::LaserScanAxis;
+use vision_calibration::dataset_runner::correct_pattern_shift;
+use vision_calibration::detect::GrayImageView;
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# // Dark above row 20, bright below it.
+# let gray: Vec<u8> = (0..40 * 40).map(|i| if i / 40 < 20 { 40 } else { 200 }).collect();
+# let (width, height) = (40, 40);
+# let line = [Pt2::new(10.0, 19.8), Pt2::new(11.0, 19.9)];
+
+let scene = GrayImageView::new(width, height, &gray)?; // the scene without the laser
+let corrected = correct_pattern_shift(&line, scene, LaserScanAxis::Cols, 0.84)?;
+assert!(corrected[0].y < line[0].y); // it was pulled toward the bright side
+# Ok(())
+# }
+```
+
+```python
+from vision_calibration import dataset_runner
+
+corrected = dataset_runner.correct_pattern_shift(line, scene, "cols", 0.84)  # (N, 2), (H, W) uint8
+```
+
+On a surface of one brightness there is nothing to correct. The lines of `laser_snap` are the calibration's own points and are corrected already. **Open snap…** in Calibration Studio takes no image without the laser, so it measures a patterned object without this correction.
 
 ## Library Consumers: Inject an Extractor
 

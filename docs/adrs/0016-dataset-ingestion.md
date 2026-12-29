@@ -131,6 +131,20 @@ A laser rig's per-view target poses are computed from the laser dataset's
 own robot poses through the frozen hand-eye chain, so laser views need not
 match the upstream calibration's views.
 
+The runner also owns what holds for any extractor's points, and applies it to
+them after the cache, so neither setting is part of the cache key: first
+`target_margin_m` leaves out points off the target, then `line_sigma_px`
+corrects the rest for the pattern under the line. The correction reads the
+target image of the same camera and view, whatever its detection gave, but never
+one the user excluded; a laser frame without an image to read is an error, never
+left uncorrected. It has no default
+width: the number belongs to an extractor and a laser's focus. It is one
+function (`dataset_runner::correct_pattern_shift`), public because points
+measured with the calibration need the same correction. Its filter constants
+are fixed. Evidence (*measured*, nine captures of a six-laser rig judged
+across captures): the gap between neighbouring lines fell from 30 to 24 µm
+RMS, and with the target image of another pose the effect vanishes.
+
 ## Consequences
 
 - One schema means one form, one validator and one reproducible artefact

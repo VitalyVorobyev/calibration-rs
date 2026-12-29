@@ -18,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chessboard, a PuzzleBoard (whose detector always does this), the Radon strategy
   and together with a corner covariance. Off by default, and then detections,
   cache keys and files are unchanged.
+- **Laser points can be corrected for the pattern under the line.** Where the
+  target's brightness changes across a laser line, the line's measured centre is
+  pulled toward the brighter side. With `line_sigma_px`, the line's measured
+  width, in a manifest's `[laser]` section, the runner takes this shift back,
+  from the target image of the same view. On nine captures of a six-laser rig,
+  judged across captures, the gap between neighbouring lines fell from 30 to
+  24 µm RMS. It works in all three laser workflows, with any extractor; cached
+  extractions stay valid. Every laser image then needs a target image of the same
+  view and size. `dataset_runner::correct_pattern_shift` (Python
+  `dataset_runner.correct_pattern_shift`) does the same for points measured
+  later. There is no default width: absent, nothing changes.
 - **Laser points past the target's edge can be left out.** With
   `target_margin_m` in a manifest's `[laser]` section, the runner drops laser
   points farther than this outside the pattern, such as those on the raised

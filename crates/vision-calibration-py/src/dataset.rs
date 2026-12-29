@@ -4,13 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
-use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray2};
+use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::PyKeyboardInterrupt;
 use pyo3::prelude::*;
 use serde::Serialize;
-use vision_calibration::core::CameraParams;
+use vision_calibration::core::{CameraParams, Pt2};
 use vision_calibration::dataset::{
-    DatasetSpec, LaserExtractionSpec, samples, sniff_folder as rust_sniff,
+    DatasetSpec, LaserExtractionSpec, LaserScanAxis, samples, sniff_folder as rust_sniff,
     sniff_folder_report as rust_sniff_report,
 };
 use vision_calibration::dataset_runner::{self as runner, Detection, LaserPixelExtractor};
@@ -581,6 +581,36 @@ pub(crate) fn cached_detection(
     )
 }
 
+/// `dataset_runner::correct_pattern_shift` on `(N, 2)` points and a `(H, W)`
+/// `uint8` target image.
+#[pyfunction]
+pub(crate) fn correct_pattern_shift<'py>(
+    py: Python<'py>,
+    laser_pixels: PyReadonlyArray2<'py, f64>,
+    target_image: PyReadonlyArray2<'py, u8>,
+    scan_axis: &Bound<'py, PyAny>,
+    line_sigma_px: f64,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let count = array_rows(&laser_pixels, 2, "laser_pixels")?;
+    let axis: LaserScanAxis = parse_payload(scan_axis, "scan_axis")?;
+    let shape = target_image.shape();
+    let width = u32::try_from(shape[1]).map_err(|_| value_err("target_image is too wide"))?;
+    let height = u32::try_from(shape[0]).map_err(|_| value_err("target_image is too tall"))?;
+    let gray = GrayImageView::new(width, height, target_image.as_slice()?)
+        .map_err(|e| value_err(e.to_string()))?;
+    let points: Vec<Pt2> = laser_pixels
+        .as_slice()?
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| Pt2::new(p[0], p[1]))
+        .collect();
+    let corrected = runner::correct_pattern_shift(&points, gray, axis, line_sigma_px)
+        .map_err(|e| value_err(e.to_string()))?;
+    let flat: Vec<f64> = corrected.iter().flat_map(|p| [p.x, p.y]).collect();
+    PyArray1::from_vec(py, flat).reshape([count, 2])
+}
+
 target_converter!(build_planar_input);
 target_converter!(build_single_cam_handeye_input);
 target_converter!(build_rig_extrinsics_input);
@@ -598,6 +628,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(input_files, m)?)?;
     m.add_function(wrap_pyfunction!(detection_detail, m)?)?;
     m.add_function(wrap_pyfunction!(cached_detection, m)?)?;
+    m.add_function(wrap_pyfunction!(correct_pattern_shift, m)?)?;
     m.add_function(wrap_pyfunction!(vcal_main, m)?)?;
     m.add_function(wrap_pyfunction!(sample_catalogue, m)?)?;
     m.add_function(wrap_pyfunction!(fetch_sample, m)?)?;

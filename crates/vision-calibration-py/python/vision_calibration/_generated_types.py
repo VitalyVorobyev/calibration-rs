@@ -3575,8 +3575,26 @@ class LaserExtractionSpec(TypedDict, total=False):
     """Laser-line extraction parameters. Consumed by the
     runner's injected `LaserPixelExtractor`; hashed (canonical JSON)
     into the detection-cache key so edits re-extract. The runner itself
-    applies `min_points` and `target_margin_m`, and the latter is not part of
-    the key.
+    applies `min_points`, `target_margin_m` and `line_sigma_px`, and the last
+    two are not part of the key.
+    """
+
+    line_sigma_px: float | None
+    """The width of the laser line in the image: the Gaussian σ of its
+    profile along the scan direction, in pixels, on a plain white part of
+    the target. With it each laser point is corrected for the pattern it
+    lies on: where the brightness of the target changes across the line,
+    the line's measured centre is pulled toward the brighter side by about
+    `line_sigma_px² · d ln(brightness)/dy`, which the target image of the
+    same view gives. Measure it: it belongs to one extractor and one focus
+    of the laser, so there is no default value. It needs a target image of
+    every laser image, of the same camera, view and size, exposed so that
+    its white is not saturated, with nothing moved between the two. The
+    target image is read also where the target was not found in it or its
+    detection was rejected. One that was excluded from the calibration is
+    not read, and its laser image is then an error. A correction to first
+    order; it adds no term to the uncertainty. Applied after `target_margin_m`. Finite, above 0 and at most 5. Absent
+    (the default) corrects nothing.
     """
 
     min_points: int
