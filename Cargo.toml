@@ -61,7 +61,12 @@ serde_json = "1"
 schemars = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive"] }
 log = "0.4"
-image = { version = "0.25" }
+# The default features without `avif` and `rayon`. `avif` is only an encoder,
+# which nothing here uses, and brings `rav1e` with `rand` 0.9 and `paste`;
+# `rayon` serves only AVIF and EXR, and naming it lists `rav1e` in lock files.
+image = { version = "0.25", default-features = false, features = [
+    "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp",
+] }
 
 glob = "0.3"
 regex = "1"

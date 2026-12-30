@@ -874,7 +874,9 @@ Design: ADR 0035.
   place. Evidence: `notes/lm-stopping.md` § Open questions: solver
   backends. The move clears only part of the advisory noise a downstream
   build sees (issue 543, checked 2026-12-22): `paste` also comes through
-  `gemm` (0.19 still takes it) and directly through `factrs` 0.3.0.
+  `gemm` (0.19 still takes it) and directly through `factrs` 0.3.0. `rand`
+  0.9 is no longer built (2026-12-30); lock files list it until `calib-targets`
+  drops `image`'s `rayon` feature, which names `ravif`.
 - [~] UQ-GROUP-SCATTER-SCALING - Scale the covariance by the scatter of each
   parameter group. Measured and not adopted (`docs/notes/uncertainty.md`,
   "View scatter per parameter group"): scaling the ordered Cholesky factor
