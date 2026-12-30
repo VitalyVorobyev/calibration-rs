@@ -733,7 +733,7 @@ pub mod tier_b {
 
     /// Run the seeded Scheimpflug intrinsics init + optimize route (ADR
     /// 0022) on an already-detected `dataset` with the given `seed`. The
-    /// solve configuration mirrors the hard-gated private examples: both
+    /// solve configuration is the acceptance suite's: both
     /// tilts free, `k3` + tangential fixed (default), Huber(1.0), 120
     /// iterations.
     ///

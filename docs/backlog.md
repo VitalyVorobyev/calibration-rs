@@ -702,7 +702,7 @@ Windows. The private sets stay local-only.
   of re-exported modules (`mvg::rectification`, `mvg::dense`,
   `optim::problem`) and to methods of bound types. **Done when:** a method
   removed from a bound Python class fails the check.
-- [~] LASER-VM-05 - The bench and the private examples pin
+- [~] LASER-VM-05 - The bench pins
   `vision-metrology` at `=0.4.2`. From 0.4.4 on, a column without a stripe is
   searched over its whole length. On rendered laser images 0.5.0 finds more of
   a stripe on a lit target (86 % of the columns instead of 51 % on a
@@ -718,9 +718,6 @@ Windows. The private sets stay local-only.
   bench and Python users can have it. It takes an image and settings and knows
   nothing of calibration. **Done when:** the app calls the released crate, its
   points unchanged.
-- [ ] CI-PRIVATE-EXAMPLES - Build `vision-calibration-examples-private` in CI
-  and move its Scheimpflug examples off `UnitQuaternion::from_matrix`
-  (wrong at 180°). **Done when:** a CI job on every PR builds the crate.
 
 ## App and projects (phase 3)
 

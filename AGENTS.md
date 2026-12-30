@@ -14,8 +14,7 @@ crate, Python and JavaScript bindings and an app, Calibration Studio (desktop
 and browser). The published crates, the PyPI package, the npm package
 (`vision-calibration-wasm`, published as `@vitavision/calibration`) and the
 unpublished tools (`vision-calibration-bench`, `xtask`) are the workspace
-members in the root `Cargo.toml`; `vision-calibration-examples-private` lives
-outside the workspace and path-pins the published crates.
+members in the root `Cargo.toml`.
 
 Priorities, in order: **correctness and numerical stability**, **determinism**
 (same inputs + seed → same outputs), **clarity of use**, **performance**, and
