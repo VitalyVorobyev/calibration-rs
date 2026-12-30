@@ -15,26 +15,26 @@ carries).
 
 ## Context
 
-On two six-camera Scheimpflug rigs the Brown-Conrady + tilt model leaves a
-smooth, camera-fixed displacement that no parametric term describes while
-keeping the tilt and principal point identified: freeing the thin-prism or
+On private Scheimpflug rigs the Brown-Conrady + tilt model leaves a smooth,
+camera-fixed displacement that no parametric term describes while keeping
+the tilt and principal point identified: freeing the thin-prism or
 tangential terms, a sensor-plane height, a distortion centre or an elliptic
 radial metric either gains little or lets the tilt and principal point
-wander by tens of pixels between folds. A generic displacement field is the
-remaining tool, and it has four ways to go wrong, each measured:
+wander between folds. A generic displacement field is the remaining tool,
+and it has four ways to go wrong, each seen in the study:
 
 - **Evaluated at the observed pixel** it is not a camera model: the cost
   then depends on the observation through the basis, and a field whose
   Jacobian nears the identity contracts the measurement noise instead of
   explaining it. On synthetic data from the plain model it lowers the
-  held-out residual 11 % below the injected noise while `k1` runs from
-  −0.4 to −4; on the real rigs it produced most of the gain first
-  attributed to the field.
+  held-out residual 11 % below the injected noise while `k1` runs to ten
+  times its true value; on the private rigs it produced most of the gain
+  first attributed to the field.
 - **A free basis spans the camera's own parameters** (a cubic B-spline
   reproduces every polynomial of degree ≤ 3, so `fx, fy, cx, cy` and the
   tilt's keystone exactly): the intrinsics become unobservable.
 - **A polynomial extrapolates**: held-out points outside the training
-  region land tens of pixels off.
+  region land far off.
 - **A smoothness prior counted as known information** overstates every σ
   near the field: the sandwich adds the prior's stated variance to the
   gradient's scatter, although a fixed field has none.
@@ -85,8 +85,8 @@ real freedom (measured).
   step: no penalty σ serves both).
 - **Control points without support are fixed at zero**: a control whose
   basis mass over the covered cells is below a threshold carries no data,
-  and freeing it only lets the penalty extrapolate (border controls reach
-  7 px in the prototype while the field on the points is 0.1 px).
+  and freeing it only lets the penalty extrapolate (in the prototype the
+  border controls grow far beyond the field on the points).
 - To first order the field then cannot move the camera: the camera's
   parameters, covariance and meaning are those of the plain model plus
   what the orthogonal field explains.
@@ -138,25 +138,23 @@ typed error at fit time, not a silent unprojection failure.
 - One more camera slot, as cheap as the others for every workflow; no
   workflow-specific code.
 - A field changes no default and no existing result.
-- On both rigs the field removes 40–50 % of the held-out residual
-  variance and leaves the rest per view, so it does not replace work on
-  the detector, the target or the view design. The notes say how much is
-  left and where.
-- On the display rig the field doubles the fold-to-fold scatter of `fx`
-  and `tilt_x` beyond what σ states; the implementation measures whether
-  the view-scatter scaling (ADR 0026) covers it before the slot ships.
+- On the private rigs the field lowers the held-out residual and leaves a
+  per-view rest, so it does not replace work on the detector, the target or
+  the view design.
+- On one of them the field raises the fold-to-fold scatter of `fx` and
+  `tilt_x` beyond what σ states; the implementation measures whether the
+  view-scatter scaling (ADR 0026) covers it before the slot ships.
 - **On the studied captures the field is mostly not camera-fixed**
-  (`notes/scheimpflug.md`, held out, the same six cameras,
-  two patterns on one e-ink display, two detectors):
+  (`notes/scheimpflug.md`, held out, two patterns, two detectors; private
+  captures, not published):
   - a displacement following the geometric defocus (the blur predicted
-    from image position and depth) and one following inverse depth
-    predict held-out views better than the image-fixed field (ring-grid
-    0.0834 px without any field against 0.1041 with the field alone; with
-    both, 0.0731, the smooth-fit floor); fitted next to the field each
-    moves 37–44 % of it, and the defocus model carries over to the other
-    detector;
-  - board-frame terms (the display's in-plane mapping, per-point offsets)
-    move at most 16 % of it: it is not the display;
+    from image position and depth) predicts held-out views better than the
+    image-fixed field, and with one following inverse depth and an image
+    field on top the residual reaches the smooth-fit floor; fitted next to
+    the field each moves a large share of it, and the defocus model carries
+    over to the other detector;
+  - board-frame terms (the target's in-plane mapping, per-point offsets)
+    move little of it: it is not the target;
   - no term a decentred or tilted lens group produces carries it.
 
   The image-fixed average the spline fits therefore depends on the
@@ -173,24 +171,23 @@ typed error at fit time, not a silent unprojection failure.
 
 ## Alternatives rejected
 
-- **A structured physical term.** Distortion centre apart from the
-  principal point, tilt before distortion, a field-dependent tilt, depth-
-  dependent `k1`, an elliptic metric, a sensor surface height centred on
-  the foot of the sensor normal or on a free centre, the thin-prism and
-  tangential terms: each either gains under 6 % or trades with the tilt
-  and principal point (folds disagree by 10–100 px).
+- **A structured physical term.** Distortion centre apart from the principal
+  point, tilt before distortion, a field-dependent tilt, depth-dependent
+  `k1`, an elliptic metric, a sensor surface height centred on the foot of
+  the sensor normal or on a free centre, the thin-prism and tangential
+  terms: each either gains little or trades with the tilt and principal
+  point (the folds disagree).
 - **A polynomial field.** Spans the intrinsics, extrapolates, and was the
   carrier of the observation-evaluated artefact.
 - **A field with the camera held** (two-stage). Identifiable, simpler, and
-  equal on held-out views (the route's residual is already orthogonal to
-  the camera's directions), but it carries camera-like terms into the
-  uncovered border (controls of 20–96 px against 2–7 px). Rejected
-  because a later workflow that refines the camera jointly (rig,
-  hand-eye) would let the free field trade with it again; the constraint
-  is what keeps the decomposition when the camera moves. The two-stage fit is a valid first implementation step
-  (constraint-free, no IR change) if the downstream workflows hold the
-  field fixed.
+  equal on held-out views (the route's residual is already orthogonal to the
+  camera's directions), but it carries camera-like terms into the uncovered
+  border. Rejected because a later workflow that refines the camera jointly
+  (rig, hand-eye) would let the free field trade with it again; the
+  constraint is what keeps the decomposition when the camera moves. The
+  two-stage fit is a valid first implementation step (constraint-free, no IR
+  change) if the downstream workflows hold the field fixed.
 - **A field in the normalized plane.** Couples the field to `fx, fy`, so
   every intrinsics change rescales it.
-- **The smoothness term as known information.** Measured: the control
-  points' σ five to six times their Monte-Carlo scatter.
+- **The smoothness term as known information.** Measured on synthetic data:
+  the control points' σ five to six times their Monte-Carlo scatter.

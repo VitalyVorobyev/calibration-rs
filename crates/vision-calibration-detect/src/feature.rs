@@ -367,10 +367,10 @@ mod tests {
         // from the same broken grid walk.
         let fs = vec![
             feat(10.0, 20.0, 0.0),
-            feat(50.0, 60.0, 0.0052),
-            feat(50.0, 60.0, 0.0104),
-            feat(50.0, 60.0, 0.0156),
-            feat(70.0, 80.0, 0.0208),
+            feat(50.0, 60.0, 0.005),
+            feat(50.0, 60.0, 0.01),
+            feat(50.0, 60.0, 0.015),
+            feat(70.0, 80.0, 0.02),
         ];
         assert!(reject_ambiguous_detection(fs).is_empty());
     }

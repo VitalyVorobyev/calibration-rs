@@ -1107,7 +1107,7 @@ fn detector_config(
                 });
             }
             refuse_family_settings("puzzleboard")?;
-            // The manifest names a layout (`"puzzle_130x130"`); the
+            // The manifest names a layout (`"puzzle_40x40"`); the
             // detector needs explicit dimensions. Resolve here so a typo
             // fails before any image I/O.
             let (rows, cols) = parse_puzzleboard_layout(layout)
@@ -1218,7 +1218,7 @@ fn detector_config(
 /// Resolve a PuzzleBoard `layout` name to `(rows, cols)`.
 ///
 /// Accepts `"<rows>x<cols>"` with an optional `"puzzle_"` prefix and a
-/// case-insensitive separator (e.g. `"puzzle_130x130"` or `"130X130"`).
+/// case-insensitive separator (e.g. `"puzzle_40x40"` or `"40X40"`).
 /// PuzzleBoards are parametric in their cell count, so the dimensions are
 /// the only thing the detector needs; encoding them in the name keeps the
 /// manifest self-describing without a separate layout registry.
@@ -1939,12 +1939,12 @@ mod tests {
 
     #[test]
     fn puzzleboard_target_maps_to_detector_config() {
-        let target = TargetSpec::puzzleboard("puzzle_130x130", 0.0052);
+        let target = TargetSpec::puzzleboard("puzzle_40x40", 0.005);
         let spec = spec_for_target(target);
         let config = target_to_detector_config(&spec).unwrap();
         assert_eq!(
             config,
-            DetectorConfig::Puzzleboard(PuzzleboardConfig::new(130, 130, 0.0052))
+            DetectorConfig::Puzzleboard(PuzzleboardConfig::new(40, 40, 0.005))
         );
     }
 
@@ -2129,7 +2129,7 @@ mod tests {
 
     #[test]
     fn puzzleboard_bad_layout_fails_before_io() {
-        let target = TargetSpec::puzzleboard("not-a-grid", 0.0052);
+        let target = TargetSpec::puzzleboard("not-a-grid", 0.005);
         let spec = spec_for_target(target);
         let err = target_to_detector_config(&spec).unwrap_err();
         match err {
@@ -2346,11 +2346,8 @@ mod tests {
 
     #[test]
     fn parse_puzzleboard_layout_accepts_known_forms() {
-        assert_eq!(
-            parse_puzzleboard_layout("puzzle_130x130").unwrap(),
-            (130, 130)
-        );
-        assert_eq!(parse_puzzleboard_layout("130x130").unwrap(), (130, 130));
+        assert_eq!(parse_puzzleboard_layout("puzzle_40x40").unwrap(), (40, 40));
+        assert_eq!(parse_puzzleboard_layout("40x40").unwrap(), (40, 40));
         assert_eq!(parse_puzzleboard_layout("12X9").unwrap(), (12, 9));
         assert_eq!(parse_puzzleboard_layout("  puzzle_8x8 ").unwrap(), (8, 8));
         assert!(parse_puzzleboard_layout("puzzle_0x10").is_err());

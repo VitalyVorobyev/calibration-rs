@@ -59,8 +59,7 @@ fix lists and route as `calib-bench accept` runs it.
 | public chessboard | `kuka_1` | E1–E3, E4 (hand-eye) |
 | public chessboard | `ds8` cameras 0–2 | E1–E3, E4 (rig hand-eye) |
 | public chessboard | `stereo_rig` | E4 (rig) |
-| private ChArUco | `stereo_charuco` cameras 1, 2 | E1–E3, E4 (rig) |
-| private ChArUco | `scheimpflug_rig` tiles 0–5 | E1–E3 |
+| private ChArUco | not published | E1–E3, E4 (rig) |
 
 - **Excluded.** PuzzleBoard and ring-grid sets, which have no covariance.
 - **Unit.** The camera. A rig camera enters E1–E3 as a planar calibration
@@ -68,8 +67,8 @@ fix lists and route as `calib-bench accept` runs it.
 - **Decisive cameras.** A camera is decisive only if it passes the power
   check: `uniform_noise` raises the E1 held-out RMS by an amount whose 95 %
   interval excludes 0. A camera that fails is reported, not decisive.
-- **Private numbers.** They appear only as aggregates (medians and intervals),
-  never per image.
+- **Private captures.** Their results are not published; this note states
+  their conclusions in words.
 
 ## Method
 
@@ -103,9 +102,9 @@ fixed seed). Cameras are pooled by the median of their per-camera effects.
   *Gate:* on synthetic scenes with exactly true noise, `r` within 0.85–1.15
   and both coverages within ±5 points of nominal, before any real-data run.
 - **E4 Downstream**, reported only, not part of the decision: the split-half
-  difference of each camera-to-rig transform (`stereo_rig`,
-  `stereo_charuco`, `ds8`) and of the hand-eye transform with its stated σ
-  (`kuka_1`, `ds8`), in degrees and millimetres.
+  difference of each camera-to-rig transform (`stereo_rig`, `ds8`) and of the
+  hand-eye transform with its stated σ (`kuka_1`, `ds8`), in degrees and
+  millimetres.
 - **E5 Cost.** Detection wall time with the covariance on and off, the
   median over images of a single-threaded release build.
 
@@ -152,14 +151,14 @@ assumed; none was motivated by which arm the smoke runs favoured.
    a few parameter directions and skewed. The pooled ratio `r` replaced it,
    with the synthetic truth gate above.
 2. **E2/E3 grid.** The full grid reaches image corners no training view
-   covers, which dominated the split RMS (1–11 px); the decisive grid became
-   the corners' hull.
-3. **Practical margins.** E1 intervals excluded 0 on effects of about
-   1e-4 px; the margins above were added.
-4. **"Materially more honest."** Real-data `r` was 2–17 for every arm, so the
-   original 0.2 absolute gap was noise and coverage within ±5 points of
+   covers, which dominated the split RMS; the decisive grid became the
+   corners' hull.
+3. **Practical margins.** E1 intervals excluded 0 on negligible effects;
+   the margins above were added.
+4. **"Materially more honest."** Real-data `r` was far from 1 for every arm, so
+   the original 0.2 absolute gap was noise and coverage within ±5 points of
    nominal out of reach; the relative criterion above replaced them.
-5. **Availability.** On two Scheimpflug tiles some corners carried no
+5. **Availability.** On private Scheimpflug images some corners carried no
    covariance: the ChArUco wrapper did not pass the `chess_corners` override
    to the detector's corner re-detection. Fixed before the full run; the
    availability condition (4) was kept.
@@ -201,15 +200,14 @@ public and private registries ran separately; the rule is applied over both.
 - *Corner sets:* identical across arms.
 - *Arms:* every arm was present on every camera. No covariance was missing,
   and `estimated` declined nowhere.
-- *Power check:* 9 of 14 cameras are decisive: all 6 public cameras,
-  `stereo_charuco` cameras 1 and 2, and `scheimpflug_rig` tile 5. On tiles
-  0–4, the 0.05 px power noise does not move a held-out RMS of about 1 px
-  beyond its interval.
+- *Power check:* all 6 public cameras are decisive, and some of the private
+  ones. On the others the power noise does not move the held-out RMS beyond
+  its interval.
 
 **Outcome: recommend against weighting by the detector covariance.**
 - Public cameras alone: every effect of every arm is Neutral (`KeepOptIn`).
-- Private cameras: `known1` is Worse on two decisive cameras and `estimated`
-  on one (`RecommendAgainst`).
+- Private cameras: both weighting arms are Worse on at least one decisive
+  camera (`RecommendAgainst`).
 - The clause "any weighting arm Worse on a decisive camera" decides, so
   pooling does not enter. No pooled effect is Worse either.
 
@@ -238,40 +236,25 @@ shown on every camera, and their σ̂₀ differ by at most 0.3 %.
   - E3 coverage, `uniform` / `known1`: 16.1 % / 16.8 % below 2.30, and
     34.4 % / 34.3 % below 6.18.
 
-### E1–E3 on the private cameras (aggregates)
+### E1–E3 on the private cameras
 
-- **`stereo_charuco` camera 1.**
-  - E1: Neutral (≤ 3 × 10⁻⁴ px on a 0.45 px held-out RMS).
-  - E2, `known1`: **Worse**, +1.67 px [+0.33, +3.13] on a 27.5 px split RMS
-    (margin 0.55).
-  - E2, `estimated`: Neutral, +0.63 px.
-- **`stereo_charuco` camera 2.** Every effect is Neutral. Its split RMS is
-  74 px for every arm: the telephoto camera's focal length is weakly
-  determined by half the views.
-- **`scheimpflug_rig` tile 5.**
-  - E1 held-out: **Worse** for both arms, +0.023 px [+0.017, +0.029]
-    (`known1`) and +0.024 px [+0.018, +0.030] (`estimated`), on a 1.37 px
-    RMS (margin 0.014).
-  - E1 homography: Neutral.
-  - E2: Neutral.
-- **Tiles 0–4 (not decisive, reported only).**
-  - E1 held-out is worse by 1.6–2.9 % on tiles 1 and 4, and Neutral on the
-    others.
-  - E2 is Better on most of them, by 0.12–0.47 px of split RMS.
-  - On these tiles the weighting trades a less variable estimate for a
-    worse fit to held-out views.
-- **E3 on the tiles: not measurable.** On every tile, the single-camera
-  seeded solve ends with `tilt_x` at its ±0.10 rad bound around the seed,
-  where the covariance is unavailable (`at_bound`). This holds for all arms
-  alike.
-- **E3 over the 3 decisive private cameras:** `r` is 9.7 [3.7, 20.1] for
-  `uniform`, against 13.4 for `known1` and 13.2 for `estimated`.
+Evidence: private ChArUco captures, not published.
+
+- Both weighting arms were Worse on a decisive camera in the held-out
+  reprojection, and `known1` on another in the split-half efficiency. The
+  remaining effects on the decisive cameras were Neutral.
+- On the cameras that are not decisive the weighting tended to trade a less
+  variable estimate for a worse fit to held-out views.
+- E3 could not be measured on the Scheimpflug cameras: the single-camera
+  seeded solve ends with a tilt at its bound around the seed, where the
+  covariance is unavailable (`at_bound`), for all arms alike. On the
+  decisive cameras no arm was honest.
 
 ### Honesty of the stated uncertainty (E3)
 
 **No arm is honest on any real camera.** This is reported per Amendment 1 §4.
-- The split-half projection differences are 2–5 times the stated σ:
-  `r` = 4.9–26, against 1 on the synthetic truth.
+- On the public cameras the split-half projection differences are 2–5 times
+  the stated σ: `r` = 4.9–26, against 1 on the synthetic truth.
 - Only 7–34 % of nodes fall below the 68.3 % contour.
 - The per-corner covariance does not change this: `known1` and `estimated`
   match `uniform` to within the intervals.
@@ -291,19 +274,14 @@ shown on every camera, and their σ̂₀ differ by at most 0.3 %.
 | `ds8` | hand-eye split difference | 0.266° / 27.6 mm | 0.288° / 32.2 mm | 0.288° / 32.1 mm |
 | `ds8` | predicted for the halves | 0.208° / 11.7 mm | 0.207° / 11.6 mm | 0.207° / 11.6 mm |
 | `stereo_rig` | camera 1 to rig | 0.179° / 1.55 mm | 0.202° / 1.58 mm | 0.203° / 1.58 mm |
-| `stereo_charuco` | camera 1 to rig | 0.148° / 0.70 mm | 0.170° / 0.64 mm | 0.142° / 0.57 mm |
 
 Weighting does not make the downstream results more consistent. It makes
-the public ones slightly less so.
+these slightly less so.
 
 ### E5
 
-| registry | images | `uniform` median | `known1` | `estimated` |
-|---|---|---|---|---|
-| public | 166 | 9.59 ms | +1.3 % | +1.6 % |
-| private | 174 | 4.14 ms | +3.2 % | +4.9 % |
-
-The private E5 was measured again alone, single-threaded: +3.4 % and +4.8 %.
+On the 166 public images detection takes 9.59 ms (median) with `uniform`,
++1.3 % with `known1` and +1.6 % with `estimated`.
 
 ### Decision applied
 
@@ -315,5 +293,5 @@ The private E5 was measured again alone, single-threaded: +3.4 % and +4.8 %.
 - **ADR 0026** records the policy.
 - **Follow-ups (backlog):**
   - the real-data honesty gap above;
-  - the tiles' tilt at its bound;
+  - the Scheimpflug cameras' tilt at its bound;
   - the ring-grid covariance, which is parked.

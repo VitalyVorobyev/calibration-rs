@@ -192,7 +192,7 @@ pub mod tier_b {
         pub max_stage_ms: u64,
     }
 
-    /// Private scheimpflug_rig-focused per-camera intrinsics diagnostic report.
+    /// Per-camera intrinsics diagnostic report.
     #[derive(Debug, Clone, serde::Serialize)]
     pub struct IntrinsicsDiagnoseReport {
         /// Dataset id.
@@ -462,23 +462,16 @@ pub mod tier_b {
     }
 
     /// The per-camera intrinsics seed of `entry`'s rig hand-eye run: the
-    /// entry's `seed`, else the `scheimpflug_rig` nominal seed for that
-    /// entry, else empty (Zhang's per camera).
+    /// entry's `seed`, else empty (Zhang's per camera).
     ///
     /// # Errors
     ///
     /// An entry `seed` that does not parse as a rig intrinsics seed.
-    pub fn rig_handeye_intrinsics_seed(
-        entry: &BenchEntry,
-        spec: &DatasetSpec,
-    ) -> Result<RigIntrinsicsManualInit> {
+    pub fn rig_handeye_intrinsics_seed(entry: &BenchEntry) -> Result<RigIntrinsicsManualInit> {
         if let Some(seed) = &entry.seed {
             return serde_json::from_value(seed.0.clone()).with_context(|| {
                 format!("failed to parse rig hand-eye manual seed for {}", entry.id)
             });
-        }
-        if entry.id == "scheimpflug_rig" {
-            return Ok(scheimpflug_rig_manual_intrinsics_seed(spec));
         }
         Ok(RigIntrinsicsManualInit::default())
     }
@@ -1275,7 +1268,7 @@ pub mod tier_b {
         // ── Calibration ─────────────────────────────────────────────────────
         let config = rig_handeye_config(entry);
         let handeye_config = config.clone();
-        let manual_intrinsics = rig_handeye_intrinsics_seed(entry, &spec)?;
+        let manual_intrinsics = rig_handeye_intrinsics_seed(entry)?;
         let dataset_for_report = detected.input.clone();
         let mut session = CalibrationSession::<RigHandeyeProblem>::new();
         session
@@ -2332,47 +2325,6 @@ pub mod tier_b {
         image::open(path).with_context(|| format!("failed to load {}", path.display()))
     }
 
-    fn scheimpflug_rig_manual_intrinsics_seed(spec: &DatasetSpec) -> RigIntrinsicsManualInit {
-        let (cx, cy) = spec
-            .cameras
-            .first()
-            .and_then(|camera| camera.roi_xywh)
-            .map(|[_x, _y, w, h]| (w as f64 * 0.5, h as f64 * 0.5))
-            .unwrap_or((360.0, 270.0));
-        let n = spec.cameras.len();
-        let mut seed = RigIntrinsicsManualInit::default();
-        seed.per_cam_intrinsics = Some(vec![
-            FxFyCxCy {
-                fx: 2000.0,
-                fy: 2000.0,
-                cx,
-                cy,
-            };
-            n
-        ]);
-        seed.per_cam_distortion = Some(vec![
-            DistortionParams::BrownConrady5 {
-                params: BrownConrady5 {
-                    k1: 0.0,
-                    k2: 0.0,
-                    k3: 0.0,
-                    p1: 0.0,
-                    p2: 0.0,
-                    iters: 8,
-                },
-            };
-            n
-        ]);
-        seed.per_cam_sensors = Some(vec![
-            ScheimpflugParams {
-                tilt_x: 0.0,
-                tilt_y: 0.0,
-            };
-            n
-        ]);
-        seed
-    }
-
     #[cfg(not(feature = "laser"))]
     fn joint_laserline_data(
         entry: &BenchEntry,
@@ -2997,7 +2949,7 @@ pub mod tier_b {
         }
 
         fn synthetic_scheimpflug_dataset() -> PlanarDataset {
-            let points = synthetic_board(7, 9, 0.0052);
+            let points = synthetic_board(7, 9, 0.005);
             let k = FxFyCxCy {
                 fx: 1950.0,
                 fy: 1900.0,

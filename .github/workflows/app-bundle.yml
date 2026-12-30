@@ -88,10 +88,6 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/studio -> target
-
       - name: Set up bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -177,11 +173,6 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/studio -> target
-          key: server-${{ matrix.target }}
 
       - name: Set up bun
         uses: oven-sh/setup-bun@v2

@@ -2648,7 +2648,7 @@ class _FocusLensRequired(TypedDict):
 
     pixel_pitch_m: float
     """The sensor's pixel pitch, metres (finite, positive): the datasheet
-    value, 6.9e-6 for a 6.9 µm pixel. Square pixels are assumed.
+    value, 5e-6 for a 5 µm pixel. Square pixels are assumed.
     """
 
     pupil_magnification: float

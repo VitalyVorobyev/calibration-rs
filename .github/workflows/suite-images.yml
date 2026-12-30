@@ -37,10 +37,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # The cache key does not see Cargo profile changes; bump on one.
-          prefix-key: v1-rust
+      - uses: ./.github/actions/rust-cache
 
       - name: Suite fetch
         run: >-

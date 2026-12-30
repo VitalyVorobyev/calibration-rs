@@ -137,20 +137,19 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
   result and the run record, a `RunError` variant, two detail functions; no
   schema or export version change; default results unchanged bit for bit.
 - Cost: each image is detected again through its lens: one adaptive
-  detection and four mapped detections, each with `ringgrid`'s own
-  internal passes, then a second calibration. Measured on this revision:
-  about 4× the run time of a single pass, on the six synthetic
-  1280 × 960 views of one camera of the pipeline's test (`k1 = −0.38`,
-  photometric centres, release build, no detection cache): CPU time
-  3.3–3.7× and wall time 2.4–5.0× that of the plain run (the wall time on
-  a machine busy with other builds). With the plain detections already cached (a
-  plain run before), the distortion-aware run still took 2.5–3.1× the
-  plain run's wall time, because the marker measurement detects each image
-  again (and a camera that falls back is detected twice without a cache;
-  backlog DETECT-RING-PROBE-CACHE). A repeated run with the same first
-  calibration reads every detection from the cache. Runs whose time is
-  mostly the solve pay less: an earlier revision (three mapped detections)
-  took 2.1× on a real two-camera calibration.
+  detection and four mapped detections, each with `ringgrid`'s own internal
+  passes, then a second calibration. Measured on this revision: about 4× the
+  run time of a single pass, on the six synthetic 1280 × 960 views of one
+  camera of the pipeline's test (`k1 = −0.38`, photometric centres, release
+  build, no detection cache): CPU time 3.3–3.7× and wall time 2.4–5.0× that
+  of the plain run (the wall time on a machine busy with other builds). With
+  the plain detections already cached (a plain run before), the
+  distortion-aware run still took 2.5–3.1× the plain run's wall time,
+  because the marker measurement detects each image again (and a camera that
+  falls back is detected twice without a cache; backlog
+  DETECT-RING-PROBE-CACHE). A repeated run with the same first calibration
+  reads every detection from the cache. Runs whose time is mostly the solve
+  pay less.
 - The ring centres of the second pass carry no ellipses in the detection
   detail: the ellipses are fitted in the working frame.
 - Measured on synthetic views with `k1 = −0.38` (outer radius about
@@ -162,46 +161,26 @@ What `ringgrid` 0.19.3 does with a mapper (read from its source):
   0.58 px off, and `k1` from 1.8e-3 to 0.7e-3 off. The remaining radial
   pull is the photometric fit's projective local map; a mapper-aware
   photometric model in `ringgrid` would remove it.
-- Validated against the truth of etendue's replay of real cells. These are
-  real poses and lenses, but the pixels are ideal analytic images (exact
-  ring coverage, Gaussian blur σ 0.6 px, no noise), measured before the
-  stricter merge preconditions.
-  - On a three-camera rig with ≈ 20 px rings, detections went from
-    0.084–0.090 to 0.021–0.023 px RMS against the truth. The worst fx/fy
-    went from 0.896 to 0.172 px and the hand-eye from 0.270 to 0.064 mm.
-  - On ≈ 13 px rings, the worst fx/fy went from 0.367 to 0.078 px.
-  - On a six-camera tilted rig (Scheimpflug sensors, the tilted lens map's
-    first use beyond unit tests), the worst fx/fy went from 0.436 to
-    0.061 px and the hand-eye from 0.075 to 0.016 mm.
-  - No camera fell back. The released 1.1.0 and the branch with the key off
-    agree to within 2 features, so the gain is the option's.
-  - The radial pull left (≈ −0.019 px at 20 px rings, −0.009 px at 13 px)
-    is consistent with the photometric local map's r² growth.
-- Measured again downstream on etendue's Blender-rendered replays (256
-  samples, real poses and lenses, rendered pixels with ground truth): a
-  three-camera rig, eye-to-hand, 8 views, with large and small rings, and a
-  six-camera tilted rig, eye-in-hand, 20 views. Option off → on:
-  - Detections against the truth went from 0.082–0.089 to 0.026–0.027 px
-    RMS (large rings), 0.042–0.046 to 0.021–0.022 px (small) and
-    0.059–0.063 to 0.021–0.022 px (six-camera); the radial mean from −0.07
-    to −0.019, −0.033 to −0.009 and −0.047 to −0.011 px.
-  - The worst fx/fy went from 0.82 to 0.20, 0.42 to 0.16 and 0.46 to
-    0.08 px; the hand-eye translation from 0.292 to 0.123 mm, 0.059 to
-    0.020 mm and 0.067 to 0.014 mm.
-  - **The hand-eye rotation got worse on two of the three**: 0.0077° to
-    0.0167°, 0.0181° to 0.0149°, 0.0039° to 0.0066°. It follows the
-    reference camera's principal-point error (δc / f): the rotation error
-    after subtracting that camera's principal-point error divided by its
-    focal length is 0.0015–0.0031° in all six runs, unchanged by the
-    option, and with every principal point at the truth
-    and the option on the large rings give 0.0004° and 0.039 mm, against
-    0.0033° and 0.268 mm with it off.
+- Validated downstream on simulated rigs, with straight and tilted sensors and
+  images rendered so that the truth is known. Option off → on:
+  - On ideal analytic images (exact ring coverage, Gaussian blur, no noise,
+    measured before the stricter merge preconditions) and on images rendered
+    by Blender alike, the detections' error against the truth falls to
+    0.02–0.03 px RMS, and the pull towards the principal point shrinks several
+    times. No camera fell back on the analytic images.
+  - On the rendered images the worst fx/fy error and the hand-eye
+    translation error fall two- to sixfold.
+  - **The hand-eye rotation is not improved, and in some scenes it gets
+    worse.** It follows the reference camera's principal-point error
+    (δc / f): what remains after subtracting that share is unchanged by the
+    option, and with every principal point at the truth the rotation error is
+    small and falls with the option on.
   - So the option removes most of the ring-centre pull and improves the
     intrinsics and the hand-eye translation; it does not by itself improve
     a hand-eye rotation limited by a poorly determined principal point
-    (few views). The ideal analytic images above did not show this; the
-    rendered images do not reproduce their rotation result.
-  - Run time, measured downstream: 3.7–5.4× the plain run.
+    (few views). The ideal analytic images did not show this.
+  - The radial pull left is consistent with the photometric local map's r²
+    growth.
   - Real captures with a truth are not yet shown
     (`docs/notes/ringgrid-bias.md` § Ground-truth validation).
 

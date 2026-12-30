@@ -619,7 +619,7 @@ mod tests {
         let features: Vec<Feature> = (0..20_000)
             .map(|i| Feature {
                 image_xy: [f64::from((next() * 1440.0) as f32), next() * 1080.0],
-                world_xyz: [(i % 130) as f64 * 0.0052, (i / 130) as f64 * 0.001014, 0.0],
+                world_xyz: [(i % 128) as f64 * 0.005, (i / 128) as f64 * 0.001014, 0.0],
                 cov_px: None,
                 blur: None,
             })

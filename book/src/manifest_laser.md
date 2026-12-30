@@ -45,7 +45,7 @@ kind = "by_index"
 # One [[cameras]] entry per camera: here two tiles of one strip image.
 [[cameras]]
 id = "cam0"
-roi_xywh = [0, 0, 720, 540]
+roi_xywh = [0, 0, 640, 480]
 [cameras.images]
 kind = "glob"
 pattern = "target_*.png"
@@ -55,7 +55,7 @@ pattern = "laser_*.png"
 
 [[cameras]]
 id = "cam1"
-roi_xywh = [720, 0, 720, 540]
+roi_xywh = [640, 0, 640, 480]
 [cameras.images]
 kind = "glob"
 pattern = "target_*.png"
@@ -122,7 +122,7 @@ use vision_calibration::detect::GrayImageView;
 # let line = [Pt2::new(10.0, 19.8), Pt2::new(11.0, 19.9)];
 
 let scene = GrayImageView::new(width, height, &gray)?; // the scene without the laser
-let corrected = correct_pattern_shift(&line, scene, LaserScanAxis::Cols, 0.84)?;
+let corrected = correct_pattern_shift(&line, scene, LaserScanAxis::Cols, 0.8)?;
 assert!(corrected[0].y < line[0].y); // it was pulled toward the bright side
 # Ok(())
 # }
@@ -131,7 +131,7 @@ assert!(corrected[0].y < line[0].y); // it was pulled toward the bright side
 ```python
 from vision_calibration import dataset_runner
 
-corrected = dataset_runner.correct_pattern_shift(line, scene, "cols", 0.84)  # (N, 2), (H, W) uint8
+corrected = dataset_runner.correct_pattern_shift(line, scene, "cols", 0.8)  # (N, 2), (H, W) uint8
 ```
 
 On a surface of one brightness there is nothing to correct. The lines of `laser_snap` are the calibration's own points and are corrected already. **Open snap…** in Calibration Studio takes no image without the laser, so it measures a patterned object without this correction.

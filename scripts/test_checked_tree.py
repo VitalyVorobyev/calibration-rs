@@ -157,6 +157,7 @@ class CheckedTree(unittest.TestCase):
             ".cargo/config.toml",
             "regression/fetch/a.sha256",
             ".github/workflows/ci.yml",
+            ".github/actions/rust-cache/action.yml",
         ):
             self.git("checkout", "-q", "-B", "main", "main")
             self.commit(path)

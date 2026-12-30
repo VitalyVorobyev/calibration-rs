@@ -30,7 +30,7 @@ pub const VIEWS: usize = 10;
 pub const SAMPLES: usize = 41;
 /// Each laser's apex in its own camera's frame, metres. They differ by more
 /// than a centimetre: the fit of one camera from the other's apex shows.
-pub const APEXES: [[f64; 3]; CAMERAS] = [[0.0002, -0.032, 0.008], [0.012, -0.046, -0.006]];
+pub const APEXES: [[f64; 3]; CAMERAS] = [[0.001, -0.036, 0.005], [0.012, -0.046, -0.006]];
 /// Half the fan's angle: past the image's sides at the target's distance.
 pub const HALF_FAN: f64 = 0.33;
 

@@ -108,12 +108,6 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache cargo artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          # The cache key does not see Cargo profile changes; bump on one.
-          prefix-key: v1-rust
-
       - name: Set up Python
         uses: actions/setup-python@v7
         with:

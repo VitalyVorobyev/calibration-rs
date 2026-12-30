@@ -1388,8 +1388,8 @@ mod tests {
     use vision_calibration_dataset::{CameraMountSpec, RigLayoutSpec, ScheimpflugMountSpec};
 
     fn camera(id: &str) -> CameraDeviceSpec {
-        let mut camera = CameraDeviceSpec::new(id.to_string(), 8.0, 7.0, [720, 540]);
-        camera.scheimpflug = Some(ScheimpflugMountSpec::new(-5.0, 0.0));
+        let mut camera = CameraDeviceSpec::new(id.to_string(), 12.0, 5.0, [1280, 960]);
+        camera.scheimpflug = Some(ScheimpflugMountSpec::new(-4.0, 0.0));
         camera
     }
 
@@ -1421,26 +1421,26 @@ mod tests {
         assert_eq!(k.fx, k.fy);
 
         let k = intrinsics_from_camera(&camera("cam0"));
-        assert!((k.fx - 8.0e-3 / 7.0e-6).abs() < 1e-9); // ≈ 1142.857
+        assert!((k.fx - 12.0e-3 / 5.0e-6).abs() < 1e-9); // 2400
     }
 
     #[test]
     fn principal_point_defaults_to_center() {
         let k = intrinsics_from_camera(&camera("cam0"));
-        assert_eq!((k.cx, k.cy), (360.0, 270.0));
+        assert_eq!((k.cx, k.cy), (640.0, 480.0));
 
         let mut cam = camera("cam0");
-        cam.principal_point_px = Some([355.5, 275.25]);
+        cam.principal_point_px = Some([652.5, 471.25]);
         let k = intrinsics_from_camera(&cam);
-        assert_eq!((k.cx, k.cy), (355.5, 275.25));
+        assert_eq!((k.cx, k.cy), (652.5, 471.25));
     }
 
     #[test]
     fn tilt_degrees_to_radians_and_frontal_identity() {
         let seed = scheimpflug_seed(&rig_spec(), "cam0").unwrap();
         let sensor = seed.sensor.unwrap();
-        assert!((sensor.tilt_x - (-5.0f64).to_radians()).abs() < 1e-12);
-        assert!((sensor.tilt_x - (-0.087_266_46)).abs() < 1e-7);
+        assert!((sensor.tilt_x - (-4.0f64).to_radians()).abs() < 1e-12);
+        assert!((sensor.tilt_x - (-0.069_813_17)).abs() < 1e-7);
         assert_eq!(sensor.tilt_y, 0.0);
         assert!(seed.intrinsics.is_some());
         assert!(seed.distortion.is_none());
@@ -1775,7 +1775,7 @@ mod tests {
             debug(&handeye_seed(&spec, HandeyeMode::EyeToHand).unwrap()),
             debug(&seed.handeye_init(&ids, 1, HandeyeMode::EyeToHand).unwrap())
         );
-        assert_eq!(seed.cameras[0].image_size, [720, 540]);
+        assert_eq!(seed.cameras[0].image_size, [1280, 960]);
     }
 
     #[test]

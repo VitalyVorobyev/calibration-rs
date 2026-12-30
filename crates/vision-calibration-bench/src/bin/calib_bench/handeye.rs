@@ -103,10 +103,6 @@ pub(super) fn handeye_cases(entry: &BenchEntry) -> Vec<(&'static str, BenchEntry
         unseeded.seed = Some(ManualInitSeed(serde_json::json!({})));
         cases.push(("manual_seed_off", unseeded));
 
-        let mut seeded = entry.clone();
-        seeded.seed = Some(scheimpflug_rig_nominal_seed(entry));
-        cases.push(("manual_seed_fx2000_centered", seeded));
-
         for threshold in [20.0_f32, 30.0, 40.0] {
             let mut threshold_case = entry.clone();
             set_chess_threshold(&mut threshold_case, threshold);
@@ -185,42 +181,6 @@ pub(super) fn set_rig_distortion_and_tilt_masks(
     });
     overrides.camera = Some(camera);
     overrides.refine_sensor = Some(false);
-}
-
-pub(super) fn scheimpflug_rig_nominal_seed(entry: &BenchEntry) -> ManualInitSeed {
-    let (cx, cy) = entry
-        .cameras
-        .first()
-        .and_then(|cam| cam.tile)
-        .map(|[_x, _y, w, h]| (f64::from(w) * 0.5, f64::from(h) * 0.5))
-        .or_else(|| {
-            entry
-                .cameras
-                .first()
-                .and_then(|cam| cam.expected_size)
-                .map(|[w, h]| (f64::from(w) * 0.5, f64::from(h) * 0.5))
-        })
-        .unwrap_or((360.0, 270.0));
-    let intrinsics: Vec<_> = entry
-        .cameras
-        .iter()
-        .map(|_| serde_json::json!({"fx": 2000.0, "fy": 2000.0, "cx": cx, "cy": cy}))
-        .collect();
-    let distortion: Vec<_> = entry
-        .cameras
-        .iter()
-        .map(|_| serde_json::json!({"type": "brown_conrady5", "k1": 0.0, "k2": 0.0, "k3": 0.0, "p1": 0.0, "p2": 0.0, "iters": 8}))
-        .collect();
-    let sensors: Vec<_> = entry
-        .cameras
-        .iter()
-        .map(|_| serde_json::json!({"tilt_x": 0.0, "tilt_y": 0.0}))
-        .collect();
-    ManualInitSeed(serde_json::json!({
-        "per_cam_intrinsics": intrinsics,
-        "per_cam_distortion": distortion,
-        "per_cam_sensors": sensors,
-    }))
 }
 
 /// The final rig hand-eye stage holding the extrinsics and the sensor tilts

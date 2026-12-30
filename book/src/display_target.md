@@ -207,7 +207,7 @@ is the complete recipe, with every file and a script. On a reader:
   every camera.
 - **The laser plane inherits the camera calibration.** A change of the
   detector floor that leaves the laser residual untouched can still move
-  the plane by a tenth of a millimetre, through the cameras and the target
+  the plane, through the cameras and the target
   poses. Tune the pattern stage with the planes in view.
 
 ## Judging the result

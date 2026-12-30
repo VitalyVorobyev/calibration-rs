@@ -987,8 +987,8 @@ mod tests {
 
     #[test]
     fn export_image_manifest_roundtrip_with_tiled_roi() {
-        // A tiled six-camera rig writes a single 4320×540 PNG per pose
-        // and references each of its six 720×540 camera tiles via ROI;
+        // A tiled rig writes a single strip image per pose
+        // and references each camera tile via ROI;
         // mirror that shape in the test to lock the wire format.
         //
         // Note: per the `image_manifest` coordinate convention, residual

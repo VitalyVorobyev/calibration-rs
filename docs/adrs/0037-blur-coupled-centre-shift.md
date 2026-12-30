@@ -3,13 +3,12 @@
 ## Context
 
 Behind a tilted (Scheimpflug) sensor the feature blur varies strongly across
-the image, and the photometric ring centre moves with it: on the six-camera
-tilted captures (registry ids `tilted_coded_cam0..5`, `tilted_plain_cam0..5`)
-the held-out residual of the sharp features is well below that of the
-blurred ones, and the excess has a direction per camera. The studies before
-this one ruled out extra lens terms, a substituted tilt or principal point,
-a free residual field at the observed pixels, a blur-gradient centre
-correction, high-order σ fields and detector-side fixes
+the image, and the photometric ring centre moves with it: on private tilted
+captures (not published) the held-out residual of the sharp features is well
+below that of the blurred ones, and the excess has a direction per camera.
+The studies before this one ruled out extra lens terms, a substituted tilt
+or principal point, a free residual field at the observed pixels, a
+blur-gradient centre correction, high-order σ fields and detector-side fixes
 (`docs/notes/display-targets.md` lists them). What remained is the simplest
 structured term: the observed centre of a feature of blur width `σ` (the
 detector's measured `PointBlur::sigma_px`) is
@@ -30,9 +29,9 @@ covariate of the feature, not a function of the observed pixel.
 
 - **`core::BlurShift { u, v }`**, private fields, finite by construction,
   serialized `{"u", "v"}`. It is **not** a camera slot and not in
-  `CameraParams`: it belongs to a camera paired with a target and a
-  detector (it changes with the feature size; measured, the same cameras
-  give different `c` on the coded and the plain target).
+  `CameraParams`: it belongs to a camera paired with a target and a detector
+  (it changes with the feature size; measured, the same cameras give a
+  different `c` on another target).
 - **IR: an option of the reprojection factor**, as the cover (ADR 0036):
   `ReprojPoint { blur: Option<BlurCoupling { sigma_px }> }` reads one more
   2-D Euclidean block right after the camera blocks. Without it the
@@ -48,10 +47,9 @@ covariate of the feature, not a function of the observed pixel.
   multi-start included), then one warm-started joint solve adds `c` from
   zero. The rig BA and the hand-eye BA start from those shifts and **refine
   them exactly when they refine the intrinsics** (they move with the
-  principal point); when the intrinsics are held, so are the shifts.
-  Measured on `tilted_coded_he_eih`, refining in the rig BA gives a held-out
-  RMS of 0.2421 px against 0.2447 px held (term alone) and 0.1737 against
-  0.1763 px (with the stated cover).
+  principal point); when the intrinsics are held, so are the shifts. On a
+  private tilted capture, refining in the rig BA gives a slightly lower
+  held-out error than holding, with and without a stated cover.
 - **Refusals, typed and before any work** (`validate_input_config`, first
   step): a camera with any feature without a blur is
   `Error::MissingBlur { camera, without, total }`; a camera whose blur
@@ -80,18 +78,17 @@ covariate of the feature, not a function of the observed pixel.
   fields, two error variants on a `#[non_exhaustive]` enum; no schema or
   session version bump; default results unchanged.
 - Composes with the cover: the factor reads camera, shift, chain, thickness;
-  both terms on the coded rig give 0.1737 px held-out against 0.1858 (cover
-  alone) and 0.2490 (neither).
+  on a private tilted capture both terms together have a lower held-out
+  error than the cover alone.
 - `MIN_BLUR_SPREAD` is a gauge guard, not a usefulness rule: untilted
-  ring-grid captures (relative spread 0.06–0.13) pass it and get a `c` with
-  a σ of 0.05–0.2 that trades with the principal point. The term is opt-in
-  and meant for captures with a strongly varying blur.
-- The term is not tilt-specific: on an untilted machined plate
-  (`ipgs_cam1..2`) it finds a small significant `c` (6–12 σ), lowers the
-  held-out RMS by 6–13 % and moves the principal point 2–7 σ. Whether that
-  is the same detector bias or another field it takes up is open
-  (`docs/notes/display-targets.md`); hence opt-in, and `c` read with that
-  caveat.
+  ring-grid captures with a small spread pass it and get a `c` with a large
+  σ that trades with the principal point. The term is opt-in and meant for
+  captures with a strongly varying blur.
+- The term is not tilt-specific: on a private capture of an untilted camera
+  it finds a small significant `c`, lowers the held-out error and moves the
+  principal point. Whether that is the same detector bias or another field
+  it takes up is open (`docs/notes/display-targets.md`); hence opt-in, and
+  `c` read with that caveat.
 - Follow-ups (backlog): a stated or transferred `c` (one capture's shift
   held in another), the laser workflows, the single-camera hand-eye, a
   usefulness warning for low spread.
