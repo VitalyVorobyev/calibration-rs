@@ -116,6 +116,8 @@ pub struct ParameterCovariance {
     /// below six views.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view_scatter: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proto: Vec<ProtoGroup>,
     /// The a-posteriori variance factor `c` of a covariance from one
     /// residual family with an estimated noise level and no prior:
     /// `covariance = view_scatter · c · (JᵀJ)⁻¹`, `J` the Jacobian of the
@@ -209,6 +211,21 @@ impl CombinationTerm {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct ProtoGroup {
+    pub group: String,
+    pub size: usize,
+    pub ratio: f64,
+    pub threshold: f64,
+    pub null_sd: f64,
+    pub conditional: f64,
+    pub seq: f64,
+    pub seq_threshold: f64,
+    pub rev: f64,
+    pub rev_threshold: f64,
+}
+
 impl ParameterCovariance {
     /// The covariance `covariance` of the shared parameters `labels`, with
     /// the residual noise `noise`, `num_residuals` scalar residuals and `dof`
@@ -231,6 +248,7 @@ impl ParameterCovariance {
             num_residuals,
             dof,
             view_scatter: None,
+            proto: Vec::new(),
             variance_factor: None,
             second_order: None,
         }

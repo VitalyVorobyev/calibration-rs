@@ -144,7 +144,7 @@ pub use types::{
     LaserPlane, LaserShape, NoiseLevel, ParameterCovariance, PerFeatureResiduals, PixelRect,
     PointBlur, PointCovariance, REPROJECTION_HISTOGRAM_EDGES_PX, ReprojectionStats, ResidualKind,
     ResidualNoise, RobotFrame, RobotPose, SecondOrderError, TargetCover, TargetFeatureResidual,
-    Uncertainty, UncertaintyUnavailable, ViewCovariance,
+    ProtoGroup, Uncertainty, UncertaintyUnavailable, ViewCovariance,
 };
 // Workspace-internal: the refraction through a target cover, generic over the
 // scalar for the optimizer's residuals. Outside the semver promise.
