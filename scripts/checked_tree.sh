@@ -20,7 +20,7 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/pr_run.sh"
 cache_files=(':(glob)**/Cargo.toml' ':(glob)**/Cargo.lock' ':(glob)**/bun.lock'
-  ':(glob)rust-toolchain*' .cargo regression/fetch regression/suite.toml .github/workflows/ci.yml)
+  ':(glob)rust-toolchain*' .cargo regression/fetch regression/suite.toml .github/workflows/ci.yml .github/actions)
 # A run of every job. The names are those of ci.yml.
 ran_every_job='[.jobs[] | select(.name == "Changed paths" and .conclusion == "success")]
   | length == 1 and all(.[].steps[]; .name != "A pull request checked this tree" or .conclusion == "skipped")'
