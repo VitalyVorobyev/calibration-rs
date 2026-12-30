@@ -83,7 +83,7 @@ impl<'a> FitContext<'a> {
             None
         };
         let rig_seed = if entry.problem == ProblemKind::RigHandeye {
-            rig_handeye_intrinsics_seed(entry, spec)?
+            rig_handeye_intrinsics_seed(entry)?
         } else {
             RigIntrinsicsManualInit::default()
         };

@@ -345,17 +345,17 @@ fn model_scene(
     }
 }
 
-/// An untilted pinhole camera, 720 × 540, `f = 1190` px.
+/// An untilted pinhole camera, 720 × 540, `f = 1200` px.
 fn plain_camera(distortion: DistortionParams) -> CameraParams {
     CameraParams::new(
         ProjectionParams::Pinhole,
         distortion,
         SensorParams::Identity,
         FxFyCxCy {
-            fx: 1190.0,
-            fy: 1190.0,
-            cx: 364.0,
-            cy: 271.0,
+            fx: 1200.0,
+            fy: 1200.0,
+            cx: 370.0,
+            cy: 260.0,
         },
     )
 }
@@ -420,7 +420,7 @@ fn fitted(diagnostic: FocusDiagnostic) -> FocusFit {
 }
 
 fn studied_lens(mp: f64) -> Lens {
-    Lens::new(0.008, mp, 0.25, [-0.09, 0.0], 7e-6, 2.0, [364.0, 271.0])
+    Lens::new(0.006, mp, 0.25, [-0.09, 0.0], 5e-6, 2.0, [370.0, 260.0])
 }
 
 /// The blur scale `s` the fit itself computes for `camera`, to generate
@@ -468,7 +468,7 @@ fn tilted_model_scene(pof_factor: f64, views: usize) -> (Scene, Vector3<f64>) {
 #[test]
 fn lens_camera_is_the_chief_ray_map() {
     for (mp, tau) in [(1.0, [-0.09, 0.0]), (0.8, [-0.09, 0.0]), (1.0, [-0.2, 0.1])] {
-        let lens = Lens::new(0.008, mp, 0.25, tau, 7e-6, 2.0, [364.0, 271.0]);
+        let lens = Lens::new(0.006, mp, 0.25, tau, 5e-6, 2.0, [370.0, 260.0]);
         let (camera, _) = lens.camera();
         let model = camera.build().unwrap();
         for x in [
@@ -556,7 +556,7 @@ fn recovers_the_plane_from_the_thick_lens() {
 /// small fraction of its σ at a realistic noise.
 #[test]
 fn recovers_the_plane_at_a_large_tilt() {
-    let lens = Lens::new(0.008, 1.0, 0.25, [-0.2, 0.1], 7e-6, 2.0, [364.0, 271.0]);
+    let lens = Lens::new(0.006, 1.0, 0.25, [-0.2, 0.1], 5e-6, 2.0, [370.0, 260.0]);
     let (scene, fit) = check_thick_lens(&lens, 2e-4, 3e-3, 1e-3);
     let mut rng = Rng(5);
     let noisy = dataset(&scene, &[], &|s| 0.02 + 0.03 * s, Some(&mut rng));
@@ -604,7 +604,7 @@ fn focus_tilt_is_the_thick_lens_tilt() {
         (1.6, [0.0, 0.12]),
         (1.0, [-0.2, 0.1]),
     ] {
-        let lens = Lens::new(0.008, mp, 0.25, tau, 6.9e-6, 2.0, [364.0, 271.0]);
+        let lens = Lens::new(0.006, mp, 0.25, tau, 5e-6, 2.0, [370.0, 260.0]);
         let scene = lens_scene(&lens, 0.7, 20, 7);
         let data = dataset(&scene, &[], &|s| 0.02 + 0.03 * s, None);
         let want = lens.tilt_d();
@@ -627,7 +627,7 @@ fn focus_tilt_is_the_thick_lens_tilt() {
 #[test]
 fn focus_tilt_of_an_untilted_lens_is_zero() {
     for mp in [0.8, 2.0] {
-        let lens = Lens::new(0.008, mp, 0.25, [0.0, 0.0], 6.9e-6, 2.0, [364.0, 271.0]);
+        let lens = Lens::new(0.006, mp, 0.25, [0.0, 0.0], 5e-6, 2.0, [370.0, 260.0]);
         let scene = lens_scene(&lens, 0.7, 20, 7);
         let data = dataset(&scene, &[], &|s| 0.02 + 0.03 * s, None);
         let got = estimated(tilt_fit(&lens, &scene, &data, false).sensor_tilt);
@@ -644,7 +644,7 @@ fn focus_tilt_of_an_untilted_lens_is_zero() {
 /// cent of it. The focus tilt is the tilt to the lens's axis.
 #[test]
 fn focus_tilt_is_the_tilt_to_the_lens_axis() {
-    let lens = Lens::new(0.008, 1.3, 0.25, [-0.09, 0.0], 6.9e-6, 2.0, [364.0, 271.0]);
+    let lens = Lens::new(0.006, 1.3, 0.25, [-0.09, 0.0], 5e-6, 2.0, [370.0, 260.0]);
     let scene = lens_scene(&lens, 0.7, 20, 7);
     let tau = lens.tilt_d();
     for delta in [[0.01, 0.0], [0.0, -0.015], [0.01, 0.01]] {
@@ -728,7 +728,7 @@ fn focus_tilt_is_the_tilt_to_the_lens_axis() {
 fn focus_tilt_reasons_and_jackknife() {
     let (scene, _) = tilted_model_scene(0.5, 20);
     let data = dataset(&scene, &[], &|s| 0.02 + 0.03 * s, None);
-    let lens = FocusLens::new(7e-6, 1.0).with_pupil_magnification_sigma(0.1);
+    let lens = FocusLens::new(5e-6, 1.0).with_pupil_magnification_sigma(0.1);
     let opts = FocusOptions::default().with_lens(lens);
     let FocusDiagnostic::NotCrossed(fit) =
         fit_focus(&data, &scene.camera, &scene.poses, &opts).unwrap()
@@ -752,11 +752,11 @@ fn focus_tilt_reasons_and_jackknife() {
 
     // The wire form: the options and the fit round-trip with the tilt.
     let opts = FocusOptions::new(None, true)
-        .with_lens(FocusLens::new(6.9e-6, 2.3).with_pupil_magnification_sigma(0.15));
+        .with_lens(FocusLens::new(5e-6, 1.5).with_pupil_magnification_sigma(0.1));
     let j = serde_json::to_string(&opts).unwrap();
     assert_eq!(
         j,
-        r#"{"blur_limit_px":null,"view_jackknife":true,"lens":{"pixel_pitch_m":6.9e-6,"pupil_magnification":2.3,"pupil_magnification_sigma":0.15}}"#
+        r#"{"blur_limit_px":null,"view_jackknife":true,"lens":{"pixel_pitch_m":5e-6,"pupil_magnification":1.5,"pupil_magnification_sigma":0.1}}"#
     );
     assert_eq!(serde_json::from_str::<FocusOptions>(&j).unwrap(), opts);
     let diagnostic = fit_focus(&data, &scene.camera, &scene.poses, &opts).unwrap();
@@ -798,13 +798,13 @@ fn focus_tilt_reasons_and_jackknife() {
     };
     for bad in [0.0, -1e-6, f64::NAN, f64::INFINITY] {
         assert!(invalid(FocusLens::new(bad, 1.0)));
-        assert!(invalid(FocusLens::new(7e-6, bad)));
+        assert!(invalid(FocusLens::new(5e-6, bad)));
     }
     assert!(invalid(
-        FocusLens::new(7e-6, 1.0).with_pupil_magnification_sigma(-0.1)
+        FocusLens::new(5e-6, 1.0).with_pupil_magnification_sigma(-0.1)
     ));
     assert!(invalid(
-        FocusLens::new(7e-6, 1.0).with_pupil_magnification_sigma(f64::NAN)
+        FocusLens::new(5e-6, 1.0).with_pupil_magnification_sigma(f64::NAN)
     ));
 }
 
@@ -1313,7 +1313,7 @@ fn monte_carlo_sigma_agrees() {
     let draws = 1000;
     // The sensor tilt with an exact pupil magnification: its σ is the
     // plane's, propagated.
-    let opts = FocusOptions::new(Some(1.5), false).with_lens(FocusLens::new(7e-6, 1.0));
+    let opts = FocusOptions::new(Some(1.5), false).with_lens(FocusLens::new(5e-6, 1.0));
 
     for inject in [true, false] {
         let mut rng = Rng(if inject { 101 } else { 202 });
@@ -1411,7 +1411,7 @@ fn monte_carlo_view_jackknife_covers_correlated_blur() {
         .collect();
     let sd = |s: f64| 0.02 + 0.03 * s;
     let draws = 300;
-    let opts = FocusOptions::new(Some(1.5), true).with_lens(FocusLens::new(7e-6, 1.0));
+    let opts = FocusOptions::new(Some(1.5), true).with_lens(FocusLens::new(5e-6, 1.0));
     let mut rng = Rng(303);
     let names = [
         "π_x", "π_y", "π_z", "κ", "σ0²", "θ", "ρ", "ε", "tilt_x", "tilt_y",
@@ -1428,7 +1428,7 @@ fn monte_carlo_view_jackknife_covers_correlated_blur() {
                 .map(|i| {
                     let blur = view.obs.blur(i).unwrap();
                     let s = blur.sigma_px()
-                        + a * (px[i].x - 364.0) / 364.0
+                        + a * (px[i].x - 370.0) / 370.0
                         + b * (px[i].y - 271.0) / 271.0;
                     Some(PointBlur::new([s * s, 0.0, s * s], blur.cov()).unwrap())
                 })

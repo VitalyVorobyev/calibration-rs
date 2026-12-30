@@ -284,9 +284,8 @@ calibration on one):
 - **Measure the cell size on the display**, as on a print.
 - **Mind the surface**: a cover layer reflects light sources as glare.
 - **Declare the front glass.** The pattern lies under it, and every camera
-  sees it displaced by refraction: on a six-camera rig, a 1.5 mm front
-  glass left out of the model raised the reprojection error of held-out
-  views by about 40 %. State the cover in the
+  sees it displaced by refraction; left out of the model, it raises the
+  reprojection error of views the fit did not see. State the cover in the
   configuration or the manifest ([A Target Behind Glass](target_cover.md)).
 - **For a laser line on a display, show a blank light screen** in the laser
   frames, and say where the line scatters

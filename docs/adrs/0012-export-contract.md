@@ -56,6 +56,6 @@ in core.
 
 - Viewers are thin renderers of static JSON, not parallel implementations
   of the geometry.
-- Export size grows with the dataset (a 20-view, 6-camera rig is on the
-  order of 15k records); the extra work is negligible next to the solve.
+- Export size grows with the dataset (one record per view, camera and
+  feature); the extra work is negligible next to the solve.
 - A `ProblemType` outside the workspace must accept the input in `export`.

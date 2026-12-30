@@ -91,7 +91,7 @@ For a rig, call it once per camera with that camera's poses (`cam_se3_rig · rig
 - **`points`** used, **`unprojected_points`** (blur points left out because they do not project at their pose) and **`stated_weights`**.
 - **`view_jackknife`**, when you ask for it: the delete-one-view jackknife covariance of `(π, κ, σ0²)`, and the image line and depth of field with their covariances from it.
 
-The σ are those of the blur fit with the camera and poses held: the calibration's own uncertainty is not added. They agree with the scatter over noise draws only when the blur errors within an image are independent, as the detector's covariance states. On real captures they need not be: the scatter of the plane over the images has been measured at up to 3 times the stated σ. Treat the stated covariance as a lower bound and ask for the view jackknife, which leaves out one image at a time, refits, and takes the covariance from how the estimate moves. In a simulation with a random blur gradient per image and a common blur level that the model does not have, the stated σ was 2 to 5 times short of the scatter and the jackknife's within 7 %. The jackknife is noisy with few images and errs high when a single image carries a direction alone (the only one that crosses the plane, say).
+The σ are those of the blur fit with the camera and poses held: the calibration's own uncertainty is not added. They agree with the scatter over noise draws only when the blur errors within an image are independent, as the detector's covariance states. On real captures they need not be, and the plane then scatters over the images by more than the stated σ. Treat the stated covariance as a lower bound and ask for the view jackknife, which leaves out one image at a time, refits, and takes the covariance from how the estimate moves. In a simulation with a random blur gradient per image and a common blur level that the model does not have, the stated σ was 2 to 5 times short of the scatter and the jackknife's within 7 %. The jackknife is noisy with few images and errs high when a single image carries a direction alone (the only one that crosses the plane, say).
 
 ## The Sensor Tilt
 
@@ -104,8 +104,8 @@ use vision_calibration::planar_intrinsics::{PlanarIntrinsicsExport, PlanarIntrin
 # let input: PlanarIntrinsicsInput = unimplemented!("views whose points carry blur");
 # let export: PlanarIntrinsicsExport = unimplemented!("their planar calibration");
 
-// A 6.9 µm pixel; a pupil magnification of 2.0 ± 0.2.
-let lens = FocusLens::new(6.9e-6, 2.0).with_pupil_magnification_sigma(0.2);
+// A 5 µm pixel; a pupil magnification of 2.0 ± 0.2.
+let lens = FocusLens::new(5e-6, 2.0).with_pupil_magnification_sigma(0.2);
 let options = FocusOptions::new(None, true).with_lens(lens);
 if let FocusDiagnostic::Fitted(fit) = fit_focus(&input, &export.camera, &export.cam_se3_target, &options)? {
     if let Some(FocusTilt::Estimated(tilt)) = fit.sensor_tilt {
@@ -147,4 +147,4 @@ else:
     print("no fit:", focus.status)
 ```
 
-With `lens=vc.FocusLens(pixel_pitch_m=6.9e-6, pupil_magnification=2.0, pupil_magnification_sigma=0.2)` (keyword arguments only; the standard deviation defaults to 0, the magnification taken as exact), a fit's `sensor_tilt` is a `vc.FocusTiltEstimate` (`tilt_x`, `tilt_y`, `covariance`) or a `vc.NotCrossedFocusTilt`.
+With `lens=vc.FocusLens(pixel_pitch_m=5e-6, pupil_magnification=2.0, pupil_magnification_sigma=0.2)` (keyword arguments only; the standard deviation defaults to 0, the magnification taken as exact), a fit's `sensor_tilt` is a `vc.FocusTiltEstimate` (`tilt_x`, `tilt_y`, `covariance`) or a `vc.NotCrossedFocusTilt`.

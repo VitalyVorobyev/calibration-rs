@@ -70,7 +70,7 @@ Derivation, identifiability and the Monte-Carlo gates are in
   (eigenvalues of `Σ⁻¹ Σ_J` floored at 1): no closer on real data and more
   conservative on synthetic data. The jackknife in place of the model
   covariance: rank-deficient and noisy, so it supplies a scale but not a
-  shape. A fixed documented inflation: the factor ranges from 3 to 25
+  shape. A fixed documented inflation: the factor differs widely
   between datasets.
 
 **Robot-pose priors are weighed against the measured pixel noise.**

@@ -23,7 +23,7 @@ const CENTRE: [f64; 2] = [320.0, 240.0];
 const SQUARE_M: f64 = 0.03;
 const SQUARES: [i32; 2] = [8, 6];
 /// The laser line's width and the lens's blur in the image, pixels.
-const LINE_SIGMA_PX: f64 = 0.84;
+const LINE_SIGMA_PX: f64 = 0.8;
 const LENS_SIGMA_PX: f64 = 0.7;
 
 /// A board pose, `cam_se3_target`.

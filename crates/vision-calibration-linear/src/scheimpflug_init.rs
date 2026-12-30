@@ -872,24 +872,24 @@ mod tests {
     }
 
     #[test]
-    fn init_recovers_scheimpflug_rig_like_tilt_with_strong_radial_distortion() {
+    fn init_recovers_tilt_with_strong_radial_distortion() {
         let intrinsics = FxFyCxCy {
-            fx: 1155.0,
-            fy: 1165.0,
-            cx: 365.0,
-            cy: 265.0,
+            fx: 1200.0,
+            fy: 1210.0,
+            cx: 370.0,
+            cy: 260.0,
         };
         let distortion = BrownConrady5 {
-            k1: -0.43,
-            k2: 0.25,
+            k1: -0.4,
+            k2: 0.2,
             k3: 0.0,
             p1: 0.0,
             p2: 0.0,
             iters: 8,
         };
         let sensor = ScheimpflugParams {
-            tilt_x: -0.087,
-            tilt_y: 0.004,
+            tilt_x: -0.09,
+            tilt_y: 0.01,
         };
         let dataset = dataset(intrinsics, distortion, sensor, 13, 13);
         let init = estimate_scheimpflug_intrinsics_iterative(
@@ -930,8 +930,8 @@ mod tests {
             ..Default::default()
         };
         let sensor = ScheimpflugParams {
-            tilt_x: -0.087,
-            tilt_y: 0.004,
+            tilt_x: -0.09,
+            tilt_y: 0.01,
         };
         let dataset = dataset(k, distortion, sensor, 9, 8);
         let mut opts = ScheimpflugIntrinsicsInitOptions {

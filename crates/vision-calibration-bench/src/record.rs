@@ -692,7 +692,7 @@ mod tests {
         let hist = FeatureResidualHistogram::default();
         BenchRecord {
             ident: Ident {
-                dataset_id: "puzzle_130x130".into(),
+                dataset_id: "sample_rig".into(),
                 problem: "rig_handeye".into(),
                 tier: "a".into(),
                 git_sha: "deadbeef".into(),

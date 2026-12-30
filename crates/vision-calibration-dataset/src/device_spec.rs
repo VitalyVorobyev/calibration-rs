@@ -513,12 +513,12 @@ mod tests {
     fn camera(id: &str) -> CameraDeviceSpec {
         CameraDeviceSpec {
             id: id.to_string(),
-            focal_mm: 8.0,
-            pixel_pitch_um: 7.0,
-            resolution_px: [720, 540],
+            focal_mm: 12.0,
+            pixel_pitch_um: 5.0,
+            resolution_px: [1280, 960],
             principal_point_px: None,
             scheimpflug: Some(ScheimpflugMountSpec {
-                tilt_x_deg: -5.0,
+                tilt_x_deg: -4.0,
                 tilt_y_deg: 0.0,
             }),
         }

@@ -79,7 +79,7 @@ const SCAN_LINES_BESIDE: isize = 7;
 /// let pixels: Vec<u8> = (0..40 * 40).map(|i| if i / 40 < 20 { 40 } else { 200 }).collect();
 /// let target = GrayImageView::new(40, 40, &pixels)?;
 /// let measured = [Pt2::new(10.0, 19.8), Pt2::new(11.0, 30.0)];
-/// let corrected = correct_pattern_shift(&measured, target, LaserScanAxis::Cols, 0.84)?;
+/// let corrected = correct_pattern_shift(&measured, target, LaserScanAxis::Cols, 0.8)?;
 /// assert!(corrected[0].y < measured[0].y); // was pulled toward the bright side
 /// assert_eq!(corrected[1], measured[1]); // on plain white nothing moves
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -250,7 +250,7 @@ mod tests {
     const WIDTH: usize = 200;
     const HEIGHT: usize = 60;
     /// The line's width and the lens's blur, pixels.
-    const LINE: Real = 0.84;
+    const LINE: Real = 0.8;
     const LENS: Real = 0.7;
 
     /// The step from 0 to 1 at `edge`, blurred by a Gaussian of `LENS`: the

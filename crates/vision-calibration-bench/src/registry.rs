@@ -675,17 +675,17 @@ mod tests {
             TargetSpec::chessboard(7, 11, 0.03),
             ProblemKind::RigHandeye,
         );
-        spec.description = Some("130x130 Scheimpflug rig".into());
+        spec.description = Some("Sample rig".into());
         spec
     }
 
     fn sample_entry() -> BenchEntry {
         BenchEntry {
-            id: "puzzle_130x130".into(),
+            id: "sample_rig".into(),
             visibility: Visibility::Private,
             tiers: vec![Tier::A, Tier::B],
             problem: ProblemKind::RigHandeye,
-            data_root: PathBuf::from("/data/puzzle"),
+            data_root: PathBuf::from("/data/sample"),
             spec: Some(SpecRef::Inline(Box::new(sample_spec()))),
             detector: Some(DetectorOverride {
                 chess_corners: None,

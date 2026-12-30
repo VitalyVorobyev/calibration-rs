@@ -13,7 +13,7 @@ pub(super) struct AcceptArgs {
     /// Only evaluate these dataset ids (repeat or comma-separate).
     #[arg(long, value_delimiter = ',')]
     only: Vec<String>,
-    /// Directory of committed regression baselines. Defaults to the
+    /// Directory of the regression baselines, local to this machine. Defaults to the
     /// crate's `baselines/`.
     #[arg(long)]
     baselines: Option<PathBuf>,
@@ -39,7 +39,7 @@ pub(super) enum AcceptOutcome {
     NoGate,
 }
 
-/// Default committed-baseline directory: `<crate>/baselines`.
+/// Default baseline directory: `<crate>/baselines`.
 pub(super) fn default_baselines_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("baselines")
 }

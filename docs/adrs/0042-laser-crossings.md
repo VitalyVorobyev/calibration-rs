@@ -19,19 +19,18 @@ dropped: the distance along the curve in which two sheets meet needs the
 sheets and gave the same numbers; the height against the target's pose exists
 only where there is a target.
 
-**The local fit.** On a target a straight line over ±8 mm. On other surfaces a
-parabola over ±12 mm: on a cylinder of 50 mm radius the straight fit reads a
-false 0.18 mm, the parabola 2 µm (*measured*, exact points). A shorter line
-adds the line finder's noise, a longer one averages real error away: over seven
-captures the RMS distance at ±1, ±8 and ±24 mm was 88, 65 and 42 µm with a bend
-and 200, 173 and 131 µm with planes (*measured*). ±8 mm is a compromise between
-the two; no window marks itself out. A line must reach across the crossing on
-both sides; otherwise there is no result, never an extrapolated one. The
-error bar allows for noise correlated along the line. Taking points as
-independent understates it about fivefold.
+**The local fit.** On a target a straight line over ±8 mm. On other surfaces
+a parabola over ±12 mm: on a cylinder of 50 mm radius the straight fit reads
+a false 0.18 mm, the parabola 2 µm (*measured*, exact points). A shorter
+line adds the line finder's noise, a longer one averages real error away: on
+private captures the RMS distance falls steadily as the window grows. ±8 mm
+is a compromise between the two; no window marks itself out. A line must
+reach across the crossing on both sides; otherwise there is no result, never
+an extrapolated one. The error bar allows for noise correlated along the
+line. Taking points as independent understates it severalfold.
 
-**Every pair that crosses counts**, found from the points. A ring of six gives
-twelve pairs, not six.
+**Every pair that crosses counts**, found from the points, not only the lasers
+that are neighbours.
 
 **Points on a covered target.** The line is seen through the cover and the
 laser is bent at it, so `analysis::laser_snap` places each point at the
@@ -39,15 +38,15 @@ pattern plus the height by which the target would have to move for the laser's
 entry point to lie on the sheet. `mvg::laser::triangulate_laser` is for bare
 surfaces.
 
-**Near the mirror direction a crossing is reported but not judged.** The angle
-is between the viewing direction and the laser ray's reflection off the
-target. Under a cover, light from the cover's top joins the line there and
-moves it toward the camera. The two lines are about a pixel apart, so the
-image does not show it. Below 16° such lines read 0.2 to 0.6 mm high; the limit is
-20° (`min_mirror_angle_deg`). The laser's apex is needed for the angle, so the
-export now records the apexes the configuration states. Without them every
-crossing is judged. The sheets' fit keeps those points: with a robust loss
-leaving them out changed held-out heights by 1.5 µm at most.
+**Near the mirror direction a crossing is reported but not judged.** The
+angle is between the viewing direction and the laser ray's reflection off
+the target. Under a cover, light from the cover's top joins the line there
+and moves it toward the camera. The two lines are too close for the image to
+show it, and the line reads too high. The limit is 20°
+(`min_mirror_angle_deg`), chosen on private captures. The laser's apex is
+needed for the angle, so the export now records the apexes the configuration
+states. Without them every crossing is judged. The sheets' fit keeps those
+points: with a robust loss leaving them out hardly changed held-out heights.
 
 **The verdict** is the median absolute distance of each pair over the views
 (3 or more), compared with `laser_crossing_warn_m` and `laser_crossing_fail_m`
@@ -57,32 +56,25 @@ calibrations. Calibration Studio sets 100 and 200 µm.
 
 ## Evidence
 
-*Measured* on seven captures of two units of a six-laser sensor, each view
-judged by sheets fitted without it; steps and the mirror effect were derived a
-second time by independent code.
+Private captures, not published; each view was judged by sheets fitted without
+it, and the steps and the mirror effect were derived a second time by
+independent code.
 
-| | sheets with a bend | planes |
-|---|---|---|
-| crossings beyond 20°, RMS | 61 to 77 µm | 88 to 191 µm |
-| worst pair's median, beyond 20° | 74 to 130 µm | 190 to 295 µm |
-
-- Crossings nearer than 16° are 13 to 20 % of all and hold 62 to 84 % of the
-  squared distance.
-- The library itself, on the views the sheets were fitted to: worst pair 72 to
-  133 µm with a bend, 200 to 291 µm with planes. With a bend three of the seven
-  captures exceed 100 µm, each through the same pair of lasers: one laser's
-  line keeps a shape a single bend does not describe.
-- *Simulated*: a sheet moved by 13 to 21 µm along its normal reaches the
-  warning, by 45 µm the failure.
+- Sheets with a bend put the crossings closer together than planes, in every
+  capture.
+- The crossings near the mirror direction are a small part of all and hold most
+  of the squared distance.
+- With Calibration Studio's limits planes mostly fail, while sheets with a bend
+  pass or warn. A warning names the pair that is off: one laser's line keeps a
+  shape that a single bend does not describe.
+- Simulated on them, a sheet moved along its normal by much less than the limit
+  itself reaches the warning.
 
 ## Consequences
 
-- **The check is blind to what all pairs share.** All six sheets moved 0.1 mm
-  the same way change heights by about 0.45 mm and crossings by 30 µm. It is
-  no measure of scale or absolute height; the heights of `laser_snap` against
-  the target's pose are, as far as that pose is.
-- With 100 and 200 µm, planes fail on six captures and warn on the seventh;
-  sheets with a bend pass on four and warn on three. That warning is right: the
-  pair it names is off.
+- **The check is blind to what all pairs share.** All sheets moved the same
+  way change the heights much more than the crossings. It is no measure of
+  scale or absolute height; the heights of `laser_snap` against the target's
+  pose are, as far as that pose is.
 - That the light comes from the cover's top follows from the sign, size and
   angle of the error. A matte or uncovered target would prove it.
