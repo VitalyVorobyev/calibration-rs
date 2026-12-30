@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The crates no longer build the AVIF encoder of the `image` crate, which
+  nothing here used, and with it no longer build `rav1e` or `rand` 0.9. The
+  image formats that can be read are the same.
+
 ### Fixed
 
 - **Cached detections follow the image decoder.** Another version of the JPEG
