@@ -48,11 +48,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # The cache key does not see Cargo profile changes; bump on one.
-          prefix-key: v1-rust
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/rust-cache
 
       # On Windows, the toolchain's lld links the test binaries faster than
       # the MSVC linker.
@@ -117,11 +113,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # The cache key does not see Cargo profile changes; bump on one.
-          prefix-key: v1-rust
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/rust-cache
 
       - name: Long gates
         run: python3 scripts/uncertainty_gates.py --tier long --shard ${{ matrix.shard }}/7

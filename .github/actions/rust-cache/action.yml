@@ -1,0 +1,50 @@
+name: Rust cache
+description: >-
+  Swatinem/rust-cache with the settings every job of this repository shares.
+  Not for a job that runs only on a tag: no other run can restore its cache.
+
+inputs:
+  shared-key:
+    description: A key in place of the job's name
+    default: ''
+  key:
+    description: A key beside the job's name
+    default: ''
+  workspaces:
+    description: The cargo workspaces and their target folders, as rust-cache takes them
+    default: ''
+
+outputs:
+  cache-hit:
+    description: Whether a cache with exactly this key was restored
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # GitHub keeps 10 GB of caches per repository, and one set of ours is larger
+    # with the compression that `actions/cache` uses: `zstdmt`, whose window is too
+    # small to see that a cache holds many crates several times. The action has no
+    # option for the window, so its `zstdmt` is this one. 27 is the largest window
+    # that `unzstd` takes without an option.
+    - name: Compress caches with a long window
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/zstd-long"
+        printf '#!/bin/sh\nexec zstd -T0 --long=27 "$@"\n' > "$RUNNER_TEMP/zstd-long/zstdmt"
+        chmod +x "$RUNNER_TEMP/zstd-long/zstdmt"
+        echo "$RUNNER_TEMP/zstd-long" >> "$GITHUB_PATH"
+
+    # Only main saves: a pull request's cache would push out those of main, and no
+    # other pull request could restore it.
+    - uses: Swatinem/rust-cache@v2
+      id: cache
+      with:
+        # The cache key sees neither Cargo profile changes nor the compression;
+        # bump on one.
+        prefix-key: v3-rust
+        shared-key: ${{ inputs.shared-key }}
+        key: ${{ inputs.key }}
+        workspaces: ${{ inputs.workspaces }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
