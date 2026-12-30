@@ -38,6 +38,7 @@
 #![warn(missing_docs)]
 
 mod cache;
+mod decoder;
 mod detail;
 mod error;
 mod feature;

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Cached detections follow the image decoder.** Another version of the JPEG
+  decoder can return pixels that differ by a grey level, which moves the
+  features found in them by up to about 0.015 px, and a build with another
+  decoder still used the detections cached before. The cache key of a JPEG,
+  WebP or TIFF image, from `CacheKey::for_detection` or
+  `CacheKey::from_inputs`, now covers how the running build decodes such
+  images, so they are detected again once. Keys of other formats do not change.
+
 ## [1.9.0] - 2026-12-30
 
 Rigs with several cameras and line lasers can be checked: where two laser lines

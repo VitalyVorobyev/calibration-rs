@@ -13,7 +13,9 @@
 //!   configs produce identical keys regardless of struct field order.
 //!   [`CacheKey::for_detection`] hashes the config together with this
 //!   crate's release and the detector's output revision, so upgrading the
-//!   detector stack recomputes cached detections.
+//!   detector stack recomputes cached detections. For a lossy image (JPEG,
+//!   WebP, TIFF) it also covers how this build decodes one, so that another
+//!   version of the image decoder does too.
 //!
 //! The default [`FsDetectionCache`] persists entries as JSON files
 //! under `<root>/<key>.json`. Tests can use it with a `tempfile::tempdir()`
@@ -34,7 +36,7 @@ use crate::ringgrid::MAPPED_REVISION;
 #[cfg(not(feature = "ringgrid"))]
 const MAPPED_REVISION: u32 = 0;
 
-use crate::{DetectionDetail, DetectorConfig, Feature};
+use crate::{DetectionDetail, DetectorConfig, Feature, decoder};
 
 /// Errors raised by [`DetectionCache`] implementations.
 #[derive(Debug, Error)]
@@ -57,7 +59,8 @@ pub struct CacheKey {
     pub image_hash: u64,
     /// Stable detector name (e.g. `"chessboard"`).
     pub detector: String,
-    /// Hash of the canonical (sorted-key) JSON of the detector config.
+    /// Hash of the canonical (sorted-key) JSON of the detector config and, for
+    /// a lossy image, of how this build decodes one.
     pub config_hash: u64,
 }
 
@@ -66,13 +69,20 @@ impl CacheKey {
     /// that produced the features. The config is hashed as canonical
     /// (sorted-key) JSON, so field order does not matter. A custom
     /// extractor (a laser-line one, say) keys its results this way.
+    ///
+    /// The pixels of a lossy image (JPEG, WebP, TIFF) depend on the version of
+    /// the image decoder, so its key also covers how this build decodes one.
     pub fn from_inputs(image_bytes: &[u8], detector: &str, config: &impl Serialize) -> Self {
         let config = serde_json::to_value(config)
             .expect("a detector config is a plain record of options; it serializes");
+        let config_hash = hash_canonical_json(&config);
         Self {
-            image_hash: hash_image_bytes(image_bytes),
+            image_hash: hash_bytes(image_bytes),
             detector: detector.to_string(),
-            config_hash: hash_canonical_json(&config),
+            config_hash: match decoder::fingerprint_for(image_bytes) {
+                Some(decoder) => hash_bytes(&[config_hash, decoder].map(u64::to_le_bytes).concat()),
+                None => config_hash,
+            },
         }
     }
 
@@ -194,10 +204,10 @@ fn sanitize_detector(detector: &str) -> String {
         .collect()
 }
 
-/// Hash raw image bytes with FNV-1a (64-bit). Cheap, allocation-free,
+/// Hash bytes with FNV-1a (64-bit). Cheap, allocation-free,
 /// good enough for content-addressed cache keys (we're not defending
 /// against adversarial collisions, only against accidental ones).
-pub(crate) fn hash_image_bytes(bytes: &[u8]) -> u64 {
+pub(crate) fn hash_bytes(bytes: &[u8]) -> u64 {
     const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
     let mut h = FNV_OFFSET;
@@ -211,7 +221,7 @@ pub(crate) fn hash_image_bytes(bytes: &[u8]) -> u64 {
 fn hash_canonical_json(value: &Value) -> u64 {
     let canonical = canonicalize(value.clone());
     let bytes = serde_json::to_vec(&canonical).expect("canonical JSON is serializable");
-    hash_image_bytes(&bytes)
+    hash_bytes(&bytes)
 }
 
 fn canonicalize(value: Value) -> Value {
@@ -546,6 +556,19 @@ mod tests {
         let a = CacheKey::from_inputs(img, "chessboard", &cfg_a);
         let b = CacheKey::from_inputs(img, "chessboard", &cfg_b);
         assert_ne!(a, b);
+    }
+
+    /// Only a lossy image's key depends on the decoder; the image hash, which
+    /// a project records as the image's content, never does.
+    #[test]
+    fn the_decoder_is_part_of_a_lossy_images_key() {
+        let config = json!({ "rows": 9 });
+        let jpeg: &[u8] = include_bytes!("decoder_probe/gray.jpg");
+        let of_jpeg = CacheKey::from_inputs(jpeg, "chessboard", &config);
+        assert_eq!(of_jpeg.image_hash, hash_bytes(jpeg));
+        assert_ne!(of_jpeg.config_hash, hash_canonical_json(&config));
+        let of_png = CacheKey::from_inputs(b"\x89PNG\r\n\x1a\n", "chessboard", &config);
+        assert_eq!(of_png.config_hash, hash_canonical_json(&config));
     }
 
     #[test]
