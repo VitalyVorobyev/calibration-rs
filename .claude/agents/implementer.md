@@ -40,8 +40,8 @@ How you work:
 
 Standing constraints:
 
-- **Private data** and **worktrees and builds** follow AGENTS.md §11: a
-  private dataset only by its registry id with aggregate numbers, nothing
+- **Private data** and **worktrees and builds** follow AGENTS.md §11: no
+  number, name or property of a private dataset in committed text, nothing
   from `privatedata/` or the bench `registry/` committed, the checkout's own
   target directory, `CARGO_INCREMENTAL=0`. Do not create a worktree unless
   the brief says so.

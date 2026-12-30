@@ -69,10 +69,7 @@ fn rules() -> Vec<Rule> {
         ),
         Rule {
             words: PRIVATE_NAMES,
-            ..rule(
-                "private dataset",
-                r"privatedata|examples-private|(?i:puzzle 130|130×130 rig)",
-            )
+            ..rule("private dataset", r"privatedata|examples-private")
         },
         rule(
             "backlog id",
@@ -522,7 +519,6 @@ mod tests {
             ("part of Track B", "track id"),
             ("landed with lab-ui L5-1", "track id"),
             ("the B3c slice", "track id"),
-            ("recorded on the puzzle 130×130 rig", "private dataset"),
             ("drafted with Claude", "agent workflow"),
             ("see calibration-rs#120", "issue shorthand"),
             ("proposed as rpl-cmu/fact-rs#55", "issue shorthand"),
@@ -552,7 +548,7 @@ mod tests {
     fn ordinary_prose_is_clean() {
         for line in [
             "Levenberg-Marquardt with a Brown-Conrady model and SE(3) poses.",
-            "The `puzzle_130x130` layout and N-view triangulation.",
+            "The `puzzle_40x40` layout and N-view triangulation.",
             "UTF-8 paths, an RGB-D sensor, and the Gauss-Newton step.",
             "Release notes live in the CHANGELOG.",
             "Fixed ([#124](https://github.com/o/r/issues/124)).",

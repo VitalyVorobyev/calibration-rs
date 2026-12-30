@@ -147,15 +147,15 @@ stripes to **span the plane**:
 
 The intrinsics inherit the planar family's degeneracies.
 
-**Metric scale in the joint rig + hand-eye + laser BA.** On the six-camera
-`scheimpflug_rig` dataset, the camera-and-rig-only stage leaves a shallow
-direction trading overall rig scale against tilt, principal point and pose:
-its extrinsics come out ~10 % small (hexagon edges 88.9 ± 0.4 mm) with the
+**Metric scale in the joint rig + hand-eye + laser BA.** On a private
+capture of a tilted multi-camera rig, not published, the camera-and-rig-only
+stage left a shallow direction trading overall rig scale against tilt,
+principal point and pose: its extrinsics came out at the wrong scale with the
 shape intact. The joint BA, with the converged tilts frozen and the laser
-point-to-plane term added, pins that direction: 98.21 ± 0.41 mm against the
-reference calibration's 98.13 ± 1.10 mm (0.08 %). Scale comparisons must use
-the joint-BA extrinsics. The board's 5.2 mm cell is confirmed: a cell-size
-error would give a fixed ratio, not a stage-dependent one.
+point-to-plane term added, pins that direction: its extrinsics agreed in
+scale with a reference calibration. Scale comparisons must use the joint-BA
+extrinsics. A wrong cell size would give a fixed ratio, not a stage-dependent
+one.
 
 ## Gauge
 
@@ -184,10 +184,9 @@ Matrix test (6 views, `fx = fy = 900`, working distance 0.50–0.62 m):
 The reprojection column tracks `0.765·a` (0.115 / 0.230): the corners hit
 their noise floor and the plane is the only extra unknown.
 
-**Real-data anchor.** On the private `scheimpflug_rig` / `scheimpflug_rig_ref` Scheimpflug laser
-datasets the point-to-plane laser residual is **0.018–0.035 mm** at the
-working distance — plane consistency on real hardware (a fit-quality metric,
-not GT recovery).
+On private Scheimpflug laser captures, not published, the point-to-plane
+laser residual is small at the working distance: plane consistency on real
+hardware, a fit-quality metric and not GT recovery.
 
 ## Evidence
 
@@ -205,9 +204,9 @@ not GT recovery).
   per-feature residuals zero on perfect data, residuals and the projected
   line under strong distortion, pose-count guard); the `factors::laserline`
   rig-chain tests above.
-- **Acceptance gate**: `calib-bench accept` on `scheimpflug_rig` (rig hand-eye, then
-  the joint rig + hand-eye + laser solve when built with the `laser`
-  feature); the gate is per-camera reprojection (≤ 2.5 px) — the laser
+- **Acceptance gate**: `calib-bench accept` on a private Scheimpflug laser
+  rig (rig hand-eye, then the joint rig + hand-eye + laser solve when built
+  with the `laser` feature); the gate is per-camera reprojection — the laser
   residual is recorded, not gated.
 - **Regression suite**: `synth_laserline`, `synth_rig_handeye_laserline`.
 - **Plane solve under a held camera** (the rig laserline workflow):

@@ -43,29 +43,23 @@ direction is reported with its angle, as there. There is no treatment of glare:
 such a snap is taken again.
 
 **No verdict, and `assess` is unchanged.** Limits depend on the sensor. The book
-gives a procedure and one sensor's limits. A camera that cannot be compared
+gives a procedure and a way to find the limits. A camera that cannot be compared
 carries a typed reason, never a zero; a single camera left is one of the reasons,
 since its offset would be zero by construction.
 
 ## Evidence
 
-*Measured* on five captures of a three-camera sensor, each calibration on the
-other four's snaps, in windows of five consecutive snaps:
-
-| | largest of the cameras' medians | largest single value |
-|---|---:|---:|
-| as calibrated, 20 pairs | 0.004 to 0.026 mm | 0.108 mm |
-| one camera turned 0.5 mrad | 0.043 to 0.061 mm | 0.121 mm |
-| moved 0.1 mm sideways | 0.050 to 0.073 mm | 0.084 mm |
-| moved 0.1 mm along its axis | 0.037 to 0.076 mm | 0.118 mm |
-
-- So the median over snaps is judged, not one snap. An independent prototype with
-  another loss and units gave the same offsets within a few µm on most pairs.
-- *Measured* with lasers, 180 fresh snaps of a six-camera rig against two
-  calibrations of other captures: the same 1858 crossings as independent code,
-  their distances equal to 0.15 µm RMS (2 µm at most).
+- Private captures, not published: each calibration was checked on the snaps of
+  other captures of the same sensor. The median of a camera's offsets over
+  several consecutive snaps separates a sound calibration from one with a camera
+  turned or moved slightly; the largest single value does not. So the median over
+  snaps is judged, not one snap. An independent prototype with another loss and
+  units gave the same offsets.
+- With lasers, on fresh snaps of a private rig against calibrations of other
+  captures, `check_snap` finds the same crossings as independent code, at the
+  same distances.
 - *Simulated*, 300 noise draws: the stated σ is 0.95 to 1.03 of the scatter.
-- *Simulated*: with one camera of six moved, its offset is 0.7 to 1.0 of the
+- *Simulated*: with one camera moved, its offset is 0.7 to 1.0 of the
   motion. With two cameras that see the same area from two sides the shared pose
   also triangulates, and a sideways motion of 0.2 mm gave both a height of up to
   0.47 mm. The difference between the two own poses is the motion in both cases.

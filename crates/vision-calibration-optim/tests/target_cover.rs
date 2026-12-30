@@ -544,7 +544,7 @@ fn plane_offset_and_global_scale_are_gauges() {
 
 /// The refractive index is not identifiable in practice: fits at
 /// `n = 1.33` and `n = 2` of data made at `n = 1.5` reach a residual RMS
-/// within 0.001 px of the true index's (the bound measured on real rigs),
+/// within 0.001 px of the true index's,
 /// and the thickness they find differs by little (the angle-dependent part
 /// of the refraction is nearly the same function of the thickness for every
 /// index).

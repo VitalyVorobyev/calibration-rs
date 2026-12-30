@@ -427,12 +427,12 @@ mod tests {
     #[test]
     fn charuco_board_takes_the_marker_scale() {
         let mut b = board("charuco");
-        b.cell_size_m = 0.0052;
+        b.cell_size_m = 0.005;
         b.marker_size_rel = Some(0.75);
         let spec = dataset_spec(&entry(
             ProblemKind::PlanarIntrinsics,
             b,
-            vec![camera("cam0", "", Some([720, 0, 720, 540]))],
+            vec![camera("cam0", "", Some([640, 0, 640, 480]))],
         ))
         .expect("spec");
         let TargetSpec::Charuco {
@@ -444,14 +444,14 @@ mod tests {
             panic!("expected a charuco target");
         };
         assert_eq!((marker_size_m / square_size_m) as f32, 0.75);
-        assert_eq!(spec.cameras[0].roi_xywh, Some([720, 0, 720, 540]));
+        assert_eq!(spec.cameras[0].roi_xywh, Some([640, 0, 640, 480]));
     }
 
     #[test]
     fn puzzleboard_names_its_grid_and_keeps_dense_views() {
         let mut b = board("puzzleboard");
-        b.rows = 130;
-        b.cols = 130;
+        b.rows = 40;
+        b.cols = 40;
         let spec = dataset_spec(&entry(
             ProblemKind::PlanarIntrinsics,
             b,
@@ -460,7 +460,7 @@ mod tests {
         .expect("spec");
         assert!(matches!(
             &spec.target,
-            TargetSpec::Puzzleboard { layout, .. } if layout == "130x130"
+            TargetSpec::Puzzleboard { layout, .. } if layout == "40x40"
         ));
         assert_eq!(
             spec.detector.and_then(|d| d.min_features_per_view),

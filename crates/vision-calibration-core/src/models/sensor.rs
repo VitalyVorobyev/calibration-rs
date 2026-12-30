@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn tilt_matrix_matches_opencv_convention() {
-        // Synthetic τ pairs (radians) — not the private dataset's values.
+        // Synthetic τ pairs (radians).
         for &(tx, ty) in &[
             (0.0, 0.0),
             (0.05, -0.03),

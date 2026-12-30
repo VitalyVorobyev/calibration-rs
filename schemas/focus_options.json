@@ -5,7 +5,7 @@
       "description": "The sensor and lens data that turn the plane of sharp focus into a\nsensor tilt (see [`FocusFit::sensor_tilt`](super::FocusFit::sensor_tilt)).",
       "properties": {
         "pixel_pitch_m": {
-          "description": "The sensor's pixel pitch, metres (finite, positive): the datasheet\nvalue, 6.9e-6 for a 6.9 µm pixel. Square pixels are assumed.",
+          "description": "The sensor's pixel pitch, metres (finite, positive): the datasheet\nvalue, 5e-6 for a 5 µm pixel. Square pixels are assumed.",
           "format": "double",
           "type": "number"
         },

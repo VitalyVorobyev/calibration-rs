@@ -206,13 +206,12 @@ Why these settings:
   Without it the run stops with `a blur shift needs the blur of every
   feature`.
 - **`min_confidence = 0.30`** drops the defocused rings, whose centres are off
-  systematically. This is advice for laser rigs: on two captures of one real
-  rig, calibrated separately, the laser planes were about 0.2 mm apart with
-  the detector's own floor and 0.03 mm apart with 0.30, while the laser
-  residual was the same. It does not make the cameras predict all markers
-  better in general. **It costs rings**: on one real capture about a third of
-  the markers remained. That is fine as long as they still cover the image. It
-  left too few when cameras lose views (`too_few_features`) at poses that are
+  systematically. This is advice for laser rigs: with the detector's own floor,
+  two separate captures of one rig can give laser planes that differ clearly,
+  while the laser residual does not show it. It does not make the cameras
+  predict all markers better in general. **It costs rings**, sometimes many.
+  That is fine as long as the rest still cover the image. It
+  leaves too few when cameras lose views (`too_few_features`) at poses that are
   not strongly tilted, when the verdict warns of `feature_coverage`, or, as a
   rule of thumb, when the script prints fewer than about 50 rings per view;
   then lower it in steps of 0.05, and check with
@@ -236,10 +235,9 @@ came out as 1.502 mm.
 **Prefer a stated value when you have one, and expect the estimate to differ
 from it.** The thickness acts on the image through the viewing angle, so the
 estimate also takes up every other error that grows with that angle: lens
-distortion, a bow of the panel, the blur. Two captures of one real rig gave 1.67
-and 1.72 mm for a display whose stack is known to be 1.55 mm. That agreement
-between captures says the same errors were taken up twice, not that 1.7 mm is
-right; and the estimate's σ, micrometres, is the noise's effect only.
+distortion, a bow of the panel, the blur. Two captures that give the same
+estimate do not confirm it: the same errors are taken up twice. The estimate's
+σ, micrometres, is the noise's effect only.
 
 As a rule of thumb, a difference of up to 0.2 mm is this effect: keep the
 stated value. Look for a cause when the estimate is more than 0.3 mm off (a
@@ -621,10 +619,9 @@ the name for that reason; when you change its code, change the `v2`.
 ### Two lines and a visible pattern
 
 A clear cover lets the laser through to the pattern and also reflects some of
-it at its top. How strong that reflection is depends on the angles: from a few
-per cent of the pattern's line, a shoulder beside it, to a **separate line about
-2 px away that is brighter than the one on the pattern, and saturated**. Both
-occur on real captures. Taking the brightest pixel of a column then follows the
+it at its top. How strong that reflection is depends on the angles: from a faint
+shoulder beside the pattern's line to a **separate line that is brighter than
+the one on the pattern, and saturated**. Both occur on real captures. Taking the brightest pixel of a column then follows the
 wrong line, and where that line is saturated it finds nothing.
 
 *Recognize it*: plot the gray levels of a few columns of a laser frame over the
@@ -869,8 +866,7 @@ this check: the sign of the apex also tells the extractor which of
 **The fit does not tell you which one is right.** On the synthetic rig, whose
 line is on the pattern, declaring `cover_top` moved every plane by 0.27 to
 0.29 mm and raised the laser residual from 0.01 to 0.03–0.04 px, which looks
-like a good calibration. On captures of a real rig the same mistake moved the
-planes by about 0.2 mm.
+like a good calibration.
 
 Decide by looking at the extra laser frame, taken with the pattern shown and a
 strip of **matte tape** across the line:
@@ -904,7 +900,7 @@ In this order:
    | Largest correction | What it means |
    |---|---|
    | hundredths of a degree, tenths of a millimetre | An accurate robot. |
-   | up to about 1° and 5 mm | Seen on a real rig whose convention was right (0.65° and 4 mm). The poses are worse than the robot can do: look for a calibration of the robot or its tool frame, rounded pose values, a pose recorded before the arm had settled, a target that moved. A largest value far above the median is one bad pose: [leave it out](#leaving-a-view-out). The planes hardly depend on it, the hand-eye does. |
+   | up to about 1° and 5 mm | The convention can still be right. The poses are worse than the robot can do: look for a calibration of the robot or its tool frame, rounded pose values, a pose recorded before the arm had settled, a target that moved. A largest value far above the median is one bad pose: [leave it out](#leaving-a-view-out). The planes hardly depend on it, the hand-eye does. |
    | more than about 5° or 20 mm | Something is wrong; do not use the result. On the synthetic rig `t_tcp_base` for `t_base_tcp`, `eye_to_hand` for `eye_in_hand`, or the quaternion read in the wrong order gave 25 to 36° and 40 to 82 mm, and poses shifted by one row 33° and 115 mm. |
 
    Between the last two rows, compare with `robot_refinement.sigma`, the size of
@@ -964,9 +960,7 @@ If some views show glare, or a line that runs over the display's frame, use
 It uses the apexes the file has already. Do not keep it because the residual
 falls, which it always does. [Leave a view out](#leaving-a-view-out), calibrate the lasers
 with and without the bend, and compare the heights of the lines in the view
-left out. On one sensor with six lasers, on this kind of target, they fell
-from 113–153 µm to 54–73 µm (root mean square of means over
-60 columns). [A Bent Laser Sheet](laserline.md#a-bent-laser-sheet)
+left out. [A Bent Laser Sheet](laserline.md#a-bent-laser-sheet)
 has the model, the check and what the result holds. Measure with
 `triangulate_laser` as above: it follows the bent sheet.
 
@@ -1048,15 +1042,15 @@ transport, whether the sensor still measures as it did, take new snaps:
 
 ### What the plane's sigma contains
 
-On real captures the script may print a σ of 0.2 to 0.5 mm for planes that two
-captures put within 0.1 mm of each other. That is not a contradiction. The σ is
+On real captures the script may print a σ that is several times larger than the
+distance between the planes of two captures. That is not a contradiction. The σ is
 composed of:
 
 - **The fit of the plane to its line points**, scaled up by the *view scatter*
   (`uncertainty.view_scatter`): how much more the planes vary from view to view
   than pixel noise alone explains. It takes in what differs between views, such
   as small errors of the target poses and of the line extraction. It multiplies
-  the variance: a view scatter of 90 makes this part of σ 9.5 times larger.
+  the variance: a view scatter of 100 makes this part of σ 10 times larger.
 - **Stage 1's covariance**: the cameras, and the target pose of every view
   computed through the hand-eye. Stage 1 does not record how each view's robot
   correction is correlated with the hand-eye, so stage 2 takes the corrections
@@ -1144,8 +1138,7 @@ cam1: mean -0.003 mm, largest 0.004 mm, at 185 to 227 mm depth
 cam2: mean -0.008 mm, largest 0.009 mm, at 184 to 227 mm depth
 ```
 
-Good pairs of real captures gave 0.03 to 0.09 mm. If yours differ by more than a
-tenth of a millimetre, tune the detector
+If yours differ by more than a tenth of a millimetre, tune the detector
 floor `min_confidence` (0.1 to 0.4) and choose the value for which the two
 captures agree best, not the one with the lowest residual.
 

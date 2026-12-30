@@ -13,7 +13,6 @@ __pycache__/
 !/data/stereo/rig/
 /data/stereo/*/*
 !/data/stereo/*/calibration-project.toml
-/data/stereo_charuco/
 /data/DS8/*
 !/data/DS8/dataset.toml
 !/data/DS8/calibration-project.toml
@@ -23,9 +22,9 @@ __pycache__/
 /data/**/.detections/
 
 # Private dataset registry: paths and gates for datasets that are not ours
-# to publish. The *baselines* derived from them are committed, deliberately
-# — they hold reprojection statistics only.
+# to publish. The baselines and results derived from them stay local too.
 /crates/vision-calibration-bench/registry/private.json
+/crates/vision-calibration-bench/baselines/
 
 # Lockfiles. The workspace root's is tracked, and so is the `apps/studio`
 # workspace's (the app is a binary, and binaries pin their dep tree). The rule below

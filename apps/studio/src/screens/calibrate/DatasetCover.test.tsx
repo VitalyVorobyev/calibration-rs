@@ -8,7 +8,7 @@ import { cameraRenderer } from "./cameraRenderer";
 import { coverText } from "./coverText";
 
 const STATED: TargetCoverSpec = {
-  thickness: { kind: "stated", thickness_m: 0.00155 },
+  thickness: { kind: "stated", thickness_m: 0.00125 },
   refractive_index: 1.49,
 };
 afterEach(cleanup);
@@ -30,9 +30,9 @@ function drawn(path: string, value: unknown, cover: TargetCoverSpec | null) {
 describe("the cover of a dataset", () => {
   it("is shown where the configuration has none", () => {
     expect(drawn("target.cover", null, STATED)).toContain(
-      "1.55 mm, index 1.49 · from the dataset",
+      "1.25 mm, index 1.49 · from the dataset",
     );
-    expect(drawn("handeye.target.cover", undefined, STATED)).toContain("1.55 mm");
+    expect(drawn("handeye.target.cover", undefined, STATED)).toContain("1.25 mm");
   });
 
   it("leaves the form's control to a cover of the configuration's own", () => {

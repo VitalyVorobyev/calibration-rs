@@ -46,7 +46,7 @@ use crate::{DetectError, Feature};
 ///
 /// Unlike chessboard/charuco, the manifest's
 /// `vision_calibration_dataset::TargetSpec::Puzzleboard` carries a named
-/// `layout` string (e.g. `"puzzle_130x130"`) rather than explicit
+/// `layout` string (e.g. `"puzzle_40x40"`) rather than explicit
 /// dimensions; the pipeline dispatcher resolves that name to the
 /// `rows`/`cols` this detector consumes. Keeping the detector parametric
 /// (an R×C board with a cell size) decouples it from the manifest's

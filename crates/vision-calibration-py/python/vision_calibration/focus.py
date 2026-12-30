@@ -215,7 +215,7 @@ class FocusLens:
     """The sensor and lens data that turn the plane of sharp focus into a
     sensor tilt; neither can be read from the images.
 
-    Built by keyword only, ``FocusLens(pixel_pitch_m=6.9e-6,
+    Built by keyword only, ``FocusLens(pixel_pitch_m=5e-6,
     pupil_magnification=2.0)``; ``pupil_magnification_sigma`` defaults to 0
     (``m_p`` taken as exact).
 
@@ -442,7 +442,7 @@ class FocusFit:
     """Covariance of ``(π_x, π_y, π_z, κ, σ0²)``, 5 × 5, in their units,
     scaled by ``noise_scale²`` and marginal over the view offsets. It treats
     the blur errors of one image as independent beyond the image's offset;
-    on real captures a view jackknife has measured up to 3× this σ."""
+    on real captures a view jackknife can measure several times this σ."""
     sensor_normal: Vec3
     """The unit sensor normal ``n`` in the camera frame: ``(0, 0, 1)`` for an
     untilted sensor."""

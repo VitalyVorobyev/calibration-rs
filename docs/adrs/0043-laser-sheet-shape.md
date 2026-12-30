@@ -3,10 +3,9 @@
 ## Context
 
 [ADR 0041](0041-bent-laser-sheet.md) gives a laser's sheet one number beyond its
-plane. *Measured* on seven captures of two six-laser units, on views left out of
-the fit: after plane and bend a function of the position along each line is left
-that repeats from view to view, 40 to 55 µm RMS of height, up to 90 µm. The study
-ruled out the target and its cover.
+plane. On private captures (not published), on views left out of the fit, a
+function of the position along each line is left after plane and bend, and it
+repeats from view to view. The study ruled out the target and its cover.
 
 What draws it cannot be told from these data. The shape of the sheet and an error
 of the line's row that depends only on the image column (lens, extraction) fit
@@ -24,9 +23,9 @@ user reads says so.
 angle, `P_k` the Legendre polynomials. Orders 0 to 2 over the angle are the plane
 and the bend. `|c_k| < 0.01` rad.
 
-**Orders 3 to 6.** *Measured*, held-out height RMS of one capture: bend 95 µm,
-up to order 4 89, up to 6 84; more orders gain at most 4 µm over all captures.
-The number is fixed: a choice per camera would be one more thing to tune on data.
+**Orders 3 to 6.** On private captures the held-out height error falls up to order
+6, and more orders gain next to nothing. The number is fixed: a choice per camera
+would be one more thing to tune on data.
 
 **Gauge.** `m` (a unit vector in the plane) and `h` are constants of the solve and
 exported. A vector and not an angle, because an angle needs a zero direction in a
@@ -34,9 +33,9 @@ plane that has none, and a vector turns with the plane in `transform_by`. The
 plane moves in the solve; projecting `m` into the final plane leaves every `φ`
 as it was, and the coefficients take the bend's factor `1/(1 + κe)`.
 
-**Held beyond the fan.** Lines say nothing of the sheet there. *Measured*, fits
-cut at 10 to 13° and used beyond: the polynomials left to run were 1.1 to 2.3 mm
-off from 12 to 15° on; held at the fan's end they were as good as the bend.
+**Held beyond the fan.** Lines say nothing of the sheet there. On private
+captures, with fits cut short and used beyond, the polynomials left to run were
+far off; held at the fan's end they were as good as the bend.
 
 **The hold is rounded** over 95 to 105 % of `h`: `|t| = 1 − (1.05 − |φ|/h)²/0.2`.
 A plain clamp has a kink where a line ends. *Measured*, synthetic, a single
@@ -53,8 +52,8 @@ shape's points were 1.56 times as wrong as the bend's with the outermost ends,
 
 A few isolated points of a line can put the third end where hardly a line is. An
 end whose eighth of the fan fewer than three lines cross moves in to the lines
-before it. (Found on real data: without this rule one fit of 42 was refused for
-three points 5° beyond the body of their line.)
+before it. (Found on a private capture: without this rule a fit was refused for a
+few points beyond the body of their line.)
 
 **`LaserShape` is a part of `LaserBend`**, an optional field left out of the JSON
 when absent. No schema version changes, and with the option off every export is
@@ -94,41 +93,27 @@ tell whether the shape helps. Rule 2 hardly ever fires alone: 3 σ is 0.1 to
 
 ## Evidence
 
-- *Measured*, through the library, seven captures of two units (20 views each,
-  five folds, one fifth of the views left out of each fit), RMS over 114 to 120
-  lines per capture, points within 20° of the mirror direction left out:
-
-  | | Plane | Bend | Shape | Shape's plane and bend alone |
-  |---|---:|---:|---:|---:|
-  | Height, µm | 136–164 | 95–120 | 85–108 | 94–116 |
-  | Crossing of two lines, µm | 87–194 | 60–74 | 44–57 | 62–75 |
-
-  The gain over the bend is 9 to 12 µm of height and 14 to 17 µm at the crossings,
-  in every capture. A separate fitting code gives the same numbers within 2 µm.
-  The heights leave out points over 0.7 mm off the display under both the bend
-  and the shape (0.04–0.43 % of them; their cause was not looked into); with
-  every point they are 98–143 µm and 89–133 µm, and the gain is the same.
-  The last column is what an older reader measures.
-- *Measured*: all 42 fits (all views and five folds of seven captures) pass the
-  guard, after the rule on isolated points above.
-- *Measured*: between two captures of one unit the shapes differ by 5 to 21 µrad
-  RMS over the fan, their own size is 65 to 69. Between the units they
-  differ by 89: a shape does not carry over.
-- *Measured*: the laser stage of six cameras and 20 views takes 1.5 to 1.7 s
-  with the shape, 1.0 to 1.2 s with the bend, 0.6 to 0.7 s with planes.
+- Private captures of several units of one sensor, not published; one fifth of the
+  views left out of each fit. The shape lowers the height error and the distance
+  at the crossings of two lines below the bend's, in every capture. A separate
+  fitting code gives the same result. The shape's plane and bend alone, which is
+  what an older reader measures, are as good as a bend fitted alone. The guard
+  passes every fit.
+- The shape repeats between captures of one unit and differs between the units: a
+  shape does not carry over.
+- The laser stage takes somewhat longer with the shape than with the bend.
 - *Measured*, synthetic light made without the library's sheet: recovered to
   50 nm on both backends, both residuals and three scatter surfaces; on a sheet
   without a shape no gain on held-out light, coefficients 0 within σ.
-- **σ.** *Measured*: from view to view the coefficients scatter 3 to 5 times as much as
-  white pixel noise explains. The covariance's `view_scatter`, a factor of 55 to 91
-  in variance on these captures, covers most of that: two captures of one unit
-  differ by 0.1 to 0.6 of their stated σ. It is one factor for all parameters, so
-  it does not fit each: *measured*, synthetic lines with smooth errors of their
-  own (300 calibrations, 10 views), scatter over stated σ is 0.91 to 1.33 with it and
-  1.7 to 2.5 without. No second covariance is introduced. Below six views there
-  is no view scatter and the σ is too small; an error common to all views is in
-  no σ. With independent pixel noise the ratio is 0.89 to 1.02 for the
-  coefficients and 0.93 to 1.02 for the depth of a measured point.
+- **σ.** On private captures the coefficients scatter from view to view more than
+  white pixel noise explains. The covariance's `view_scatter` covers most of that:
+  captures of one unit differ by less than their stated σ. It is one factor for
+  all parameters, so it does not fit each: *measured*, synthetic lines with smooth
+  errors of their own (300 calibrations, 10 views), scatter over stated σ is 0.91
+  to 1.33 with it and 1.7 to 2.5 without. No second covariance is introduced.
+  Below six views there is no view scatter and the σ is too small; an error common
+  to all views is in no σ. With independent pixel noise the ratio is 0.89 to 1.02
+  for the coefficients and 0.93 to 1.02 for the depth of a measured point.
 - A camera estimated with its laser: the fan is that of the lines at the camera
   the solve starts from. *Measured* on exact synthetic data, this leaves 0.1 px in
   the principal point (its σ is 0.27 px at 0.1 px of noise) and 1.1 µm in the
@@ -141,7 +126,8 @@ tell whether the shape helps. Rule 2 hardly ever fires alone: 3 σ is 0.1 to
 - **A free row error per image column.** Fits these data as well, and belongs to one
   image size. It moves the points of a surface at another depth differently; no
   data here tell which is right.
-- **Splines, or more orders.** No gain on views left out beyond a few micrometres.
+- **Splines, or more orders.** No gain worth having on views left out (private
+  captures).
 - **Extrapolate with the slope of the fan's end.** Orders 3 to 6 have slopes of 6 to 21
   there: the noise of the end, magnified.
 - **A free polynomial in place of the bend.** The bend alone is what a narrow or

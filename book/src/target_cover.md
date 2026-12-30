@@ -349,7 +349,7 @@ laser images instead:
 When the line is on the pattern, extract it where the pattern is light, or
 show a blank light screen for the laser frames: over dark areas the line is
 dimmer and its centre moves toward the faint reflection of the top surface,
-by 0.15 to 0.23 px on a display capture of ours.
+by a fraction of a pixel.
 
 With 0.1 px of noise on the corners and the laser pixels, the joint
 calibration of that rig recovers the thickness within its standard deviation
@@ -392,31 +392,12 @@ The cover's own observable part there is 115 µm, and a pixel is tens of
 micrometres on the target, so a second layer could not be told from the
 first. The library therefore has no multi-layer cover.
 
-On display captures of ours (an e-ink reader with a front light and a touch
-layer, a six-camera tilted rig and a three-camera rig, incidence up to 54°),
-the residual left by one stated cover shows no trend with the incidence
-angle or its azimuth beyond 4 µm on the target (0.02 px), and the thickness
-agrees between the corners of six captures and the laser lines of two:
-about 1.55 mm from every one of them.
+On real captures of a covered display the residual left by one stated cover
+shows no trend with the incidence angle, and the corners and the laser lines
+agree on its thickness.
 
-## What it buys on real captures
-
-On the six-camera rig above, on two captures of the display (the first row
-is the rig stage of a rig hand-eye calibration, the others a rig laserline
-device on its result):
-
-| | No cover | Cover declared |
-|---|---|---|
-| RMS reprojection error of views held out of the fit | 0.242 and 0.176 px | 0.174 and 0.123 px (28 % and 30 % lower), stated or estimated alike |
-| Mean laser residual, line on light areas | 0.27 and 0.32 px | 0.14 and 0.15 px as `cover_top`, 0.12 and 0.14 px as `pattern` |
-| Laser planes, against `pattern` | 0.15 to 0.17 mm off | 0.23 to 0.24 mm off as `cover_top` |
-
-On the three-camera rig the held-out error falls by 9 to 17 %. The laser
-line of that display is on the pattern (its brightness follows
-the ink under it), and the plane shifts agree with the synthetic table
-above in size and direction. A lower residual is a closer fit, not by
-itself a closer plane: no capture here has an independent measurement of
-the planes.
+A lower residual with the cover is a closer fit, not by itself a closer plane.
+Judge it on views held out of the fit.
 
 ## Limits
 
@@ -425,17 +406,16 @@ scatters on exactly one surface. Not modelled:
 
 - **A second return from the top face.** A clear cover also reflects some of
   the laser at its top, on the laser's side of the pattern's line. How much
-  depends on the surface and the angles. On some captures it was a shoulder of
-  3 to 4 % of the line's brightness over light areas, which over dark areas,
-  where the main line is dim, pulls an extracted centre toward it by 0.15 to
-  0.23 px. On others it was a separate line about 2 px away, often brighter
-  than the pattern's and saturated. Show a blank light screen for the laser
+  depends on the surface and the angles. It can be a faint shoulder of the line,
+  which over dark areas, where the main line is dim, pulls an extracted centre
+  toward it by a fraction of a pixel, or a separate line, often brighter than
+  the pattern's and saturated. Show a blank light screen for the laser
   frames, look at a few columns, and make the extractor take the line farther
   from the laser when there are two
   ([Two lines and a visible pattern](covered_laser_rig.md#two-lines-and-a-visible-pattern)).
 - **The halo.** Light spreads in the cover and the pattern's top layers and
-  lights the pattern for a few millimetres either side of the line, at
-  under 1 % of the peak. An extraction threshold above that leaves it out.
+  faintly lights the pattern around the line. An extraction threshold above
+  that level leaves it out.
 - **An air gap under a matte top.** A gap changes nothing for the corners
   or for a line on the pattern, but it raises the top surface: with
   `cover_top`, state the full height of the top above the pattern, gap

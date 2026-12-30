@@ -351,11 +351,15 @@ All published crates, the PyPI package and the npm package share one version.
   track heading), add the user-visible change to `CHANGELOG.md` under
   `[Unreleased]`, and update the docs next to the code (rustdoc, ADRs, the
   book). No per-task report files; the commit and PR carry the rest.
-* **Private data.** `privatedata/` (git-ignored) and the untracked
-  `crates/vision-calibration-bench/registry/` never reach a commit. Committed
-  text, PRs and reports name a private dataset only by the neutral id of its
-  bench registry entry, with aggregate numbers: no dataset folder, device or
-  customer names, and no images.
+* **Private data.** `privatedata/` (git-ignored), the untracked
+  `crates/vision-calibration-bench/registry/` and the
+  `crates/vision-calibration-bench/baselines/` made from it never reach a
+  commit. Committed text, code, PRs, issues and reports state no measurement
+  and no property of a private dataset or its device: no numbers (residuals,
+  dimensions, counts, camera layouts, resolutions), no dataset, device or
+  customer names, and no images. A finding is stated in words, and pinned by a
+  synthetic or public-data test; its numbers stay in
+  `privatedata/reports/`.
 * **Worktrees and builds.** Never share a `CARGO_TARGET_DIR` between
   worktrees (cargo reuses stale artifacts across bases); build with
   `CARGO_INCREMENTAL=0`.

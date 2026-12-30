@@ -29,8 +29,8 @@ pub(crate) fn v_ij(hmtx: &Mat3, i: usize, j: usize) -> nalgebra::SVector<Real, 6
 ///
 /// Parallel boards measure a spread at the level of the corner noise: about
 /// 0.15° for a board 40 % of the image wide with 0.2 px noise. A capture
-/// tilted by 3° still initializes, with a focal length uncertain by ±4 %,
-/// and real captures spread over 8° or more. Below 1° the focal length is
+/// tilted by 3° still initializes, with a focal length uncertain by ±4 %.
+/// Below 1° the focal length is
 /// uncertain by tens of percent at best and Zhang's solution is noise.
 pub(crate) const MIN_BOARD_ORIENTATION_SPREAD_DEG: Real = 1.0;
 
