@@ -25,11 +25,11 @@ __pycache__/
 # to publish. The baselines and results derived from them stay local too.
 /crates/vision-calibration-bench/registry/private.json
 /crates/vision-calibration-bench/baselines/
+# Example programs for private devices, a workspace of their own.
+/crates/vision-calibration-examples-private/
 
 # Lockfiles. The workspace root's is tracked, and so is the `apps/studio`
-# workspace's (the app is a binary, and binaries pin their dep tree). The rule below
-# exists for `crates/vision-calibration-examples-private/`, which is its own
-# workspace and whose lockfile we do not carry.
+# workspace's (the app is a binary, and binaries pin their dep tree).
 Cargo.lock
 !/Cargo.lock
 !/apps/studio/Cargo.lock

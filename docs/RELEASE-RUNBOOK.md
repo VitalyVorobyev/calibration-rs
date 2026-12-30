@@ -13,8 +13,8 @@ CHANGELOG. 1.0.0 follows an rc that needed none.
 
 ### 1.1 Bump the version sources (one commit)
 
-All five move together — a missed one ships a mismatched PyPI wheel, breaks
-the private examples or stops the release at its first gate:
+All four move together — a missed one ships a mismatched PyPI wheel or stops
+the release at its first gate:
 
 1. `Cargo.toml`: `[workspace.package] version`.
 2. `Cargo.toml`: every `version = "…"` pin in `[workspace.dependencies]` that
@@ -23,11 +23,7 @@ the private examples or stops the release at its first gate:
    not wired to the workspace version; `release-pypi.yml` fails its
    `Verify tag/version sync` job (tag, workspace, py crate and pyproject must
    all match) and no wheel is built if it drifts.
-4. `crates/vision-calibration-examples-private/Cargo.toml`: the package
-   `version` and every path-dep `version = "…"` pin in it. The crate is
-   outside the workspace and CI, so a stale pin breaks only the private
-   examples.
-5. `apps/studio/Cargo.toml`: `[workspace.package] version`, Calibration
+4. `apps/studio/Cargo.toml`: `[workspace.package] version`, Calibration
    Studio's, which its installers carry. `release.yml` refuses a tag it does
    not match.
 
@@ -76,7 +72,6 @@ Then:
 # Version sources agree.
 grep -RHn 'version = "' Cargo.toml \
     crates/vision-calibration-py/pyproject.toml \
-    crates/vision-calibration-examples-private/Cargo.toml \
   | grep -v 'edition\|rust-version'
 
 # Python extension build and tests (release-pypi.yml repeats them).
@@ -230,8 +225,8 @@ next minor, a patch may be cut from a branch `release/X.Y` instead:
 
 `vision-calibration-py` ships to PyPI through `release-pypi.yml` and
 `vision-calibration-wasm` to npm through `release-npm.yml`
-(`publish-docs.yml` also builds it into the book); the bench and
-examples-private crates are not published. Dev-dependencies do not constrain
+(`publish-docs.yml` also builds it into the book); the bench is not
+published. Dev-dependencies do not constrain
 the order (`cargo publish` strips them). The job waits 20 s between publishes
 for index propagation.
 
