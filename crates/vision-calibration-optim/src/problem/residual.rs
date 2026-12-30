@@ -4,9 +4,7 @@
 use nalgebra::{DVector, Isometry3, Quaternion, RealField, Translation3, UnitQuaternion};
 
 use crate::factors::chain::se3_from_block;
-#[cfg(not(target_family = "wasm"))]
-use crate::ir::CustomDual;
-use crate::ir::CustomFactor;
+use crate::ir::{CustomDual, CustomFactor};
 
 /// A residual over parameter blocks, written once for every scalar type.
 ///
@@ -165,7 +163,6 @@ impl<R: Residual> CustomFactor for Bridge<R> {
         self.checked(blocks)
     }
 
-    #[cfg(not(target_family = "wasm"))]
     fn eval_dual(&self, blocks: &[DVector<CustomDual>]) -> DVector<CustomDual> {
         self.checked(blocks)
     }

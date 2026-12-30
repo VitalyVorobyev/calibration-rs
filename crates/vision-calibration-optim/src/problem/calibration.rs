@@ -44,7 +44,7 @@ pub enum Use {
     /// would weigh as if its σ were 1 in its unit, so a problem with a
     /// laser residual (whose noise is estimated) cannot use it. It runs on
     /// [`SolverBackend::TinySolver`](crate::SolverBackend::TinySolver) only,
-    /// so not in a WebAssembly build.
+    /// which is not the default in a WebAssembly build.
     Prior,
 }
 

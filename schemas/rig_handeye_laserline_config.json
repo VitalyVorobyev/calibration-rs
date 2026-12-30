@@ -820,11 +820,11 @@
       ]
     },
     "SolverBackend": {
-      "description": "Which engine linearizes the problem.\n\nBoth run the same Levenberg–Marquardt loop over the same residual\nkernels, fold a robust loss in by iterative reweighting (each residual\nblock scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they\ndiffer in how they evaluate the Jacobian and in how a step moves a pose.\n\nA WebAssembly build has [`Factrs`](Self::Factrs) only, and it is the\ndefault there; asking for [`TinySolver`](Self::TinySolver) in one is an\nerror, never a silent change of backend.",
+      "description": "Which engine linearizes the problem.\n\nBoth run the same Levenberg–Marquardt loop over the same residual\nkernels, fold a robust loss in by iterative reweighting (each residual\nblock scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they\ndiffer in how they evaluate the Jacobian and in how a step moves a pose.\n\nEvery build has both. The default is [`TinySolver`](Self::TinySolver),\nand [`Factrs`](Self::Factrs) in a WebAssembly build. A problem that the\nchosen backend cannot solve is an error, never a silent change of backend.",
       "oneOf": [
         {
           "const": "tiny_solver",
-          "description": "This library's own engine: forward-mode dual numbers on the stack, in\npasses of eight directions (four for a residual of your own); what the\npoints of one view share is evaluated once for all of them, and views\nare spread over threads. The default, except in a WebAssembly build,\nwhich does not have it. It is named after the tiny-solver crate, whose\nconventions it follows.",
+          "description": "This library's own engine: forward-mode dual numbers on the stack, in\npasses of eight directions (four for a residual of your own); what the\npoints of one view share is evaluated once for all of them, and views\nare spread over threads. The default, except in a WebAssembly build. It\nis named after the tiny-solver crate, whose conventions it follows.",
           "type": "string"
         },
         {
@@ -841,7 +841,7 @@
         "backend": {
           "$ref": "#/$defs/SolverBackend",
           "default": "tiny_solver",
-          "description": "Engine that linearizes the problem for the Levenberg–Marquardt loop.\nBoth reach the same minimizer; see [`SolverBackend`]. Default\n`tiny_solver`; `factrs` in a WebAssembly build, where `tiny_solver` is\na configuration error."
+          "description": "Engine that linearizes the problem for the Levenberg–Marquardt loop.\nBoth reach the same minimizer; see [`SolverBackend`]. Default\n`tiny_solver`; `factrs` in a WebAssembly build."
         },
         "max_iters": {
           "description": "Iteration cap of the Levenberg–Marquardt solve. Valid range: 1 or\nmore (0 is a configuration error). The solver stops at convergence,\nso the cap only bounds a solve that does not converge; each problem\nsizes its default to its stage's cost (50 for most solves, 120 for\nplanar intrinsics, 30 for the warm-started joint laser stage, 200\nfor the rig-laserline plane stage — see the type's documentation).",

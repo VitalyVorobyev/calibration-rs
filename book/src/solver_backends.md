@@ -216,7 +216,8 @@ fisheye camera, and `tiny_solver` is 1.2–2.6× faster on the others.
 **Which to use.** `tiny_solver`, the default, is the faster backend. factrs
 is an independent second linearization of the same problem: it reaches the
 same minimum by a different path, which makes it a cross-check of a result.
-In a [WebAssembly build](getting_started.md#webassembly) it is the only one.
+In a [WebAssembly build](getting_started.md#webassembly) it is the default, and
+`tiny_solver` runs there too when a config names it.
 
 **Build settings.** In Rust, build with `--release`; the default backend needs
 nothing more. factrs is 1.2–2.6× faster when the compiler does not split a

@@ -1,4 +1,4 @@
-# ADR 0040: A WebAssembly Build Has the factrs Backend Only
+# ADR 0040: A WebAssembly Build Runs Both Backends, factrs by Default
 
 ## Context
 
@@ -16,29 +16,29 @@ it; the facade did not.
   backend. It reads the clock through `web-time`, so it needs that host
   already.
 
-factrs does not run a residual from outside the optimization crate
-(ADR 0008), and a laser line on a covered target with refined robot poses
-exceeds its variable limit.
+The default backend ran on the tiny-solver crate, which does not build for
+the target, so the first WebAssembly release had factrs alone. Since the
+backend is the library's own code (ADR 0008), nothing stops it. factrs does
+not run a residual from outside the optimization crate, and a laser line on a
+covered target with refined robot poses exceeds its variable limit.
 
 ## Decision
 
-- **The default backend is compiled on native targets only**
-  (`cfg(not(target_family = "wasm"))`), and faer's `rayon` feature is on only
-  there.
-- **`SolverBackend` keeps both variants on every target**, so a config or an
-  export means the same everywhere. `SolverBackend::default()` is `Factrs` on
-  wasm and `TinySolver` natively. The default names the engine the build has,
-  and the config and the export record it.
-- **An explicit `tiny_solver` is a typed error on wasm**, from the config's
-  validation and again in every solve, and never replaced by factrs. This
-  includes a config saved by a native build, which records its backend: its
-  reader changes one field knowingly.
-- **What only `TinySolver` solves is a typed error before any work**: a user's
-  `Residual`, `Use::Prior`, `Scale::Distance`, `refine_homography` and the
-  relative-pose estimates. A result without its refinement would be another
-  estimate under the same name.
-- **The covariance's second-order prediction uses the default backend's
-  retraction** (`backend/retraction.rs`), whichever backend solved. The
+- **Both backends are compiled on every target.** Only faer's `rayon` feature
+  is on natively alone.
+- **`SolverBackend::default()` is `Factrs` on wasm and `TinySolver`
+  natively.** The default stays what it was there, because another one moves
+  results (AGENTS.md §8). The config and the export record the backend, and a
+  config saved by a native build runs unchanged.
+- **What only `TinySolver` solves asks for it by name.** The estimates of
+  `vision-mvg` with a residual of their own (`Scale::Distance`,
+  `refine_homography`, the relative-pose estimates) or a calibration as a
+  prior (`Use::Prior`) take no backend from the caller, so they set it. Its
+  other estimates run on the target's default. A problem of the user's names
+  the backend itself: factrs refuses it with a typed error, on wasm as
+  natively, and is never replaced.
+- **The covariance's second-order prediction uses the default native
+  backend's linearization and retraction**, whichever backend solved. The
   factrs exponential map differs from it at second order, the order the
   prediction measures, so the engine's own would give another number.
 - **The host's clock** comes from `web-time`, already in the tree, behind
@@ -78,14 +78,20 @@ fisheye; 0.5 px noise), WebAssembly under Node on an arm64 Mac:
   relative. The largest is the tilted sensor, where native factrs differs
   from it by the same amount.
 
+With both backends compiled, the factrs results on wasm keep their parameters
+and covariances to the last bit (13 scenes, with and without a robust loss);
+the second-order prediction, which the default native backend now linearizes,
+moves by at most 5e-7 relative. `TinySolver` on wasm passes the same truth and
+native-reference tests.
+
 The public regression suite's native results are bit-identical before and
 after the change. Planar intrinsics on 20 views took about 95 ms on wasm, 57 ms
 on native factrs and 44 ms on the default backend, the whole calibration.
 
 ## Consequences
 
-- The module is 7.2 MB (2.1 MB gzipped), and 5.8 MB (1.5 MB) without target
-  detection; in the `release` profile the first is about 16 MB (4.6 MB). The
+- The module is 7.5 MB (2.2 MB gzipped), and 6.1 MB (1.6 MB) without target
+  detection; the second backend is 2 % of it. In the `release` profile the first is about 16 MB (4.6 MB). The
   factrs residuals, compiled once per number of
   derivatives, are most of it, and every workflow's are linked because the
   solver chooses them at run time. The size profile costs 2.3 times the solve
@@ -97,11 +103,9 @@ on native factrs and 44 ms on the default backend, the whole calibration.
   resolves; otherwise the wasm build fails in CI.
 - The facade's `fetch` feature does not build on wasm: its HTTPS client has
   no implementation there, and it writes files.
-- The default backend can run there: with the cfgs removed it builds, and
-  the seven workflows, the measurements and the comparison with a native
-  result pass on it under Node. Enabling it (backlog WASM-OWN-RESIDUALS) ends
-  the errors above and adds 2 % to the module. Moving the wasm default to it
-  moves results and follows the rule for defaults (AGENTS.md §8).
+- Moving the wasm default to `TinySolver` would let factrs go (backlog
+  API-2-BREAKS). It moves results within 3e-4σ and follows the rule for
+  defaults (AGENTS.md §8).
 
 ## Alternatives rejected
 
@@ -110,10 +114,8 @@ on native factrs and 44 ms on the default backend, the whole calibration.
   not additive.
 - **Patching `atomic-wait`** in this workspace: `[patch]` does not reach a
   user's build.
-- **`TinySolver` as the default, an error everywhere on wasm**: the library
-  would reject its own default config.
-- **Mapping `TinySolver` to factrs**: an export would record a backend that
-  did not run.
+- **Mapping one backend to the other** where the asked one cannot solve: an
+  export would record a backend that did not run.
 - **Leaving `getrandom` to the user**, or behind a facade feature: every wasm
   user needs it, and the failure is a compile error in a crate they do not
   know.

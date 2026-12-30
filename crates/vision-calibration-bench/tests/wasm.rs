@@ -15,7 +15,7 @@ use serde_json::Value;
 use vision_calibration::analysis::{ReportOptions, html_report};
 use vision_calibration::common::calibrated_cameras;
 use vision_calibration::control::RunControl;
-use vision_calibration::core::{Iso3, PointCovariance, Pt2, Pt3};
+use vision_calibration::core::{Iso3, Mat3, PointCovariance, Pt2, Pt3};
 use vision_calibration::detect::{
     CharucoConfig, ChessboardConfig, DetectorConfig, GrayImageView, PuzzleboardConfig,
     RinggridConfig,
@@ -23,12 +23,15 @@ use vision_calibration::detect::{
 use vision_calibration::mvg::RansacOptions;
 use vision_calibration::mvg::bundle_adjust::{BundleAdjustOptions, Scale, bundle_adjust};
 use vision_calibration::mvg::pose::{PoseObservation, PoseOptions, estimate_pose};
+use vision_calibration::mvg::refine::refine_homography;
 use vision_calibration::mvg::robust::estimate_essential;
 use vision_calibration::mvg::triangulation::{RigObservation, triangulate};
 use vision_calibration::mvg::types::{Captures, PixelMatch};
-use vision_calibration::nalgebra::Vector3;
-use vision_calibration::optim::SolverBackend;
-use vision_calibration::optim::problem::Use;
+use vision_calibration::nalgebra::{DVector, RealField, Vector3};
+use vision_calibration::optim::problem::{
+    Manifold, Noise, Problem, Residual, SolveOptions, Use, solve,
+};
+use vision_calibration::optim::{RobustLoss, SolverBackend};
 use vision_calibration::planar_intrinsics::{PlanarIntrinsicsConfig, PlanarIntrinsicsProblem};
 use vision_calibration::project::{Project, ProjectError};
 use vision_calibration::session::CalibrationSession;
@@ -38,21 +41,27 @@ use vision_calibration_bench::suite::{
 };
 use wasm_bindgen_test::wasm_bindgen_test;
 
+/// Both run here; factrs is the default.
+const BACKENDS: [SolverBackend; 2] = [SolverBackend::Factrs, SolverBackend::TinySolver];
+
 /// The small pinhole scene of `problem`, calibrated with its default config
-/// (so with the target's default backend): the covariance is there and every
-/// parameter is within [`TRUTH_SIGMA`] of the truth. Returns the export.
-fn calibrate(problem: &str) -> Value {
+/// on `backend`: the covariance is there and every parameter is within
+/// [`TRUTH_SIGMA`] of the truth. Returns the export.
+fn calibrate(problem: &str, backend: SolverBackend) -> Value {
     let (set, truth) = synthesize(&format!("{problem}/pinhole/small/n0.5/clean")).unwrap();
     let export = set
         .input
-        .calibrate(None, None)
-        .unwrap_or_else(|e| panic!("{problem}: {e:#}"));
+        .calibrate(None, Some(backend))
+        .unwrap_or_else(|e| panic!("{problem} on {backend:?}: {e:#}"));
     let errors = truth_errors(&export, &truth).unwrap();
-    assert!(!errors.is_empty(), "{problem}: no covariance");
+    assert!(
+        !errors.is_empty(),
+        "{problem}: no covariance on {backend:?}"
+    );
     for e in &errors {
         assert!(
             e.z().abs() < TRUTH_SIGMA,
-            "{problem}: {} is {:.2} sigma off the truth",
+            "{problem} on {backend:?}: {} is {:.2} sigma off the truth",
             e.label,
             e.z()
         );
@@ -67,7 +76,9 @@ fn single_camera_workflows_calibrate() {
         "single_cam_handeye",
         "laserline_device",
     ] {
-        calibrate(problem);
+        for backend in BACKENDS {
+            calibrate(problem, backend);
+        }
     }
 }
 
@@ -79,13 +90,15 @@ fn rig_workflows_calibrate() {
         "rig_laserline_device",
         "rig_handeye_laserline",
     ] {
-        calibrate(problem);
+        for backend in BACKENDS {
+            calibrate(problem, backend);
+        }
     }
 }
 
-/// The regression suite's planar entry against its stored result, which the
-/// other backend produced on a native machine: the same minimum and the same
-/// uncertainty, the second-order prediction included.
+/// The regression suite's planar entry against its stored result, which
+/// `TinySolver` produced on a native machine: both backends reach the same
+/// minimum and the same uncertainty, the second-order prediction included.
 #[wasm_bindgen_test]
 fn planar_intrinsics_reach_the_native_reference() {
     let set: ObservationSet = serde_json::from_str(include_str!(
@@ -96,18 +109,25 @@ fn planar_intrinsics_reach_the_native_reference() {
         "../../../regression/results/synth_planar/calibration-rs.json"
     ))
     .unwrap();
-    let export = set.input.calibrate(None, None).unwrap();
-    let changes = parameter_changes(&reference.export, &export).unwrap();
-    assert!(!changes.is_empty());
-    for c in &changes {
-        // Each solve stops within 0.01 sigma of the minimum.
-        assert!(c.z().abs() < 0.02, "{}: {:.4} sigma", c.label, c.z());
+    for backend in BACKENDS {
+        let export = set.input.calibrate(None, Some(backend)).unwrap();
+        let changes = parameter_changes(&reference.export, &export).unwrap();
+        assert!(!changes.is_empty());
+        for c in &changes {
+            // Each solve stops within 0.01 sigma of the minimum.
+            assert!(
+                c.z().abs() < 0.02,
+                "{} on {backend:?}: {:.4} sigma",
+                c.label,
+                c.z()
+            );
+        }
+        let (native, wasm) = (
+            reference.export.pointer("/uncertainty").unwrap(),
+            export.pointer("/uncertainty").unwrap(),
+        );
+        assert_close("uncertainty", native, wasm);
     }
-    let (native, wasm) = (
-        reference.export.pointer("/uncertainty").unwrap(),
-        export.pointer("/uncertainty").unwrap(),
-    );
-    assert_close("uncertainty", native, wasm);
 }
 
 /// Every number of `a` is that of `b` to 0.1 % of the larger, and all else
@@ -154,17 +174,68 @@ fn matrix(value: &Value) -> Option<Vec<Vec<f64>>> {
     serde_json::from_value(value.clone()).ok()
 }
 
-/// The default config asks for the backend this target has; naming the other
-/// one is an error before any work, not a change of backend.
+/// The default backend is factrs here, and a config that names the native
+/// default, as one saved by a native build does, is taken.
 #[wasm_bindgen_test]
-fn the_native_default_backend_is_refused() {
+fn the_default_is_factrs_and_the_native_default_is_accepted() {
     assert_eq!(SolverBackend::default(), SolverBackend::Factrs);
     let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
     let mut config = PlanarIntrinsicsConfig::default();
     assert_eq!(config.solver.backend, SolverBackend::Factrs);
     config.solver.backend = SolverBackend::TinySolver;
-    let err = session.set_config(config).unwrap_err().to_string();
-    assert!(err.contains("WebAssembly"), "{err}");
+    session.set_config(config).unwrap();
+}
+
+/// A residual from outside the library, here the distance to a known point,
+/// solves on `TinySolver`; factrs refuses it, and no other backend replaces
+/// it.
+#[wasm_bindgen_test]
+fn a_residual_of_the_users_own_solves() {
+    struct Range {
+        from: [f64; 3],
+        measured: f64,
+    }
+    impl Residual for Range {
+        fn dim(&self) -> usize {
+            1
+        }
+        fn block_dims(&self) -> Vec<usize> {
+            vec![3]
+        }
+        fn eval<T: RealField>(&self, blocks: &[DVector<T>]) -> DVector<T> {
+            let lift = |v: f64| T::from_f64(v).unwrap();
+            let d = Vector3::from_fn(|i, _| blocks[0][i].clone() - lift(self.from[i]));
+            DVector::from_element(1, d.norm() - lift(self.measured))
+        }
+    }
+    let truth = Vector3::new(0.3, -0.2, 0.9);
+    let mut problem = Problem::new();
+    let point = problem
+        .add_block("point", &[0.2, 0.0, 0.7], Manifold::Euclidean)
+        .unwrap();
+    for from in [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.5, 0.5, 0.1],
+    ] {
+        let measured = (truth - Vector3::from(from)).norm();
+        problem
+            .add_residual(
+                Range { from, measured },
+                &[point],
+                RobustLoss::None,
+                Noise::Stated(1e-3),
+            )
+            .unwrap();
+    }
+    let mut options = SolveOptions::default();
+    let err = solve(&problem, &options).unwrap_err().to_string();
+    assert!(err.contains("use the tiny-solver backend"), "{err}");
+    options.backend = SolverBackend::TinySolver;
+    let solution = solve(&problem, &options).unwrap();
+    let found = Vector3::from_column_slice(solution.value(point).unwrap());
+    assert!((found - truth).norm() < 1e-6, "{found}");
 }
 
 /// The host's clock stamps the session.
@@ -176,12 +247,11 @@ fn a_session_has_a_time() {
 }
 
 /// A calibrated rig triangulates with its covariance, places an object and
-/// adjusts a bundle; an estimate whose
-/// residual only the other backend differentiates is refused before its
-/// consensus search.
+/// adjusts a bundle. What factrs cannot solve (a calibration as a prior, a
+/// known distance, a relative pose, a homography) runs without a setting.
 #[wasm_bindgen_test]
-fn measurements_run_or_say_why_not() {
-    let export = calibrate("rig_extrinsics");
+fn measurements_run() {
+    let export = calibrate("rig_extrinsics", SolverBackend::default());
     let cameras = calibrated_cameras(&export.to_string()).unwrap();
     let rig = cameras.calibrated_rig().unwrap();
     let noise = PointCovariance::isotropic(0.3).unwrap();
@@ -232,24 +302,42 @@ fn measurements_run_or_say_why_not() {
         .map(|p| p + Vector3::new(1e-3, -1e-3, 2e-3))
         .collect();
     let mut options = BundleAdjustOptions::new(Scale::Rig);
-    let adjusted = bundle_adjust(&rig, &captures, &start, &tracks, &options).unwrap();
-    for (found, truth) in adjusted.points.iter().zip(&points) {
-        assert!((found - truth).norm() < 1e-6, "{found} for {truth}");
-    }
+    let check = |options: &BundleAdjustOptions, what: &str| {
+        let adjusted = bundle_adjust(&rig, &captures, &start, &tracks, options).unwrap();
+        for (found, truth) in adjusted.points.iter().zip(&points) {
+            assert!((found - truth).norm() < 1e-6, "{what}: {found} for {truth}");
+        }
+    };
+    check(&options, "the rig's scale");
     options.calibration = Use::Prior;
-    let err = bundle_adjust(&rig, &captures, &start, &tracks, &options)
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("WebAssembly"), "{err}");
+    check(&options, "a prior on the calibration");
+    let distance = Scale::Distance {
+        points: [0, 5],
+        distance: (points[0] - points[5]).norm(),
+        sigma: 1e-4,
+    };
+    check(&BundleAdjustOptions::new(distance), "a known distance");
 
     let matches: Vec<PixelMatch> = points
         .iter()
         .map(|p| PixelMatch::new(pixel(0, p), noise, pixel(1, p), noise))
         .collect();
-    let err = estimate_essential(&rig, [0, 1], &matches, &RansacOptions::new(3.0), &control)
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("WebAssembly"), "{err}");
+    let essential =
+        estimate_essential(&rig, [0, 1], &matches, &RansacOptions::new(3.0), &control).unwrap();
+    assert_eq!(essential.inliers.len(), matches.len());
+    assert!(essential.inlier_rms < 1e-3, "{}", essential.inlier_rms);
+
+    let h = Mat3::new(1.1, 0.02, 5.0, -0.03, 0.95, -8.0, 1e-5, 2e-5, 1.0);
+    let from: Vec<Pt2> = points.iter().map(|p| pixel(0, p)).collect();
+    let to: Vec<Pt2> = from
+        .iter()
+        .map(|p| Pt2::from_homogeneous(h * p.to_homogeneous()).unwrap())
+        .collect();
+    let mut start = h;
+    start[(0, 2)] += 2.0;
+    start[(1, 1)] += 0.01;
+    let refined = refine_homography(&start, &from, &to).unwrap();
+    assert!((refined - h).norm() < 1e-5, "{refined}");
 
     let sizes = [[1280, 960], [1280, 960]];
     let report = html_report(cameras.as_ref(), &sizes, &ReportOptions::default()).unwrap();

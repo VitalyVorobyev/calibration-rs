@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The library's own solver backend runs in WebAssembly.** `tiny_solver`,
+  the default natively, was an error there. factrs stays the default in
+  WebAssembly, and `tiny_solver` runs when it is named.
+  - A config saved by a native build runs unchanged.
+  - A residual of your own, or a calibration as a prior (`Use::Prior`) in a
+    problem of your own, solves with `SolveOptions::backend` set to
+    `SolverBackend::TinySolver`.
+  - `refine_homography`, the relative-pose estimates, and a bundle adjustment
+    with `Scale::Distance` or `Use::Prior` work without a setting.
 - **Which parameters scatter across views.** A result's covariance is scaled
   by one factor, `view_scatter`, for every parameter. The new
   `view_scatter_groups` reports the scatter of each group: the cameras, the

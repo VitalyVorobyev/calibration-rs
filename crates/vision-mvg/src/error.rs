@@ -2,7 +2,6 @@
 
 use vision_calibration_core::Error as CoreError;
 use vision_calibration_core::linalg::MathError;
-use vision_calibration_optim::SolverBackend;
 use vision_geometry::GeometryError;
 
 /// Convenience alias for results returned by this crate.
@@ -82,16 +81,6 @@ impl From<MathError> for Error {
         // failure rather than breaking the build downstream.
         Self::Numerical(e.to_string())
     }
-}
-
-/// Fails, before any work, where `what` cannot run: its residual is defined
-/// in this crate, so it solves on `SolverBackend::TinySolver` only.
-pub(crate) fn ensure_own_residual(what: &str) -> Result<()> {
-    SolverBackend::TinySolver.ensure_available().map_err(|_| {
-        Error::invalid_input(format!(
-            "{what} needs the tiny-solver backend, which a WebAssembly build does not have"
-        ))
-    })
 }
 
 impl Error {

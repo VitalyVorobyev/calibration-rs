@@ -15,17 +15,6 @@ references live in the notes (`notes/`), not here.
   (`.github/pages/performance/data.json`) is from 1.0.0-rc.2. **Done when:**
   regenerated from the current release on a quiet machine, the version
   stated on the page.
-- [ ] WASM-OWN-RESIDUALS - On WebAssembly a user's `Residual`, `Use::Prior`,
-  `Scale::Distance`, `refine_homography` and the relative-pose estimates are
-  errors, because only the `tiny_solver` backend runs them and it is compiled
-  out there. Nothing blocks it any more: with the cfgs of ADR 0040 removed it
-  builds, and every test of `bench/tests/wasm.rs` passes on it but the two
-  that expect the refusal; the module grows from 7.38 to 7.53 MB, 2.09 to
-  2.13 MB gzipped (measured 2026-12-27). First step: compile it and accept an
-  explicit `tiny_solver`, factrs staying the default, which is additive.
-  **Done when:** the wasm test solves with both backends and the target cfgs
-  are gone. A new wasm default moves results (AGENTS.md §8) and is a separate
-  decision.
 - [ ] BOOK-DEMOS - Interactive pages: triangulation σ against baseline,
   planar calibration with a noise slider and covariance ellipses, a
   distortion and camera-model explorer; then view placement, DLT

@@ -8497,16 +8497,15 @@ kernels, fold a robust loss in by iterative reweighting (each residual
 block scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they
 differ in how they evaluate the Jacobian and in how a step moves a pose.
 
-A WebAssembly build has `Factrs` only, and it is the
-default there; asking for `TinySolver` in one is an
-error, never a silent change of backend.
+Every build has both. The default is `TinySolver`,
+and `Factrs` in a WebAssembly build. A problem that the
+chosen backend cannot solve is an error, never a silent change of backend.
 
 - ``"tiny_solver"``: This library's own engine: forward-mode dual numbers on the stack, in
   passes of eight directions (four for a residual of your own); what the
   points of one view share is evaluated once for all of them, and views
-  are spread over threads. The default, except in a WebAssembly build,
-  which does not have it. It is named after the tiny-solver crate, whose
-  conventions it follows.
+  are spread over threads. The default, except in a WebAssembly build. It
+  is named after the tiny-solver crate, whose conventions it follows.
 - ``"factrs"``: The factrs crate: static-size forward-mode dual numbers, each residual
   block on its own.
 """
@@ -8551,8 +8550,7 @@ class SolverConfig(_SolverConfigRequired, total=False):
     backend: SolverBackend
     """Engine that linearizes the problem for the Levenberg–Marquardt loop.
     Both reach the same minimizer; see `SolverBackend`. Default
-    `tiny_solver`; `factrs` in a WebAssembly build, where `tiny_solver` is
-    a configuration error.
+    `tiny_solver`; `factrs` in a WebAssembly build.
     """
 
 

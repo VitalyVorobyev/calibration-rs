@@ -29,7 +29,6 @@
 
 use crate::bearing::{bearing_with_jacobian, camera_model};
 use crate::cheirality::{cheirality_count, select_pose};
-use crate::error::ensure_own_residual;
 use crate::residuals;
 use crate::triangulation::sub_covariance;
 use crate::types::{Correspondence2D, PixelMatch};
@@ -42,10 +41,10 @@ use vision_calibration_core::{
     CalibratedRig, Estimator, Iso3, Mat3, Pt2, RansacOptions, Real, RunControl, Uncertainty, Vec3,
     ransac_fit, ransac_fit_with_control,
 };
-use vision_calibration_optim::RobustLoss;
 use vision_calibration_optim::problem::{
     Manifold, Noise, Problem, Residual, SolveOptions, so3, solve,
 };
+use vision_calibration_optim::{RobustLoss, SolverBackend};
 
 /// The labels of the relative pose's covariance, in order.
 const POSE_LABELS: [&str; 6] = [
@@ -277,6 +276,8 @@ fn refine(
     }
     // `SolveOptions` is non-exhaustive: start from its default.
     let mut options = SolveOptions::default();
+    // The only backend that differentiates a residual from outside its crate.
+    options.backend = SolverBackend::TinySolver;
     options.control = control.clone();
     let solution = solve(&problem, &options).map_err(fail)?;
     let (Some(rotation), Some(direction)) =
@@ -559,8 +560,7 @@ pub(crate) fn bearing_pairs(
 /// [`Error::Core`] if `opts.thresh` is not finite and positive,
 /// [`Error::InsufficientData`] for fewer than 5 matches,
 /// [`Error::InvalidInput`] for a camera index out of range or a pixel with no
-/// finite viewing ray, and in a WebAssembly build, which does not have the
-/// backend the refinement solves on, [`Error::NoConsensus`] if no model reaches
+/// finite viewing ray, [`Error::NoConsensus`] if no model reaches
 /// `opts.min_inliers` and `opts.min_inlier_fraction`, and
 /// [`Error::Cancelled`] when `control`'s token is
 /// cancelled.
@@ -589,7 +589,6 @@ fn checked_pairs(
     matches: &[PixelMatch],
     opts: &RansacOptions,
 ) -> Result<Vec<BearingPair>> {
-    ensure_own_residual("the refinement of a relative pose")?;
     opts.validate()?;
     if matches.len() < 5 {
         return Err(Error::InsufficientData {

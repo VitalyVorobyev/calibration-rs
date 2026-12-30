@@ -26,7 +26,6 @@
 //! uncertainty (the rig's under [`Scale::Rig`], the stated σ under
 //! [`Scale::Distance`]) is part of it.
 
-use crate::error::ensure_own_residual;
 use crate::triangulation::{RigObservation, sub_covariance, track_views, with_context};
 use crate::{Error, Result};
 use nalgebra::{DVector, Matrix6, RealField};
@@ -38,7 +37,7 @@ use vision_calibration_core::{
 use vision_calibration_optim::problem::{
     BlockId, Manifold, Noise, PixelNoise, Problem, Residual, SolveOptions, TargetPoint, Use, solve,
 };
-use vision_calibration_optim::{RobustLoss, SolveReport};
+use vision_calibration_optim::{RobustLoss, SolveReport, SolverBackend};
 
 /// How the reconstruction's scale is fixed. There is no default: reprojection
 /// error alone cannot tell a large scene far away from a small one near.
@@ -250,9 +249,7 @@ impl Residual for PointDistance {
 /// without observations; fewer than two observed captures (or one seen by a
 /// single camera), where there is nothing to adjust; a [`Scale`] the data
 /// cannot fix (see its variants) or with invalid numbers;
-/// [`Use::Prior`] with a rig without a covariance; [`Use::Prior`] or
-/// [`Scale::Distance`] in a WebAssembly build, which does not have the
-/// backend they solve on; and a problem the
+/// [`Use::Prior`] with a rig without a covariance; and a problem the
 /// builder rejects, such as an initial point that does not project.
 /// [`Error::Numerical`] when the solve fails to run;
 /// [`Error::Cancelled`] when `opts.control`'s token is cancelled. A solve that stops
@@ -345,6 +342,11 @@ pub fn bundle_adjust(
 
     // `SolveOptions` is non-exhaustive: start from its default.
     let mut solve_options = SolveOptions::default();
+    if opts.calibration == Use::Prior || matches!(opts.scale, Scale::Distance { .. }) {
+        // The only backend that takes a prior on a calibration or a residual
+        // from outside its crate.
+        solve_options.backend = SolverBackend::TinySolver;
+    }
     solve_options.max_iters = opts.max_iters;
     solve_options.control = opts.control.clone();
     let solution = solve(&problem, &solve_options).map_err(builder_error)?;
@@ -417,12 +419,6 @@ fn validate(
     tracks: &[Vec<RigObservation>],
     opts: &BundleAdjustOptions,
 ) -> Result<Vec<bool>> {
-    if opts.calibration == Use::Prior {
-        ensure_own_residual("Use::Prior")?;
-    }
-    if matches!(opts.scale, Scale::Distance { .. }) {
-        ensure_own_residual("Scale::Distance")?;
-    }
     if points.len() != tracks.len() {
         return Err(Error::invalid_input(format!(
             "{} points but {} tracks: tracks[i] observes points[i]",

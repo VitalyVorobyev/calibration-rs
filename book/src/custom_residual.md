@@ -233,10 +233,10 @@ At the solution:
 - **Backend.** A problem with a residual of yours runs on the default
   backend, `tiny_solver`. Asking for factrs is an error before any work,
   because factrs fixes each variable's size at compile time. The library's
-  residuals alone run on both. A [WebAssembly
-  build](getting_started.md#webassembly) has only factrs, so there a problem
-  with a residual of yours, or with a calibration taken as a prior
-  (`Use::Prior`), is the same error.
+  residuals alone run on both. A calibration taken as a prior (`Use::Prior`)
+  needs `tiny_solver` too. In a [WebAssembly
+  build](getting_started.md#webassembly) the default is factrs, so set
+  `SolveOptions::backend` to `SolverBackend::TinySolver` there.
 - **Independent residuals.** The covariance treats every residual as
   independent. The workflows also measure how much the estimate varies
   between views beyond that (`view_scatter`). A problem of yours does not.
