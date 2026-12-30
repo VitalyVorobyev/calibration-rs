@@ -415,9 +415,9 @@ against a 1 % tolerance on the weights and stops one pass before its cap,
 about 0.072σ from its fixed point (backlog CAL-HANDEYE-REWEIGHT-STOP).
 Where the robot error is not resolvable, the loop's stopping point also
 depends on where it starts: in the joint rig laser stage, starting it from
-the warm start's estimate made the solve about 33 % faster but moved the
-estimated robot σ by up to 46 % (measured). A stopping rule should be
-checked for that dependence as well.
+the warm start's estimate made the solve faster but moved the estimated
+robot σ considerably (*measured*). A stopping rule should be checked for that
+dependence as well.
 
 ## Open questions: solver backends
 
@@ -434,38 +434,21 @@ NALGEBRA-035), which keeps the tasks.
   evaluator (one step per column, no derivatives).
 - **factrs parallel linearization** (rpl-cmu/fact-rs #56): expected ~3.9×
   over serial factrs on 12 threads, bit-identical (not measured here).
-- **The gap to Ceres.** Measured on one real problem, dumped from a solve
-  and read by both: a six-camera hand-eye bundle adjustment with robot-pose
-  corrections, a cover and tilted sensors, 22 849 corners, Apple M4 Pro.
-  Ceres 2.2 with one static `AutoDiffCostFunction` per corner and sparse
-  Cholesky; both take 12 iterations to the same cost (9 digits).
+- **The gap to Ceres.** Measured on a private capture, not published: a
+  multi-camera hand-eye bundle adjustment with robot-pose corrections, a
+  cover and tilted sensors, dumped from a solve and read by both. Ceres 2.2
+  ran one static `AutoDiffCostFunction` per corner and sparse Cholesky; both
+  take the same number of iterations to the same cost. With the shared frames
+  our solve is faster than Ceres', the covariance included. Ceres repeats the
+  chain per corner; a Ceres cost written per view would share it too.
 
-  | | before the shared frames | after | Ceres |
-  |---|---:|---:|---:|
-  | one linearization, 12 threads | 77 ms | 10 ms | 16 ms |
-  | one linearization, 1 thread | not measured | 81 ms | 140 ms |
-  | the solve, 12 threads | 1249 ms | 200 ms | 329 ms |
-
-  Ours includes the covariance, Ceres' does not. Ceres repeats the chain per
-  corner; a Ceres cost written per view would share it too.
-
-  The two smaller stages of the same rig, median of 5, in ms at 1 / 12
-  threads, both without the covariance:
-
-  | | ours | Ceres |
-  |---|---:|---:|
-  | one camera's final intrinsics solve | 43.6 / 9.6 | 49.4 / 12.0 |
-  | the same, Ceres given no bounds | | 27.8 / 9.2 |
-  | the rig extrinsics solve | 411 / 63 | 310 / 72 |
-
-  One linearization in these two is still 1.4–2.2× Ceres'. The cover is the
-  largest part: its four Newton steps, run in dual numbers, are 40–43 % of
-  our linearization (13–20 % of Ceres'), and `cover_exit_point` is 42 %
-  inclusive in a one-thread profile. *What remains* (*hypotheses*, not
-  measured): converge Newton in `f64` and differentiate one step, which
-  changes the last bits of every covered solve; and a plain array type in
-  place of num-dual's, whose operations are calls through an `Option` per
-  derivative.
+  In the rig's smaller stages (one camera's intrinsics, the rig extrinsics)
+  one linearization is still slower than Ceres'. The cover is the largest
+  part of it: its four Newton steps run in dual numbers. *What remains*
+  (*hypotheses*, not measured): converge Newton in `f64` and differentiate one
+  step, which changes the last bits of every covered solve; and a plain array
+  type in place of num-dual's, whose operations are calls through an `Option`
+  per derivative.
 - **nalgebra 0.35.** factrs `main` is on faer 0.24 / faer-ext 0.8 but still
   nalgebra 0.34; the shared LM reads the Jacobian only as pattern and
   values (`backend/normal_equations.rs`), so that side needs a zero-copy

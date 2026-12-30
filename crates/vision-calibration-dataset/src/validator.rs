@@ -855,7 +855,7 @@ fn topology_camera_range(t: ProblemKind) -> (usize, usize) {
         | ProblemKind::SingleCamHandeye
         | ProblemKind::LaserlineDevice => (1, 1),
         // Rig topologies need at least two cameras; the upper bound is
-        // unconstrained (puzzle 130×130 ships with 6).
+        // unconstrained.
         ProblemKind::RigExtrinsics | ProblemKind::RigHandeye | ProblemKind::RigLaserlineDevice => {
             (2, usize::MAX)
         }
@@ -1648,7 +1648,7 @@ mod tests {
     #[test]
     fn a_line_width_is_a_few_pixels() {
         for (sigma, accepted) in [
-            (0.84, true),
+            (0.8, true),
             (5.0, true),
             (5.1, false),
             (0.0, false),
@@ -1675,7 +1675,7 @@ mod tests {
         let mut laser = crate::spec::LaserExtractionSpec::new();
         let absent = serde_json::to_string(&laser).unwrap();
         assert!(!absent.contains("line_sigma_px"));
-        laser.line_sigma_px = Some(0.84);
+        laser.line_sigma_px = Some(0.8);
         let text = serde_json::to_string(&laser).unwrap();
         let back: crate::spec::LaserExtractionSpec = serde_json::from_str(&text).unwrap();
         assert_eq!(back, laser);

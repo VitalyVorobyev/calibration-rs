@@ -162,7 +162,7 @@ fn run_pipeline(
 /// angular diversity to make a ≈−5° sensor tilt observable. Translation centers
 /// the board on the optical axis (its origin is a corner, so shift by half its
 /// extent) at ~0.45–0.54 m.
-fn scheimpflug_rig_like_poses() -> Vec<Iso3> {
+fn strong_tilt_poses() -> Vec<Iso3> {
     let (bx, by) = (-0.125, -0.10);
     let specs = [
         (0.0, 0.0, 0.45, 0.0, 0.0, 0.0),
@@ -189,34 +189,33 @@ fn scheimpflug_rig_like_poses() -> Vec<Iso3> {
         .collect()
 }
 
-/// scheimpflug_rig_ref-like synthetic dataset: strong radial distortion (k1 ≈ −0.43) plus
-/// a ≈−5° Scheimpflug tilt — the regime where Zhang-from-scratch underestimates
+/// Synthetic dataset with strong radial distortion and a tilted sensor: the regime where Zhang-from-scratch underestimates
 /// the focal and the LM settles into a wrong tilt/focal basin (see ADR 0011).
 /// Returns the dataset and the ground-truth intrinsics /
 /// distortion / sensor for recovery checks.
-fn make_scheimpflug_rig_like_dataset() -> (
+fn make_strong_tilt_dataset() -> (
     PlanarDataset,
     FxFyCxCy<f64>,
     BrownConrady5<f64>,
     ScheimpflugParams,
 ) {
     let intr = FxFyCxCy {
-        fx: 1153.0,
-        fy: 1163.0,
-        cx: 369.0,
-        cy: 264.0,
+        fx: 1200.0,
+        fy: 1210.0,
+        cx: 370.0,
+        cy: 260.0,
     };
     let dist = BrownConrady5 {
-        k1: -0.43,
-        k2: 0.34,
+        k1: -0.4,
+        k2: 0.25,
         k3: 0.0,
         p1: 0.0,
         p2: 0.0,
         iters: 8,
     };
     let sensor = ScheimpflugParams {
-        tilt_x: -0.09,
-        tilt_y: 0.006,
+        tilt_x: -0.08,
+        tilt_y: 0.01,
     };
     let camera = Camera::new(Pinhole, dist, sensor.compile(), intr);
 
@@ -228,7 +227,7 @@ fn make_scheimpflug_rig_like_dataset() -> (
         }
     }
 
-    let views = scheimpflug_rig_like_poses()
+    let views = strong_tilt_poses()
         .into_iter()
         .map(|pose| {
             let mut points_3d = Vec::new();
@@ -252,7 +251,7 @@ fn make_scheimpflug_rig_like_dataset() -> (
 }
 
 /// The **supported** Scheimpflug workflow (ADR 0011): a *coarse*
-/// user-provided focal seed, refined to the true optimum. On this scheimpflug_rig-like
+/// user-provided focal seed, refined to the true optimum. On this
 /// strong-tilt + strong-distortion data, from-scratch Zhang lands in a wrong
 /// basin; a coarse focal seed (≈9 % low, principal point at image center, no
 /// distortion, no tilt) must converge well under the 0.5 px gate and recover the
@@ -260,7 +259,7 @@ fn make_scheimpflug_rig_like_dataset() -> (
 /// sweep finds the tilt.
 #[test]
 fn seeded_coarse_prior_converges_on_strong_tilt_distortion() {
-    let (dataset, gt_intr, _gt_dist, gt_sensor) = make_scheimpflug_rig_like_dataset();
+    let (dataset, gt_intr, _gt_dist, gt_sensor) = make_strong_tilt_dataset();
 
     let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
     session.set_input(dataset).expect("input");
@@ -272,8 +271,8 @@ fn seeded_coarse_prior_converges_on_strong_tilt_distortion() {
     // distortion/poses stay None (auto). The seeded tilt is trusted directly.
     let mut seed = IntrinsicsManualInit::default();
     seed.intrinsics = Some(FxFyCxCy {
-        fx: 1050.0,
-        fy: 1050.0,
+        fx: 1090.0,
+        fy: 1090.0,
         cx: 360.0,
         cy: 270.0,
     });

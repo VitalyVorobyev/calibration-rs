@@ -4,9 +4,9 @@
 
 A line laser's light is modelled as a plane. A line-forming lens whose beam
 does not meet it at a right angle projects a circular cone instead: the line
-on a flat target is an arc. On one six-laser sensor (*measured*) three of six
-sheets leave their plane by about 0.1 mm at the ends of the line, which reads
-as twice that in height. One number per laser takes most of it away.
+on a flat target is an arc. On private captures (not published) some lasers'
+sheets leave their plane visibly at the ends of the line. One number per laser
+takes most of it away.
 
 ## Decision
 
@@ -33,9 +33,9 @@ tangent along the fan's middle (`g` a unit vector), for two reasons:
   rig).
 
 After the solve the plane has moved, so `g` has a small component `e` along
-the final normal. Dropping it moved the sheet by 0.5 µm; the exact form has
-`κ' = κ/(1 + κ e)`, and the sheet then stays (17 nm for the point-to-plane
-residual, 0.14 µm for the line distance, at a pixel scatter of 75 µm).
+the final normal. Dropping it moves the sheet; the exact form has
+`κ' = κ/(1 + κ e)`, and the sheet then stays to far below the pixels' scatter
+with either residual.
 
 The covariance takes `g` as a constant, while another data set gives another
 `g`: two results state their planes with slightly different gradients, and the
@@ -71,26 +71,20 @@ range is excluded, and the solve returns `Error::BendUndetermined`. At 0.3 px
 and 8 views (*measured*, synthetic) fans up to 10° wide are refused on the test
 rig, 11° in 37 to 89 % of the draws, 12° in 0 to 6 %, 14° never; a second
 synthetic scene passed from 10° on. A line taken as 1 px uncertain
-regardless of its scatter refused a real camera whose κ repeated to about
-1 mrad across captures.
+regardless of its scatter refused a real camera whose κ repeated across
+captures.
 
 ## Evidence
 
-- *Measured*, through the library, on five captures of one sensor with six
-  lasers: height error (RMS) on held-out views parallel to the reference,
-  113 to 153 µm with
-  planes, 54 to 73 µm with bends (means over 60 columns; single pixels 141 to
-  189 and 104 to 140 µm). Every camera with a visible arc improves; those
-  without one (|κ| of 2 mrad and less) stay within 3 µm. An earlier, separate
-  fitting code gave the same gain. In two captures, two of the
-  four folds have no fit in either mode (one laser line left for a camera).
-- *Measured*: κ of the final fits repeats within about 2 mrad between captures on
-  the same target. Between the two targets used it differs by 0.7 to 3 mrad for
-  five lasers and by 7 mrad (14 against 21) for the other one, which has few
-  lines on one of them. That is more than σ, so read κ as a correction for the
-  captured conditions, not as a property of the laser known to σ.
-- *Measured*: with the option off, the exports of the five captures are byte for
-  byte those of the version before
+- Private captures, not published. On held-out views the bend lowers the height
+  error for every laser whose line shows an arc and leaves the others as they
+  were. An earlier, separate fitting code gave the same gain.
+- κ repeats between captures on the same target. Between two targets it can
+  differ by more than its σ, most for a laser with few lines, so read κ as a
+  correction for the captured conditions, not as a property of the laser known
+  to σ.
+- With the option off, the exports are byte for byte those of the version
+  before.
 - *Measured*, synthetic: κ recovered for ±5 and ±20 mrad on both backends, both
   residuals, all three scatter surfaces, straight and tilted sensors; no gain
   and κ = 0 within σ on flat truth. Monte-Carlo scatter over stated σ (300
@@ -104,7 +98,7 @@ regardless of its scatter refused a real camera whose κ repeated to about
   *Hypothesis*: the cause is the sheet. A flat matte plate at several depths,
   or the projected line on a wall, decides it.
 - σ of κ takes the pixels' errors as independent. In the captures a bootstrap
-  over views gave 2 to 4 times the σ of white pixel noise. The view scatter in
+  over views gave a larger σ than white pixel noise does. The view scatter in
   the export covers a part of that; the book says so.
 
 ## Alternatives
@@ -113,11 +107,9 @@ regardless of its scatter refused a real camera whose κ repeated to about
   reads only the planes would be wrong silently.
 - **The cone by its axis and opening angle.** The axis differs from the plane's
   normal by about κ, so a reader of the normal would be wrong by a degree.
-- **A polynomial over the fan in place of the bend.** The first analysis found 3 to
-  5 numbers per laser little better than one (57 against 61 µm). That was measured
-  with an older line finder on five captures, and does not hold: with a better
-  finder, orders 3 to 6 on top of the bend lower the height on views left out by
-  9 to 12 µm in each of seven captures. They are an option of their own,
+- **A polynomial over the fan in place of the bend.** It is less determined than
+  one number on a narrow or sparse fan. Orders 3 to 6 on top of the bend do lower
+  the height on views left out; they are an option of their own,
   [ADR 0043](0043-laser-sheet-shape.md), on top of the bend and not in its place.
 - **A row correction per column in the extractor.** Belongs to one image size
   and one extractor, not to the calibration's geometry.

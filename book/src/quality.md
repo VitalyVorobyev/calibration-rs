@@ -244,8 +244,8 @@ the target's calibrated pose, `height_m`, point by point.
 **The mirror direction.** A camera that looks into the laser's reflection off
 the target sees more than the line. Under a cover, light from the cover's
 top joins the line and moves it. The image does not show it, as the two are
-about a pixel apart. Lines seen near the reflection read some tenths of a
-millimetre too high. Such crossings are reported, with their
+too close to separate. Lines seen near the reflection read a wrong
+height. Such crossings are reported, with their
 angle, but the check leaves out those below `min_mirror_angle_deg` (20°). The
 angle needs the lasers' apexes (`laser_apexes_cam` in the configuration).
 Without them it is absent, and every crossing counts.
@@ -334,7 +334,7 @@ import numpy as np
 import vision_calibration as vc
 from PIL import Image
 
-WARN_MM = 0.04  # an example: see below
+WARN_MM = 0.05  # an example: see below
 target = {"kind": "puzzleboard", "layout": "puzzle_40x40", "cell_size_m": 0.002}  # your target
 
 export = json.loads(Path(sys.argv[1]).read_text())

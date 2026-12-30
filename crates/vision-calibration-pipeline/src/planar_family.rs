@@ -979,7 +979,7 @@ pub(crate) fn optimize_seeded_tilt(
         // Sub-step A0: adapt poses to the seeded k1, holding k1 and intrinsics
         // fixed. Without this, the Gauss-Newton gradient in A1 is computed with
         // poses biased for k1=0, which can push k1 back toward zero even when
-        // the correct basin is at k1≈-0.43.
+        // the correct basin has strong barrel distortion.
         let a0 = match optimize_planar_intrinsics_warm_start(
             dataset,
             &seed_initial,

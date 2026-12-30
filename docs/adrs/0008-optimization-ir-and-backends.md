@@ -151,14 +151,14 @@ single `RobustLoss::rho` / `rho_prime` definition on both backends.
   branch inside the autodiff hot loop.
 - **Const-generic dimensions** — fight variable-size distortion blocks.
 - **Leaving the hot loop where rustc puts it, or a dual type of our own** —
-  num-dual's operators on a derivative are generic and not `#[inline]`, so in
-  a crate of several codegen units a loop in another unit calls each of them
-  (2.4 times the cycles on a covered six-camera rig). The linearizer runs a
-  run's evaluation in the operators' own unit (`beside_dual_ops`), and what
-  it reaches in core and optim is `#[inline]`; that is as fast as one codegen
-  unit. A dual type of our own would need all of `RealField` for the same
-  result, and `codegen-units = 1` in this workspace does not reach a user of
-  the crates.
+  num-dual's operators on a derivative are generic and not `#[inline]`, so
+  in a crate of several codegen units a loop in another unit calls each of
+  them, which multiplies the cycles of a covered rig's calibration. The
+  linearizer runs a run's evaluation in the operators' own unit
+  (`beside_dual_ops`), and what it reaches in core and optim is `#[inline]`;
+  that is as fast as one codegen unit. A dual type of our own would need all
+  of `RealField` for the same result, and `codegen-units = 1` in this
+  workspace does not reach a user of the crates.
 - **Running on tiny-solver's `Problem`** — it looks each block up by name,
   clones it and repeats the pose chain per residual block and pass, and does
   not build for WebAssembly. What was left of the dependency, two manifolds

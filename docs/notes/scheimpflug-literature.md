@@ -8,8 +8,7 @@ against published work: 18 sources fetched, the top 25 claims verified by
 three independent reads each, 23 confirmed, 2 refuted. This note keeps
 what matters for the library: the published statement of each result we
 rely on, the two derivations the review added, and the gaps nobody has
-published. Dev-facing; the published review page is
-<https://claude.ai/artifact/J4qgtHd8KQ1RYgKgxo2qFK> (private).
+published. Dev-facing.
 
 **Published** marks a claim checked against the source; **derived** algebra
 from this review, not yet run; **hypothesis** what neither shows;
@@ -33,11 +32,9 @@ from this review, not yet run; **hypothesis** what neither shows;
 4. **A blur gradient across a ring** biases its centre by `1.24·σ·∇σ`
    towards the sharper side (measured in ringgrid; no published
    counterpart). Fed through the focus model the bias is nearly a gauge of
-   `cy`, `fy` and the view translations (derived). Measured on the six
-   ring-grid cameras: 92 % of it is absorbed, the residual moves by
-   0.003 px, and `fy/fx` moves by +3.1 … +4.6e-4 (0.8–1.9 σ) as predicted;
-   the `cy` shift has no common sign ([ringgrid-bias.md](ringgrid-bias.md),
-   *Where the blur-gradient bias goes*).
+   `cy`, `fy` and the view translations (derived). On private captures the
+   camera and the poses absorb most of it, as predicted
+   ([ringgrid-bias.md](ringgrid-bias.md)).
 5. **Blur as a calibration signal** is published (2000, 2014, 2020), with
    less scope than [tilt-from-focus.md](tilt-from-focus.md); none of the
    published methods has the pupil magnification.
@@ -83,7 +80,7 @@ remain with distortion present:
 |---|---|---|---|
 | any tilt model | `sx, sy, c` overparameterize (Remark 1) | hold `sy` | `fx, fy` is that gauge choice |
 | image-side telecentric + tilt | `c` (or `m`), `ρ`, `τ`, `sx`, `sy` (Prop. 6): the untilted-to-tilted map is affine | also hold `sx` | no telecentric projection yet: CAM-TELECENTRIC |
-| entocentric, tilt about a pixel axis | `τ, d, sx, sy`: `sy₂ = sy₁·cos τ₁/cos τ₂`, `d₂ = d₁·tan τ₂/tan τ₁` (Prop. 5) | hold the pixel aspect ratio | our rig (`τy ≈ 0`) |
+| entocentric, tilt about a pixel axis | `τ, d, sx, sy`: `sy₂ = sy₁·cos τ₁/cos τ₂`, `d₂ = d₁·tan τ₂/tan τ₁` (Prop. 5) | hold the pixel aspect ratio | a sensor tilted about one pixel axis |
 | `d` held at `c` | low RMS, wrong tilt: true `d = 3c`, `τ = 5°` fits `1.67°`, `sy` −0.34 % | free `d` | implicit `d = c` |
 | `τ → 0` | `d` undefined, ill-conditioned near zero | hold `d` | — |
 
@@ -102,17 +99,17 @@ object- to image-side chief-ray slopes. Consequences:
   when `m_p = 1`. The book should say so (BOOK-TILT-MEANING).
 - A free `d` with the pixel aspect held could measure `m_p` from geometry,
   the datum the focus route lacks. For a tilt about a pixel axis only
-  through `cos τ`; at `τ_d = 5.16°` (the studied rig):
+  through `cos τ`; for example at `τ_d = 5°`:
 
   | `m_p` | 1.0 | 1.1 | 1.5 | 3 |
   |---|---:|---:|---:|---:|
-  | `τ_s = atan(m_p·tan τ_d)` | 5.16° | 5.67° | 7.72° | 15.1° |
-  | aspect change `1 − cos τ_s/cos τ_d` | 0 | 8.5e-4 | 5.0e-3 | 3.1e-2 |
+  | `τ_s = atan(m_p·tan τ_d)` | 5.00° | 5.50° | 7.48° | 14.7° |
+  | aspect change `1 − cos τ_s/cos τ_d` | 0 | 8.0e-4 | 4.7e-3 | 2.9e-2 |
 
-  10 % in `m_p` needs the aspect ratio to a few 1e-4, free of other
-  aspect biases; the blur-gradient bias below is of that size. Prop. 5 is
-  specific to an axis-aligned tilt, so a tilt with `ρ` near 45° may do
-  better (hypothesis). Study: CAL-TILT-PUPIL.
+  10 % in `m_p` needs the aspect ratio to a few 1e-4, free of other aspect
+  biases, such as the blur-gradient bias below. Prop. 5 is specific to an
+  axis-aligned tilt, so a tilt with `ρ` near 45° may do better (hypothesis).
+  Study: CAL-TILT-PUPIL.
 - Parameterization for that study: `q = c/d = 1/m_p` as `q = exp(η)`
   (positive, `η = 0` at the `d = c` model); fit the plain tilt with `q = 1`
   first and free `q` only after; test small tilts explicitly, where `q`
@@ -167,13 +164,12 @@ Published pieces (none quantifies the gradient bias inside one marker):
   change does not move the centre (hypothesis). Check: do the fitted radii
   follow exposure or contrast across images?
 
-Measured in ringgrid (ADR-022, ADR-029 there): a one-σ fit lands
-`b ≈ 1.24·σ·∇σ` towards the sharper side, independent of the marker
-radius; a fitted gradient term removes ~90 % on synthetic scenes and left
-the pooled calibrated residual on the six ring-grid cameras at 0.137 px
-either way. First-order edge theory gives the law with coefficient 1: a
-curved Gaussian-blurred edge moves inward by `σ²/2R`, so the centre moves
-by `−½∇σ²`, whatever `R`.
+Measured in ringgrid (ADR-022, ADR-029 there): a one-σ fit lands `b ≈
+1.24·σ·∇σ` towards the sharper side, independent of the marker radius; a
+fitted gradient term removes ~90 % on synthetic scenes and leaves the
+calibrated residual on private captures unchanged. First-order edge theory
+gives the law with coefficient 1: a curved Gaussian-blurred edge moves
+inward by `σ²/2R`, so the centre moves by `−½∇σ²`, whatever `R`.
 
 **The bias is nearly a gauge** (derived). With the focus model of
 [tilt-from-focus.md](tilt-from-focus.md), `σ² = σ0² + κ²D²`,
@@ -187,24 +183,17 @@ b ≈ −(k/2)·∇σ² = (k·κ²/f')·π_xy·D
 
 `c/z` is a lateral view translation (exactly, as the `a·κ/z` term of
 tilt-from-focus), the `y` term scales `fy`, the `x` term is a skew a
-zero-skew `K` cannot take (small: `π_x ≈ 0` here), the constant moves `cy`.
-What is left is the variation of `1/z` inside a marker. At the studied
-rig's values (`κ ≈ 1.4` px·m, `π ≈ (0, −15, +3)` /m, `f' ≈ 1145` px,
-`k = 1.24`): coefficient 0.032 px·m, `cy` ≈ 0.1 px, `fy` relative ≈ 4e-4,
-≈ 28 µm per view. Invisible in the residual; it matters for anything
-aspect-sensitive (CAL-TILT-PUPIL) and for blur used as an observation
-(CAL-TILT-FOCUS).
+zero-skew `K` cannot take (small for a tilt about the `x` axis, `π_x ≈ 0`),
+the constant moves `cy`. What is left is the variation of `1/z` inside a
+marker. Invisible in the residual; it matters for anything aspect-sensitive
+(CAL-TILT-PUPIL) and for blur used as an observation (CAL-TILT-FOCUS).
 
-**Measured** (the full tables and the pinned synthetic test are in
-[ringgrid-bias.md](ringgrid-bias.md), *Where the blur-gradient bias goes*):
-92.1 % of `|b|²` is absorbed by the camera and the poses (89.5–93.9 % per
-camera), and the pooled residual moves by 0.003 px. `Δ(fy/fx)` is
-+3.1 … +4.6e-4, the same sign on all six (0.8–1.9 σ), against the 4e-4
-predicted. `Δcy` is −0.23 … +0.10 px with no common sign: the principal
-point shares the bias with the distortion, the tilt and the poses, so the
-`cy` term of the decomposition is not what the full solve chooses. View
-translations move up to 0.05 mm laterally and 0.04–0.08 mm along the
-axis, and the tilt ≤ 0.44 σ.
+On private captures (not published; the pinned synthetic test is in
+[ringgrid-bias.md](ringgrid-bias.md)) the camera and the poses absorb most
+of the bias and the residual does not move. `fy/fx` moves by the predicted
+amount with one sign. `cy` has no common sign: the principal point shares
+the bias with the distortion, the tilt and the poses, so the `cy` term of
+the decomposition is not what the full solve chooses.
 
 ## Blur as a calibration signal
 
@@ -219,31 +208,29 @@ axis, and the tilt ≤ 0.44 σ.
 [tilt-from-focus.md](tilt-from-focus.md) goes further than all four: the
 exact thick lens, the PoF in the `K'` frame, the direction with no datum,
 the size needing `pitch/m_p`. The review offers three readings of its
-±0.5° unit-to-unit gap, none new: field curvature taken for tilt (flagged
-by Aggarwal & Ahuja; our curvature statistic detects it), a decentring the
-distortion route reports as tilt and the focus route does not (fits the
-−0.84 anti-correlation), and `m_p` varying per unit with internal focusing
-(CAL-TILT-PUPIL could measure it).
+unit-to-unit gap to the distortion tilt, none new: field curvature taken for
+tilt (flagged by Aggarwal & Ahuja; our curvature statistic detects it), a
+decentring the distortion route reports as tilt and the focus route does not
+(fits the anti-correlation of the two), and `m_p` varying per unit with
+internal focusing (CAL-TILT-PUPIL could measure it).
 
 ## A moving entrance pupil: a near-central candidate (hypothesis)
 
 Kumar & Ahuja, "On the Equivalence of Moving Entrance Pupil and Radial
-Distortion for Camera Calibration" (ICCV 2015; abstract checked): in a
-thick lens the entrance pupil moves along the axis with the field angle,
-and that motion is equivalent to radial distortion. The equivalence holds
-at one object depth: the pupil's axial offset `δ(θ)` displaces a point by
-about `r_px·δ(θ)/z`, so beyond the part a radial term takes up at the mean
-depth there is a depth-coupled remainder `r_px·(δ(θ) − δ₀)·(1/z − 1/z̄)`.
-With the studied capture's depths (0.16–0.35 m, `1/z` 2.9–6.3 /m), a 1 mm
-change of `δ` across the field leaves about 0.5 px at the image edge
-(rough estimate): the size of the depth-coupled residual in
-[scheimpflug.md](scheimpflug.md). A moving pupil
-is a one- or two-parameter near-central model (`g(ρ) = g₂ρ² + g₄ρ⁴`, below), far
-cheaper than a generic non-central camera. Caution: it predicts a *radial*
-depth term, while the stable coefficient in
-[tilt-from-focus.md](tilt-from-focus.md) is the anamorphic `Re z̄` and the
-radial `Re z` changes sign between cameras, so a held-out comparison may
-reject it. Backlog CAM-FIELD-ORIGIN.
+Distortion for Camera Calibration" (ICCV 2015; abstract checked): in a thick
+lens the entrance pupil moves along the axis with the field angle, and that
+motion is equivalent to radial distortion. The equivalence holds at one
+object depth: the pupil's axial offset `δ(θ)` displaces a point by about
+`r_px·δ(θ)/z`, so beyond the part a radial term takes up at the mean depth
+there is a depth-coupled remainder `r_px·(δ(θ) − δ₀)·(1/z − 1/z̄)`. At close
+range a small change of `δ` across the field could leave a remainder of the
+size of the depth-coupled residual in [scheimpflug.md](scheimpflug.md)
+(rough estimate). A moving pupil is a one- or two-parameter near-central
+model (`g(ρ) = g₂ρ² + g₄ρ⁴`, below), far cheaper than a generic non-central
+camera. Caution: it predicts a *radial* depth term, while the stable
+coefficient in [tilt-from-focus.md](tilt-from-focus.md) is the anamorphic
+`Re z̄` and the radial `Re z` changes sign between cameras, so a held-out
+comparison may reject it. Backlog CAM-FIELD-ORIGIN.
 
 Tezaur, Kumar & Nestares (CVPR Workshops 2022; read in full) built and
 tested such a model for fisheye lenses. Three of its choices carry over:
@@ -262,12 +249,12 @@ tested such a model for fisheye lenses. Three of its choices carry over:
   intrinsic and extrinsic errors offset each other in the calibration
   residual.
 
-Their shifts exceed 1 cm between 0° and 90° of field. The shift grows
-about as `θ²`, so at our field angles it is far smaller: the 1 mm above is
-an assumption to measure, not a value the paper supports. The same paper
-models the sensor misalignment as a homography applied after the
-distortion, our tilt form. On the array, that homography alone lowered
-the held-out error from 2.49 to 2.13 px.
+Their shifts exceed 1 cm between 0° and 90° of field. The shift grows about
+as `θ²`, so at the field angles of a Scheimpflug lens it is far smaller: its
+size there is to be measured, the paper does not support a value. The same
+paper models the sensor misalignment as a homography applied after the
+distortion, our tilt form. On the array, that homography alone lowered the
+held-out error from 2.49 to 2.13 px.
 
 ## Depth of field (derived)
 
@@ -369,11 +356,10 @@ refit nor a prior input.
   the blur (`σ`, the anisotropy, their covariance). The bias law belongs
   to the estimator: 1.24 for ringgrid's one-σ fit, none for a moment
   centre under scatter blur, unmeasured for X-corners.
-- **The bias stays in the points.** It is a near-gauge of `fy` and the
-  poses (92 % absorbed, [ringgrid-bias.md](ringgrid-bias.md)), so a
-  calibration cannot estimate it from geometry, and for the residual it
-  does not matter. On the studied rig it is a systematic of about 4e-4 in
-  `fy/fx`.
+- **The bias stays in the points.** It is a near-gauge of `fy` and the poses
+  ([ringgrid-bias.md](ringgrid-bias.md)), so a calibration cannot estimate
+  it from geometry, and for the residual it does not matter. It stays a
+  small systematic in `fy/fx`.
 - **A caller that needs the aspect ratio subtracts the law** `0.62·∇(σ²)`
   with a smooth gradient: the per-image field above, or the fitted focus
   model's (`(α, β, γ)` is `κ·(n_j/d_j − π)` mapped through the camera).
@@ -420,24 +406,22 @@ The study design of backlog CAL-TILT-PUPIL (does the geometry measure
   held-out misfit of the `d = c` model at an oblique tilt with `m_p ≠ 1`,
   which decides whether `q` is ever needed for accuracy and not only for
   the tilt's meaning.
-- **First check, before any solve**: the raw `fy/fx` of the six tilted
-  cameras is 1.0074–1.0095, of which the display's x/y scale carries at
-  most 0.06–0.16 %. If the pixels are square, the remaining 0.6–0.85 % is
-  the `d = c` model absorbing Steger's aspect family, `m_p ≈ 1.66`; the
-  sensor's pitch decides (the focus tilt's size gives `m_p` 2.30 on the
-  pixel-aligned captures, [tilt-from-focus.md](tilt-from-focus.md)).
-  Measured in [ringgrid-bias.md](ringgrid-bias.md),
-  *The display candidate, checked*.
-- **Then real data**, only if `m_p` is recovered to about 20 %: the six
-  ring-grid cameras (one `m_p` for six units of one design is the check).
-  The ring-grid blur-gradient bias moves `fy/fx` by +3.1 … +4.6e-4 on that
-  rig ([ringgrid-bias.md](ringgrid-bias.md)), about 5 % in `m_p` at 5°
-  (derived from the table above). The detector does not remove it, so
-  subtract the law `0.62·∇(σ²)` with the fitted focus model's gradient
+- **First check, before any solve**: the raw `fy/fx` of a tilted camera. With
+  square pixels its excess over 1, beyond what the target's x/y scale
+  carries, is the `d = c` model absorbing Steger's aspect family, and gives
+  a value of `m_p`; the sensor's pitch decides whether the pixels are
+  square. The focus tilt's size gives a second value
+  ([tilt-from-focus.md](tilt-from-focus.md)); on private captures the two
+  disagree.
+- **Then real data**, only if `m_p` is recovered to about 20 %: several
+  units of one design (one `m_p` for all is the check). The ring-grid
+  blur-gradient bias moves `fy/fx` too
+  ([ringgrid-bias.md](ringgrid-bias.md)). The detector does not remove it,
+  so subtract the law `0.62·∇(σ²)` with the fitted focus model's gradient
   (about 70 % removed with a true gradient, above) and carry the rest as a
-  systematic, checked through `fy/fx` and the poses since the residual
-  does not move. The display's x/y scale trades with the aspect ratio;
-  views with the rig rolled about 90° separate them.
+  systematic, checked through `fy/fx` and the poses since the residual does
+  not move. A display's x/y scale trades with the aspect ratio; views with
+  the rig rolled about 90° separate them.
 - **A library parameter only after the study**: an additive sensor-slot
   term with Steger's holds (`d` held near zero tilt; an error for a free
   `d` with a free aspect ratio).

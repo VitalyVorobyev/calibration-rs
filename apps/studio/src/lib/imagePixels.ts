@@ -9,7 +9,7 @@ export interface ImageData {
   /** Per-pixel luminance for the full image, row-major
    * (`y * naturalWidth + x`). 8-bit. Luminance only — that's what the
    * histogram + cursor readout need, and one byte per pixel keeps memory
-   * at reasonable bounds (8 MB for a 4320×540 strip). */
+   * at reasonable bounds (a few MB for a wide strip). */
   luminance: Uint8Array;
 }
 

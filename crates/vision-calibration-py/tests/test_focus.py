@@ -134,14 +134,14 @@ class FitFocusTest(unittest.TestCase):
             )
 
     def test_lens_is_keyword_only_with_an_optional_sigma(self) -> None:
-        lens = vc.FocusLens(pixel_pitch_m=6.9e-6, pupil_magnification=2.0)
+        lens = vc.FocusLens(pixel_pitch_m=5e-6, pupil_magnification=2.0)
         self.assertEqual(lens.pupil_magnification_sigma, 0.0)
         with self.assertRaises(TypeError):
-            vc.FocusLens(6.9e-6, 2.0)  # type: ignore[misc]
+            vc.FocusLens(5e-6, 2.0)  # type: ignore[misc]
         # A payload without the standard deviation reads as the library's
         # serde default.
         self.assertEqual(
-            vc.FocusLens.from_payload({"pixel_pitch_m": 6.9e-6, "pupil_magnification": 2.0}),
+            vc.FocusLens.from_payload({"pixel_pitch_m": 5e-6, "pupil_magnification": 2.0}),
             lens,
         )
 
