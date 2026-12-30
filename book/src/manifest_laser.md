@@ -91,10 +91,10 @@ along the scan direction $y$: a few tenths of a pixel at a sharp edge. The targe
 
 ```toml
 [laser]
-line_sigma_px = 0.84      # the line's Gaussian σ, pixels: measure your own
+line_sigma_px = 0.8       # the line's Gaussian σ, pixels: measure your own
 ```
 
-Without the option the points stay as extracted. On nine captures of a six-laser rig, judged across captures, the gap between neighbouring lines fell from 30 to 24 µm RMS.
+Without the option the points stay as extracted. To see what the correction does for your sensor, calibrate with and without it and compare the [distances where laser lines cross](quality.md) on a capture that was not used for either. A fresh snap must be corrected in the same way as the calibration.
 
 **Measure the width; there is no default.** Take laser images in which the line falls on plain white, a blank part of the target or a sheet of white paper at the same distance. In each scan line (a column for `scan_axis = "cols"`) fit a Gaussian with a constant background to the gray levels across the line, and take the median of its σ. The line must not be saturated there. The number belongs to one extractor and one focus of the laser: measure it again after a change of the working distance, the lens or the laser's focus. An extractor that finds the centre in another way than by the whole profile, such as from the pixels above half the peak, is pulled by another amount, so check the number on its points.
 

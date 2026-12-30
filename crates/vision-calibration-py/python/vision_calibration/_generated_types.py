@@ -5649,9 +5649,7 @@ class QualityThresholds(TypedDict, total=False):
     its views. A pair above it is named and the laser-crossing check
     warns. Default `None`; with neither this nor `laser_crossing_fail_m`
     set there is no such check, because what is acceptable depends on
-    what the rig measures. On a sensor of six lasers the worst pair had
-    0.07 to 0.13 mm with bent sheets and 0.20 to 0.29 mm with planes
-    fitted to them.
+    what the rig measures.
     """
 
     max_parameter_correlation: float
@@ -5707,9 +5705,9 @@ class QualityThresholds(TypedDict, total=False):
     """How near the laser's mirror reflection a crossing may be seen to
     count in the laser-crossing check, degrees in `[0, 180]`; `0` counts
     every crossing. Default `20`: under a cover, light from the cover's
-    top joins the line there and moves it, by 0.2 to 0.6 mm in height
-    below 16° on a sensor of six lasers. Without known laser apexes
-    every crossing counts.
+    top joins the line there and moves it, by some tenths of a
+    millimetre in height. Without known laser apexes every crossing
+    counts.
     """
 
     variance_test_alpha: float

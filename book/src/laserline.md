@@ -362,8 +362,7 @@ in the JSON, with `apex`, `gradient` ($\mathbf{g}$) and `bend_rad` ($\kappa$).
 ### The sheet's shape beyond the bend
 
 After the bend, a real line may still leave the sheet in the same places in
-every view: on two sensors with six lasers each, by 40 to 55 µm of height (root
-mean square), with peaks of 90 µm. `optimize.estimate_shape`, together with
+every view, by some tens of micrometres of height. `optimize.estimate_shape`, together with
 `estimate_bend`, adds four numbers per laser that describe this **shape**.
 With $\varphi$ the angle of $\mathbf{q}$ in the plane from the middle of the
 fan, the sheet becomes
@@ -377,17 +376,6 @@ calibration's lines were: from the third line start to the third-last line end.
 off from 95 to 105 % of $h$), because a polynomial left to run is millimetres
 off within a few degrees.
 
-On seven captures of those two sensors, on views left out of the fit:
-
-| Root mean square | Plane | Bend | Bend and shape |
-|---|---:|---:|---:|
-| Height above the target | 136–164 µm | 95–120 µm | 85–108 µm |
-| Distance of two lasers' lines where they cross | 87–194 µm | 60–74 µm | 44–57 µm |
-
-The heights leave out points more than 0.7 mm off the target, fewer than one in
-200; with every point they are 98–143 µm with a bend and 89–133 µm with the
-shape.
-
 **It corrects the camera and the laser together, not the laser alone.** An
 error of the line's row that depends only on the image column draws the same
 shape, and the calibration cannot tell the two apart: distortion the lens
@@ -395,8 +383,7 @@ model misses, or a biased line extraction. So:
 
 - use the result with the camera, the lens setting and the line extraction it
   was calibrated with;
-- the shape of one sensor is of no use to another, even of the same type. It
-  repeated between captures of one sensor;
+- the shape of one sensor is of no use to another, even of the same type;
 - on a surface where the extraction behaves differently than on the target, the
   part of the shape that comes from the extraction does not hold.
 
@@ -434,19 +421,17 @@ Python and in the JSON, with `middle` (a unit vector in the plane, $\varphi$ is
 positive from it toward $\hat{\mathbf{n}} \times$ `middle`), `half_angle_rad`
 ($h$) and `coefficients_rad` ($c_3$ to $c_6$). `triangulate_laser`, `intersect`
 and `point_distance` follow it. A version of the library before the shape reads
-the plane and the bend, which measure as a fit of the bend alone does (within
-3 µm of height on those captures). The coefficients belong to their fan: compare
+the plane and the bend, which measure almost as a fit of the bend alone does. The coefficients belong to their fan: compare
 the shapes of two calibrations through [a comparison](comparing_calibrations.md)
 or the points they measure, not number by number.
 
 The covariance lists `plane.shape3` to `plane.shape6` after the bend, radians.
 The errors along a real line are correlated and look like a shape: from view to
-view the coefficients varied 3 to 5 times as much as the pixels' noise explains.
+view the coefficients vary more than the pixels' noise explains.
 From six views on, the covariance is scaled up by what the views scatter
 (`view_scatter`, [Parameter Uncertainty](uncertainty.md)), which covers most of
 that: on synthetic lines with smooth errors of their own, ten views, the σ was up
-to 1.3 times too small instead of 2.5, and the shapes of two captures of one real
-sensor differed by less than their stated σ. With fewer views the σ is the pixels'
+to 1.3 times too small instead of 2.5. With fewer views the σ is the pixels'
 alone and too small. An error that is the same in every view, of the lens or the
 extraction, is never part of it.
 
