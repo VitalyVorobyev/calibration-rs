@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use nalgebra::DMatrix;
 use vision_calibration_core::{
-    CombinationTerm, Iso3, NoiseLevel, ParameterCovariance, ResidualNoise, SecondOrderError,
-    Uncertainty, UncertaintyUnavailable, ViewCovariance,
+    CombinationTerm, GroupScatter, Iso3, NoiseLevel, ParameterCovariance, ResidualNoise,
+    SecondOrderError, Uncertainty, UncertaintyUnavailable, ViewCovariance,
 };
 
 use crate::backend::BackendSolution;
@@ -195,7 +195,21 @@ pub(crate) fn labelled(
         .collect();
     covariance.fixed = fixed_labels(ir, labels);
     covariance.view_scatter = estimate.view_scatter;
-    covariance.proto = estimate.proto.clone();
+    covariance.view_scatter_groups = estimate
+        .group_scatter
+        .iter()
+        .map(|scatter| {
+            let members = shared
+                .iter()
+                .filter(|&&i| {
+                    let block = estimate.coordinates[i].block;
+                    ir.params[block].group() == Some(scatter.group)
+                })
+                .map(|&i| local_label(i))
+                .collect();
+            GroupScatter::new(scatter.group, members, scatter.total, scatter.added)
+        })
+        .collect();
     covariance.variance_factor = estimate.variance_factor;
     covariance.second_order = estimate.second_order.as_ref().and_then(|second| {
         // `δ' = M δ`, so a function `aᵀ δ` is `(M⁻ᵀ a)ᵀ δ'`.
@@ -717,6 +731,7 @@ mod tests {
             num_residuals: 100,
             dof: 100 - n,
             view_scatter: None,
+            group_scatter: Vec::new(),
             variance_factor: None,
             second_order: None,
         }))

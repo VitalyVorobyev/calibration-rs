@@ -140,11 +140,11 @@ pub use residuals::{
 };
 pub use types::{
     BlurShift, CalibratedRig, CombinationTerm, CorrespondenceView, FeatureResidualHistogram,
-    FrameKind, FrameRef, Handeye, ImageManifest, LaserBend, LaserFeatureResidual, LaserLineTrace,
-    LaserPlane, LaserShape, NoiseLevel, ParameterCovariance, PerFeatureResiduals, PixelRect,
-    PointBlur, PointCovariance, REPROJECTION_HISTOGRAM_EDGES_PX, ReprojectionStats, ResidualKind,
-    ResidualNoise, RobotFrame, RobotPose, SecondOrderError, TargetCover, TargetFeatureResidual,
-    ProtoGroup, Uncertainty, UncertaintyUnavailable, ViewCovariance,
+    FrameKind, FrameRef, GroupScatter, Handeye, ImageManifest, LaserBend, LaserFeatureResidual,
+    LaserLineTrace, LaserPlane, LaserShape, NoiseLevel, ParameterCovariance, ParameterGroup,
+    PerFeatureResiduals, PixelRect, PointBlur, PointCovariance, REPROJECTION_HISTOGRAM_EDGES_PX,
+    ReprojectionStats, ResidualKind, ResidualNoise, RobotFrame, RobotPose, SecondOrderError,
+    TargetCover, TargetFeatureResidual, Uncertainty, UncertaintyUnavailable, ViewCovariance,
 };
 // Workspace-internal: the refraction through a target cover, generic over the
 // scalar for the optimizer's residuals. Outside the semver promise.

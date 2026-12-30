@@ -726,6 +726,39 @@ fn laser_crossings(
     session::to_py(py, &crossings)
 }
 
+/// A covariance with each group of parameters scaled by its own view
+/// scatter in place of the single one.
+///
+/// Parameters
+/// ----------
+/// uncertainty:
+///     The `uncertainty` payload of an export.
+///
+/// Returns
+/// -------
+/// dict | None
+///     The rescaled `uncertainty` payload; `None` without a covariance or
+///     without per-group scatter.
+///
+/// Raises
+/// ------
+/// TypeError
+///     If the payload is invalid.
+#[pyfunction]
+fn covariance_scaled_by_group(
+    py: Python<'_>,
+    uncertainty: &Bound<'_, PyAny>,
+) -> PyResult<Option<Py<PyAny>>> {
+    use vision_calibration::core::{ParameterCovariance, Uncertainty};
+
+    let uncertainty: Uncertainty = parse_payload(uncertainty, "uncertainty")?;
+    uncertainty
+        .covariance()
+        .and_then(ParameterCovariance::scaled_by_group)
+        .map(|scaled| session::to_py(py, &Uncertainty::Available(scaled)))
+        .transpose()
+}
+
 /// One view of a rig laser calibration's target as its lasers measure it.
 ///
 /// Parameters
@@ -1293,6 +1326,7 @@ fn _vision_calibration(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fit_focus, m)?)?;
     m.add_function(wrap_pyfunction!(laser_crossings, m)?)?;
     m.add_function(wrap_pyfunction!(laser_snap, m)?)?;
+    m.add_function(wrap_pyfunction!(covariance_scaled_by_group, m)?)?;
     m.add_function(wrap_pyfunction!(check_snap, m)?)?;
     m.add_function(wrap_pyfunction!(distortion_map, m)?)?;
     m.add_function(wrap_pyfunction!(residual_map, m)?)?;

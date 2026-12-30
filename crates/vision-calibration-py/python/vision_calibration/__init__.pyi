@@ -43,6 +43,7 @@ from .models import (
     ParameterCovariance,
     SecondOrderError,
     CombinationTerm,
+    GroupScatter,
     ProjectionUncertainty,
     Measurement,
     QualityCheck,

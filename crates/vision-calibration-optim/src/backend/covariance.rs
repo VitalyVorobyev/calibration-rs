@@ -57,8 +57,8 @@ use crate::backend::normal_equations::NormalEquations;
 use crate::backend::s2;
 use crate::ir::{CustomNoise, FactorKind, ManifoldKind, ProblemIR, ReprojSqrtInfo};
 use rayon::prelude::*;
-use vision_calibration_core::ResidualKind;
 use vision_calibration_core::stats::chi_square_quantile;
+use vision_calibration_core::{ParameterGroup, ResidualKind};
 
 /// `H` is rank-deficient when its unit-diagonal form has an eigenvalue below
 /// this fraction of the largest.
@@ -154,7 +154,9 @@ pub(crate) struct CovarianceEstimate {
     /// residual noise predicts (see [`view_scatter`]), when significantly
     /// more; `matrix` is scaled by it.
     pub view_scatter: Option<f64>,
-    pub proto: Vec<vision_calibration_core::ProtoGroup>,
+    /// The scatter of each group of shared parameters; empty with fewer than
+    /// two groups or where the view scatter is not measured.
+    pub group_scatter: Vec<GroupScatterEstimate>,
     /// `c` of `matrix = view_scatter · c · (JᵀJ)⁻¹`, `J` the Jacobian of the
     /// (whitened) residuals, when every residual is of one family and no
     /// prior enters: `σ̂²` under least squares, the sandwich's `s / κ²`
@@ -183,6 +185,18 @@ pub(crate) struct SecondOrder {
     /// to unit variance: `φ = Σ aᵢ δᵢ`. A coefficient times its
     /// coordinate's σ is how much one σ of that coordinate moves it.
     pub combination: DVector<f64>,
+}
+
+/// How much more one group of shared parameters scatters across views than
+/// the residual noise predicts (see [`group_scatter`]); `None` where it is
+/// not significantly more.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GroupScatterEstimate {
+    pub group: ParameterGroup,
+    /// Of the group's own (marginal) error.
+    pub total: Option<f64>,
+    /// Of the part of its error that the groups before it do not explain.
+    pub added: Option<f64>,
 }
 
 /// Why a solve has no covariance.
@@ -270,7 +284,7 @@ pub(crate) fn estimate(
             num_residuals: m,
             dof: m,
             view_scatter: None,
-            proto: Vec::new(),
+            group_scatter: Vec::new(),
             variance_factor: None,
             second_order: None,
         }));
@@ -438,8 +452,11 @@ pub(crate) fn estimate(
     let variance_factor = (proportional && one_family)
         .then(|| ratios[0] / moments.kappa(&blocks[0]))
         .filter(|c| c.is_finite() && *c > 0.0);
-    let view_scatter = view_scatter(ir, &raw, &blocks, &moments, &h_inverse, &sigma, &free);
-    let proto = PROTO.with(|p| p.take());
+    let (view_scatter, group_scatter) =
+        match view_scatter(ir, &raw, &blocks, &moments, &h_inverse, &sigma, &free) {
+            Some(scatter) => (scatter.ratio, scatter.groups),
+            None => (None, Vec::new()),
+        };
     let scale = view_scatter.unwrap_or(1.0);
     let tangent_coords: Vec<Coordinate> = free.iter().map(|&(c, _)| c).collect();
     let sigma_tangent = DMatrix::from_fn(n, n, |a, b| scale * sigma[(free[a].1, free[b].1)]);
@@ -464,7 +481,7 @@ pub(crate) fn estimate(
         num_residuals: m,
         dof: m.saturating_sub(n),
         view_scatter,
-        proto,
+        group_scatter,
         variance_factor,
         second_order,
     }))
@@ -1126,9 +1143,29 @@ fn ambient_vector(
     )
 }
 
+/// The scatter of the shared parameters across views.
+struct ViewScatter {
+    /// `k` over every shared coordinate, when significant.
+    ratio: Option<f64>,
+    /// Per group of shared parameters (see [`group_scatter`]).
+    groups: Vec<GroupScatterEstimate>,
+}
+
+/// One view's delete-one step on the shared coordinates.
+struct ViewStep {
+    /// The eigenvectors of its whitened leverage `W_v`.
+    u: DMatrix<f64>,
+    /// `W_v`'s eigenvalues.
+    leverage: DVector<f64>,
+    /// `1 / (1 − λ)`, or 1 where `λ` is 1.
+    inflation: DVector<f64>,
+    /// `δ_v`.
+    delta: DVector<f64>,
+}
+
 /// How much more the shared parameters scatter across views than the
 /// residual noise predicts, when significantly more: the factor `k` the
-/// covariance is scaled by.
+/// covariance is scaled by, and the same per group of parameters.
 ///
 /// `Σ` (the covariance from the residual noise) treats every residual as
 /// independent. The delete-one-view jackknife `Σ_J` measures the scatter
@@ -1172,8 +1209,8 @@ fn ambient_vector(
 /// Scaling by every `k > 1` would inflate the covariance of data that fit
 /// the noise model.
 ///
-/// `None` when `k` is not significantly above 1, fewer than [`MIN_VIEWS`]
-/// views carry residuals, no free coordinate is shared, a residual reads
+/// The ratio is `None` when `k` is not significantly above 1, and the
+/// whole when fewer than [`MIN_VIEWS`] views carry residuals, no free coordinate is shared, a residual reads
 /// two views' blocks, or `Σ` restricted to the shared coordinates is
 /// singular.
 fn view_scatter(
@@ -1184,7 +1221,7 @@ fn view_scatter(
     h_inverse: &DMatrix<f64>,
     sigma: &DMatrix<f64>,
     free: &[(Coordinate, usize)],
-) -> Option<f64> {
+) -> Option<ViewScatter> {
     let block_view: Vec<Option<usize>> = ir.params.iter().map(|p| p.view()).collect();
     // The residual blocks of each view: those reading one of its blocks.
     let mut views: Vec<usize> = Vec::new();
@@ -1274,7 +1311,7 @@ fn view_scatter(
     // `H̃ = L Lᵀ`, the information on the shared coordinates.
     let marginal = DMatrix::from_fn(s, s, |a, b| h_inverse[(shared[a], shared[b])]);
     let l = marginal.clone().cholesky()?.inverse().cholesky()?.l();
-    let l_inv = l.clone().try_inverse()?;
+    let l_inv = l.try_inverse()?;
     // Per view, its eigenvectors, leverages, their inflation and its step.
     let step = |slot: usize| {
         let j = &jac[slot];
@@ -1298,7 +1335,7 @@ fn view_scatter(
         // `(H̃ − H̃_v)⁻¹ = L⁻ᵀ (I − W)⁻¹ L⁻¹` with the view's whitened
         // leverage `W = L⁻¹ H̃_v L⁻ᵀ`, whose eigenvalues lie in [0, 1]; an
         // eigenvalue of 1 is a direction only this view observes.
-        let w = &l_inv * &info_v * l_inv.transpose();
+        let w = &l_inv * info_v * l_inv.transpose();
         let eigen = SymmetricEigen::new((&w + w.transpose()) * 0.5);
         let inflation = eigen.eigenvalues.map(|lambda| {
             let rest = 1.0 - lambda.clamp(0.0, 1.0);
@@ -1315,17 +1352,15 @@ fn view_scatter(
             * DMatrix::from_diagonal(&inflation)
             * u.transpose()
             * &l_inv
-            * &score;
+            * score;
         Some(ViewStep {
             u: eigen.eigenvectors,
             leverage,
             inflation,
             delta,
-            info: info_v,
-            score,
         })
     };
-    let steps: Vec<_> = (0..views.len()).into_par_iter().map(step).collect();
+    let steps: Vec<Option<ViewStep>> = (0..views.len()).into_par_iter().map(step).collect();
     let steps: Vec<ViewStep> = steps.into_iter().collect::<Option<_>>()?;
     let mut jackknife = DMatrix::<f64>::zeros(s, s);
     let mut null = NullStepMoments::new(s);
@@ -1344,142 +1379,104 @@ fn view_scatter(
     let factor = (v - 1.0) / v / s as f64;
     let k = 1.0 + k - factor * traces[0];
     let threshold = 1.0 + factor * (null_quantile(traces) - traces[0]);
-
-    // PROTOTYPE groups.
-    let shared_blocks: Vec<usize> = free
+    let ratio = (k.is_finite() && k > threshold).then_some(k);
+    let groups: Option<Vec<ParameterGroup>> = free
         .iter()
         .filter(|(c, _)| block_view[c.block].is_none())
-        .map(|&(c, _)| c.block)
+        .map(|(c, _)| ir.params[c.block].group())
         .collect();
-    let info_all = marginal.clone().cholesky()?.inverse();
-    let noise_scale = (0..s).map(|i| model[(i, i)] / marginal[(i, i)]).sum::<f64>() / s as f64;
-    let mut groups = Vec::new();
-    // Sequential: the groups' rows of the whitened steps in a given order
-    // (block Cholesky).
-    let sequential = |names: [&str; 5], of: &str| -> Option<(f64, f64)> {
-        let order: Vec<usize> = names
-            .iter()
-            .flat_map(|name| {
-                let blocks = &shared_blocks;
-                (0..s).filter(move |&i| proto_group(&ir.params[blocks[i]].name) == *name)
-            })
-            .collect();
-        let perm = |m: &DMatrix<f64>| DMatrix::from_fn(s, s, |a, b| m[(order[a], order[b])]);
-        let lg = perm(&marginal).cholesky()?.l();
-        let r_all =
-            lg.solve_lower_triangular(&DMatrix::from_fn(s, s, |a, j| l_inv[(j, order[a])]))?;
-        let li = perm(&model).cholesky()?.l().try_inverse()?;
-        let w = &li * perm(&jackknife) * li.transpose();
-        let rows: Vec<usize> = (0..s)
-            .filter(|&a| proto_group(&ir.params[shared_blocks[order[a]]].name) == of)
-            .collect();
-        let r = r_all.select_rows(&rows);
-        let mut n = NullStepMoments::new(s);
-        for view in &steps {
-            n.add_view_projected(&r, &view.u, &view.leverage, &view.inflation);
+    let groups = groups
+        .and_then(|of| group_scatter(&of, &steps, &l_inv, &marginal, &model, &jackknife))
+        .unwrap_or_default();
+    Some(ViewScatter { ratio, groups })
+}
+
+/// The scatter ratio of each group of shared parameters, `of` naming the
+/// group of each shared coordinate. Empty with fewer than two groups.
+///
+/// A set of `r` directions `R_σ δ` that is white under the noise model
+/// (`R_σ Σ R_σᵀ = I_r`) has the ratio `1 + tr(R_σ (Σ_J − E[Σ_J]) R_σᵀ) / r`,
+/// as [`view_scatter`] has for all of them. Its null distribution is that of
+/// `Σ_v ‖R w_v‖²`, `w_v = Lᵀ δ_v` the whitened steps and `R = R_σ L⁻ᵀ` with
+/// orthonormal rows, whose moments are [`NullStepMoments`]' under the
+/// projection. Two sets are taken per group `g`:
+///
+/// - **total**: `R_σ = Σ_gg^{-1/2} P_g`, the group's marginal error. It says
+///   by how much the σ² of the group's own parameters fall short.
+/// - **added**: with the groups in order and `Σ = C Cᵀ` its Cholesky
+///   factor, the group's rows of `C⁻¹`: the part of its error that is not
+///   the regression on the groups before it. These rows partition the
+///   whitened space, so the size-weighted mean of the ratios is `k`
+///   exactly, and `C D² Cᵀ` with each group's columns scaled by the root of
+///   its ratio is a covariance with that scatter. Scaling the groups' own
+///   rows and columns instead, `D Σ D`, is not: correlated groups' errors
+///   cancel in combinations (a principal point and a camera's rotation in
+///   the rig), and two different factors undo the cancellation.
+fn group_scatter(
+    of: &[ParameterGroup],
+    steps: &[ViewStep],
+    l_inv: &DMatrix<f64>,
+    marginal: &DMatrix<f64>,
+    model: &DMatrix<f64>,
+    jackknife: &DMatrix<f64>,
+) -> Option<Vec<GroupScatterEstimate>> {
+    let s = of.len();
+    // The shared coordinates by group, in the groups' order.
+    let mut order: Vec<usize> = (0..s).collect();
+    order.sort_by_key(|&i| (of[i], i));
+    let mut groups: Vec<(ParameterGroup, std::ops::Range<usize>)> = Vec::new();
+    for (at, &i) in order.iter().enumerate() {
+        match groups.last_mut() {
+            Some((group, range)) if *group == of[i] => range.end = at + 1,
+            _ => groups.push((of[i], at..at + 1)),
         }
-        let t = n.traces();
-        let f = (v - 1.0) / v / rows.len() as f64;
-        Some((
-            1.0 + rows.iter().map(|&a| w[(a, a)]).sum::<f64>() / rows.len() as f64 - f * t[0],
-            1.0 + f * (null_quantile(t) - t[0]),
-        ))
-    };
-    for name in ["camera", "rig", "handeye", "laser"] {
-        let at: Vec<usize> = (0..s)
-            .filter(|&i| proto_group(&ir.params[shared_blocks[i]].name) == name)
-            .collect();
-        if at.is_empty() {
-            continue;
-        }
-        let sg = at.len();
-        let sub = |m: &DMatrix<f64>| DMatrix::from_fn(sg, sg, |a, b| m[(at[a], at[b])]);
-        // `R = M_gg^{-1/2} P L^{-T}`.
-        let r = {
-            let lg = sub(&marginal).cholesky()?.l();
-            let plt = DMatrix::from_fn(sg, s, |a, j| l_inv[(j, at[a])]);
-            lg.solve_lower_triangular(&plt)?
+    }
+    if groups.len() < 2 {
+        return Some(Vec::new());
+    }
+    let sorted = |m: &DMatrix<f64>| DMatrix::from_fn(s, s, |a, b| m[(order[a], order[b])]);
+    let (marginal, model, jackknife) = (sorted(marginal), sorted(model), sorted(jackknife));
+    // `L⁻ᵀ` with the coordinates in the groups' order.
+    let lift = DMatrix::from_fn(s, s, |a, j| l_inv[(j, order[a])]);
+    // The ratio of the directions `at` of a sub-matrix whitened as a whole.
+    let ratio = |within: std::ops::Range<usize>, at: std::ops::Range<usize>| {
+        let sub = |m: &DMatrix<f64>| {
+            m.view((within.start, within.start), (within.len(), within.len()))
+                .into_owned()
         };
+        let white = |m: &DMatrix<f64>, x: &DMatrix<f64>| {
+            let c = sub(m).cholesky()?.l();
+            let x = c.solve_lower_triangular(x)?;
+            Some(x.rows(at.start - within.start, at.len()).into_owned())
+        };
+        let r = white(
+            &marginal,
+            &lift.rows(within.start, within.len()).into_owned(),
+        )?;
         let mut null = NullStepMoments::new(s);
-        for view in &steps {
+        for view in steps {
             null.add_view_projected(&r, &view.u, &view.leverage, &view.inflation);
         }
+        // `R_σ Σ_J R_σᵀ`, whitened by the model covariance from both sides.
+        let half = white(&model, &DMatrix::identity(within.len(), within.len()))?;
+        let excess = (&half * sub(&jackknife)).component_mul(&half).sum();
         let traces = null.traces();
-        let factor = (v - 1.0) / v / sg as f64;
-        let ratio = 1.0 + sub(&model).cholesky()?.solve(&sub(&jackknife)).trace() / sg as f64
-            - factor * traces[0];
+        let v = steps.len() as f64;
+        let factor = (v - 1.0) / v / at.len() as f64;
+        let k = 1.0 + excess / at.len() as f64 - factor * traces[0];
         let threshold = 1.0 + factor * (null_quantile(traces) - traces[0]);
-        let (seq, seq_threshold) = sequential(["camera", "rig", "handeye", "laser", "other"], name)?;
-        let (rev, rev_threshold) = sequential(["handeye", "rig", "camera", "laser", "other"], name)?;
-        // Conditional on the other groups held.
-        let lc_inv = sub(&info_all).cholesky()?.l().try_inverse()?;
-        let mut cond = 0.0;
-        for view in &steps {
-            let w = &lc_inv * sub(&view.info) * lc_inv.transpose();
-            let g = &lc_inv * DVector::from_fn(sg, |a, _| view.score[at[a]]);
-            let e = SymmetricEigen::new((&w + w.transpose()) * 0.5);
-            let gu = e.eigenvectors.transpose() * g;
-            for i in 0..sg {
-                let lam = e.eigenvalues[i].clamp(0.0, 1.0);
-                let f = if 1.0 - lam > LEVERAGE_TOLERANCE {
-                    1.0 / (1.0 - lam)
-                } else {
-                    1.0
-                };
-                cond += (f * gu[i]).powi(2) / noise_scale - f * f * lam * (1.0 - lam);
-            }
-        }
-        groups.push(vision_calibration_core::ProtoGroup {
-            group: name.to_string(),
-            size: sg,
-            ratio,
-            threshold,
-            null_sd: factor * (2.0 * traces[1]).sqrt(),
-            conditional: 1.0 + factor * cond,
-            seq,
-            seq_threshold,
-            rev,
-            rev_threshold,
-        });
-    }
-    groups.push(vision_calibration_core::ProtoGroup {
-        group: "all".into(),
-        size: s,
-        ratio: k,
-        threshold,
-        null_sd: factor * (2.0 * traces[1]).sqrt(),
-        conditional: k,
-        seq: k,
-        seq_threshold: threshold,
-        rev: k,
-        rev_threshold: threshold,
-    });
-    PROTO.with(|p| *p.borrow_mut() = groups);
-    (k.is_finite() && k > threshold).then_some(k)
-}
-
-thread_local! {
-    pub(crate) static PROTO: std::cell::RefCell<Vec<vision_calibration_core::ProtoGroup>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-fn proto_group(name: &str) -> &'static str {
-    match name.split('/').next().unwrap() {
-        "cam" | "proj" | "dist" | "sensor" | "blur_shift" => "camera",
-        "extr" => "rig",
-        "handeye" | "target" | "target_ref" => "handeye",
-        n if n.starts_with("plane") => "laser",
-        _ => "other",
-    }
-}
-
-struct ViewStep {
-    u: DMatrix<f64>,
-    leverage: DVector<f64>,
-    inflation: DVector<f64>,
-    delta: DVector<f64>,
-    info: DMatrix<f64>,
-    score: DVector<f64>,
+        Some((k.is_finite() && k > threshold).then_some(k))
+    };
+    groups
+        .into_iter()
+        .map(|(group, range)| {
+            Some(GroupScatterEstimate {
+                group,
+                total: ratio(range.clone(), range.clone())?,
+                added: ratio(0..range.end, range)?,
+            })
+        })
+        .collect()
 }
 
 /// The joint covariance `C` of the views' whitened jackknife steps under
@@ -1545,7 +1542,10 @@ impl NullStepMoments {
         self.p2 += u * DMatrix::from_diagonal(&p2) * &ut;
     }
 
-    /// [`Self::add_view`] for the steps projected by `r` (`R Rᵀ = I`).
+    /// [`Self::add_view`] for the steps seen through `r`, whose rows are
+    /// orthonormal: the traces are then those of `R C Rᵀ` (each view's block
+    /// projected), with `R B_v Rᵀ` in place of `B_v` and `R A_v` in place of
+    /// `A_v`.
     pub(crate) fn add_view_projected(
         &mut self,
         r: &DMatrix<f64>,
@@ -1556,16 +1556,23 @@ impl NullStepMoments {
         let ru = r * u;
         let a = leverage.component_mul(inflation);
         let b = a.component_mul(inflation);
-        let bg = &ru * DMatrix::from_diagonal(&b) * ru.transpose();
-        // `R A_v`, `s_g × s`.
-        let ra = &ru * DMatrix::from_diagonal(&a) * u.transpose();
-        let bg2 = &bg * &bg;
-        self.b[0] += bg.trace();
-        self.b[1] += bg2.trace();
-        self.b[2] += (&bg2 * &bg).trace();
-        self.m += ra.transpose() * &ra;
-        self.p1 += ra.transpose() * &bg * &ra;
-        self.p2 += ra.transpose() * &bg2 * &ra;
+        let scaled = |d: &DVector<f64>| {
+            let mut m = ru.clone();
+            for (j, mut column) in m.column_iter_mut().enumerate() {
+                column *= d[j];
+            }
+            m
+        };
+        let b_v = scaled(&b) * ru.transpose();
+        let a_v = scaled(&a) * u.transpose();
+        let b_a = &b_v * &a_v;
+        let b2 = &b_v * &b_v;
+        self.b[0] += b_v.trace();
+        self.b[1] += b2.trace();
+        self.b[2] += b2.component_mul(&b_v).sum();
+        self.m += a_v.transpose() * &a_v;
+        self.p1 += a_v.transpose() * &b_a;
+        self.p2 += b_a.transpose() * &b_a;
     }
 
     /// `[tr C, tr C², tr C³]`.
