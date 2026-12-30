@@ -893,6 +893,15 @@ Design: ADR 0035.
   backends. The move clears only part of the advisory noise a downstream
   build sees (issue 543, checked 2026-12-22): `paste` also comes through
   `gemm` (0.19 still takes it) and directly through `factrs` 0.3.0.
+- [~] UQ-GROUP-SCATTER-SCALING - Scale the covariance by the scatter of each
+  parameter group. Measured and not adopted (`docs/notes/uncertainty.md`,
+  "View scatter per parameter group"): scaling the ordered Cholesky factor
+  is better than the single factor on `ds8` and synthetic truth, and
+  optimistic for the hand-eye on `kuka_1`. The ratios are reported
+  (`view_scatter_groups`). As a default it would move every hand-eye σ, so
+  it belongs to a 2.0.
+  **Reopen when:** independent captures of one hand-eye rig (30 views or
+  more each) are at hand to test it.
 - [~] API-2-BREAKS - The breaks a 2.0 would take, listed here as they are
   found, with what each buys and why it cannot land additively. So far:
   NALGEBRA-035; `SolverBackend::TinySolver` (`"tiny_solver"` in configs,

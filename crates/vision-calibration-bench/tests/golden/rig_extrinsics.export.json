@@ -321,6 +321,26 @@
     },
     "status": "available",
     "variance_factor": 0.009760400404450332,
+    "view_scatter_groups": [
+      {
+        "group": "camera",
+        "labels": [
+          "cam0.fx",
+          "cam0.fy",
+          "cam0.cx",
+          "cam0.cy"
+        ]
+      },
+      {
+        "group": "rig_extrinsics",
+        "labels": [
+          "cam1.cam_se3_rig.rx",
+          "cam1.cam_se3_rig.ry",
+          "cam1.cam_se3_rig.rz",
+          "cam1.cam_se3_rig.tx"
+        ]
+      }
+    ],
     "views": [
       {
         "covariance": [

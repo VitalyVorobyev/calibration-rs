@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Which parameters scatter across views.** A result's covariance is scaled
+  by one factor, `view_scatter`, for every parameter. The new
+  `view_scatter_groups` reports the scatter of each group: the cameras, the
+  rig's extrinsics, the hand-eye with the target pose, and the laser planes
+  (`GroupScatter`, `ParameterGroup`; Python `GroupScatter`). `total` is the
+  group's own scatter, and `added` the part that does not follow from the
+  groups before it. On the public three-camera `ds8` rig the totals are 48,
+  91 and 7.5 against a single factor of 53, so the hand-eye's stated σ is
+  on average about 2.7 times too large there. The covariance itself is
+  unchanged. The field is optional in the JSON, and absent when a result has
+  one group.
+
+### Fixed
+
+- The book's figures for `view_scatter` on the public data sets were out of
+  date.
+
 ## [1.9.0] - 2026-12-30
 
 Rigs with several cameras and line lasers can be checked: where two laser lines

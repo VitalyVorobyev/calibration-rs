@@ -2662,6 +2662,13 @@ class GroupScatter:
     target's pose on the robot's side: a robot pose sees only their product,
     so their errors nearly cancel there) and ``"laser_plane"``, in this
     order.
+
+    The covariance is scaled by one factor for all parameters, so where the
+    groups scatter differently it overstates the σ of some and understates
+    others': by ``√(view_scatter / total)``, averaged over the group (a
+    ``None`` counts as 1). The ratios are not factors to rescale the
+    covariance with: errors of different groups cancel in the quantities a
+    calibration is used for, and a factor per group undoes that.
     """
 
     group: str
@@ -2704,9 +2711,9 @@ class ParameterCovariance:
     below six views.
 
     :attr:`view_scatter_groups` is the same measure per group of parameters
-    (:class:`GroupScatter`). It does not change the covariance;
-    :meth:`scaled_by_group` applies it. Empty when the result has fewer than
-    two groups, and below six views.
+    (:class:`GroupScatter`): which of them scatter. A diagnostic, the
+    covariance is scaled by :attr:`view_scatter` alone. Empty when the result
+    has fewer than two groups, and below six views.
 
     :attr:`variance_factor` is the a-posteriori variance factor ``c`` of a
     covariance from one residual family with an estimated noise level and no
@@ -2792,28 +2799,6 @@ class ParameterCovariance:
                 for g in cast(list[Any], payload.get("view_scatter_groups", []))
             ],
         )
-
-    def scaled_by_group(self) -> "ParameterCovariance | None":
-        """This covariance with each group of parameters scaled by its own
-        view scatter in place of the single :attr:`view_scatter`; ``None``
-        without :attr:`view_scatter_groups`.
-
-        One factor for all parameters takes them to scatter alike. Where the
-        errors that a view's corners share go into the cameras, it
-        overstates the σ of a hand-eye several times. Here the error of each
-        group is split into the part that follows from the groups before it
-        and the rest, and each rest is scaled by its
-        :attr:`GroupScatter.added`, so errors that cancel between groups
-        still cancel. Each ratio is noisier than the single one: prefer this
-        covariance with some twenty views or more, and where the ratios
-        differ clearly. The per-view blocks keep the single factor.
-        """
-        if not self.available:
-            return None
-        payload = _native.covariance_scaled_by_group(_uncertainty_to_payload(self))
-        if payload is None:
-            return None
-        return ParameterCovariance.from_payload(cast(Mapping[str, Any], payload))
 
     def _index(self, label: str) -> int:
         if not self.available:

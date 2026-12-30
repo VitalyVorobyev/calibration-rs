@@ -200,6 +200,13 @@ export type LaserScatter = "cover_top" | "pattern";
  */
 export type NoMeta = null;
 /**
+ * A group of a result's shared parameters that is likely to scatter alike.
+ * Its order is the order of the groups in
+ * `ParameterCovariance::view_scatter_groups`.
+ */
+export type ParameterGroup =
+  "camera" | "rig_extrinsics" | "hand_eye" | "laser_plane";
+/**
  * The calibration problem a dataset is for, and the kind of an export.
  *
  * One value per problem type, serialized as its snake_case name
@@ -703,6 +710,42 @@ export interface FxFyCxCy {
   fy: number;
 }
 /**
+ * The view scatter of one group of parameters.
+ *
+ * The covariance is scaled by one factor for all parameters, so where the
+ * groups scatter differently it overstates the σ of some and understates
+ * others': by `√(view_scatter / total)`, averaged over the group (a `None`
+ * counts as 1). The ratios are not factors to rescale the
+ * covariance with. Errors of different groups cancel in the quantities a
+ * calibration is used for (a principal point's against a camera's rotation
+ * in the rig), and scaling each group's rows and columns by its own factor
+ * undoes that.
+ */
+export interface GroupScatter {
+  /**
+   * The same for the part of the group's error that does not follow from
+   * the groups listed before it. A hand-eye with a `total` of 7 and no
+   * `added` scatters only because the cameras' parameters do. `None` when
+   * not significantly more than predicted.
+   */
+  added?: number | null;
+  /**
+   * The group.
+   */
+  group: ParameterGroup;
+  /**
+   * Labels of its parameters.
+   */
+  labels: string[];
+  /**
+   * How many times the variance of the group's parameters across views
+   * exceeds what the residual noise predicts, as
+   * `ParameterCovariance::view_scatter` measures it for all of them.
+   * `None` when not significantly more (at 97.5 %).
+   */
+  total?: number | null;
+}
+/**
  * Image manifest carried alongside a calibration export.
  *
  * `root` is interpreted relative to the directory of the `export.json` that
@@ -960,6 +1003,15 @@ export interface ParameterCovariance {
    * below six views.
    */
   view_scatter?: number | null;
+  /**
+   * The view scatter of each group of parameters (the cameras, the rig's
+   * extrinsics, the hand-eye, the laser planes): which of them scatter,
+   * where `view_scatter` is one mean over all. A diagnostic:
+   * `covariance` is scaled by `view_scatter` alone. Empty when the result
+   * has fewer than two groups, below six views, and for a covariance
+   * derived from several solves.
+   */
+  view_scatter_groups?: GroupScatter[];
   /**
    * Per-view parameters, one block per view that has free ones.
    */

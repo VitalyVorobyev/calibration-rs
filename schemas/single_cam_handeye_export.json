@@ -495,6 +495,43 @@
       ],
       "type": "object"
     },
+    "GroupScatter": {
+      "description": "The view scatter of one group of parameters.\n\nThe covariance is scaled by one factor for all parameters, so where the\ngroups scatter differently it overstates the σ of some and understates\nothers': by `√(view_scatter / total)`, averaged over the group (a `None`\ncounts as 1). The ratios are not factors to rescale the\ncovariance with. Errors of different groups cancel in the quantities a\ncalibration is used for (a principal point's against a camera's rotation\nin the rig), and scaling each group's rows and columns by its own factor\nundoes that.",
+      "properties": {
+        "added": {
+          "description": "The same for the part of the group's error that does not follow from\nthe groups listed before it. A hand-eye with a `total` of 7 and no\n`added` scatters only because the cameras' parameters do. `None` when\nnot significantly more than predicted.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "group": {
+          "$ref": "#/$defs/ParameterGroup",
+          "description": "The group."
+        },
+        "labels": {
+          "description": "Labels of its parameters.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "total": {
+          "description": "How many times the variance of the group's parameters across views\nexceeds what the residual noise predicts, as\n[`ParameterCovariance::view_scatter`] measures it for all of them.\n`None` when not significantly more (at 97.5 %).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "group",
+        "labels"
+      ],
+      "type": "object"
+    },
     "ImageManifest": {
       "description": "Image manifest carried alongside a calibration export.\n\n`root` is interpreted relative to the directory of the `export.json` that\nembeds the manifest. Each [`FrameRef::path`] is interpreted relative to\n`root`. Both layers of indirection make exports portable across machines\nas long as the image directory is co-located with the export.\n\nThe dataset runner fills the manifest before the export has a file: its\n`root` is `.`, the dataset folder its manifest's paths resolve against,\nand each frame's path is relative to that folder (absolute for an image\noutside it). A writer that puts the export in another folder restates\nthe root with [`rebased`](Self::rebased).",
       "properties": {
@@ -714,6 +751,13 @@
             "null"
           ]
         },
+        "view_scatter_groups": {
+          "description": "The view scatter of each group of parameters (the cameras, the rig's\nextrinsics, the hand-eye, the laser planes): which of them scatter,\nwhere `view_scatter` is one mean over all. A diagnostic:\n`covariance` is scaled by `view_scatter` alone. Empty when the result\nhas fewer than two groups, below six views, and for a covariance\nderived from several solves.",
+          "items": {
+            "$ref": "#/$defs/GroupScatter"
+          },
+          "type": "array"
+        },
         "views": {
           "description": "Per-view parameters, one block per view that has free ones.",
           "items": {
@@ -730,6 +774,31 @@
         "dof"
       ],
       "type": "object"
+    },
+    "ParameterGroup": {
+      "description": "A group of a result's shared parameters that is likely to scatter alike.\nIts order is the order of the groups in\n[`ParameterCovariance::view_scatter_groups`].",
+      "oneOf": [
+        {
+          "const": "camera",
+          "description": "The cameras' own parameters, all cameras together: intrinsics,\ndistortion and sensor tilt, with a blur shift or a target cover's\nthickness where they are estimated.",
+          "type": "string"
+        },
+        {
+          "const": "rig_extrinsics",
+          "description": "The cameras' poses in the rig.",
+          "type": "string"
+        },
+        {
+          "const": "hand_eye",
+          "description": "The hand-eye and the target's pose on the robot's side. They are one\ngroup: a robot pose sees only their product, so their errors nearly\ncancel there.",
+          "type": "string"
+        },
+        {
+          "const": "laser_plane",
+          "description": "The laser planes, with their bend or shape.",
+          "type": "string"
+        }
+      ]
     },
     "PerFeatureResiduals": {
       "description": "Container bundled into every `*Export` carrying the per-feature drill-down\ndata the diagnose UI consumes.\n\nEmpty `Vec`s mean \"this problem type does not produce observations of that\nflavor\" (e.g., `PlanarIntrinsicsExport.per_feature_residuals.laser` is\nalways empty). The histogram fields are `Option`: `None` means the problem\ntype chose not to produce a per-camera aggregate; `Some(vec)` length must\nmatch `num_cameras`.",

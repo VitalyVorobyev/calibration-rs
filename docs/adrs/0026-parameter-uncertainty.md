@@ -39,6 +39,18 @@ Derivation, identifiability and the Monte-Carlo gates are in
   is scaled by `k`, keeping the model's shape, and `k` is reported as
   `view_scatter`.
   Derivation: `docs/notes/uncertainty.md`.
+- The scatter is also reported per parameter group (`view_scatter_groups`:
+  cameras, rig extrinsics, hand-eye with target pose, laser planes), each
+  with its `total` and the part `added` to the groups before it. On `ds8`
+  the totals are 48, 91 and 7.5 against the single 53, so one factor
+  overstates the hand-eye's σ. The ratios are a diagnostic: the covariance
+  keeps the single factor. Both ways to apply them were measured and
+  rejected (`docs/notes/uncertainty.md`, "View scatter per parameter
+  group"). `D Σ D` breaks the cancellation between groups: joint NEES per
+  parameter 7.9 on `ds8` halves and 8.0 on synthetic truth, where the
+  single factor gives 0.64 and 0.89. Scaling the ordered Cholesky factor
+  is better on `ds8` and synthetic truth, but optimistic for the hand-eye
+  on `kuka_1` (`z²` 1.5–1.7), and it depends on the groups' order.
 - A view is a residual's per-view parameter block (`pose/`, `target/`,
   `rig_pose/`, `robot_delta/<view>`). From six views up.
 - Measured on the six public real cameras (stereo left and right, `kuka_1`,

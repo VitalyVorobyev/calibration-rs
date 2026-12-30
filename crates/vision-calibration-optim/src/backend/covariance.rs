@@ -1209,10 +1209,10 @@ struct ViewStep {
 /// Scaling by every `k > 1` would inflate the covariance of data that fit
 /// the noise model.
 ///
-/// The ratio is `None` when `k` is not significantly above 1, and the
-/// whole when fewer than [`MIN_VIEWS`] views carry residuals, no free coordinate is shared, a residual reads
-/// two views' blocks, or `Σ` restricted to the shared coordinates is
-/// singular.
+/// The ratio is `None` when `k` is not significantly above 1. The whole
+/// result is `None` when fewer than [`MIN_VIEWS`] views carry residuals, no
+/// free coordinate is shared, a residual reads two views' blocks, or `Σ`
+/// restricted to the shared coordinates is singular.
 fn view_scatter(
     ir: &ProblemIR,
     raw: &RawLinearization,

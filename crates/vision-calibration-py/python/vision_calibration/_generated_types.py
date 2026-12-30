@@ -2872,6 +2872,44 @@ class FxFyCxCy(TypedDict):
     """Focal length in pixels along Y."""
 
 
+class _GroupScatterRequired(TypedDict):
+    """The keys of `GroupScatter` that every payload has."""
+
+    group: ParameterGroup
+    """The group."""
+
+    labels: list[str]
+    """Labels of its parameters."""
+
+
+class GroupScatter(_GroupScatterRequired, total=False):
+    """The view scatter of one group of parameters.
+
+    The covariance is scaled by one factor for all parameters, so where the
+    groups scatter differently it overstates the σ of some and understates
+    others': by `√(view_scatter / total)`, averaged over the group (a `None`
+    counts as 1). The ratios are not factors to rescale the
+    covariance with. Errors of different groups cancel in the quantities a
+    calibration is used for (a principal point's against a camera's rotation
+    in the rig), and scaling each group's rows and columns by its own factor
+    undoes that.
+    """
+
+    added: float | None
+    """The same for the part of the group's error that does not follow from
+    the groups listed before it. A hand-eye with a `total` of 7 and no
+    `added` scatters only because the cameras' parameters do. `None` when
+    not significantly more than predicted.
+    """
+
+    total: float | None
+    """How many times the variance of the group's parameters across views
+    exceeds what the residual noise predicts, as
+    `ParameterCovariance::view_scatter` measures it for all of them.
+    `None` when not significantly more (at 97.5 %).
+    """
+
+
 class _HandeyeInitConfigRequired(TypedDict):
     """The keys of `HandeyeInitConfig` that every payload has."""
 
@@ -4472,6 +4510,15 @@ class ParameterCovariance(_ParameterCovarianceRequired, total=False):
     below six views.
     """
 
+    view_scatter_groups: list[GroupScatter]
+    """The view scatter of each group of parameters (the cameras, the rig's
+    extrinsics, the hand-eye, the laser planes): which of them scatter,
+    where `view_scatter` is one mean over all. A diagnostic:
+    `covariance` is scaled by `view_scatter` alone. Empty when the result
+    has fewer than two groups, below six views, and for a covariance
+    derived from several solves.
+    """
+
     views: list[ViewCovariance]
     """Per-view parameters, one block per view that has free ones."""
 
@@ -4510,6 +4557,27 @@ class ParameterDifference(TypedDict):
 
     test: DifferenceTest
     """The test of the difference, when the data relation supports one."""
+
+
+ParameterGroup: TypeAlias = Literal[
+    "camera",
+    "rig_extrinsics",
+    "hand_eye",
+    "laser_plane",
+]
+"""A group of a result's shared parameters that is likely to scatter alike.
+Its order is the order of the groups in
+`ParameterCovariance::view_scatter_groups`.
+
+- ``"camera"``: The cameras' own parameters, all cameras together: intrinsics,
+  distortion and sensor tilt, with a blur shift or a target cover's
+  thickness where they are estimated.
+- ``"rig_extrinsics"``: The cameras' poses in the rig.
+- ``"hand_eye"``: The hand-eye and the target's pose on the robot's side. They are one
+  group: a robot pose sees only their product, so their errors nearly
+  cancel there.
+- ``"laser_plane"``: The laser planes, with their bend or shape.
+"""
 
 
 class PerFeatureResiduals(TypedDict, total=False):
@@ -8988,6 +9056,15 @@ class Uncertainty_Available(_Uncertainty_AvailableRequired, total=False):
     below six views.
     """
 
+    view_scatter_groups: list[GroupScatter]
+    """The view scatter of each group of parameters (the cameras, the rig's
+    extrinsics, the hand-eye, the laser planes): which of them scatter,
+    where `view_scatter` is one mean over all. A diagnostic:
+    `covariance` is scaled by `view_scatter` alone. Empty when the result
+    has fewer than two groups, below six views, and for a covariance
+    derived from several solves.
+    """
+
     views: list[ViewCovariance]
     """Per-view parameters, one block per view that has free ones."""
 
@@ -9302,6 +9379,7 @@ __all__ = [
     "FrameKind",
     "FrameRef",
     "FxFyCxCy",
+    "GroupScatter",
     "HandeyeInitConfig",
     "HandeyeMethod",
     "HandeyeMode",
@@ -9372,6 +9450,7 @@ __all__ = [
     "ParameterComparison_Unparameterized",
     "ParameterCovariance",
     "ParameterDifference",
+    "ParameterGroup",
     "PerFeatureResiduals",
     "PixelRect",
     "PlanarIntrinsicsConfig",

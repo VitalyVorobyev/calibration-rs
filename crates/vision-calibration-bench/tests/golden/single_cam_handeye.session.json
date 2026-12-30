@@ -410,6 +410,26 @@
             "nees_ratio": 1.0000652101798075
           },
           "status": "available",
+          "view_scatter_groups": [
+            {
+              "group": "camera",
+              "labels": [
+                "fx",
+                "fy",
+                "cx",
+                "cy"
+              ]
+            },
+            {
+              "group": "hand_eye",
+              "labels": [
+                "gripper_se3_cam.rx",
+                "gripper_se3_cam.ry",
+                "gripper_se3_cam.rz",
+                "gripper_se3_cam.tx"
+              ]
+            }
+          ],
           "views": [
             {
               "covariance": [
@@ -1066,6 +1086,26 @@
         "nees_ratio": 1.0000652101798075
       },
       "status": "available",
+      "view_scatter_groups": [
+        {
+          "group": "camera",
+          "labels": [
+            "fx",
+            "fy",
+            "cx",
+            "cy"
+          ]
+        },
+        {
+          "group": "hand_eye",
+          "labels": [
+            "gripper_se3_cam.rx",
+            "gripper_se3_cam.ry",
+            "gripper_se3_cam.rz",
+            "gripper_se3_cam.tx"
+          ]
+        }
+      ],
       "views": [
         {
           "covariance": [

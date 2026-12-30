@@ -116,6 +116,9 @@ In JSON the field is `{"status": "available", "labels": [...], "covariance":
   across views than the residual noise predicts, when significantly more;
   the covariance is already scaled by it
   ([Parameter Uncertainty](uncertainty.md)).
+- **`view_scatter_groups`**: the same measure for each group of parameters:
+  the cameras, the rig's extrinsics, the hand-eye with the target pose, the
+  laser planes ([below](#which-parameters-scatter)).
 - **`variance_factor`**: for a covariance from one residual family with an
   estimated noise level and no prior, the factor `c` of
   `covariance = view_scatter · c · (JᵀJ)⁻¹`, `J` the Jacobian of the
@@ -145,3 +148,61 @@ In JSON the field is `{"status": "available", "labels": [...], "covariance":
   its planes to its upstream calibration's leaves it out too: the cameras
   enter that solve as given, so their residuals' curvature is not there to
   measure; the upstream export's own `second_order` describes them.
+
+## Which Parameters Scatter
+
+`view_scatter` is one factor for the whole covariance, but the parameters
+need not scatter alike. An error that a view's corners share (a lens model
+that does not fit exactly, a bent target) goes mostly into the cameras'
+parameters, and in a rig into the cameras' poses. `view_scatter_groups` says
+where it went, with two ratios per group:
+
+- **`total`**: how many times the variance of the group's own parameters
+  exceeds what the residual noise predicts.
+- **`added`**: the same for the part of the group's error that does not
+  follow from the groups listed before it (cameras, rig, hand-eye, laser
+  planes, in this order).
+
+Either is absent when the excess is within its own sampling noise.
+
+```rust,no_run
+# use vision_calibration::core::ParameterCovariance;
+# fn main() {
+# let cov: ParameterCovariance = unimplemented!("export.uncertainty.covariance()");
+for scatter in &cov.view_scatter_groups {
+    println!(
+        "{:?}: total {:.1}, added {:.1}",
+        scatter.group,
+        scatter.total.unwrap_or(1.0),
+        scatter.added.unwrap_or(1.0),
+    );
+}
+# }
+```
+
+```python
+for scatter in result.uncertainty.view_scatter_groups:
+    print(scatter.group, scatter.total or 1.0, scatter.added or 1.0)
+```
+
+On the public three-camera hand-eye set `ds8`, where `view_scatter` is 53:
+
+| Group | `total` | `added` |
+|---|---|---|
+| cameras | 48 | 48 |
+| rig extrinsics | 91 | 115 |
+| hand-eye and target pose | 7.5 | – |
+
+The cameras and their poses in the rig carry the error; the hand-eye varies
+only because they do. That points at the camera model, the target or the
+detection before the robot. The single factor states the hand-eye's σ
+about `√(53 / 7.5) ≈ 2.7` times too large, and the rig extrinsics' `√(91 /
+53) ≈ 1.3` times too small.
+
+Read the ratios as a diagnosis, and do not scale the covariance by them. A
+group's `total` is right for quantities of that group alone. The errors of
+different groups cancel in what a calibration is used for: a shifted
+principal point and a turned camera leave the pixel nearly in place. Scaling
+each group by its own factor undoes that. On `ds8` it put the joint error at
+several times what the scaled covariance states, where the single factor
+covers it.

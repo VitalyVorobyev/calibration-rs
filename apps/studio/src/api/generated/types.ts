@@ -1631,6 +1631,12 @@ export type ResidualNoise1 =
       sigma0: number;
     };
 /**
+ * A group of a result's shared parameters that is likely to scatter alike.
+ * Its order is the order of the groups in
+ * [`ParameterCovariance::view_scatter_groups`].
+ */
+export type ParameterGroup2 = "camera" | "rig_extrinsics" | "hand_eye" | "laser_plane";
+/**
  * What a seed is made from.
  */
 export type SeedFrom =
@@ -2006,6 +2012,7 @@ export interface StudioApiTypes {
   FrameKind?: FrameKind;
   FrameRef?: FrameRef;
   FxFyCxCy?: FxFyCxCy;
+  GroupScatter?: GroupScatter;
   HandeyeInitConfig?: HandeyeInitConfig;
   HandeyeMethod?: HandeyeMethod;
   HandeyeMode?: HandeyeMode;
@@ -2067,6 +2074,7 @@ export interface StudioApiTypes {
   ParameterCovariance?: ParameterCovariance;
   ParameterDifference?: ParameterDifference;
   ParameterGroup?: ParameterGroup;
+  ParameterGroup2?: ParameterGroup2;
   ParameterSeries?: ParameterSeries;
   ParameterSigma?: ParameterSigma;
   PerFeatureResiduals?: PerFeatureResiduals;
@@ -7292,6 +7300,15 @@ export interface ParameterCovariance {
    */
   view_scatter?: number | null;
   /**
+   * The view scatter of each group of parameters (the cameras, the rig's
+   * extrinsics, the hand-eye, the laser planes): which of them scatter,
+   * where `view_scatter` is one mean over all. A diagnostic:
+   * `covariance` is scaled by `view_scatter` alone. Empty when the result
+   * has fewer than two groups, below six views, and for a covariance
+   * derived from several solves.
+   */
+  view_scatter_groups?: GroupScatter[];
+  /**
    * Per-view parameters, one block per view that has free ones.
    */
   views?: ViewCovariance[];
@@ -7333,6 +7350,42 @@ export interface SecondOrderError {
    * describes the error.
    */
   nees_ratio: number;
+}
+/**
+ * The view scatter of one group of parameters.
+ *
+ * The covariance is scaled by one factor for all parameters, so where the
+ * groups scatter differently it overstates the σ of some and understates
+ * others': by `√(view_scatter / total)`, averaged over the group (a `None`
+ * counts as 1). The ratios are not factors to rescale the
+ * covariance with. Errors of different groups cancel in the quantities a
+ * calibration is used for (a principal point's against a camera's rotation
+ * in the rig), and scaling each group's rows and columns by its own factor
+ * undoes that.
+ */
+export interface GroupScatter {
+  /**
+   * The same for the part of the group's error that does not follow from
+   * the groups listed before it. A hand-eye with a `total` of 7 and no
+   * `added` scatters only because the cameras' parameters do. `None` when
+   * not significantly more than predicted.
+   */
+  added?: number | null;
+  /**
+   * The group.
+   */
+  group: ParameterGroup2;
+  /**
+   * Labels of its parameters.
+   */
+  labels: string[];
+  /**
+   * How many times the variance of the group's parameters across views
+   * exceeds what the residual noise predicts, as
+   * [`ParameterCovariance::view_scatter`] measures it for all of them.
+   * `None` when not significantly more (at 97.5 %).
+   */
+  total?: number | null;
 }
 /**
  * The covariance of one view's own parameters.

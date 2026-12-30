@@ -129,6 +129,11 @@ class FieldsExportTest(unittest.TestCase):
                     vc.ResidualNoise(kind="my_residual", sigma=0.5, count=4),
                 ],
                 view_scatter=2.5,
+                view_scatter_groups=[
+                    vc.GroupScatter(group="camera", labels=["cam0.fx"], total=4.0, added=4.0),
+                    vc.GroupScatter(group="hand_eye", labels=["gripper_se3_rig.tx"], total=1.8),
+                    vc.GroupScatter(group="laser_plane", labels=["plane.nx"]),
+                ],
                 variance_factor=0.01,
             ),
         }

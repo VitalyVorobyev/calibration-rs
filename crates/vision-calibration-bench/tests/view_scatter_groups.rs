@@ -1,14 +1,15 @@
-//! The view scatter per group of parameters, and the covariance scaled by
-//! it, on synthetic truth and on the public sets.
+//! The view scatter per group of parameters, on synthetic truth and on the
+//! public sets.
 //!
-//! One view-scatter factor for every parameter takes them to scatter alike.
-//! Where a view's corners share an error that the camera model absorbs, they
-//! do not: the cameras' parameters scatter tens of times more than the
-//! residual noise predicts, the hand-eye a few times, and only because its
-//! error follows the cameras'. The single factor then understates the
-//! cameras' σ and overstates the hand-eye's.
-//! `ParameterCovariance::scaled_by_group` states both closer to the truth,
-//! with the joint covariance honest.
+//! The covariance is scaled by one view-scatter factor for every parameter.
+//! Where a view's corners share an error that the camera model absorbs, the
+//! parameters do not scatter alike: the cameras' and the rig's scatter tens
+//! of times more than the residual noise predicts, the hand-eye a few times,
+//! and only because its error follows the cameras'. The reported ratios say
+//! so, and each group's `total` in place of the single factor states that
+//! group's own (marginal) covariance honestly. The factors do not combine:
+//! scaling each group's rows and columns by its own factor leaves the joint
+//! covariance far too small in some combinations across groups.
 
 use nalgebra::{DMatrix, DVector};
 use rayon::prelude::*;
@@ -170,75 +171,103 @@ fn trial(error: ViewError, trial: u64) -> (ParameterCovariance, DVector<f64>) {
 }
 
 /// `eᵀ Σ⁻¹ e` per parameter over the parameters `at`.
-fn nees(covariance: &ParameterCovariance, errors: &DVector<f64>, at: &[usize]) -> f64 {
-    let n = at.len();
-    let sigma = DMatrix::from_fn(n, n, |a, b| covariance.covariance[at[a]][at[b]]);
-    let e = DVector::from_fn(n, |a, _| errors[at[a]]);
-    e.dot(&sigma.cholesky().unwrap().solve(&e)) / n as f64
+fn nees(covariance: &DMatrix<f64>, errors: &DVector<f64>, at: &[usize]) -> f64 {
+    let sigma = covariance.select_rows(at).select_columns(at);
+    let e = errors.select_rows(at);
+    e.dot(&sigma.cholesky().unwrap().solve(&e)) / at.len() as f64
 }
 
-/// Mean NEES per parameter, `[cameras, hand-eye, all]`, as stated and
-/// scaled by group, and the share of trials in which a group scatters
-/// significantly beyond the groups before it.
-fn honesty(error: ViewError) -> ([f64; 3], [f64; 3], [f64; 2]) {
+/// A calibration's covariance as stated, and with each group's rows and
+/// columns scaled by its `total` instead of the single factor (`D Σ D`).
+fn stated_and_by_group(c: &ParameterCovariance) -> [DMatrix<f64>; 2] {
+    let n = c.labels.len();
+    let single = c.view_scatter.unwrap_or(1.0);
+    let mut d = vec![f64::NAN; n];
+    for group in &c.view_scatter_groups {
+        for label in &group.labels {
+            d[c.index(label).unwrap()] = (group.total.unwrap_or(1.0) / single).sqrt();
+        }
+    }
+    let stated = DMatrix::from_fn(n, n, |i, j| c.covariance[i][j]);
+    let by_group = DMatrix::from_fn(n, n, |i, j| d[i] * d[j] * stated[(i, j)]);
+    [stated, by_group]
+}
+
+/// The positions of each group's parameters, then of all of them.
+fn parameter_sets(c: &ParameterCovariance) -> Vec<Vec<usize>> {
+    let mut sets: Vec<Vec<usize>> = c
+        .view_scatter_groups
+        .iter()
+        .map(|g| g.labels.iter().map(|l| c.index(l).unwrap()).collect())
+        .collect();
+    sets.push((0..c.labels.len()).collect());
+    sets
+}
+
+/// The mean over the trials of `N` figures of each.
+fn mean<const N: usize>(trials: &[[f64; N]]) -> [f64; N] {
+    std::array::from_fn(|i| trials.iter().map(|t| t[i]).sum::<f64>() / trials.len() as f64)
+}
+
+/// Mean NEES per parameter of `[camera, hand-eye]`, as stated and scaled by
+/// group, and the shares of trials in which the camera's and the hand-eye's
+/// `total` and the hand-eye's `added` are significant.
+fn honesty(error: ViewError) -> ([f64; 2], [f64; 2], [f64; 3]) {
     let trials: Vec<_> = (0..TRIALS)
         .into_par_iter()
         .map(|t| {
-            let (stated, errors) = trial(error, t);
-            let scaled = stated.scaled_by_group().expect("two groups");
-            let groups = &stated.view_scatter_groups;
-            assert_eq!(groups[0].group, ParameterGroup::Camera);
-            assert_eq!(groups[1].group, ParameterGroup::HandEye);
-            let mut sets: Vec<Vec<usize>> = groups
-                .iter()
-                .map(|g| g.labels.iter().map(|l| stated.index(l).unwrap()).collect())
-                .collect();
-            sets.push((0..errors.len()).collect());
-            let score = |c: &ParameterCovariance| [0, 1, 2].map(|i| nees(c, &errors, &sets[i]));
-            let added = [0, 1].map(|i| f64::from(u8::from(groups[i].added.is_some())));
-            (score(&stated), score(&scaled), added)
+            let (covariance, errors) = trial(error, t);
+            let [camera, hand_eye] = covariance.view_scatter_groups.as_slice() else {
+                panic!("two groups: {:?}", covariance.view_scatter_groups);
+            };
+            assert_eq!(camera.group, ParameterGroup::Camera);
+            assert_eq!(hand_eye.group, ParameterGroup::HandEye);
+            let sets = parameter_sets(&covariance);
+            let [stated, by_group] = stated_and_by_group(&covariance)
+                .map(|c| [0, 1].map(|i| nees(&c, &errors, &sets[i])));
+            let significant = [camera.total, hand_eye.total, hand_eye.added]
+                .map(|r| f64::from(u8::from(r.is_some())));
+            (stated, by_group, significant)
         })
         .collect();
-    let n = trials.len() as f64;
-    let mean = |f: &dyn Fn(usize) -> f64| (0..trials.len()).map(f).sum::<f64>() / n;
     (
-        [0, 1, 2].map(|i| mean(&|t| trials[t].0[i])),
-        [0, 1, 2].map(|i| mean(&|t| trials[t].1[i])),
-        [0, 1].map(|i| mean(&|t| trials[t].2[i])),
+        mean(&trials.iter().map(|t| t.0).collect::<Vec<_>>()),
+        mean(&trials.iter().map(|t| t.1).collect::<Vec<_>>()),
+        mean(&trials.iter().map(|t| t.2).collect::<Vec<_>>()),
     )
 }
 
 /// Robot-pose errors are in the noise model: no group scatters beyond it but
-/// for the test's own 2.5 %, and both covariances are honest.
+/// for the test's own 2.5 %, and the covariance is honest either way.
 #[test]
 #[ignore = "Monte-Carlo gate; run in release with --ignored"]
-fn modelled_errors_leave_the_groups_unscaled() {
-    let (stated, scaled, added) = honesty(ViewError::Robot);
-    eprintln!("robot: NEES stated {stated:.2?}, by group {scaled:.2?}, scaled in {added:.3?}");
-    for share in added {
-        assert!(share <= 0.06, "a group scaled in {share} of the trials");
+fn modelled_errors_do_not_scatter_in_any_group() {
+    let (stated, by_group, significant) = honesty(ViewError::Robot);
+    eprintln!("robot: NEES {stated:.2?}, by group {by_group:.2?}, significant {significant:.3?}");
+    for share in significant {
+        assert!(share <= 0.06, "significant in {share} of the trials");
     }
-    for (stated, scaled) in stated.iter().zip(scaled) {
-        assert!((0.85..=1.2).contains(&scaled), "NEES {scaled}");
-        assert!((scaled - stated).abs() <= 0.05, "{scaled} for {stated}");
+    for nees in stated.iter().chain(&by_group) {
+        assert!((0.85..=1.2).contains(nees), "NEES {nees}");
     }
 }
 
-/// Errors shared by a view's corners go into the camera: the single factor
-/// is short for the camera and too large for the hand-eye; scaling by group
-/// is honest for the camera and for all parameters jointly, and closer for
-/// the hand-eye, which scatters no more than its regression on the camera.
+/// Errors shared by a view's corners go into the camera. The single factor
+/// is short for the camera and too large for the hand-eye; each group's
+/// `total` is honest for both, and the hand-eye's `added` says that it only
+/// follows the camera.
 #[test]
 #[ignore = "Monte-Carlo gate; run in release with --ignored"]
-fn scaling_by_group_is_honest_when_the_camera_absorbs_the_errors() {
-    let (stated, scaled, added) = honesty(ViewError::Field);
-    eprintln!("field: NEES stated {stated:.2?}, by group {scaled:.2?}, scaled in {added:.3?}");
-    assert!(added[0] > 0.99 && added[1] < 0.06, "scaled in {added:?}");
+fn each_groups_total_is_honest_when_the_camera_absorbs_the_errors() {
+    let (stated, by_group, significant) = honesty(ViewError::Field);
+    eprintln!("field: NEES {stated:.2?}, by group {by_group:.2?}, significant {significant:.3?}");
+    assert!(significant[0] > 0.99 && significant[1] > 0.99);
+    assert!(significant[2] < 0.06, "added: {}", significant[2]);
     assert!(stated[0] > 1.8, "one factor, camera: {}", stated[0]);
     assert!(stated[1] < 0.4, "one factor, hand-eye: {}", stated[1]);
-    assert!((0.8..=1.2).contains(&scaled[0]), "camera: {}", scaled[0]);
-    assert!((0.4..=1.2).contains(&scaled[1]), "hand-eye: {}", scaled[1]);
-    assert!((0.8..=1.2).contains(&scaled[2]), "all: {}", scaled[2]);
+    for nees in by_group {
+        assert!((0.8..=1.2).contains(&nees), "NEES {nees}");
+    }
 }
 
 /// A public set's stored observations.
@@ -258,8 +287,7 @@ fn covariance_of(export: &serde_json::Value) -> ParameterCovariance {
     uncertainty.covariance().unwrap().clone()
 }
 
-/// The parameters named `labels` of a hand-eye export: each as a value, or
-/// as the pose it is a tangent coordinate of.
+/// `b ⊖ a` of two hand-eye exports over the parameters `labels`.
 fn difference(a: &serde_json::Value, b: &serde_json::Value, labels: &[String]) -> DVector<f64> {
     let error = |label: &String| {
         let (camera, name) = match label.strip_prefix("cam").and_then(|l| l.split_once('.')) {
@@ -288,10 +316,15 @@ fn difference(a: &serde_json::Value, b: &serde_json::Value, labels: &[String]) -
 }
 
 /// Calibrations of disjoint random halves of a set's views against the sum
-/// of their covariances: per group, then jointly, the mean NEES per
-/// parameter as stated and scaled by group; and per parameter the mean `z²`.
-fn split_halves(id: &str, splits: u64) -> (Vec<[f64; 2]>, Vec<(String, [f64; 2])>) {
+/// of their covariances: the mean NEES per parameter, `[stated, by group]`,
+/// of each group and then of all parameters jointly.
+fn split_halves(id: &str, splits: u64) -> Vec<[f64; 2]> {
     let input = observations(id);
+    let views = match &input {
+        ProblemInput::RigHandeye(d) => d.views.len(),
+        ProblemInput::SingleCamHandeye(d) => d.views.len(),
+        _ => unreachable!("a hand-eye set"),
+    };
     let solve = |keep: &[bool]| {
         let mut half = input.clone();
         let mut at = keep.iter();
@@ -304,12 +337,7 @@ fn split_halves(id: &str, splits: u64) -> (Vec<[f64; 2]>, Vec<(String, [f64; 2])
         let covariance = covariance_of(&export);
         (export, covariance)
     };
-    let views = match &input {
-        ProblemInput::RigHandeye(d) => d.views.len(),
-        ProblemInput::SingleCamHandeye(d) => d.views.len(),
-        _ => unreachable!("a hand-eye set"),
-    };
-    let per_split: Vec<_> = (0..splits)
+    let per_split: Vec<Vec<[f64; 2]>> = (0..splits)
         .into_par_iter()
         .map(|split| {
             let mut rng = Rng(553 + split);
@@ -322,62 +350,38 @@ fn split_halves(id: &str, splits: u64) -> (Vec<[f64; 2]>, Vec<(String, [f64; 2])
             let (b, cb) = solve(&rest);
             assert_eq!(ca.labels, cb.labels);
             let d = difference(&a, &b, &ca.labels);
-            let mut sets: Vec<Vec<usize>> = ca
-                .view_scatter_groups
+            let [stated_a, by_group_a] = stated_and_by_group(&ca);
+            let [stated_b, by_group_b] = stated_and_by_group(&cb);
+            let sums = [stated_a + stated_b, by_group_a + by_group_b];
+            parameter_sets(&ca)
                 .iter()
-                .map(|g| g.labels.iter().map(|l| ca.index(l).unwrap()).collect())
-                .collect();
-            sets.push((0..d.len()).collect());
-            let scaled = [&ca, &cb].map(|c| c.scaled_by_group().unwrap());
-            let sums = [[&ca, &cb], [&scaled[0], &scaled[1]]].map(|[a, b]| {
-                let mut sum = a.clone();
-                for (row, other) in sum.covariance.iter_mut().zip(&b.covariance) {
-                    row.iter_mut().zip(other).for_each(|(x, y)| *x += y);
-                }
-                sum
-            });
-            let by_group: Vec<[f64; 2]> = sets
-                .iter()
-                .map(|at| sums.each_ref().map(|s| nees(s, &d, at)))
-                .collect();
-            let by_label: Vec<[f64; 2]> = (0..d.len())
-                .map(|i| sums.each_ref().map(|s| d[i] * d[i] / s.covariance[i][i]))
-                .collect();
-            (ca.labels.clone(), by_group, by_label)
+                .map(|at| sums.each_ref().map(|sum| nees(sum, &d, at)))
+                .collect()
         })
         .collect();
-    let mean = |f: &dyn Fn(usize) -> [f64; 2]| {
-        [0, 1].map(|c| (0..per_split.len()).map(|s| f(s)[c]).sum::<f64>() / splits as f64)
-    };
-    let groups = (0..per_split[0].1.len()).map(|g| mean(&|s| per_split[s].1[g]));
-    let labels = per_split[0].0.iter().enumerate();
-    (
-        groups.collect(),
-        labels
-            .map(|(i, l)| (l.clone(), mean(&|s| per_split[s].2[i])))
-            .collect(),
-    )
+    (0..per_split[0].len())
+        .map(|set| mean(&per_split.iter().map(|s| s[set]).collect::<Vec<_>>()))
+        .collect()
 }
 
-/// Calibrations of disjoint halves of `ds8` and of `kuka_1` differ by no
-/// more than the covariance scaled by group says, group by group and
-/// jointly; the single factor overstates the `ds8` hand-eye's variance
-/// several times.
+/// Calibrations of disjoint halves of `ds8` and of `kuka_1` differ, group by
+/// group, as each group's `total` says, where the single factor overstates
+/// the `ds8` hand-eye's variance several times. Jointly the groups' factors
+/// fail on `ds8`, and the single one holds.
 #[test]
 #[ignore = "calibrates 84 halves of real sets; run in release with --ignored"]
-fn disjoint_halves_agree_with_the_covariance_scaled_by_group() {
+fn disjoint_halves_agree_with_each_groups_total() {
     for id in ["ds8", "kuka_1"] {
-        let (groups, labels) = split_halves(id, 21);
-        eprintln!("{id}: NEES per group and jointly, [stated, by group]: {groups:.2?}");
-        for (label, z2) in labels.iter().filter(|(l, _)| l.contains("_se3_")) {
-            eprintln!("  {label}: z² {z2:.2?}");
+        let sets = split_halves(id, 21);
+        eprintln!("{id}: NEES per group, then jointly, [stated, by group]: {sets:.2?}");
+        let (joint, groups) = sets.split_last().unwrap();
+        for [_, by_group] in groups {
+            assert!((0.5..=1.5).contains(by_group), "{id}: {by_group}");
         }
-        for [_, scaled] in &groups {
-            assert!((0.25..=1.5).contains(scaled), "{id}: {scaled}");
-        }
+        assert!((0.4..=1.5).contains(&joint[0]), "{id}, joint: {}", joint[0]);
         if id == "ds8" {
             assert!(groups[2][0] < 0.2, "hand-eye, stated: {}", groups[2][0]);
-            assert!(groups[2][1] > 2.0 * groups[2][0], "{:?}", groups[2]);
+            assert!(joint[1] > 3.0, "joint, by group: {}", joint[1]);
         }
     }
 }
@@ -408,18 +412,6 @@ fn public_sets_scatter_by_group() {
     close(rig.added, 115.09);
     close(hand_eye.total, 7.48);
     assert_eq!(hand_eye.added, None);
-    // σ of the hand-eye translation, metres: 4.0–5.6 mm without scatter.
-    let scaled = ds8.scaled_by_group().unwrap();
-    for axis in ["tx", "ty", "tz"] {
-        let label = format!("gripper_se3_rig.{axis}");
-        let ratio = ds8.std_dev(&label).unwrap() / scaled.std_dev(&label).unwrap();
-        eprintln!(
-            "{label}: {:.1} mm, by group {:.1} mm",
-            1e3 * ds8.std_dev(&label).unwrap(),
-            1e3 * scaled.std_dev(&label).unwrap()
-        );
-        assert!(ratio > 1.2, "{label}: {ratio}");
-    }
 
     let kuka = public_set("kuka_1");
     let [camera, hand_eye] = kuka.view_scatter_groups.as_slice() else {
