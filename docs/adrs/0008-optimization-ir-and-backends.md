@@ -85,7 +85,7 @@ coordinates on their bound, which the distance measure holds)
 and is selected by `SolverBackend` (`TinySolver` default, `Factrs`) in
 `SolverConfig.backend`. `TinySolver` is our own engine under a frozen name
 (renaming it is a break, backlog API-2-BREAKS): it keeps the conventions of
-the tiny-solver crate. A WebAssembly build has factrs only (ADR 0040).
+the tiny-solver crate. A WebAssembly build has both, and factrs is its default (ADR 0040).
 
 A backend must allocate one parameter per block keyed by name, apply its
 manifold, fixed mask and bounds, evaluate every residual through the shared

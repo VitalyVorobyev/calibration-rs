@@ -992,8 +992,8 @@ impl Problem {
 #[non_exhaustive]
 pub struct SolveOptions {
     /// The engine that linearizes the problem. A problem with a residual
-    /// you wrote runs on [`SolverBackend::TinySolver`] only, so not in a
-    /// WebAssembly build, which does not have it.
+    /// you wrote runs on [`SolverBackend::TinySolver`] only, which is not
+    /// the default in a WebAssembly build: name it there.
     pub backend: SolverBackend,
     /// Most Levenberg–Marquardt iterations; a solve that stops on this
     /// budget has no covariance.
@@ -1180,8 +1180,7 @@ fn add_consider_share(
 /// # Errors
 ///
 /// [`Error::InvalidInput`] for non-finite or negative stopping tolerances, for
-/// a problem with a residual you wrote and the factrs backend, or for
-/// [`SolverBackend::TinySolver`] in a WebAssembly build;
+/// a problem with a residual you wrote and the factrs backend;
 /// [`Error::Numerical`] when the solve fails, among others
 /// when a residual or its Jacobian is not finite where the solver
 /// linearizes (a residual not differentiable there);

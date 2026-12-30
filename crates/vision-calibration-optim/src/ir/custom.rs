@@ -9,7 +9,6 @@ use std::fmt;
 use std::sync::Arc;
 
 use nalgebra::DVector;
-#[cfg(not(target_family = "wasm"))]
 use num_dual::DualSVec64;
 use vision_calibration_core::ResidualKind;
 
@@ -17,12 +16,10 @@ use vision_calibration_core::ResidualKind;
 /// up to 16 % more cycles on residuals of 2 to 15 free coordinates, 12 up to
 /// twice as many: the values repeated are few, and each residual is
 /// evaluated on its own.
-#[cfg(not(target_family = "wasm"))]
 pub(crate) const CUSTOM_LANES: usize = 4;
 
 /// The dual number the default backend differentiates a custom residual
 /// with.
-#[cfg(not(target_family = "wasm"))]
 pub(crate) type CustomDual = DualSVec64<CUSTOM_LANES>;
 
 /// A residual over blocks, evaluated at `f64` and at dual numbers.
@@ -35,7 +32,6 @@ pub(crate) trait CustomFactor: Send + Sync {
     fn eval_f64(&self, blocks: &[DVector<f64>]) -> DVector<f64>;
     /// The residual at dual-number blocks, for the Jacobian: the default
     /// backend's, the one that solves with a custom residual.
-    #[cfg(not(target_family = "wasm"))]
     fn eval_dual(&self, blocks: &[DVector<CustomDual>]) -> DVector<CustomDual>;
 }
 

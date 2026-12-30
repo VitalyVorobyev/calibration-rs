@@ -43,7 +43,7 @@ test("only the npm package has no target detection", () => {
   assert.equal(detectTarget === undefined, onNpm);
 });
 
-// The reference is a native result of the other solver backend. Each solve
+// The reference is a native result of the native default backend. Each solve
 // stops within 0.01 sigma of the minimum.
 test("a planar calibration reaches the native reference", () => {
   const found = JSON.parse(calibratePlanarIntrinsics(JSON.stringify(planar)));
@@ -68,8 +68,15 @@ test("the config in the book is applied", () => {
   const found = JSON.parse(calibratePlanarIntrinsics(dataset, JSON.stringify(config)));
   assert.deepEqual(found.uncertainty.labels, ["fx", "fy", "cx", "cy", "k1", "p1", "p2"]);
 
+  // The backend that a config saved by a native build names.
   config.solver.backend = "tiny_solver";
-  assert.throws(() => calibratePlanarIntrinsics(dataset, JSON.stringify(config)), /WebAssembly/);
+  const native = JSON.parse(calibratePlanarIntrinsics(dataset, JSON.stringify(config)));
+  assert.deepEqual(native.uncertainty.labels, found.uncertainty.labels);
+  native.uncertainty.covariance.forEach((row, i) => {
+    const sigma = Math.sqrt(row[i]);
+    const change = sigma / Math.sqrt(found.uncertainty.covariance[i][i]) - 1;
+    assert.ok(Math.abs(change) < 1e-3, `sigma of ${found.uncertainty.labels[i]}: ${sigma}`);
+  });
 });
 
 test("the default config is the one used without a config", () => {

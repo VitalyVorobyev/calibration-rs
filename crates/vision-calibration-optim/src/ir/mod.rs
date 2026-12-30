@@ -3,9 +3,7 @@
 mod custom;
 mod types;
 
-#[cfg(not(target_family = "wasm"))]
-pub(crate) use custom::{CUSTOM_LANES, CustomDual};
-pub(crate) use custom::{CustomFactor, CustomNoise, CustomResidual};
+pub(crate) use custom::{CUSTOM_LANES, CustomDual, CustomFactor, CustomNoise, CustomResidual};
 
 pub(crate) use types::{
     BlurCoupling, Bound, CoverRefraction, FactorKind, LaserChain, LaserSurface, ManifoldKind,

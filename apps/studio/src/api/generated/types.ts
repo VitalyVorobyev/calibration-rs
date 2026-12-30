@@ -440,9 +440,9 @@ export type RobustLoss =
  * block scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they
  * differ in how they evaluate the Jacobian and in how a step moves a pose.
  *
- * A WebAssembly build has [`Factrs`](Self::Factrs) only, and it is the
- * default there; asking for [`TinySolver`](Self::TinySolver) in one is an
- * error, never a silent change of backend.
+ * Every build has both. The default is [`TinySolver`](Self::TinySolver),
+ * and [`Factrs`](Self::Factrs) in a WebAssembly build. A problem that the
+ * chosen backend cannot solve is an error, never a silent change of backend.
  */
 export type SolverBackend = "tiny_solver" | "factrs";
 /**
@@ -2891,8 +2891,7 @@ export interface SolverConfig {
   /**
    * Engine that linearizes the problem for the Levenberg–Marquardt loop.
    * Both reach the same minimizer; see [`SolverBackend`]. Default
-   * `tiny_solver`; `factrs` in a WebAssembly build, where `tiny_solver` is
-   * a configuration error.
+   * `tiny_solver`; `factrs` in a WebAssembly build.
    */
   backend?: SolverBackend & string;
   /**
