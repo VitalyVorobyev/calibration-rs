@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The crates no longer build the AVIF encoder of the `image` crate, which
+  nothing here used, and with it no longer build `rav1e` or `rand` 0.9. The
+  image formats that can be read are the same.
+
 ## [1.9.0] - 2026-12-30
 
 Rigs with several cameras and line lasers can be checked: where two laser lines
