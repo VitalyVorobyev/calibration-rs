@@ -116,6 +116,14 @@ pub struct ParameterCovariance {
     /// below six views.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view_scatter: Option<f64>,
+    /// The view scatter of each group of parameters (the cameras, the rig's
+    /// extrinsics, the hand-eye, the laser planes): which of them scatter,
+    /// where `view_scatter` is one mean over all. A diagnostic:
+    /// `covariance` is scaled by `view_scatter` alone. Empty when the result
+    /// has fewer than two groups, below six views, and for a covariance
+    /// derived from several solves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub view_scatter_groups: Vec<GroupScatter>,
     /// The a-posteriori variance factor `c` of a covariance from one
     /// residual family with an estimated noise level and no prior:
     /// `covariance = view_scatter · c · (JᵀJ)⁻¹`, `J` the Jacobian of the
@@ -209,6 +217,77 @@ impl CombinationTerm {
     }
 }
 
+/// A group of a result's shared parameters that is likely to scatter alike.
+/// Its order is the order of the groups in
+/// [`ParameterCovariance::view_scatter_groups`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ParameterGroup {
+    /// The cameras' own parameters, all cameras together: intrinsics,
+    /// distortion and sensor tilt, with a blur shift or a target cover's
+    /// thickness where they are estimated.
+    Camera,
+    /// The cameras' poses in the rig.
+    RigExtrinsics,
+    /// The hand-eye and the target's pose on the robot's side. They are one
+    /// group: a robot pose sees only their product, so their errors nearly
+    /// cancel there.
+    HandEye,
+    /// The laser planes, with their bend or shape.
+    LaserPlane,
+}
+
+/// The view scatter of one group of parameters.
+///
+/// The covariance is scaled by one factor for all parameters, so where the
+/// groups scatter differently it overstates the σ of some and understates
+/// others': by `√(view_scatter / total)`, averaged over the group (a `None`
+/// counts as 1). The ratios are not factors to rescale the
+/// covariance with. Errors of different groups cancel in the quantities a
+/// calibration is used for (a principal point's against a camera's rotation
+/// in the rig), and scaling each group's rows and columns by its own factor
+/// undoes that.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct GroupScatter {
+    /// The group.
+    pub group: ParameterGroup,
+    /// Labels of its parameters.
+    pub labels: Vec<String>,
+    /// How many times the variance of the group's parameters across views
+    /// exceeds what the residual noise predicts, as
+    /// [`ParameterCovariance::view_scatter`] measures it for all of them.
+    /// `None` when not significantly more (at 97.5 %).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<f64>,
+    /// The same for the part of the group's error that does not follow from
+    /// the groups listed before it. A hand-eye with a `total` of 7 and no
+    /// `added` scatters only because the cameras' parameters do. `None` when
+    /// not significantly more than predicted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<f64>,
+}
+
+impl GroupScatter {
+    /// The scatter of the parameters `labels` of `group`.
+    pub fn new(
+        group: ParameterGroup,
+        labels: Vec<String>,
+        total: Option<f64>,
+        added: Option<f64>,
+    ) -> Self {
+        Self {
+            group,
+            labels,
+            total,
+            added,
+        }
+    }
+}
+
 impl ParameterCovariance {
     /// The covariance `covariance` of the shared parameters `labels`, with
     /// the residual noise `noise`, `num_residuals` scalar residuals and `dof`
@@ -231,6 +310,7 @@ impl ParameterCovariance {
             num_residuals,
             dof,
             view_scatter: None,
+            view_scatter_groups: Vec::new(),
             variance_factor: None,
             second_order: None,
         }
@@ -395,6 +475,7 @@ mod tests {
             num_residuals: 400,
             dof: 380,
             view_scatter: Some(3.5),
+            view_scatter_groups: Vec::new(),
             variance_factor: None,
             second_order: Some(SecondOrderError {
                 max_scatter_ratio: 2.1,
@@ -435,6 +516,40 @@ mod tests {
             serde_json::from_value::<Uncertainty>(json).unwrap(),
             unavailable
         );
+    }
+
+    #[test]
+    fn group_scatter_roundtrips_and_is_absent_when_empty() {
+        let mut c = sample();
+        c.view_scatter_groups = vec![
+            GroupScatter::new(
+                ParameterGroup::Camera,
+                vec!["fx".into()],
+                Some(9.0),
+                Some(9.0),
+            ),
+            GroupScatter::new(
+                ParameterGroup::HandEye,
+                vec!["gripper_se3_cam.tz".into()],
+                Some(2.0),
+                None,
+            ),
+        ];
+        let json = serde_json::to_value(&c).unwrap();
+        assert_eq!(
+            json["view_scatter_groups"][1],
+            serde_json::json!({
+                "group": "hand_eye",
+                "labels": ["gripper_se3_cam.tz"],
+                "total": 2.0
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<ParameterCovariance>(json).unwrap(),
+            c
+        );
+        let json = serde_json::to_value(sample()).unwrap();
+        assert!(json.get("view_scatter_groups").is_none());
     }
 
     /// A pixel level keeps its `sigma` key; a whitened one is `sigma0`, so a

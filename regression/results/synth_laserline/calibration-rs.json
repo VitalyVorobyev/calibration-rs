@@ -619,6 +619,30 @@
         "nees_ratio": 1.0000513997625162
       },
       "status": "available",
+      "view_scatter_groups": [
+        {
+          "group": "camera",
+          "labels": [
+            "fx",
+            "fy",
+            "cx",
+            "cy",
+            "k1",
+            "k2",
+            "p1",
+            "p2"
+          ]
+        },
+        {
+          "group": "laser_plane",
+          "labels": [
+            "plane.nx",
+            "plane.ny",
+            "plane.nz",
+            "plane.d"
+          ]
+        }
+      ],
       "views": [
         {
           "covariance": [

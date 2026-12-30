@@ -404,6 +404,7 @@ mod tests {
             num_residuals: 10,
             dof: 5,
             view_scatter: None,
+            view_scatter_groups: vec![],
             variance_factor: None,
             second_order: None,
         })
@@ -582,6 +583,7 @@ mod tests {
             num_residuals: 10,
             dof: 5,
             view_scatter: None,
+            view_scatter_groups: vec![],
             variance_factor: None,
             second_order: None,
         };

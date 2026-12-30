@@ -2918,6 +2918,71 @@
       },
       "status": "available",
       "view_scatter": 1.5097974727409367,
+      "view_scatter_groups": [
+        {
+          "group": "camera",
+          "labels": [
+            "cam0.fx",
+            "cam0.fy",
+            "cam0.cx",
+            "cam0.cy",
+            "cam1.fx",
+            "cam1.fy",
+            "cam1.cx",
+            "cam1.cy",
+            "cam0.k1",
+            "cam0.k2",
+            "cam0.p1",
+            "cam0.p2",
+            "cam1.k1",
+            "cam1.k2",
+            "cam1.p1",
+            "cam1.p2"
+          ]
+        },
+        {
+          "group": "rig_extrinsics",
+          "labels": [
+            "cam1.cam_se3_rig.rx",
+            "cam1.cam_se3_rig.ry",
+            "cam1.cam_se3_rig.rz",
+            "cam1.cam_se3_rig.tx",
+            "cam1.cam_se3_rig.ty",
+            "cam1.cam_se3_rig.tz"
+          ]
+        },
+        {
+          "group": "hand_eye",
+          "labels": [
+            "gripper_se3_rig.rx",
+            "gripper_se3_rig.ry",
+            "gripper_se3_rig.rz",
+            "gripper_se3_rig.tx",
+            "gripper_se3_rig.ty",
+            "gripper_se3_rig.tz",
+            "base_se3_target.rx",
+            "base_se3_target.ry",
+            "base_se3_target.rz",
+            "base_se3_target.tx",
+            "base_se3_target.ty",
+            "base_se3_target.tz"
+          ]
+        },
+        {
+          "added": 5.059929016436026,
+          "group": "laser_plane",
+          "labels": [
+            "cam0.plane.nx",
+            "cam0.plane.ny",
+            "cam0.plane.nz",
+            "cam0.plane.d",
+            "cam1.plane.nx",
+            "cam1.plane.ny",
+            "cam1.plane.nz",
+            "cam1.plane.d"
+          ]
+        }
+      ],
       "views": [
         {
           "covariance": [

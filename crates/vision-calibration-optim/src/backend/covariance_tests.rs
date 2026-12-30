@@ -490,12 +490,20 @@ fn se3_vec(pose: &Iso3) -> DVector<f64> {
 /// The view-scatter null's trace identities against the steps' covariance
 /// assembled in full: blocks `F_v (W_v − W_v²) F_v` on the diagonal and
 /// `−A_u A_v` between views, for leverages whose eigenvalues include a 1
-/// (a direction only one view observes, inflation 1).
+/// (a direction only one view observes, inflation 1); for all directions and
+/// for the steps seen through two orthonormal rows, as a group of
+/// parameters sees them.
 #[test]
 fn null_step_moments_match_the_assembled_covariance() {
     let (s, views) = (3, 4);
     let mut rng = Lcg(7);
     let mut null = NullStepMoments::new(s);
+    let mut group = NullStepMoments::new(s);
+    let r = DMatrix::from_fn(s, s, |_, _| rng.gaussian())
+        .qr()
+        .q()
+        .rows(0, 2)
+        .into_owned();
     let mut b_blocks = Vec::new();
     let mut a_blocks = Vec::new();
     for v in 0..views {
@@ -507,6 +515,7 @@ fn null_step_moments_match_the_assembled_covariance() {
         }
         let inflation = leverage.map(|l: f64| if l < 1.0 { 1.0 / (1.0 - l) } else { 1.0 });
         null.add_view(&u, &leverage, &inflation);
+        group.add_view_projected(&r, &u, &leverage, &inflation);
         let diag = |g: &dyn Fn(f64, f64) -> f64| {
             let d = DVector::from_fn(s, |i, _| g(leverage[i], inflation[i]));
             &u * DMatrix::from_diagonal(&d) * u.transpose()
@@ -526,14 +535,21 @@ fn null_step_moments_match_the_assembled_covariance() {
             c.view_mut((u * s, v * s), (s, s)).copy_from(&block);
         }
     }
-    let c2 = &c * &c;
-    let dense = [c.trace(), c2.trace(), (&c2 * &c).trace()];
-    for (j, (got, want)) in null.traces().iter().zip(dense).enumerate() {
-        assert!(
-            (got - want).abs() <= 1e-10 * want.abs().max(1.0),
-            "tr C^{}: {got} against {want}",
-            j + 1
-        );
+    let mut seen = DMatrix::<f64>::zeros(2 * views, n);
+    for v in 0..views {
+        seen.view_mut((2 * v, v * s), (2, s)).copy_from(&r);
+    }
+    let c_group = &seen * &c * seen.transpose();
+    for (name, moments, c) in [("all", &null, &c), ("group", &group, &c_group)] {
+        let c2 = c * c;
+        let dense = [c.trace(), c2.trace(), (&c2 * c).trace()];
+        for (j, (got, want)) in moments.traces().iter().zip(dense).enumerate() {
+            assert!(
+                (got - want).abs() <= 1e-10 * want.abs().max(1.0),
+                "{name}: tr C^{}: {got} against {want}",
+                j + 1
+            );
+        }
     }
 }
 

@@ -411,6 +411,43 @@
       ],
       "type": "object"
     },
+    "GroupScatter": {
+      "description": "The view scatter of one group of parameters.\n\nThe covariance is scaled by one factor for all parameters, so where the\ngroups scatter differently it overstates the σ of some and understates\nothers': by `√(view_scatter / total)`, averaged over the group (a `None`\ncounts as 1). The ratios are not factors to rescale the\ncovariance with. Errors of different groups cancel in the quantities a\ncalibration is used for (a principal point's against a camera's rotation\nin the rig), and scaling each group's rows and columns by its own factor\nundoes that.",
+      "properties": {
+        "added": {
+          "description": "The same for the part of the group's error that does not follow from\nthe groups listed before it. A hand-eye with a `total` of 7 and no\n`added` scatters only because the cameras' parameters do. `None` when\nnot significantly more than predicted.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "group": {
+          "$ref": "#/$defs/ParameterGroup",
+          "description": "The group."
+        },
+        "labels": {
+          "description": "Labels of its parameters.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "total": {
+          "description": "How many times the variance of the group's parameters across views\nexceeds what the residual noise predicts, as\n[`ParameterCovariance::view_scatter`] measures it for all of them.\n`None` when not significantly more (at 97.5 %).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "group",
+        "labels"
+      ],
+      "type": "object"
+    },
     "Iso3Schema": {
       "description": "JSON Schema proxy for [`Iso3`] (`nalgebra::Isometry3<f64>`).\n\n`nalgebra` does not implement [`schemars::JsonSchema`], so `*Export` and\nparameter types that embed [`Iso3`] annotate the field with\n`#[cfg_attr(feature = \"schemars\", schemars(with = \"Iso3Schema\"))]`\n(or `Vec<Iso3Schema>` / `Option<Iso3Schema>`). This proxy mirrors the exact\nserde wire format of `Isometry3`:\n`{ \"rotation\": [qx, qy, qz, qw], \"translation\": [tx, ty, tz] }`.\n\nIt exists only to describe that shape to `schemars`; it is never\nconstructed at runtime.",
       "properties": {
@@ -530,6 +567,13 @@
             "null"
           ]
         },
+        "view_scatter_groups": {
+          "description": "The view scatter of each group of parameters (the cameras, the rig's\nextrinsics, the hand-eye, the laser planes): which of them scatter,\nwhere `view_scatter` is one mean over all. A diagnostic:\n`covariance` is scaled by `view_scatter` alone. Empty when the result\nhas fewer than two groups, below six views, and for a covariance\nderived from several solves.",
+          "items": {
+            "$ref": "#/$defs/GroupScatter"
+          },
+          "type": "array"
+        },
         "views": {
           "description": "Per-view parameters, one block per view that has free ones.",
           "items": {
@@ -546,6 +590,31 @@
         "dof"
       ],
       "type": "object"
+    },
+    "ParameterGroup": {
+      "description": "A group of a result's shared parameters that is likely to scatter alike.\nIts order is the order of the groups in\n[`ParameterCovariance::view_scatter_groups`].",
+      "oneOf": [
+        {
+          "const": "camera",
+          "description": "The cameras' own parameters, all cameras together: intrinsics,\ndistortion and sensor tilt, with a blur shift or a target cover's\nthickness where they are estimated.",
+          "type": "string"
+        },
+        {
+          "const": "rig_extrinsics",
+          "description": "The cameras' poses in the rig.",
+          "type": "string"
+        },
+        {
+          "const": "hand_eye",
+          "description": "The hand-eye and the target's pose on the robot's side. They are one\ngroup: a robot pose sees only their product, so their errors nearly\ncancel there.",
+          "type": "string"
+        },
+        {
+          "const": "laser_plane",
+          "description": "The laser planes, with their bend or shape.",
+          "type": "string"
+        }
+      ]
     },
     "PointBlur": {
       "description": "The blur measured at one observed image point: the Gaussian point-spread\nfunction (PSF) that best explains the blurred image around it, and the\ncovariance of that estimate.\n\n[`psf_px`](Self::psf_px) is the PSF's covariance matrix `Σ = [[xx, xy],\n[xy, yy]]`, px², stored as `[xx, xy, yy]` (the layout of\n[`PointCovariance`]'s entries). Its principal axes are the directions of\nleast and most blur, and [`sigma_px`](Self::sigma_px) `= √(tr Σ / 2)` is\nthat Gaussian's width. It equals the optical PSF's second-moment width\nonly for a Gaussian PSF: under defocus the detectors read it 5–37 % wide,\ndepending on the target kind and the blur, so compare widths measured on\none kind of target. `Σ` is the blur as the image shows it, **including the\npixel's area integration**: for a Gaussian optical PSF of covariance `Σ_o`\nseen by square pixels, `Σ ≈ Σ_o + I/12`, so a model of the optics adds\n`I/12` to its prediction before comparing it with `Σ`.\n\n[`cov`](Self::cov) is the 3×3 covariance of `(xx, xy, yy)`, px⁴. What it\ncovers is the detector's statement: chessboard and PuzzleBoard corners\nreport one that allows for residuals correlated between neighbouring\npixels, and a combination of `Σ` the print around the corner constrains\nweakly shows as a large variance.\n\nConstructed only through [`PointBlur::new`] (or deserialization), which\nchecks that it is finite, that `Σ` is positive definite and that `cov` is\nsymmetric and positive semi-definite, so every quantity derived from the\nPSF (its width, an axis) has a non-negative variance. A `cov` of zeros\nstates no precision.\n\n# Example\n\n```\nuse vision_calibration_core::PointBlur;\n\n// A PSF of 1.5 px along u and 1.2 px along v, uncorrelated.\nlet cov = [[1e-3, 0.0, 0.0], [0.0, 1e-4, 0.0], [0.0, 0.0, 1e-3]];\nlet blur = PointBlur::new([2.25, 0.0, 1.44], cov).unwrap();\nassert!((blur.sigma_px() - 1.3583).abs() < 1e-4);\nassert!(PointBlur::new([1.0, 2.0, 1.0], cov).is_err()); // Σ not positive definite\n```",
