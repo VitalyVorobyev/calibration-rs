@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 pub use vision_calibration_core::{
     CameraModelSpec, DistortionKind, INTRINSICS_PARAM_NAMES, SensorKind,
 };
-use vision_calibration_core::{CorrespondenceView, PointCovariance};
+use vision_calibration_core::{CorrespondenceView, ParameterGroup, PointCovariance};
 
 /// Identifier for a parameter block in the IR.
 ///
@@ -921,6 +921,29 @@ impl ParamBlock {
             index.parse().ok()
         } else {
             None
+        }
+    }
+
+    /// The group of parameters a shared block belongs to: a camera's blocks
+    /// with what else bends its rays (`cam`, `proj`, `dist`, `sensor`,
+    /// `blur_shift`, the target's `cover`), the rig's extrinsics (`extr`),
+    /// the hand-eye with the target pose it is chained to (`handeye`,
+    /// `target`, `target_ref`), or a laser's sheet (`plane_…`). `None` for a
+    /// per-view block, and for a block of a problem built outside the
+    /// library, whose names say nothing.
+    pub fn group(&self) -> Option<ParameterGroup> {
+        if self.view().is_some() {
+            return None;
+        }
+        let kind = self.name.split('/').next().unwrap_or_default();
+        match kind {
+            "cam" | "proj" | "dist" | "sensor" | "blur_shift" | "cover" => {
+                Some(ParameterGroup::Camera)
+            }
+            "extr" => Some(ParameterGroup::RigExtrinsics),
+            "handeye" | "target" | "target_ref" => Some(ParameterGroup::HandEye),
+            _ if kind.starts_with("plane_") => Some(ParameterGroup::LaserPlane),
+            _ => None,
         }
     }
 }

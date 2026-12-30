@@ -699,6 +699,47 @@
     },
     "status": "available",
     "view_scatter": 2.695132596089863,
+    "view_scatter_groups": [
+      {
+        "added": 2.7462424753206593,
+        "group": "camera",
+        "labels": [
+          "cam0.fx",
+          "cam0.fy",
+          "cam0.cx",
+          "cam0.cy"
+        ],
+        "total": 2.7462424753206593
+      },
+      {
+        "group": "rig_extrinsics",
+        "labels": [
+          "cam1.cam_se3_rig.rx",
+          "cam1.cam_se3_rig.ry",
+          "cam1.cam_se3_rig.rz",
+          "cam1.cam_se3_rig.tx"
+        ]
+      },
+      {
+        "group": "hand_eye",
+        "labels": [
+          "gripper_se3_rig.rx",
+          "gripper_se3_rig.ry",
+          "gripper_se3_rig.rz",
+          "gripper_se3_rig.tx"
+        ]
+      },
+      {
+        "added": 6.85975188594689,
+        "group": "laser_plane",
+        "labels": [
+          "cam0.plane.nx",
+          "cam0.plane.ny",
+          "cam0.plane.nz",
+          "cam0.plane.d"
+        ]
+      }
+    ],
     "views": [
       {
         "covariance": [

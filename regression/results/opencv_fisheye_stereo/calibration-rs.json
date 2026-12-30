@@ -1165,6 +1165,44 @@
       "status": "available",
       "variance_factor": 0.055427945681221814,
       "view_scatter": 18.6553211261042,
+      "view_scatter_groups": [
+        {
+          "added": 15.515880012445148,
+          "group": "camera",
+          "labels": [
+            "cam0.fx",
+            "cam0.fy",
+            "cam0.cx",
+            "cam0.cy",
+            "cam1.fx",
+            "cam1.fy",
+            "cam1.cx",
+            "cam1.cy",
+            "cam0.k1",
+            "cam0.k2",
+            "cam0.k3",
+            "cam0.k4",
+            "cam1.k1",
+            "cam1.k2",
+            "cam1.k3",
+            "cam1.k4"
+          ],
+          "total": 15.515880012445148
+        },
+        {
+          "added": 27.02716409548422,
+          "group": "rig_extrinsics",
+          "labels": [
+            "cam1.cam_se3_rig.rx",
+            "cam1.cam_se3_rig.ry",
+            "cam1.cam_se3_rig.rz",
+            "cam1.cam_se3_rig.tx",
+            "cam1.cam_se3_rig.ty",
+            "cam1.cam_se3_rig.tz"
+          ],
+          "total": 14.392915395077214
+        }
+      ],
       "views": [
         {
           "covariance": [

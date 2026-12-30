@@ -2654,6 +2654,47 @@ class SecondOrderError:
 
 
 @dataclass(slots=True)
+class GroupScatter:
+    """The view scatter of one group of parameters.
+
+    The groups are ``"camera"`` (all cameras' intrinsics, distortion and
+    sensor tilt), ``"rig_extrinsics"``, ``"hand_eye"`` (the hand-eye and the
+    target's pose on the robot's side: a robot pose sees only their product,
+    so their errors nearly cancel there) and ``"laser_plane"``, in this
+    order.
+
+    The covariance is scaled by one factor for all parameters, so where the
+    groups scatter differently it overstates the σ of some and understates
+    others': by ``√(view_scatter / total)``, averaged over the group (a
+    ``None`` counts as 1). The ratios are not factors to rescale the
+    covariance with: errors of different groups cancel in the quantities a
+    calibration is used for, and a factor per group undoes that.
+    """
+
+    group: str
+    #: Labels of the group's parameters.
+    labels: list[str]
+    #: How many times the variance of the group's parameters across views
+    #: exceeds what the residual noise predicts; ``None`` when not
+    #: significantly more.
+    total: float | None = None
+    #: The same for the part of the group's error that does not follow from
+    #: the groups before it: a hand-eye with a ``total`` and no ``added``
+    #: scatters only because the cameras' parameters do.
+    added: float | None = None
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> "GroupScatter":
+        total, added = payload.get("total"), payload.get("added")
+        return cls(
+            group=str(payload["group"]),
+            labels=[str(v) for v in cast(list[Any], payload["labels"])],
+            total=None if total is None else float(total),
+            added=None if added is None else float(added),
+        )
+
+
+@dataclass(slots=True)
 class ParameterCovariance:
     """Covariance of a result's estimated parameters.
 
@@ -2668,6 +2709,11 @@ class ParameterCovariance:
     leaving out one view at a time; the covariance is already scaled by it.
     ``None`` when the views scatter no more than the noise predicts, and
     below six views.
+
+    :attr:`view_scatter_groups` is the same measure per group of parameters
+    (:class:`GroupScatter`): which of them scatter. A diagnostic, the
+    covariance is scaled by :attr:`view_scatter` alone. Empty when the result
+    has fewer than two groups, and below six views.
 
     :attr:`variance_factor` is the a-posteriori variance factor ``c`` of a
     covariance from one residual family with an estimated noise level and no
@@ -2699,6 +2745,7 @@ class ParameterCovariance:
     second_order: SecondOrderError | None = None
     reason: str | None = None
     reason_labels: list[str] = field(default_factory=list)
+    view_scatter_groups: list[GroupScatter] = field(default_factory=list)
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any] | None) -> "ParameterCovariance":
@@ -2747,6 +2794,10 @@ class ParameterCovariance:
                     cast(Mapping[str, Any], payload["second_order"])
                 )
             ),
+            view_scatter_groups=[
+                GroupScatter.from_payload(cast(Mapping[str, Any], g))
+                for g in cast(list[Any], payload.get("view_scatter_groups", []))
+            ],
         )
 
     def _index(self, label: str) -> int:
@@ -3175,6 +3226,16 @@ def _uncertainty_to_payload(uncertainty: ParameterCovariance) -> dict[str, Any]:
     payload["dof"] = int(uncertainty.dof)
     if uncertainty.view_scatter is not None:
         payload["view_scatter"] = float(uncertainty.view_scatter)
+    if uncertainty.view_scatter_groups:
+        payload["view_scatter_groups"] = [
+            {
+                "group": g.group,
+                "labels": list(g.labels),
+                **({} if g.total is None else {"total": float(g.total)}),
+                **({} if g.added is None else {"added": float(g.added)}),
+            }
+            for g in uncertainty.view_scatter_groups
+        ]
     if uncertainty.variance_factor is not None:
         payload["variance_factor"] = float(uncertainty.variance_factor)
     if uncertainty.second_order is not None:

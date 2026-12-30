@@ -184,12 +184,14 @@
 "core::FrameKind" = "types.FrameKind"
 "core::FrameRef" = "types.FrameRef"
 "core::FxFyCxCy" = ["PinholeIntrinsics", "types.FxFyCxCy"]
+"core::GroupScatter" = "GroupScatter"
 "core::ImageManifest" = "types.ImageManifest"
 "core::Iso3" = ["Pose", "types.Iso3"]
 "core::KannalaBrandt4" = "KannalaBrandt4Distortion"
 "core::NoMeta" = "types.NoMeta"
 "core::NoiseLevel" = "models.ResidualNoise.whitened"
 "core::ParameterCovariance" = ["ParameterCovariance", "types.ParameterCovariance"]
+"core::ParameterGroup" = "types.ParameterGroup"
 "core::PinholeCamera" = "CameraModel"
 "core::PixelRect" = "types.PixelRect"
 "core::PlanarDataset" = ["PlanarIntrinsicsInput", "types.PlanarIntrinsicsInput"]

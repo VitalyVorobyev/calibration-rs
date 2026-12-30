@@ -495,6 +495,35 @@
             "nees_ratio": 1.0000520224107114
           },
           "status": "available",
+          "view_scatter_groups": [
+            {
+              "group": "camera",
+              "labels": [
+                "cam0.fx",
+                "cam0.fy",
+                "cam0.cx",
+                "cam0.cy"
+              ]
+            },
+            {
+              "group": "rig_extrinsics",
+              "labels": [
+                "cam1.cam_se3_rig.rx",
+                "cam1.cam_se3_rig.ry",
+                "cam1.cam_se3_rig.rz",
+                "cam1.cam_se3_rig.tx"
+              ]
+            },
+            {
+              "group": "hand_eye",
+              "labels": [
+                "gripper_se3_rig.rx",
+                "gripper_se3_rig.ry",
+                "gripper_se3_rig.rz",
+                "gripper_se3_rig.tx"
+              ]
+            }
+          ],
           "views": [
             {
               "covariance": [
@@ -1375,6 +1404,35 @@
         "nees_ratio": 1.0000520224107114
       },
       "status": "available",
+      "view_scatter_groups": [
+        {
+          "group": "camera",
+          "labels": [
+            "cam0.fx",
+            "cam0.fy",
+            "cam0.cx",
+            "cam0.cy"
+          ]
+        },
+        {
+          "group": "rig_extrinsics",
+          "labels": [
+            "cam1.cam_se3_rig.rx",
+            "cam1.cam_se3_rig.ry",
+            "cam1.cam_se3_rig.rz",
+            "cam1.cam_se3_rig.tx"
+          ]
+        },
+        {
+          "group": "hand_eye",
+          "labels": [
+            "gripper_se3_rig.rx",
+            "gripper_se3_rig.ry",
+            "gripper_se3_rig.rz",
+            "gripper_se3_rig.tx"
+          ]
+        }
+      ],
       "views": [
         {
           "covariance": [

@@ -125,6 +125,11 @@ QUICK_GATES: list[Gate] = [
     ("vision-calibration", "stereo_uncertainty", (), 110),
     ("vision-calibration", "compose_pipeline", (), 100),
     ("vision-calibration-bench", "split_half_honesty", (), 85),
+    # The view scatter per group: 400 single-camera hand-eye solves and 84
+    # halves of ds8 and kuka_1; not yet measured on CI (2 min locally on four
+    # threads).
+    ("vision-calibration-bench", "view_scatter_groups", ("each_groups_total_is", "modelled"), 100),
+    ("vision-calibration-bench", "view_scatter_groups", ("public", "disjoint"), 150),
     ("vision-calibration", "dense_cloud_uncertainty", (), 75),
     ("vision-calibration", "quality_tilt_conditioning", (), 70),
     ("vision-calibration", "triangulation_uncertainty", (), 70),
