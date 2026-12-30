@@ -12,23 +12,20 @@ the target along its normal: a target pose takes it up exactly. The rest
 grows with the incidence angle and differs between cameras that see one
 target pose from different directions.
 
-Measured on two six-camera tilted captures (registry ids
-`tilted_coded_he_eih`, `tilted_plain_he_eih`; `docs/notes/display-targets.md`):
-one camera with its own pose per view absorbs the cover; a rig with one
-target pose per view does not. Modelling it takes the rig stage's held-out
-RMS from 0.249 to 0.186 px and from 0.198 to 0.154 px, estimates
-`t = 1.505 ± 0.027` and `1.601 ± 0.039 mm`, and moves the camera rotations
-by 1.4–1.8 mrad (median; up to 2.7). An earlier study
-(`display-targets.md`) found no gain from a cover because it gave
-each camera its own pose per view.
+On private captures of a covered target (not published;
+`docs/notes/display-targets.md`) one camera with its own pose per view
+absorbs the cover; a rig with one target pose per view does not. Modelling it
+lowers the rig stage's held-out error, gives a thickness well above its σ and
+moves the camera rotations. An earlier study found no gain from a cover
+because it gave each camera its own pose per view.
 
 Gauges and observability: with free pose translations the plane offset along
 the normal and a global scale of the scene are exact gauges (the thickness
-scales with the scene). The index is not identifiable in practice: fits at
-1.33 and 2.0 differ by under 0.001 px, and the thickness found changes by up
-to about 16 %. The thickness is observable only where one target pose is seen
-from several directions: two or more cameras in a view, or a moving camera
-with known motion (a hand-eye chain over one target pose).
+scales with the scene). The index is not identifiable in practice: fits over
+the whole range of plausible indices are equally good, and only the
+thickness found changes. The thickness is observable only where one target
+pose is seen from several directions: two or more cameras in a view, or a
+moving camera with known motion (a hand-eye chain over one target pose).
 
 ## Decision
 
@@ -87,30 +84,29 @@ with known motion (a hand-eye chain over one target pose).
 - The `target` group is where a non-ideal target geometry goes
   (CAL-TARGET-OFFSETS): per-point offsets change the pattern points `P`, the
   cover maps `P` to `Q`; they compose without touching each other.
-- An estimated thickness takes up any other view-angle-dependent error. On
-  an uncovered machined plate (`ipgs_rig`) it comes out −0.035 ± 0.003 mm
-  and lowers the held-out RMS by 9 %, with photometric and with ellipse
-  centres alike. Hence the term is opt-in per target, declared only for a
-  target that has a cover, and an estimate's σ is its noise part only. The
-  cause on the plate is open (`docs/notes/display-targets.md`).
+- An estimated thickness takes up any other view-angle-dependent error. On a
+  private capture of an uncovered target it comes out small but beyond its σ
+  and lowers the held-out error, with photometric and with ellipse centres
+  alike. Hence the term is opt-in per target, declared only for a target
+  that has a cover, and an estimate's σ is its noise part only. The cause
+  there is open (`docs/notes/display-targets.md`).
 - Follow-ups: single-camera hand-eye estimation through the robot chain;
   other topologies.
 
 ## Laser stages (addendum)
 
-**Where the line scatters is a declared property, with no default.** A
-matte or anti-glare top scatters the line on the cover's top surface; clear
-glass passes it to the pattern (an e-ink pigment) underneath, where it
-scatters and is seen through the cover. Which one a target does is not
-known in general, and a wrong guess biases the planes by hundreds of µm
-(measured below), so it is a typed choice on the cover,
-`TargetCoverSpec.laser_scatter: Option<LaserScatter>`: one JSON shape for
-the manifest and the config, a property of the physical target. A laser
-workflow with a cover and no choice is a typed error at `set_config` (the
-laserline device's `target`, the joint calibration's `handeye.target`), at
-`set_input` for a rig laserline device (its upstream's `laser_scatter`),
-and in the manifest validator; the other workflows ignore it. A rig
-hand-eye export echoes the declaration (`laser_scatter`) so that
+**Where the line scatters is a declared property, with no default.** A matte
+or anti-glare top scatters the line on the cover's top surface; clear glass
+passes it to the pattern underneath, where it scatters and is seen through
+the cover. Which one a target does is not known in general, and a wrong
+guess biases the planes by hundreds of µm (measured below), so it is a typed
+choice on the cover, `TargetCoverSpec.laser_scatter: Option<LaserScatter>`:
+one JSON shape for the manifest and the config, a property of the physical
+target. A laser workflow with a cover and no choice is a typed error at
+`set_config` (the laserline device's `target`, the joint calibration's
+`handeye.target`), at `set_input` for a rig laserline device (its upstream's
+`laser_scatter`), and in the manifest validator; the other workflows ignore
+it. A rig hand-eye export echoes the declaration (`laser_scatter`) so that
 `to_upstream_calibration` carries it to a downstream laser fit, and the
 laser exports record it. `LaserScatter` has two variants, `CoverTop` and
 `Pattern` (amendment of 2026-12-16, below).
@@ -164,8 +160,8 @@ plane per camera, 12 views, 0.1 px on corners and laser pixels;
 `pipeline/tests/laser_target_cover.rs`): see
 `docs/notes/display-targets.md` § Target cover.
 
-**`Pattern` (amendment, 2026-12-16): shipped with the exact apex model.**
-A study of the laser frames of the two display captures showed the line
+**`Pattern` (amendment, 2026-12-16): shipped with the exact apex model.** A
+study of the laser frames of private display captures showed the line
 scatters on the pattern there (`docs/notes/display-targets.md` § Laser on
 the pattern), so the variant that was held back is needed. It is the exact
 model the paragraph below ends on, not the collimated sheet:
@@ -199,9 +195,9 @@ model the paragraph below ends on, not the collimated sheet:
   `CoverTop`, `CoverPattern { refractive_index, apex }`).
 - *Initial planes* come from the linear fit on the top surface, a fraction
   of the thickness off; the refinement resolves it.
-- *Not done:* estimating the apex (weakly observable, below); a mixed
-  return (a top-surface shoulder of a few per cent beside the pattern
-  line); the single-camera hand-eye calibration still refuses a cover.
+- *Not done:* estimating the apex (weakly observable, below); a mixed return
+  (a weak top-surface shoulder beside the pattern line); the single-camera
+  hand-eye calibration still refuses a cover.
 
 **`Pattern` by a collimated sheet: designed, measured, rejected.** On the pattern the line
 lies on `z = 0` and is seen through the cover, as a corner is: the
@@ -282,7 +278,7 @@ on a large capture; see the backlog.
   declaration of what the upstream calibration already states, which could
   disagree with it.
 - **A default scatter surface**: which surface scatters depends on the
-  cover's finish and is not known for the display captures; a wrong
-  guess biases the planes beyond their σ without showing in the thickness.
+  cover's finish and is not known in general; a wrong guess biases the
+  planes beyond their σ without showing in the thickness.
 - **`Pattern` by a collimated sheet**: its bow reaches the planes' σ for
   common fans (table above); the exact apex model replaces it.

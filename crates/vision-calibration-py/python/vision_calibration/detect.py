@@ -226,7 +226,9 @@ class CacheKey:
     @classmethod
     def from_inputs(cls, image_bytes: bytes, detector: str, config: Mapping[str, Any]) -> CacheKey:
         """The key of an encoded image file's bytes under a detector name and
-        its config (key order of the config does not matter).
+        its config (key order of the config does not matter). For a lossy
+        image (JPEG, WebP, TIFF) the config hash also covers how this version
+        of the package decodes one.
 
         For entries you manage with :meth:`FsDetectionCache.put`; the
         manifest runner's own keys also fold in the detector's release, so a

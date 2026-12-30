@@ -62,8 +62,7 @@ evidence behind ADR 0011.
   its field (ADR 0030 on hold).
 - [Display and ring-grid targets](display-targets.md) — what a displayed
   target adds to the error: per-point offsets, the cover (ADR 0036), the
-  blur shift (ADR 0037); the current accuracy table on the accepted
-  captures, and which captures are superseded.
+  blur shift (ADR 0037), and what private captures say about them.
 - [Ring-grid centres](ringgrid-bias.md) — the detector's pack: the
   projective ellipse-centre bias removed inside `ringgrid`, the
   blur-gradient bias as a near gauge, the edge-centre floor, and the
@@ -71,7 +70,7 @@ evidence behind ADR 0011.
 - [Tilt from focus](tilt-from-focus.md) — per-marker blur fits the plane
   of sharp focus; the tilt it implies (direction with no datum, size with
   the pixel pitch and the pupil magnification) against the distortion
-  route on exact thick-lens synthetic data and two six-camera rigs; signed
+  route on exact thick-lens synthetic data and private captures; signed
   defocus against depth in the residual.
 - [Scheimpflug literature](scheimpflug-literature.md) — the published
   statements of the tilt gauge and Steger's degeneracies, Steger's `d` as
@@ -107,15 +106,16 @@ evidence behind ADR 0011.
 - [Detector feature covariance on real data](feature-covariance-study.md) —
   pre-registered study: does weighting by the detector's corner covariance
   improve held-out geometry or the honesty of the stated σ? No; it advises
-  against it, and finds the stated projection σ 2–5 times short of the real
-  split-half scatter for every arm without the view-scatter scaling; with
-  it the pooled split-half `r` is 1.03 ([uncertainty](uncertainty.md)).
+  against it, and finds the stated projection σ on public data 2–5 times
+  short of the real split-half scatter for every arm without the
+  view-scatter scaling; with it the pooled split-half `r` is 1.03
+  ([uncertainty](uncertainty.md)).
 - [Corner-localizer default](corner-localizer-study.md) — which corner
   localizer a chess-corner target should use on real images, without a
   truth: noise measures (refit, a rig's epipolar and board-length RMS),
   bias-sensitive ones (signed means, pixel locking, split halves) and a
-  robot's prediction of held-out views, on every bench dataset. The saddle
-  point at radius 2 is less noisy and unlocked, not shown more accurate;
-  a PuzzleBoard section; the owner's decision to change the chessboard
-  and PuzzleBoard default in 1.4.0, with the re-frozen baselines; what a
-  default change costs users.
+  robot's prediction of held-out views, on the public chessboard datasets.
+  The saddle point at radius 2 is less noisy and unlocked, not shown more
+  accurate; what private captures say of ChArUco and PuzzleBoard; the
+  owner's decision to change the chessboard and PuzzleBoard default in
+  1.4.0, with the re-frozen baselines; what a default change costs users.

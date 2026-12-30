@@ -206,9 +206,8 @@ Since calibration residuals (in pixels) and laser residuals may have different s
 
 A line laser's light is a plane only if the beam meets the line-forming lens at
 a right angle. Otherwise the lens spreads it over a very flat cone, and the
-line on a flat target is an arc: on one sensor with six lasers the sheets left
-their planes by up to 0.1 mm at the ends of the line, which was up to 0.2 mm of
-height. `optimize.estimate_bend` estimates this **bend**, one more number per
+line on a flat target is an arc. The heights measured at the ends of the line are
+then off, by more than the noise of the line. `optimize.estimate_bend` estimates this **bend**, one more number per
 laser.
 
 With the plane $\hat{\mathbf{n}}^T \mathbf{p} + d = 0$, the foot $\mathbf{a}$ on
@@ -295,20 +294,10 @@ loss that ignores such points:
 The scale of the arctan loss is in the **squared** unit of the residual
 ([Robust Loss Functions](robust_loss.md)): 0.09 px² starts to ignore points at
 about 0.3 px from the sheet's line. Set that distance to a few times the scatter of
-your good points. On the six-laser sensor 0.03, 0.09 and 0.25 px², that is 0.17 to
-0.5 px, gave nearly the same result.
-
-There the sheets were calibrated on 16 tilted views, some with such sections, and
-compared with sheets from 4 views without any (root mean square distance along
-the lines, five captures):
-
-| Line extractor | Huber, 1 px | Arctan, 0.09 px² |
-|---|---:|---:|
-| Drops the dim parts of a line | 89 µm | 59 µm |
-| Keeps the brightest light | 90 µm | 50 µm |
+your good points; the result does not depend much on it.
 
 - **Not without the bend.** The fit then takes the ends of an arc for wrong points
-  and ignores them. On that sensor the planes got worse.
+  and ignores them, and the planes get worse.
 - **It gives no warning.** When the same part of a line is wrong in
   most views, or about a quarter of all points are, the sheet follows them, and the
   residuals look normal. It cannot tell a wrong `laser_scatter` either. Compare
@@ -329,14 +318,11 @@ parameter always lowers it. Judge it on views the fit did not see:
    and take its height above the target, whose pose the corners give (on a covered
    target, above the surface the line scatters on).
 3. Compare the root mean square of the heights. Keep the bend if it is
-   clearly lower for most cameras and views. On that six-laser sensor it fell from
-   113–153 µm to 54–73 µm over five captures (heights averaged over 60 columns
-   first, to take out the extraction's noise).
+   clearly lower for most cameras and views. Average the heights over some tens of
+   columns first, to take out the extraction's noise.
 
 Then compare the bends of two captures: a bend is a property of the laser and
-should repeat. On that sensor it did within about 2 mrad on one target, and
-within 3 mrad between two different targets for five lasers; the sixth, with few
-lines on one target, differed by 7 mrad. If the arc comes from the extraction, the correction holds
+should repeat, on one target and, less closely, between different targets. If the arc comes from the extraction, the correction holds
 only for surfaces that look like the target. A known flat part of the material
 you scan tells: measure it with both results.
 
@@ -356,13 +342,12 @@ in the JSON, with `apex`, `gradient` ($\mathbf{g}$) and `bend_rad` ($\kappa$).
 - The covariance lists the bend after the plane as `plane.bend`
   (`cam<i>.plane.bend` for a rig), radians. **Its σ is optimistic when the
   errors along a line are correlated**, as those of a real extraction are: the
-  σ takes the pixels as independent. On the six-laser sensor a bootstrap over views gave
-  2 to 4 times the σ from the pixels' noise. Use the spread between captures.
+  σ takes the pixels as independent. Use the spread between captures.
 
 ### The sheet's shape beyond the bend
 
 After the bend, a real line may still leave the sheet in the same places in
-every view, by some tens of micrometres of height. `optimize.estimate_shape`, together with
+every view. `optimize.estimate_shape`, together with
 `estimate_bend`, adds four numbers per laser that describe this **shape**.
 With $\varphi$ the angle of $\mathbf{q}$ in the plane from the middle of the
 fan, the sheet becomes

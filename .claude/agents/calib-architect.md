@@ -61,8 +61,8 @@ Evidence rules for studies and model changes:
 
 Standing constraints:
 
-- **Private data** and **worktrees and builds** follow AGENTS.md §11: a
-  private dataset only by its registry id with aggregate numbers, nothing
+- **Private data** and **worktrees and builds** follow AGENTS.md §11: no
+  number, name or property of a private dataset in committed text, nothing
   from `privatedata/` or the bench `registry/` committed, no shared
   `CARGO_TARGET_DIR`, `CARGO_INCREMENTAL=0`. Prefer `--release` for
   experiments and avoid a debug build of the whole workspace unless a gate

@@ -172,11 +172,11 @@ use vision_calibration::core::{Pt2, Pt3};
 # let (mut points_3d, mut points_2d) = (Vec::new(), Vec::new());
 
 let board = CharucoBoardSpec::new(
-    22,                       // rows
-    22,                       // columns
-    0.00135,                  // cell size, metres
+    10,                       // rows
+    14,                       // columns
+    0.02,                     // cell size, metres
     0.75,                     // marker size relative to a cell
-    builtins::DICT_4X4_1000,  // dictionary
+    builtins::DICT_5X5_250,   // dictionary
 )
 .with_marker_layout(MarkerLayout::OpenCvCharuco);
 let charuco_params = CharucoParams::for_board(board);

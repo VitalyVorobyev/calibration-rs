@@ -7,8 +7,9 @@ refinement in `vision-calibration-optim::problems::scheimpflug_intrinsics`,
 staging in `vision-calibration-pipeline::scheimpflug_intrinsics::steps`, the
 rig cameras in `pipeline::planar_family` and `pipeline::rig_family::tilted`.
 Design: ADR 0011 (seeded solve), ADR 0031 (tilt determination, proposed),
-ADR 0030 (residual field, on hold). Dev-facing; private datasets by
-registry id, aggregate numbers only. What a displayed or ring-grid target
+ADR 0030 (residual field, on hold). Dev-facing. Evidence from private
+captures is not published: the note states its conclusions in words, and
+every number is synthetic or derived. What a displayed or ring-grid target
 adds to the error is [display-targets.md](display-targets.md); the focus
 route to the tilt is [tilt-from-focus.md](tilt-from-focus.md); the
 published counterparts are [scheimpflug-literature.md](scheimpflug-literature.md).
@@ -34,7 +35,7 @@ them (`git checkout archive/studies-2026-12` restores them):
   `crates/vision-calibration-bench/examples/scheimpflug_model_study/`):
   `cargo run --release -p vision-calibration-bench --features tier-b
   --example scheimpflug_model_study -- --registry
-  crates/vision-calibration-bench/registry/private.json --out <dir> --parts
+  <registry.json> --out <dir> --parts
   <parts> <dataset-id>...`, parts `lib,gen,basin,blur,xcam` (model
   variants), `field`, `fieldsweep`, `mimic`, `synth` (the residual field),
   `tiltbias`, `tiltsweep` (the tilt bias).
@@ -133,8 +134,7 @@ the distortion centre `c` (determined by the distortion) and the projective
 principal point `c'` (determined by perspective). It is lost when either
 is: weak distortion (σ ∝ 1/(f·|k1|·r²)), or a narrow field (σ floors at
 σ(c')/f). `corr(cy, τx)` is near +1 when `c'` is the determined one, negative
-when `c` is; hence 0.995 in one cell and 0.005–0.115 with 16 good views on
-a 35° lens.
+when `c` is.
 
 ### The map (Fisher information at the truth, **measured**)
 
@@ -244,11 +244,10 @@ regime: the camera block's condition is 281 / 246 / 243 / 243 at baseline,
 level) no parameterization reaches a minimum another misses, except P3's
 four wrong-sign or local-minimum results on five views and P0's two valley
 stops (now gone, above); P3 halves the iterations in the weak valley and
-doubles them on a narrow field; P1 is never best. On the real ring-grid
-cameras (96 starts with one tilt perturbed by up to ±8.6°) P0 and P1 both
-converge every time, P1 in 2–4× the iterations and with `corr(cy, tilt_x)`
-−0.90 … −0.93 against P0's 0.005–0.115. **Decision: keep the raw
-parameterization.** Tilt as the homography's entries `(h20, h21)` only
+doubles them on a narrow field; P1 is never best. On private captures P0
+and P1 both converge from every perturbed start, and P1 needs more
+iterations and has the stronger `cy`/tilt correlation. **Decision: keep the
+raw parameterization.** Tilt as the homography's entries `(h20, h21)` only
 relabels. Exporting `K'` as "the well-determined intrinsics" is not
 recommended: it is the better-determined set only with weak distortion.
 
@@ -300,21 +299,12 @@ about 9 % low).
 **Real-data basin** (`calib-bench basin`,
 `crates/vision-calibration-bench/src/basin.rs`; `cargo run --release -p
 vision-calibration-bench --bin calib-bench --features "tier-b laser" --
-basin`, about 1.5 minutes): each registered `scheimpflug_intrinsics` entry
-detected once, its device-spec seed perturbed along three axes, the seeded
-route re-run per cell against the entry's acceptance gate. Cameras passing,
-of 6 (both captures since superseded for metric results; these are pixel
-gates):
-
-| cell | `scheimpflug_rig_ref` | `scheimpflug_rig_ringgrid` |
-|---|---:|---:|
-| unperturbed; focal ×0.85 … ×1.30 | 6 | 6 |
-| focal ×0.70 / ×1.50 | 4 / 1 | 5 / 3 |
-| focal ×0.50 / ×2.00 | 0 / 0 | 0 / 0 |
-| every tilt offset (to ±4°), every principal-point offset (to ±100 px) | 6 | 6 |
-
-The all-pass basin is ×[0.85, 1.30] in focal length and at least ±4° in
-tilt, two to three times a realistic spec error (±5 %, ±2°).
+basin`): each registered `scheimpflug_intrinsics` entry detected once, its
+device-spec seed perturbed in focal length, tilt and principal point, the
+seeded route re-run per cell against the entry's acceptance gate. On private
+captures the basin comfortably contains a realistic spec error, and what
+limits it is the focal length: the route fails when the seed is far enough
+off to meet its bounds.
 
 **Table B — synthetic convergence** (measured, both backends). Seeds
 perturbed from the truth (each error uniform in [0.5, 1]× the bound, random
@@ -323,7 +313,7 @@ bad 50 %, 15°, 200 px; 16 starts per cell and level at 0.2 px. *Reached*:
 every camera parameter within 0.5σ of a tight solve from the truth.
 *Flagged*: the result shows the failure (no covariance, or RMS > 1.1× the
 reference). Cells: baseline, weak −0.005, HFOV 20°, tilt (20°, 0), tilt
-(10°, 10°) with −0.01, 5 views, real-rig-like.
+(10°, 10°) with −0.01, 5 views, and one with a strongly distorting lens.
 
 | solve | good / coarse / poor | bad | failure modes, bad seeds | flagged |
 |---|---|---|---|---|
@@ -335,15 +325,15 @@ reference). Cells: baseline, weak −0.005, HFOV 20°, tilt (20°, 0), tilt
 **The route's bounds set its basin**: past 30 % / 10° / 100 px the route
 fails in two thirds of the starts on its bounds (`fx` within [0.75, 1.5]×,
 principal point ±0.15·f), while the unbounded solve from the same init
-reaches the minimum every time (9–46 iterations); this matches the real
-focal ×0.5 / ×2 failures and is the evidence for CAL-TILT-BOUNDS. Frozen
+reaches the minimum every time (9–46 iterations); private captures fail on
+the same bounds. This is the evidence for CAL-TILT-BOUNDS. Frozen
 Jacobi scaling is not the limit (the tilt columns' norms move ≤ 1.8×
 between init and truth). **Table S** (default against tight stop, coarse
 seed): baseline 8 / 10 iterations, 0.0006σ median move; the weak cell 20 /
 28 and 0.66σ before the σ-unit rule. **The cold route** (8 draws per cell
 and backend) reaches the minimum on the baseline and 5-view cells, 4/8 on
-the weak lens, 0/8 on HFOV 20°, tilt 20°, (10°, 10°) weak and real-rig-like
-(a tilt of 4–6.5° in a wrong principal-point basin, `cy` 150–500 px off).
+the weak lens, 0/8 on HFOV 20°, tilt 20°, (10°, 10°) weak and the cell
+with the strongly distorting lens (a wrong principal-point basin).
 
 ### Rig cameras
 
@@ -366,11 +356,11 @@ Held, the tilt's error goes into `fx` and the principal point and the
 conditional covariance does not show it; refining fixes the bias and the σ
 (consider parameters would fix only the σ). Gate
 `rig_covariance_with_tilts_matches_monte_carlo` (400 draws per backend):
-scatter / stated σ 0.94–1.02 for `fx, fy, cx, cy, tilt_x, tilt_y`. On
-`scheimpflug_rig` (ChArUco, from scratch), which pins the tilt / `cy` / `fx`
-valley weakly, refining moves the cameras up to about 25° of tilt and 25 %
-of `fx` for an 8 % lower mean reprojection error; neither solution is
-trustworthy there, the refined covariance is the less overconfident.
+scatter / stated σ 0.94–1.02 for `fx, fy, cx, cy, tilt_x, tilt_y`. On a
+private capture that pins the tilt / `cy` / `fx` valley weakly, refining
+moves the cameras far along the valley for a slightly lower reprojection
+error; neither solution is trustworthy there, the refined covariance is the
+less overconfident.
 
 Two rules make the per-camera stage land there:
 
@@ -410,19 +400,15 @@ Huber 1 px), recovery off → on:
 
 | scene | mean reprojection | worst camera | runtime (release) |
 |---|---:|---:|---:|
-| `scheimpflug_rig_ref` (6 cameras) | 0.632 → 0.304 px | 2.55 → 0.35 px | 3.3 → 3.5 s |
-| `scheimpflug_rig` (6, ChArUco) | 1.025 → 0.837 px | 1.20 → 0.94 px | 2.4 → 13.9 s |
-| `scheimpflug_rig_ringgrid` (6) | 0.928 → 0.592 px | 1.38 → 0.81 px | 1.7 → 6.5 s |
 | synthetic 4 cameras (as above) | 0.340 → 0.264 px | 0.564 → 0.266 px | 0.7 → 1.5 s |
 | synthetic 6 cameras, 12 views ≤ 0.35 rad, 0.1 px, 8 seeds; also with one camera at 1 px | unchanged (≤ 1e-4 px) | unchanged | +20 % / +140 % |
 
-Without it one `scheimpflug_rig_ref` camera ends at fx 1061 px and tilt_x
-−3.4° against its neighbours' 1143–1159 px and −5.0 … −5.3° (with it 1152
-px, −5.2°); on `scheimpflug_rig` five cameras settle at tilts of either sign
-without it, all at +13.1 … +14.8° with it; on the synthetic scene the wrong
-basin is 290 px and 14° off and the recovery lands within 3.3 px and 0.3°.
-`rig_handeye`'s final means are 0.302, 0.792 and 0.571 px on the three real
-rigs.
+On the first synthetic scene the wrong basin is 290 px and 14° off, and the
+recovery lands within 3.3 px and 0.3°. On private rigs the recovery lowers
+the mean and the worst camera's reprojection error on every capture:
+without it single cameras settle at a focal length and tilt, even a tilt
+sign, that disagree with their neighbours of the same design; with it they
+agree.
 
 ## Determination (ADR 0031)
 
@@ -581,8 +567,8 @@ proposed.
 
 F2, end to end (step 1 the plain camera through the pipeline's cold route;
 step 2 the tilted fit seeded by the decentring identity, unbounded, tight
-stop; θ = 0.5° with the guard; 8 draws per cell, 32 for the real-rig-like
-ones; E estimated / I estimated imprecise / Z fixed with `p` free):
+stop; θ = 0.5° with the guard; 8 draws per cell; E estimated / I estimated
+imprecise / Z fixed with `p` free):
 
 | cell | E / I / Z | seed reached | `s` | ratio median / max | reported `tilt_x` error |
 |---|---|---|---|---|---|
@@ -596,15 +582,16 @@ ones; E estimated / I estimated imprecise / Z fixed with `p` free):
 | 8 central, 50°, −0.02, tilt 20° | 6/1/1 | 8/8 | 0.48° | 1.00 / 1.00 | −0.09° |
 | decentred, untilted, 50°, −0.05, `p1` 5e-4 | 8/0/0 | 8/8 | 0.032° | 1.00 / 1.00 | **0.19°** |
 | decentred, untilted, 70°, −0.005, `p1` 1e-4 | 0/0/8 | 8/8 | 0.93° | 1.07 / 1.09 | 0 (exact) |
-| real-rig-like (720×540, 35°, −0.07, (−5°, 0.3°), 22 views) | 32/0/0 | 32/32 | 0.034° | 1.00 / 1.00 | −0.008° |
-| real-rig-like, 8 central views | 32/0/0 | 32/32 | 0.14° | 1.00 / 1.00 | −0.032° |
+
+A cell with a strongly distorting lens, with 32 draws at full and at central
+coverage, is estimated in every draw.
 
 **The decentring seed reaches the reference minimum in 512 of 512 draws**,
-tilts to 20° and fisheye-like distortion included: the plain fit carries
-the tilt in `p1, p2` to first order, so it is a cold-start seed with no tilt
-sweep. The cold plain route fails at 35°, −0.15 in every draw (15 % corner distortion
-defeats Zhang's undistorted homographies), so step 1 then needs an
-intrinsics seed. A decentred, untilted lens is reported as tilted by
+tilts to 20° and fisheye-like distortion included: the plain fit carries the
+tilt in `p1, p2` to first order, so it is a cold-start seed with no tilt
+sweep. The cold plain route fails at 35°, −0.15 in every draw (15 % corner
+distortion defeats Zhang's undistorted homographies), so step 1 then needs
+an intrinsics seed. A decentred, untilted lens is reported as tilted by
 `−p1/k1` = 0.19° (6σ) when the distortion determines it; only σ(M2) or a
 prior with `p` free separates the two.
 
@@ -618,38 +605,37 @@ displacement biases the tilt by about the same number of σ in every regime
 1. **A systematic-sensitivity term** `σ_sys`: refit the camera with a
    nuisance displacement law and take the tilt's shift — the depth law
    (`z̄/z − 1` × monomials of degree 1–4, any detector) and, when the
-   detector reports blur, the `|g|` law (× degree 0–3). On the six
-   ring-grid cameras `σ_sys` would be 0.001–0.008 rad against a stated
-   0.0012–0.0018, its sign agreeing with the focus gap. "Determined" then
-   needs `√(σ² + σ_sys²)` below θ. A signed-defocus law cannot serve (it
-   makes the tilt unidentified).
+   detector reports blur, the `|g|` law (× degree 0–3). On private captures
+   `σ_sys` exceeds the stated σ on some cameras, its sign agreeing with the
+   focus gap. "Determined" then needs `√(σ² + σ_sys²)` below θ. A
+   signed-defocus law cannot serve (it makes the tilt unidentified).
 2. **A residual-systematics statistic**: the held-out gain of the nuisance
-   law (25–67 % of the variance there); where significant, the stated σ is
-   a lower bound.
+   law, which is large on private captures; where significant, the stated σ
+   is a lower bound.
 3. **The focus-direction check** (when the detector reports blur): the
    azimuth of the plane of sharp focus against the tilt's
-   ([tilt-from-focus.md](tilt-from-focus.md)); it flags all six ring-grid
-   cameras (2–14°, 3.5–36 jackknife σ).
+   ([tilt-from-focus.md](tilt-from-focus.md)); on private captures it flags
+   differences far above their σ.
 4. **Export** the tilt with its stated σ, `σ_sys` and its law, the
    statistic, the focus-direction difference, and a status with a third
    value, "determined, systematics dominate". The view-jackknife scale `k`
-   already catches about 4× on displaced synthetic data.
+   already catches a part on displaced synthetic data.
 
 ## The tilt bias
 
-On the six ring-grid cameras the routed tilt and the focus-derived tilt
-disagree by about ±0.5° per camera and anti-correlate across cameras (−0.84)
-([tilt-from-focus.md](tilt-from-focus.md)). Tested here: does the routed
-tilt absorb the defocus/depth-coupled displacement of the residual (below)?
-`--parts tiltbias` (real), `--parts tiltsweep` (synthetic), about 4 and 1
-minutes.
+On private ring-grid captures the routed tilt and the focus-derived tilt
+disagree by more than their σ, and the differences anti-correlate across the
+cameras of a rig ([tilt-from-focus.md](tilt-from-focus.md)). Tested here:
+does the routed tilt absorb the defocus/depth-coupled displacement of the
+residual (below)? `--parts tiltbias` (real), `--parts tiltsweep`
+(synthetic).
 
 **Mechanism** (**derived**). A camera parameter's pixel direction depends
 only on the image position, a pose's also on depth, so the route takes the
 image-fixed part of an unmodelled displacement, and the tilt — determined
 only by the small distortion-tilt interplay — moves most in units of its σ.
 A law for the displacement fixes its image-fixed part from its
-depth-varying part; this capture cannot test that part, so the size of the
+depth-varying part; the captures cannot test that part, so the size of the
 correction depends on the law.
 
 **The fit.** The route's camera, every pose and a law's coefficients by
@@ -660,177 +646,101 @@ fitted plane of sharp focus; `|g|`; the geometric blur; depth `z̄/z − 1`;
 the depth-varying parts of `g`, `|g|`. **Covariates are held per point**:
 re-evaluating them at each iterate couples them to the poses (`a·κ/z`
 follows a translation exactly) and the fit exploits it (training below the
-floor, held-out 2–5× worse, measured). Refitting the covariates at the
-solution moves the camera ≤ 0.31σ. Checks: the plain model re-converged
-equals the library route to ≤ 0.01σ; held-out reproduces the field harness
-(0.0824 against 0.0833 px).
+floor, held-out worse). Refitting the covariates at the solution moves the
+camera by well under one σ. Checks: the plain model re-converged equals the
+library route; held-out reproduces the field harness.
 
-**Real data** (measured; held-out pooled px, route 0.1426):
+**Real data** (private captures, not published).
 
-| law | held-out | Δ var | σ(τx) with / without the law, ×stated |
-|---|---:|---:|---|
-| `g × deg 0–3`; `g + |g| × deg 0–3`; `g × deg 0–1 + |g| × deg 0–3` | 0.360 / 0.481 / 0.289 | +311 … +1036 % | 11–18 (12–30 at the route): **not identified** |
-| `(|g| − med) × deg 0–3` | 0.0993 | −52 % | 0.54–0.86 |
-| `|g| × deg 0–3` | 0.0914 | −59 % | 0.69–0.97 |
-| geometric blur 0–3 + depth 1–4 | **0.0824** | −67 % | 0.52–0.71 |
-| depth × deg 1–4 | 0.1237 | −25 % | 0.80–0.97 |
-| `g, |g|` depth-varying only × deg 0–3 | 0.1051 | −46 % | 0.69–0.81 |
+- A law in the signed defocus `g` is **not identified**: its image-fixed
+  part `−κ·π·(x, y, 1)` reproduces the tilt's distortion signature. Free,
+  the tilt and the focal length walk away, training falls below the floor
+  and held-out fails.
+- Laws in `|g|`, in the geometric blur, in depth and in the depth-varying
+  parts alone are identified and lower the held-out error; geometric blur
+  with depth is the best.
+- Under these laws the refitted tilts move toward the focus tilt about the
+  tilt's own axis, the tilts of one rig's cameras agree better with each
+  other, and the gap shrinks without closing. The gap about the other axis
+  (the direction) stays.
+- Holding both tilt axes at the focus value (the rest refitted from the
+  gauge-transported route, test
+  `transport_is_a_gauge_without_distortion`) costs held-out error under the
+  plain route and more under the laws: the laws sharpen the distortion tilt.
 
-A signed-defocus law's image-fixed part `−κ·π·(x, y, 1)` reproduces the
-tilt's distortion signature: free, the tilt walks by +0.09 … +0.22 rad, `fx`
-drops 30–67 px, training falls below the floor and held-out fails.
+**Verdict: partly supported, not the explanation.** The coupling biases the
+routed tilt towards the focus tilt, but accounts for only a part of the
+disagreement about the tilt's axis and none of the disagreement in
+direction; with a signed-defocus law the size is not even bounded.
 
-Under the best law (geometric blur + depth) `k1` moves +0.011 … +0.026 on
-every camera (3–12 jackknife σ), `cy` −1 … −5 px on five, τx by up to
-+0.0083 rad (cam0, 4.6 stated σ). Δτx (rad) by law against the focus −
-route gap (at the common `pitch/m_p` that matches the two routes on
-average):
+**Synthetic bias map.** A displacement of the `(|g| − med) × deg 0–3` form
+was added to noise-free views of a tilted camera behind a thin lens, over
+tilt size and direction, distortion, field, depth range and view count; the
+bias by one Gauss-Newton step agrees with the iterated fit to 1 % and with a
+Monte-Carlo through the seeded route on both backends.
 
-| camera | focus − route | `|g| − med` | `|g|` | geo + depth | depth | depth-varying only |
-|---|---:|---:|---:|---:|---:|---:|
-| cam0 | +0.0132 | +0.0085 | +0.0059 | +0.0083 | +0.0047 | +0.0073 |
-| cam1 | −0.0061 | +0.0002 | −0.0019 | +0.0014 | +0.0030 | +0.0034 |
-| cam2 | −0.0070 | −0.0004 | −0.0032 | +0.0012 | +0.0018 | +0.0044 |
-| cam3 | +0.0086 | +0.0036 | +0.0018 | +0.0040 | +0.0035 | +0.0069 |
-| cam4 | −0.0095 | −0.0013 | −0.0083 | −0.0010 | +0.0006 | +0.0038 |
-| cam5 | −0.0046 | −0.0009 | −0.0051 | −0.0004 | −0.0009 | +0.0018 |
-| slope on the gap, corr | | +0.36, +0.95 | +0.51, +0.93 | +0.31, +0.93 | +0.13, +0.74 | +0.13, +0.85 |
+- The bias of this form is along the tilt's own axis and grows with the tilt
+  (the blur pattern's image-fixed average is mirror-symmetric about the tilt
+  plane, as the tilt's signature is); a random law biases both axes at any
+  tilt.
+- In noise σ the bias is about the same in every regime, and it is many σ
+  when the displacement is as large as the noise; in degrees it scales with
+  σ(tilt), so weak distortion is worst. More views do not help; a wide depth
+  range does.
+- Controls of the same visible size: a random image-fixed field biases 5–14σ
+  (median), the depth-varying parts only 2–6σ. The joint fit with the law
+  removes the bias (≤ 0.5σ), and data without a displacement show none
+  (≤ 0.4σ).
+- The library's stated σ grows on displaced data (the view-jackknife scale
+  `k` responds) but leaves 2–3 stated σ of bias.
 
-With the refitted tilts the routed tilts' spread across the six falls from
-0.0060 to 0.0017–0.0044 rad and the implied `pitch/m_p` spread from 11 % to
-6–9 %; the τx gap stays 0.0045–0.0072 rad RMS (χ² 120–245 on 5 dof), the τy
-(direction) gap 0.0107–0.0112 untouched, the anti-correlation −0.65 …
-−0.92. **Reverse**: both tilt axes held at the focus value (rest refitted
-from the gauge-transported route, test
-`transport_is_a_gauge_without_distortion`) costs +42 % held-out variance
-under the plain route and +61 … +84 % under the laws: the laws sharpen the
-distortion tilt. **Verdict (measured): partly supported, not the
-explanation** — the coupling biases the routed tilt towards the focus tilt
-on every camera by up to 0.5°, accounting for 13–51 % of the τx
-disagreement and none of the τy one; with a signed-defocus law the size is
-not even bounded.
-
-**Synthetic bias map** (measured). The library's camera with a thin lens of
-the same tilt for the focus plane (F = 6 mm, f/1.22), 720×540, 8 × 7 board,
-20 views ±0.45 rad; displacement the `(|g| − med) × deg 0–3` law with the
-rig-mean coefficients, scaled so the plain route leaves 0.10 px RMS of it;
-bias by one Gauss-Newton step (the iterated fit agrees to 1 %); noise 0.07
-px per axis. Baseline: tilt −5.2°, HFOV 35°, corner distortion −0.065.
-
-| cell | σ(τx) | τx bias | τy | cy px | random laws \|τx\|/σ median / 90 % |
-|---|---:|---|---|---|---|
-| baseline | 0.013° | −0.135° (−11σ) | −0.006° | −2.7 (−6σ) | 10 / 20 |
-| tilt 0° | 0.012° | +0.016° (+1σ) | −0.020° | −0.2 | 4.3 / 9 |
-| tilt −2° / −10° / −15° | 0.012–0.015° | −0.060 / −0.164 / −0.169° | ≤ 0.03° | −1.2 / −3.3 / −3.5 | 6–11 / 16–20 |
-| tilt (0°, 5°) | 0.011° | +0.008° | +0.037° (+3σ) | −4.0 (−10σ) | 3.5 / 8 |
-| tilt (−10°, 10°) | 0.013° | −0.090° (−7σ) | +0.090° (+8σ) | −4.0 | 12 / 24 |
-| corner distortion −0.005 / −0.02 | 0.29 / 0.055° | −1.76 / −0.44° (−6 / −8σ) | +1.09 / +0.20° | −35 / −9 | 5–7 / 13–16 |
-| corner distortion −0.15 | 0.020° | −0.059° (−3σ) | −0.060° | −1.0 | 4 / 10 |
-| HFOV 20° / 60° / 90° | 0.037 / 0.026 / 0.051° | −0.04 / −0.26 / −0.34° | −0.12 / +0.13 / +0.34° | −2.1 / −2.6 / −2.0 | 3.5–7.5 / 8–16 |
-| depth 0.23–0.27 / 0.12–0.5 m | 0.013 / 0.015° | −0.163 / −0.069° (−13 / −5σ) | ≈ 0 | −3.6 / −0.9 | 11 / 7 |
-| 5 / 10 / 40 views | 0.026 / 0.017 / 0.008° | −0.12 / −0.14 / −0.12° (−4.5 / −8 / −14σ) | ≈ 0 | −1.9 / −2.7 / −2.4 | 6.5 / 9 / 15 |
-
-Controls of the same visible size: a random image-fixed field biases 5–14σ
-(median), the depth-varying parts only 2–6σ. Monte-Carlo (16 draws per
-cell, the seeded route then tight refines; both backends agree to every
-printed digit): null data ≤ 0.4σ (scatter/stated 0.72–1.10); displaced
-data, baseline τx −0.153 ± 0.018° (linear −0.146), corner −0.02 −0.50 ±
-0.05° (−0.45), HFOV 60° −0.274 ± 0.021° (−0.272); the joint fit with the law
-≤ 0.5σ. The library's stated σ is 3.7–4× the noise-only σ on displaced
-data (the view-jackknife scale `k` responds), leaving 2–3 stated σ of bias.
-
-Regimes: the measured form's bias is along the tilt's own axis and grows
-with the tilt (the blur pattern's image-fixed average is mirror-symmetric
-about the tilt plane, as the tilt's signature is); a random law biases both
-axes at any tilt. In noise σ the bias is about regime-independent (4–15σ
-for 0.10 px visible against 0.07 px noise); in degrees it scales with
-σ(tilt). More views do not help; a wide depth range does. Rule of thumb
-(hypothesis beyond the sweep): `|bias|/σ ≈ ρ·(δ/σ_n)·√(2N)`, `δ` the
-visible systematic RMS, `σ_n` the noise, `N` the points, `ρ` the overlap
-with the tilt's signature (0.05–0.2 here).
+Rule of thumb (hypothesis beyond the sweep): `|bias|/σ ≈ ρ·(δ/σ_n)·√(2N)`,
+`δ` the visible systematic RMS, `σ_n` the noise, `N` the points, `ρ` the
+overlap with the tilt's signature (0.05–0.2 in the sweep).
 
 ## The residual model and the field's origin
 
-**Data.** `scheimpflug_rig_ringgrid_cam0..5` (coded ring grid, photometric
-centres, per-marker blur 0.7–3.4 px) and `scheimpflug_rig_ref_cam0..5`
-(PuzzleBoard corners): the same six cameras (720×540, `f ≈ 1150 px`,
-`tilt_x ≈ −0.09 rad`, `k1 ≈ −0.41`), both patterns on the same e-ink
-display. Both captures are superseded for metric results
-([display-targets.md](display-targets.md)); every result in this section is
-in pixels and stands. Yardstick: the calibration-free smooth-fit floor of
-`calib-bench diagnose floor` (a quartic in board coordinates per view):
-**0.073 px RMS** (ring-grid), **0.213** (display PuzzleBoard). Held-out:
-4 folds by view, the camera refitted on three, the fourth fold's poses
-fitted with the camera held; variants written as `optim::problem` user
-residuals reproduce the library route exactly.
+**Data.** Private captures of tilted cameras with two target patterns, a
+coded ring grid (photometric centres with a per-marker blur) and a
+PuzzleBoard; not published, so this section gives its conclusions in words
+and numbers for synthetic data only. Yardstick: the calibration-free
+smooth-fit floor of `calib-bench diagnose floor` (a quartic in board
+coordinates per view). Held-out: 4 folds by view, the camera refitted on
+three, the fourth fold's poses fitted with the camera held; variants written
+as `optim::problem` user residuals reproduce the library route exactly.
 
-### Model variants (measured, `--parts lib,gen`)
+### Model variants (`--parts lib,gen`)
 
-Held-out RMS / mean / median px and per-camera mean; *spread* the standard
-deviation over the six cameras, *fold sd* the mean within-camera sd over
-the training folds (`fx`, `cy` px, `tilt_x` mrad).
+Compared with the route (`k1 k2` and the tilt), held out and by the spread
+of the camera parameters between folds and between cameras:
 
-| model (ring-grid; floor 0.073) | held-out | per-camera mean | spread fx / cy, tilt_x | fold sd fx / cy, tilt_x |
-|---|---|---|---|---|
-| route `k1 k2` + tilt | 0.143 / 0.121 / 0.109 | 0.091–0.146 | 8.5 / 6.5, 6.0 | 1.5 / 0.19, 0.9 |
-| + `k3 p1 p2` | 0.140 / 0.119 / 0.107 | 0.088–0.144 | 6.9 / 39, 31 | 4.7 / 21, 19 |
-| thin prism, all free | 0.117 / 0.099 / 0.087 | 0.084–0.123 | 47 / 280, 174 | 26 / 114, 68 |
-| depth-dependent `k1` | 0.141 / 0.119 / 0.108 | 0.089–0.145 | 8.3 / 6.5, 6.0 | 1.6 / 0.16, 1.0 |
-| tilt first + distortion centre | 0.140 / 0.119 / 0.107 | 0.089–0.144 | 8.5 / 6.5, 6.1 | 1.6 / 0.20, 1.0 |
-| `k3` + distortion centre | 0.139 / 0.118 / 0.105 | 0.089–0.142 | 11 / 65, 52 | 3.0 / 14, 12 |
-| sensor height deg 2–3 @ foot / @ free centre | cam5 diverges / 0.114 | 0.084–0.135 / 0.077–0.130 | 158 / 380, 259 / 14 / 34, 70 | 7.8 / 11, 5.1 / 7.3 / 13, 15 |
-| poly field 2–4 at the projection, camera free / held | 0.109 / 0.116 | 0.074–0.117 / 0.076–0.123 | 106 / 29, 82 / route | 40 / 51, 76 / route |
-| spline 6×5, camera free, σ 10 | 0.168 / 0.090 / 0.071 | 0.079–0.105 | 50 / 34, 9.5 | 23 / 18, 4.7 |
-| spline 6×5, orthogonal, σ 10 / σ 30 | 0.105 / 0.103 | 0.071–0.110 | 7.9 / 6.4, 4.3 | 2.0–2.1 / 0.23, 1.6–1.7 |
-| **spline 10×8, orthogonal, σ 10** | **0.100 / 0.079 / 0.064** | 0.068–0.099 | 7.8 / 6.4, 4.3 | 2.0 / 0.23, 1.6 |
-
-| model (display; floor 0.213) | held-out | per-camera mean | spread fx / cy, tilt_x | fold sd fx / cy, tilt_x |
-|---|---|---|---|---|
-| route `k1 k2` + tilt | 0.315 / 0.268 / 0.238 | 0.230–0.310 | 5.5 / 5.0, 2.1 | 1.4 / 0.18, 0.7 |
-| + `k3 p1 p2` | 0.308 / 0.263 / 0.234 | 0.227–0.306 | 12 / 75, 64 | 3.2 / 20, 17 |
-| thin prism, all free | 0.284 / 0.241 / 0.214 | 0.207–0.279 | 47 / 267, 193 | 6.5 / 52, 17 |
-| sensor height @ foot / @ free centre | 0.297 / 0.277 | 0.213–0.296 / 0.208–0.277 | 5.6 / 11, 7.5 / 67 / 94, 138 | 1.8 / 1.2, 1.3 / 36 / 30, 54 |
-| poly field 2–4 at the projection, camera free / held | 0.265 / 0.278 | 0.195–0.266 / 0.206–0.277 | 135 / 98, 166 / route | 53 / 27, 84 / route |
-| **spline 10×8, orthogonal, σ 10** | **0.248 / 0.207 / 0.177** | 0.183–0.239 | 5.8 / 5.0, 2.0 | 2.3 / 0.26, 2.0 |
-
-On an earlier detection run of the ring-grid capture (route 0.138 px
-held-out) the remaining variants each lowered the held-out RMS by at most
-4 %: `k3` alone 0.137, `p1 p2` 0.135 (tilt spread 24 mrad), rational8 all
-free 0.134, thin prism `s1–s4` with `k1 k2` 0.128 (`cy` spread 181 px), `p
-s` free with the tilt held 0.131, a separate distortion centre 0.134, tilt
-before distortion 0.136, a field-dependent tilt `×(1 + η r²)` 0.133. Depth-
-dependent distortion is real and small (`k1 + kz·(z₀/Z − 1)`: `kz` −0.021 …
-−0.035 on all six, 3–8σ; about 1 %). An out-of-plane board shape lowers
-training (0.125 held-out) but its coefficients disagree between the six
-cameras that see one board: it absorbs camera error. An elliptic radial
-metric and a radial sensor bowl change camera 0 by < 0.001 px. Polynomial
-fields of degree 3 and the `k3` + centre model put single held-out display
-points tens of px off (pooled 21 px): an unbounded basis extrapolates.
+- `k3`, `p1 p2`, all of `k3 p1 p2`, rational and thin-prism terms, `p s`
+  with the tilt held, a distortion centre of its own, the tilt before the
+  distortion, a field-dependent tilt, a sensor height over the foot of the
+  normal or a free centre, a depth-dependent `k1`, an elliptic radial metric
+  and a radial sensor bowl;
+- a polynomial image field of degree 2–4 at the projection, and a bicubic
+  spline, free or orthogonal to the camera's parameters.
 
 **No parametric term carries the camera-fixed part**: every physical
-candidate gains under 5 % or gains by trading with the tilt and principal
-point, which then differ between folds by tens of px and between cameras
-by hundreds. **Not the solver**: a 1e-14, 3000-iteration solve from the
-route agrees in cost to every printed digit (`fx` < 0.01 px, `tilt_x` < 5
-µrad). **The parameters are stable**: across the six units `fx` spreads
-8.5 px against σ 2–3 px (the units differ), but the delete-one-fold
-jackknife over stated σ is 0.5–1.6 (`fx`), 0.5–1.1 (`cx`), 0.7–1.2
-(`tilt_x`); with the thin-prism model it reaches 20–40.
+candidate gains little, or gains by trading with the tilt and principal
+point, which then differ strongly between folds and between cameras of one
+design. Depth-dependent distortion is real and small. An out-of-plane board
+shape lowers the training error, but its coefficients disagree between
+cameras that see one board: it absorbs camera error. Polynomial fields put
+single held-out points far off: an unbounded basis extrapolates. The
+orthogonal spline has the lowest held-out error and leaves the camera
+stable. **Not the solver**: a much tighter solve from the route changes
+nothing. **The parameters are stable**: with the route's model the
+delete-one-fold jackknife is of the size of the stated σ, with the thin-prism
+model it is far above it.
 
-**Blur dependence** (ring-grid, train on one half of each camera's markers,
-score the other; field = degree 2–4 at the projection, camera free):
-
-| split | model | sharp → sharp | sharp → blurred | blurred → blurred | blurred → sharp |
-|---|---|---:|---:|---:|---:|
-| random halves (control) | route / field | 0.136 / 0.100 | 0.137 / 0.102 | 0.137 / 0.099 | 0.136 / 0.103 |
-| blur relative to position | route | 0.093 | 0.146 | 0.117 | 0.107 |
-| blur relative to position | field | **0.048** | 0.183 | 0.092 | 0.104 |
-| absolute blur | field | 0.046 | 0.271 | 0.097 | 0.093 |
-
-A field learned on sharper-than-typical markers does not carry to blurrier
-ones at the same image positions: those carry an extra displacement that is
-not a function of image position alone. Simple regressions on blur, its
-gradient and depth explain ≤ 3 %.
+**Blur dependence** (train on one half of each camera's markers, score the
+other). A field learned on sharper-than-typical markers does not carry to
+blurrier ones at the same image positions: those carry an extra displacement
+that is not a function of image position alone. With random halves the field
+carries over. Simple regressions on blur, its gradient and depth explain
+almost none of it.
 
 ### The observation-evaluated field (an artefact)
 
@@ -838,22 +748,21 @@ A field evaluated at the *observed* pixel, `r = u_obs − P(θ, X) −
 F(u_obs)`, is not a camera model: with `u_obs = u + n`,
 `r ≈ [u − P − F(u)] − (I − ∂F/∂u)·n`, so a field whose Jacobian is near
 `I` shrinks the noise. A large negative `k1` compresses the image and the
-field expands it back (`3|k1|r² ≈ 1`): the optimum at `k1 ≈ −8.7`
-(ring-grid) and −6 (display). Held-out views do not catch it (their
-pose-only fit evaluates the field at their observations too). Synthetic
-plain-model data, 20 views, two seeds (measured):
+field expands it back (`3|k1|r² ≈ 1`): the optimum has a `k1` many times
+the lens's own. Held-out views do not catch it (their pose-only fit
+evaluates the field at their observations too). Synthetic plain-model data,
+20 views, two seeds (measured):
 
-| model | held-out RMS | `k1` | `tilt_x` |
-|---|---:|---:|---:|
-| plain (truth −0.415, −0.096) | 0.0988 / 0.0980 | −0.4151 | −0.0961 |
-| field 2–4 at the projection | 0.0989 / 0.0981 | −0.4152 | −0.0960 |
-| field 2–4 at the observation | **0.0881 / 0.0893** | −4.12 | −0.044 |
+| model | held-out RMS | camera |
+|---|---:|---|
+| plain | 0.0988 / 0.0980 | at the truth |
+| field 2–4 at the projection | 0.0989 / 0.0981 | at the truth |
+| field 2–4 at the observation | **0.0881 / 0.0893** | `k1` ten times the truth, half the tilt |
 
-On the real rigs the observation form reported 0.072 (ring-grid) and 0.183
-(display) held-out; at the projection the gain is a third of that (0.109,
-0.265). With the camera held both forms agree (ring-grid camera 0 0.1429 /
-0.1429), which locates the effect in the `k1` runaway. Every image-field
-number in these notes is at the projection.
+On private captures the observation form likewise reported a held-out error
+below the smooth-fit floor, and most of its gain vanishes at the projection.
+With the camera held both forms agree, which locates the effect in the `k1`
+runaway. Every image-field result in these notes is at the projection.
 
 ### A designed field
 
@@ -862,134 +771,94 @@ camera's parameters, weakly smoothed (ADR 0030):
 
 - **Spanning the camera.** A cubic spline reproduces every polynomial of
   degree ≤ 3, so a free spline contains `fx, fy, cx, cy` and the tilt's
-  keystone (the folds put `fx` 23 px apart). Holding it to
-  `Σ J_jᵀ B(u)·c = 0` for the eight camera parameters and a common rotation
-  leaves the camera where the route has it (10×8: `fx` +0.8 px, `cy` −1.1
-  px, `tilt_x` −2.3 mrad on average).
+  keystone. Holding it to `Σ J_jᵀ B(u)·c = 0` for the eight camera
+  parameters and a common rotation leaves the camera where the route has it.
 - **No common translation in the constraint**: a translation moves a point
-  by its inverse depth, which a field cannot copy (camera 1: 0.0978 with it,
-  0.0850 without).
-- **Camera held or orthogonal: equal held-out** (0.103 against 0.103–0.105;
-  display 0.250 / 0.250), but off the points the held form carries
-  camera-like terms into uncovered border cells (control values 20–96 px
-  against 1.7–7.4 px). Orthogonality over the covered image or over the
-  points gives the same held-out numbers; the covered-image form has the
-  smaller fold scatter.
-- **Bounded** (argument clamped to the image); **weak smoothing** (gain
-  grows to σ 30 and is flat beyond: 1 → 0.116, 10 → 0.105, 30 → 0.103 at
-  6×5; 10×8 adds 0.002–0.003 px). The term needs a selection rule, not a
-  tuned default.
+  by its inverse depth, which a field cannot copy; constraining it raises
+  the held-out error.
+- **Camera held or orthogonal: equal held-out**, but off the points the held
+  form carries camera-like terms into uncovered border cells. Orthogonality
+  over the covered image or over the points gives the same held-out error;
+  the covered-image form has the smaller fold scatter.
+- **Bounded** (argument clamped to the image); **weak smoothing** (the gain
+  grows as the penalty weakens and then stays flat). The term needs a
+  selection rule, not a tuned default.
 
-Fold jackknife sd / stated σ (RMS over cameras, ±40 % each):
+On one of the private rigs the field raises the fold scatter of `fx` and
+`tilt_x` well beyond σ (user-residual solves without the view-scatter
+scaling).
 
-| rig, model | `fx` | `cx` | `cy` | `tilt_x` | `k1` |
-|---|---:|---:|---:|---:|---:|
-| ring-grid, route | 1.84 | 1.41 | 0.71 | 1.60 | 1.17 |
-| ring-grid, spline 10×8 orthogonal over the points | 2.19 | 0.73 | 0.90 | 2.86 | 1.85 |
-| ring-grid, spline 10×8 orthogonal over the covered image | 2.18 | 0.74 | 0.37 | 2.05 | 0.44 |
-| display, route | 2.29 | 1.31 | 0.82 | 1.66 | 1.80 |
-| display, spline 10×8 orthogonal over the points | 4.74 | 1.61 | 1.33 | 6.29 | 2.64 |
-| display, spline 10×8 orthogonal over the covered image | 4.65 | 1.67 | 0.92 | 4.96 | 1.57 |
-
-On the display rig the field doubles the fold scatter of `fx` and `tilt_x`
-beyond σ (user-residual solves without the view-scatter scaling).
-
-**Monte-Carlo** (truth: the typical camera plus a 0.15 px orthogonal 6×5
+**Monte-Carlo** (truth: a tilted camera plus a 0.15 px orthogonal 6×5
 spline; 40 draws, TinySolver; MC sd / stated σ): with the smoothing as a
 penalty the control points are honest (0.89–1.03; 0.16–0.19 if the
 smoothing is counted as known information), `k1, k2` 0.95–0.97, tilt
 0.88–0.97; the orthogonality constraint as a stated residual at 1e-4 px
 leaks into `cx, cy` (0.34–0.37; 1e-6 matches the plain model but a solve
 from the route then accepts no step) — a hard constraint (a subspace
-manifold) has neither problem. Scored like the datasets (noise alone
+manifold) has neither problem. Scored on held-out views (noise alone
 0.099): plain data 0.0988 route / 0.0993 spline (the spline costs 0.5–0.9 %,
 what a selection rule must reject); plus a 0.15 px orthogonal spline 0.1704
 / 0.0993; plus a quartic outside the spline's span 0.1041 / 0.0993.
 
-**What it looks like** (`--parts mimic`, the route's camera plus a degree-4
-field taken as truth): cubic and quartic, not radial (degree 3 explains
-25–52 %, degree 4 36–60 %, the radial part none), the largest rotation order
-`m = −4` (`z̄³`, 14–37 %); cell maps correlate +0.53 … +0.87 across the
-ring-grid units, +0.13 … +0.84 across the display ones. Of that noise-free
-copy (route 0.069–0.093 / 0.120–0.189 px, ring-grid / display) the
-tilt-preserving candidates leave 0.043–0.093 / 0.077–0.189, the ones that
-lose the tilt 0.023–0.048 / 0.050–0.169, a cubic-only field (8 terms)
-0.022–0.047 / 0.044–0.085. A field from one ring-grid camera held on
-another helps some pairs (camera 2: 0.135 → 0.110 with camera 0's) and
-hurts others.
+**What it looks like** (`--parts mimic`, private captures): cubic and
+quartic, not radial, and alike across the cameras of one design. The
+parametric candidates that preserve the tilt leave most of it. A field from
+one camera held on another helps some pairs and hurts others.
 
-### Is the field a camera property? (`--parts field`, measured)
+### Is the field a camera property? (`--parts field`)
 
 Linearized about the route (one Gauss-Newton step, poses eliminated per
-view; reproduces the nonlinear held-out numbers to the fourth digit), always
-at the projection, covariates from geometry or the detector, never the
-residual. `φ`: complex monomials `z^p z̄^q` to degree 6 with the camera's
-directions removed (49 fields). *Moves*: the share of the image field's
-energy that changes when the term is fitted next to it.
+view; reproduces the nonlinear held-out error), always at the projection,
+covariates from geometry or the detector, never the residual. `φ`: complex
+monomials `z^p z̄^q` to degree 6 with the camera's directions removed. Each
+term is fitted alone and next to `φ`: the held-out gain, and the share of the
+image field's energy that moves when the term is added. The terms: the
+measured blur, the geometric blur (blur² modelled from image position and
+inverse depth), depth `z̄/z − 1`, board-frame polynomials and per-point
+offsets shared by the cameras, board orientation, pixel phase, the
+circle-centre perspective bias and the local scale. On plain synthetic data
+no term lowers the held-out variance (+0.0 … +1.2 %).
 
-| term | ring-grid alone | ring-grid with field | moves | corners alone | corners with field |
-|---|---|---|---:|---|---|
-| route | 0.1426 | — | | 0.3150 | — |
-| image field `φ` ≤ 6 | 0.1041 (−47 %) | — | | 0.2543 (−35 %) | — |
-| measured blur × deg 0–3 | 0.1016 (−49 %) | 0.0857 (−32 %) | 35 % | no blur | |
-| geometric blur × deg 0–3 | 0.0986 (−52 %) | 0.0846 (−34 %) | 44 % | 0.2430 (−40 %)¹ | 0.2137 (−29 %) |
-| blur residual × deg 0–3 | 0.1337 (−12 %) | 0.0933 (−20 %) | 24 % | | |
-| depth `(z̄/z − 1)` × deg 1–4 | 0.1223 (−26 %) | 0.0856 (−32 %) | 37 % | 0.2859 (−18 %) | 0.2095 (−32 %) |
-| — radial part only / `|m| ≥ 2` only | 0.1393 / 0.1301 | 0.1007 / 0.0916 | 1.5 / 12 % | 0.3108 / 0.3048 | 0.2435 / 0.2320 |
-| geometric blur + depth | **0.0834 (−66 %)** | **0.0731 (−51 %)** | collinear | 0.2262 (−48 %)¹ | 0.2113 (−31 %) |
-| board in-plane polynomial ≤ 6, shared | 0.1418 (−1 %) | 0.1048 | 6 % | 0.3012 (−9 %) | 0.2460 |
-| board per-point offsets, shared | 0.1420 (−1 %) | 0.1039 | 1 % | 0.2660 (−29 %) | 0.2059 (−34 %) |
-| board orientation, pixel phase, circle-centre perspective bias | ≥ 0.1426 | ≥ 0.1043 | 0 % | ≥ 0.3146 | ≥ 0.2544 |
-| local scale × deg 0–2 | 0.1371 (−8 %) | 0.0983 (−11 %) | 7 % | 0.3084 (−4 %) | 0.2321 (−17 %) |
-
-¹ The same unit's geometric blur model from the ring-grid capture, applied
-to the corner capture's geometry. On plain synthetic data no row lowers the
-held-out variance (+0.0 … +1.2 %).
+On private captures (not published):
 
 - **Most of the "camera-fixed" field is coupled to defocus and depth.** A
-  field following the geometric blur (blur² modelled from image position
-  and inverse depth, 84–91 % of the blur variance) beats the image-fixed
-  field; with depth it reaches the floor (0.0731) with an image field on
-  top. The detector's per-marker blur noise is not the carrier (12 % against
-  52 %). The depth part is not radial (not the pupil walk of a symmetric
-  lens). Within a 60 px cell the depth spans 1.8–2.1× and the blur is
-  V-shaped in depth, so defocus and depth are separable; they add.
-- **The display is not the source.** Board-frame terms shared by the six
-  cameras (which see the display at rolls about 60° apart) move ≤ 16 % of
-  the image field; the per-point offsets are a separate additive term on
-  the corner capture only ([display-targets.md](display-targets.md)).
-- **Same unit across captures**: field correlation +0.76 ± 0.07 (different
-  units +0.61 ± 0.14); `Im w̄²` correlates +0.84 between captures.
-- **Compact per rig**: two principal fields with per-camera coefficients
-  give 84 % of the field's held-out gain (ring-grid; 76 % corners); two
-  fields from five cameras give 76 % on the sixth (55 %); their
-  coefficients scatter 1.4–3.5 times their σ between folds. Mirror
-  symmetry about the tilt plane: 0.75–0.96 of each field's energy (null
-  0.44–0.63).
+  field following the geometric blur predicts held-out views better than the
+  image-fixed field; with depth and an image field on top it reaches the
+  smooth-fit floor. The detector's per-marker blur noise is not the carrier.
+  The depth part is not radial (not the pupil walk of a symmetric lens).
+  Within a small image cell the depth varies widely and the blur is V-shaped
+  in depth, so defocus and depth are separable; they add.
+- **The target is not the source.** Board-frame terms shared by the cameras,
+  which see the target at different rolls, move little of the image field;
+  the per-point offsets are a separate additive term
+  ([display-targets.md](display-targets.md)). Orientation, pixel phase and
+  the perspective bias explain nothing.
+- **Same unit across captures**: the fields of one camera in two captures
+  correlate more than those of different cameras.
+- **Compact per rig**: a few principal fields with per-camera coefficients
+  hold most of the gain, but the coefficients scatter beyond their σ between
+  folds. Most of each field's energy is mirror-symmetric about the tilt
+  plane.
 
 **Lens terms of decentred optics** (**derived**): surfaces decentred by
 `σ_j` produce `w^p w̄^q σ^a σ̄^b` with `p − q + a − b = 1`; beyond the
 library's model a decentred group adds skew, `NAT B5` (`B̄w³ + 3Bww̄²`) and
 `NAT A5` at plausible order, while `w̄²`, `w̄³` need third- and fourth-order
-decentring. Measured alone (ring-grid / corners): skew −1.5 / −0.6 %, `NAT
-B5` −1.6 / −1.7 %, `NAT A5` −8.1 / −7.4 % (not identifiable under a tilt),
-`w̄²` −20.8 / −10.1 %, `w̄³` −22.8 / −11.8 %, `w̄² + w̄³` −30.9 / −17.4 %
-(consistent across all twelve camera-captures, identifiable, synthetic
-recovery `(2.48 ± 0.06, −1.53 ± 0.08)·10⁻³` of `(2.5, −1.5)·10⁻³`, null within
-1σ). Next to the defocus and depth terms `w̄² + w̄³` add 0.5 % (corners) and
-10.7 % (ring-grid) and `Im w̄²` changes sign: largely a projection of the
-coupling. Their phases are what the mirror symmetry of a tilt about `x`
-allows, which the defocus pattern shares.
+decentring. On private captures the skew and `NAT B5` alone gain almost
+nothing, `NAT A5` little (not identifiable under a tilt), and `w̄² + w̄³`
+the most (identifiable, recovered within σ on synthetic data). Next to the
+defocus and depth terms `w̄² + w̄³` add little and `Im w̄²` changes sign:
+largely a projection of the coupling. Their phases are what the mirror
+symmetry of a tilt about `x` allows, which the defocus pattern shares.
 
 **Verdict** (ADR 0030 on hold). Most of the field is a coupling between
 defocus/depth and the measured position, so its image-fixed average belongs
 to the camera *and* the capture's depth distribution (and possibly the
 detector); a camera slot fitted on one capture would carry a
 capture-specific error into the next. What stays image-fixed after the
-coupling is small and not the same on the two captures. No default change
-is supported: the fix list, the stopping rule and the parameterization are
-each measured above and none is the limit. The blur-dependent rest
-(`√(0.100² − 0.073²) = 0.068` px on the ring-grid rig) belongs to the
+coupling is small and not the same between captures. No default change is
+supported: the fix list, the stopping rule and the parameterization are each
+measured above and none is the limit. The blur-dependent rest belongs to the
 detector or to a depth effect.
 
 ## Open questions
@@ -1002,8 +871,8 @@ detector or to a depth effect.
   the untilted Zhang `K`, and the homography-decomposition fits whose tilt
   drifts before the seed replaces it); when those fit badly the start is
   degenerate where the full sweep found the basin: one Monte-Carlo draw in
-  20 at `k1 = −0.30` and 0.087 rad, and one of the 12 private Scheimpflug
-  cameras, which ends on the tilt bound (measured).
+  20 at `k1 = −0.30` and 0.087 rad, and a private camera that ends on the
+  tilt bound (measured).
 - **The runaway guard** (design for CAL-TILT-BOUNDS, not measured): solve
   the joint stage unbounded and fall back to the bounded solve only on a
   runaway (focal length outside [0.3, 3]× the seed, tilt beyond 45°,
@@ -1036,17 +905,17 @@ detector or to a depth effect.
 - **The τy (direction) disagreement** with the focus tilt is untouched by
   every law: a lens rotated 180° in its mount, the datasheet `m_p`
   ([tilt-from-focus.md](tilt-from-focus.md)).
-- **Signed defocus** is, at a fixed image position, affine in inverse
-  depth, so next to an image field it is the depth term (0.0868 against
-  0.0867); views through focus at one position cannot separate a
-  vignetting centroid shift from a pupil term, two focus settings or
-  apertures can. A signed law would bias the tilt more; not mapped.
-- **The display**: a printed board removes the display's offsets and
-  aliasing; the board-frame rows clear only its static part.
+- **Signed defocus** is, at a fixed image position, affine in inverse depth,
+  so next to an image field it is the depth term; views through focus at one
+  position cannot separate a vignetting centroid shift from a pupil term,
+  two focus settings or apertures can. A signed law would bias the tilt
+  more; not mapped.
+- **The display**: a printed board removes a display's offsets and
+  aliasing; the board-frame terms clear only its static part.
 - **A different lens type** tests whether `w̄²`, `w̄³` follow the lens
-  design or the tilt geometry; views that put one image region at
-  different depths, and the top third covered, test a depth-dependent or
-  non-central origin and remove the border extrapolation.
-- **The camera's σ with a field on real views**: the display rig doubles
-  the fold scatter of `fx`, `tilt_x`; whether ADR 0026's view-scatter
+  design or the tilt geometry; views that put one image region at different
+  depths, over the whole image, test a depth-dependent or non-central origin
+  and remove the border extrapolation.
+- **The camera's σ with a field on real views**: on a private rig the field
+  raises the fold scatter of `fx`, `tilt_x`; whether ADR 0026's view-scatter
   scaling covers it is for an implementation to measure.

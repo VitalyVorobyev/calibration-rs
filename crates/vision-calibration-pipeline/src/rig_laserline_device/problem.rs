@@ -674,8 +674,8 @@ mod tests {
 
     #[test]
     fn export_image_manifest_roundtrip_with_tiled_roi() {
-        // A tiled six-camera rig writes a single 4320×540 PNG per pose
-        // and references each of its six 720×540 camera tiles via ROI;
+        // A tiled rig writes a single strip image per pose
+        // and references each camera tile via ROI;
         // mirror that shape here so any future change to PixelRect or
         // FrameRef serialization is caught at PR time.
         use vision_calibration_core::{FrameRef, PixelRect};

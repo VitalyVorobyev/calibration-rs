@@ -20,7 +20,7 @@
 //! # Tiled multi-camera frames
 //!
 //! Industrial rigs sometimes emit a single physical image that horizontally
-//! tiles N cameras (for example six 720×540 tiles in one 4320×540 strip).
+//! tiles N cameras (for example four 640×480 tiles in one 2560×480 strip).
 //! [`FrameRef::roi`] expresses this without inventing a
 //! tiled-image format: multiple `FrameRef`s point at the same `path` with
 //! disjoint ROIs.

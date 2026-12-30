@@ -23,8 +23,8 @@ use vision_calibration::core::{CameraModel, CameraParams, FxFyCxCy, Iso3, PixelR
 /// project outside the image and only a handful land within bounds.
 const DEPTH_SAMPLES: usize = 256;
 /// Min/max depths along the back-projected ray (meters). Logarithmic
-/// spacing inside this window. Picked to comfortably cover the puzzle
-/// 130×130 working volume and shorter benchtop calibrations.
+/// spacing inside this window. Picked to comfortably cover
+/// benchtop and robot-cell working distances.
 const DEPTH_MIN_M: f64 = 0.05;
 const DEPTH_MAX_M: f64 = 5.0;
 /// Cutoff for cam-B-frame z below which we drop the sample. Even

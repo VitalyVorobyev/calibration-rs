@@ -1425,7 +1425,7 @@ mod tests {
         let target = GrayImageView::new(40, 64, &pixels).unwrap();
         let line: Vec<Pt2> = (0..30).map(|x| Pt2::new(f64::from(x), 50.0)).collect();
         let axis = vision_calibration_dataset::LaserScanAxis::Cols;
-        super::super::correct_pattern_shift(&line, target, axis, 0.84).unwrap()
+        super::super::correct_pattern_shift(&line, target, axis, 0.8).unwrap()
     }
 
     #[test]
@@ -1506,7 +1506,7 @@ mod tests {
             (ProblemKind::RigHandeyeLaserline, 6),
         ] {
             assert_eq!(run(None, topology), vec![line.clone(); frames]);
-            assert_eq!(run(Some(0.84), topology), vec![corrected.clone(); frames]);
+            assert_eq!(run(Some(0.8), topology), vec![corrected.clone(); frames]);
         }
         // The width is no part of the cache key: nothing was extracted.
         assert_eq!(fake.calls.load(Ordering::SeqCst), 0);
@@ -1548,7 +1548,7 @@ mod tests {
         };
         assert!(run(&spec).is_ok());
         let mut laser = LaserExtractionSpec::new();
-        laser.line_sigma_px = Some(0.84);
+        laser.line_sigma_px = Some(0.8);
         spec.laser = Some(laser);
         let err = run(&spec).unwrap_err();
         let RunError::ImageSizeMismatch {
@@ -1618,7 +1618,7 @@ mod tests {
         };
         assert_eq!(run(&spec).unwrap().usable_views, 3);
         let mut laser = LaserExtractionSpec::new();
-        laser.line_sigma_px = Some(0.84);
+        laser.line_sigma_px = Some(0.8);
         spec.laser = Some(laser);
         let err = run(&spec).unwrap_err();
         assert!(matches!(err, RunError::LaserPairing { .. }), "{err:?}");
@@ -1665,7 +1665,7 @@ mod tests {
             )
         };
         let mut laser = LaserExtractionSpec::new();
-        laser.line_sigma_px = Some(0.84);
+        laser.line_sigma_px = Some(0.8);
 
         // An image without a detection still corrects its laser frame.
         let all = run(laser, &ConvertOptions::default()).unwrap();

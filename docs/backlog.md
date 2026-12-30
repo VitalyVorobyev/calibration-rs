@@ -84,8 +84,8 @@ Design: ADR 0026; evidence: `notes/uncertainty.md`.
   whole, because the export states no correlation between them. On a
   synthetic rig a robot error of 0.2° and 1 mm raises the planes' σ from 5 to
   90 µm, all of it this share, while their error stays under 15 µm; with
-  scrambled poses it is 1.8 mm. Real captures state 0.2 to 0.5 mm and agree to
-  0.09 mm. Export each view's `rig_se3_target` covariance with the shared
+  scrambled poses it is 1.8 mm. On real captures the σ is also far above the
+  planes' spread. Export each view's `rig_se3_target` covariance with the shared
   parameters (UQ-CROSS-FRAME needs the same cross blocks). **Done when:** a
   Monte-Carlo with robot error has the planes' σ ratio within ±12 %.
 - [ ] UQ-ROBUST-KAPPA - A typed `UncertaintyUnavailable` reason when a
@@ -167,23 +167,18 @@ Each model follows AGENTS.md §10 (a camera model).
   of known geometry, the laser on an uncovered target, or a strip of matte
   tape across the line), since the fitted thickness and the residual do not
   reveal a wrong surface and the present evidence is photometric; place the
-  3–4 % top-face shoulder; then whether a default is warranted. **Done
+  top-face shoulder; then whether a default is warranted. **Done
   when:** measured and recorded in `notes/display-targets.md` § Laser on
   the pattern.
 - [ ] CAL-LASER-COVER-BENCH - The covered laser workflows on real data
   through the bench: a joint rig hand-eye laser calibration of the tilted
-  display captures with `pattern` and the apexes as a registry entry (the
-  1.5.0 real-data numbers are a rig laserline device run outside the
-  bench), and the private fit baselines re-run with the 1.55 mm cover the
-  registry states since 2026-12-16 (fitted and held-out residuals do not
-  tell 1.5 from 1.55, so `accept` is expected to hold; not re-measured).
-  **Done when:** both are in the registry with baselines and
-  `notes/display-targets.md` carries the numbers.
+  display captures with `pattern` and the apexes as a registry entry, and the
+  private fit baselines re-run with the cover the registry states.
+  **Done when:** both are in the private registry with baselines.
 - [ ] CAL-ROBOT-DELTA-CHECK - Nothing judges the size of the robot-pose
   corrections: a wrong pose convention, mounting or row order leaves the
   reprojection error at the noise (0.011 px on a synthetic rig) and passes
-  `assess`, with corrections of 25 to 36° and 40 to 115 mm; a real rig with
-  the right convention needed 0.65° and 4 mm. A quality check on
+  `assess`, with corrections of 25 to 36° and 40 to 115 mm. A quality check on
   `robot_refinement.deltas` against `robot_refinement.sigma` (which stays at
   its start value in the wrong cases) and on absolute limits. Settings also
   exist where the corrections are large and right, so measure the limits.
@@ -218,16 +213,15 @@ Each model follows AGENTS.md §10 (a camera model).
   for the others, asked for by a real rig. `optimize.estimate_shape` alike.
 - [ ] CAL-LASER-UNSEEN-TARGET-VIEWS - A camera's line is left out of its plane
   in the views where that camera did not detect the target, although the rig
-  knows the target's pose there from the others. On one private capture a camera
-  gave 13 of its 19 lines to the fit. Use them. It moves results: measure on
+  knows the target's pose there from the others. Use them. It moves results: measure on
   held-out views first, opt-in until a major release. **Done when:** the gain is
   measured on captures where a camera misses the target in several views.
 - [ ] CAL-LASER-SHAPE-APP - Calibration Studio shows a laser's bend and not its
   shape (ADR 0043): no value in the inspector, and the 3-D view draws the bend
-  alone (up to 0.1 mm off, invisible at its scale). **Done when:** the inspector
+  alone (invisible at its scale). **Done when:** the inspector
   states the shape's size over the fan with its σ.
 - [ ] CAL-LASER-BEND-CAUSE - Whether the arc is the sheet's or a bias of the
-  line extraction along the image columns: one device, on one display (ADR
+  line extraction along the image columns (ADR
   0041); and the same for the shape beyond it (ADR 0043). **Done when:** a flat matte plate at several depths, or the line on a
   wall, decides it, and a second device's held-out heights with and without
   the bend are recorded. Reopens the default for a major release.
@@ -235,9 +229,9 @@ Each model follows AGENTS.md §10 (a camera model).
   another surface by a rule: per line, the median offset over 15 points against
   0.3 of the distance between the two surfaces' lines, then refit. Built,
   reviewed and not merged (2026-12-27): with the bend an arctan `laser_loss` gives
-  the same sheets (heights −1 µm, 95 % interval −4 to 6; the book and
+  the same sheets (the book and
   `an_arctan_loss_leaves_out_a_section_on_another_surface`), and the rule can accept
-  sheets 0.2 mm off without an error when one end of the line is wrong in every
+  wrong sheets without an error when one end of the line is wrong in every
   view. **Reopen when:** a rig needs planes without a bend on lines with glare:
   there the rule helps and arctan does harm.
 - [ ] CAL-COVER-SCATTER-EARLY - A rig hand-eye run accepts a cover without
@@ -272,16 +266,15 @@ Each model follows AGENTS.md §10 (a camera model).
 - [ ] CAL-TARGET-SHAPE - The target's shape as a per-target property in the
   `target` group: bow (3 quadratic coefficients), pitch anisotropy and shear,
   estimated where it is identifiable and stated elsewhere. Design first
-  (where it composes with the cover and CAL-TARGET-OFFSETS; it moves `fx` by
-  0.3 % on the accepted rig, so it changes the metric scale). **Done when:**
+  (where it composes with the cover and CAL-TARGET-OFFSETS; it moves `fx`, so it changes the metric scale). **Done when:**
   an ADR decides it, a flat truth returns zero within its σ, a known shape is
-  recovered, and the three-camera rig's held-out gain reproduces through the
+  recovered, and the held-out gain on private captures reproduces through the
   library. Evidence: `notes/display-targets.md` § Terms studied for tilted
   rigs.
 - [ ] CAL-TARGET-OFFSETS - Opt-in per-point in-plane target offsets in the
   `target` group, from a table or estimated jointly. **Done when:**
   synthetic offsets are recovered on both backends, σ agrees with
-  Monte-Carlo, and the held-out gain shows on `scheimpflug_rig_ref_cam0..5`.
+  Monte-Carlo, and the held-out gain shows on private captures.
   Evidence: `notes/display-targets.md` § Open questions.
 - [ ] CAL-TILT-DETERMINE - Estimate a Scheimpflug tilt only when the data
   determine it, never on a small σ alone: ADR 0031's procedure (opt-in) with
@@ -289,7 +282,7 @@ Each model follows AGENTS.md §10 (a camera model).
   **Done when:** the study tables reproduce through the library, ADR 0031's
   real-data gate passes with `accept` unchanged under `Estimate`, and the
   safeguard passes the archived `scheimpflug_model_study --parts tiltsweep`
-  (tag `archive/studies-2026-12`) and the six ring-grid cameras, both
+  (tag `archive/studies-2026-12`) and the private ring-grid cameras, both
   backends. Evidence: `notes/scheimpflug.md` § Determination, F (the
   safeguard: § The systematics safeguard).
 - [ ] CAM-PARAM-PRIOR - Gaussian priors on camera parameters (ADR 0031), the
@@ -302,7 +295,7 @@ Each model follows AGENTS.md §10 (a camera model).
   capture's entries; (3) the per-unit direction gap; (4) two-view fits; (5)
   the detector width against the PSF's second moment. **Done when:** each is
   resolved or recorded as a limit. Evidence: `notes/tilt-from-focus.md` §
-  Two patterns, six cameras.
+  Two patterns.
 - [ ] CAL-BLUR-STUDY - Does corner blur improve a calibration? Residual
   variance against blur (a noise model as weights), signed residual against
   `∇(σ²)`, view checks (motion, out of focus). **Done when:** each is judged
@@ -310,7 +303,7 @@ Each model follows AGENTS.md §10 (a camera model).
   `notes/tilt-from-focus.md` § Open questions.
 - [ ] CAL-TILT-PUPIL - Study whether the geometry measures the pupil
   magnification `m_p` (Steger's `d`): the sensor pitch, a synthetic study,
-  then the six ring-grid cameras. **Done when:** `m_p` is recovered with σ
+  then the private ring-grid cameras. **Done when:** `m_p` is recovered with σ
   against Monte-Carlo, or shown not to be. Evidence:
   `notes/scheimpflug-literature.md` § Open questions.
 - [ ] CAL-TILT-SEED-INIT - With a tilt seed and no intrinsics seed, evaluate
@@ -342,19 +335,13 @@ Each model follows AGENTS.md §10 (a camera model).
   (`IntrinsicsManualInit` / `RigIntrinsicsManualInit`), not the config.
   Needs: CAL-INIT-ALTERNATION-RATE. **Done when:** the same seed-error sweep
   shows a wider basin or faster convergence than the 1.0 seeded path.
-- [ ] CAL-TILTED-HANDEYE-CLOSE - The six-camera tilted captures'
-  hand-eye stage does not close without robot-pose refinement. The
-  captures are eye-in-hand (the rig rides on the robot, the display is
-  static): the removed `tilted_*_he_eth` entries, which diverged (1e21 px)
-  or failed with a singular matrix or a non-finite Jacobian in 7–10 of 15
-  fold fits (`_rigid`), were that data in the wrong mode. What remains:
-  (a) a hand-eye mode the data contradict ends in a 1e21 px result instead
+- [ ] CAL-TILTED-HANDEYE-CLOSE - On private captures of a tilted rig the
+  hand-eye stage does not close without robot-pose refinement:
+  (a) a hand-eye mode the data contradict ends in an absurd result instead
   of a typed failure, and a divergence or a non-finite Jacobian is a typed
-  failure, never a result; (b) in eye-in-hand, `tilted_*_he_eih_rigid` ends
-  at 14–17 px fitted (17–19 px predicted from the robot) because the
-  recorded robot poses and the images disagree systematically by about
-  0.3° and 2 mm. The `tilted_*_he_eih` accept gate passes only because the
-  refined robot poses absorb it. Decide whether (b) is the robot data's or
+  failure, never a result; (b) with the robot poses held, the
+  recorded poses and the images disagree systematically, and only refined
+  robot poses absorb it. Decide whether (b) is the robot data's or
   the solver's.
   **Done when:** (a) is refused with a typed reason, and (b)'s cause is
   pinned and the rigid fits either close or are refused with a typed
@@ -436,8 +423,7 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   default corner localizer of chess-corner targets. Studied without ground
   truth on every bench dataset (`notes/corner-localizer-study.md`): at
   radius 2 under ChESS it removes the centre of mass's pixel locking and
-  lowers the corner noise (refit −27 % chessboard, −12 % PuzzleBoard, −3 %
-  ChArUco), at ChESS's corners and cost; it does not lower the parameters'
+  lowers the corner noise, at ChESS's corners and cost; it does not lower the parameters'
   split-half scatter on chessboards, and the robot-predicted views are
   neutral to slightly worse (`kuka_1` 4 % worse in every fold, the
   PuzzleBoards neutral). Nothing shows it more accurate. **Done when:** a
@@ -463,11 +449,10 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   can also be placed by a saddle-point fit, which is closer to the truth
   on rendered boards: on 72 ChArUco views with squares of 33 and 60 px
   the RMS error is 0.12 instead of 0.25 px and 96 instead of 89 % of the
-  corners are found. On `scheimpflug_rig` the saddle point under ChESS
-  had the larger reprojection RMS (0.817 px against the locator's 0.522
-  px, `notes/planar-intrinsics.md`). That comparison is not of this fit,
-  and no other real capture has tested it: it needs real-image evidence
-  first. **Done when:** the fit is measured on that rig and further real
+  corners are found. On one private rig the saddle point under ChESS
+  had the larger reprojection RMS (`notes/planar-intrinsics.md`). That
+  comparison is not of this fit: it needs real-image evidence
+  first. **Done when:** the fit is measured on real
   ChArUco captures, and an option of `radon_locator` asks for it, off by
   default; or dropped with the reason.
 - [ ] DETECT-PUZZLE-WINDOW - Choose the PuzzleBoard's saddle-point window by
@@ -481,8 +466,8 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   0.026–0.17 → 0.007–0.15, better throughout. On Blender renders with cells
   of 23 and 64 px it was better in even light without noise (0.011 → 0.008)
   and worse where the light falls off (0.012 → 0.018) or with noise 5 and
-  little blur (0.034 → 0.038). On private real images the wide window doubles
-  the error on one rig and lowers it on another. **Done when:** a rule for the window is
+  little blur (0.034 → 0.038). Private real images do not agree on
+  it. **Done when:** a rule for the window is
   measured over cell size, blur, noise and shading and on real PuzzleBoard
   rigs, and is an option, or dropped with the reason (as a default it moves
   results and waits for a major, AGENTS.md §8).
@@ -605,13 +590,10 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
 - [ ] DETECT-RING-DISTORTION-REAL - Whether
   `detector.ringgrid.distortion_aware` improves calibrations from real
   images. The rendered-image part is done: on the replay's Blender renders
-  (real poses and lenses, rendered pixels with ground truth; a three-camera
-  rig with two ring sizes and a six-camera tilted rig) it brings the
+  (rendered pixels with ground truth) it brings the
   detections, the intrinsics and the hand-eye translation closer to the
   truth, while the hand-eye rotation, limited by the reference camera's
-  principal point, got worse on two of the three runs. On real captures an
-  earlier revision moved features by 0.02–0.07 px radially, with the
-  common-feature RMS changing by −9 % to +3 %. **Done when:** a real
+  principal point, did not improve. **Done when:** a real
   capture with a truth (a measured rig) shows it or not; the book says
   which. Evidence: `notes/ringgrid-bias.md` § Strong lens distortion,
   § Ground-truth validation.
@@ -658,7 +640,7 @@ Real-image entries are fetched from their publishers, not archived by us:
 `kuka_1` (RWHE-Calib), `stereo` (Kaggle) and the OpenCV fisheye set
 (`opencv_extra`) state no licence; DS8 is U.S. public domain. Synthetic
 entries need no images. Comparison tools must run on Linux, macOS and
-Windows. `stereo_charuco` stays local-only, as do the private sets.
+Windows. The private sets stay local-only.
 
 - [ ] DATA-DS8-RIGID - One fixed relative pose between `ds8`'s cameras does
   not fit its corners: requiring it raises the RMS of cameras 0-1 from 0.145
@@ -737,7 +719,7 @@ Windows. `stereo_charuco` stays local-only, as do the private sets.
   nothing of calibration. **Done when:** the app calls the released crate, its
   points unchanged.
 - [ ] CI-PRIVATE-EXAMPLES - Build `vision-calibration-examples-private` in CI
-  and move its `scheimpflug_rig_*` examples off `UnitQuaternion::from_matrix`
+  and move its Scheimpflug examples off `UnitQuaternion::from_matrix`
   (wrong at 180°). **Done when:** a CI job on every PR builds the crate.
 
 ## App and projects (phase 3)
@@ -883,8 +865,8 @@ Design: ADR 0035.
   **Done when:** each runs from the bench on Linux, macOS and Windows and is
   published on the Performance page.
 - [~] P2-BA-DENSITY - A corner budget for the joint rig + hand-eye BA (a
-  spatial subsample or per-stage decimation). **Reopen when:** the
-  six-camera `scheimpflug_rig` acceptance run exceeds about 5 min.
+  spatial subsample or per-stage decimation). **Reopen when:** an
+  acceptance run of a rig exceeds about 5 min.
 - [~] NALGEBRA-035 - Move to `nalgebra` 0.35 / `faer` 0.24 / `faer-ext` 0.8,
   a major release (AGENTS.md §7), batched with other breaks. **Reopen
   when:** factrs releases on nalgebra 0.35; the tests' reference

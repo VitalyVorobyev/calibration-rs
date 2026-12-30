@@ -1,14 +1,14 @@
-//! Committed regression baselines for the acceptance suite.
+//! Regression baselines for the acceptance suite.
 //!
-//! A baseline is a slim, committed snapshot of a dataset's accepted fit
+//! A baseline is a slim snapshot of a dataset's accepted fit
 //! (`baselines/<dataset_id>.json`). `calib-bench accept` compares every
 //! fresh run against its baseline when one exists and fails on drift
 //! beyond the entry's stated tolerance — so algorithm changes that move
 //! any dataset's fit are caught at acceptance time, not discovered later.
 //!
 //! Baselines hold only reprojection statistics (no images, no residual
-//! dumps), so private-dataset baselines are safe to commit; they carry the
-//! same information a run summary prints.
+//! dumps). Those of private datasets describe the device that took them, so
+//! the folder is git-ignored and stays on the machine.
 
 use std::path::{Path, PathBuf};
 
@@ -74,7 +74,7 @@ pub fn save_baseline(dir: &Path, baseline: &BaselineFit) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Compare a fresh record against a committed baseline.
+/// Compare a fresh record against a frozen baseline.
 ///
 /// Returns the list of regressions (empty = within tolerance).
 /// Improvements never fail — refreezing a better baseline is a manual,

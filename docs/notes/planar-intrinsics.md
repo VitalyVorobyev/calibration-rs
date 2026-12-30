@@ -149,14 +149,15 @@ reprojection < 1e-4 px.
 
 ## Corner localizer (`detector.chess_corners.refiner`)
 
-*Measured* with `calib-bench run` on this repository's datasets and on
-private sets named by their bench-registry ids, each manifest detected four
-ways: ChESS (the default), the Radon strategy, ChESS with the saddle-point
-refiner, and ChESS located by Radon (the `radon_locator` refiner, at its
-defaults, `on_unmatched = "drop"`). The workflow configuration is the
-default for every arm; DS8 from its local PNG copy. Reprojection RMS over
-the features each arm kept, px; feature-count changes against the ChESS arm
-in parentheses; parameter movement against the ChESS arm.
+*Measured* with `calib-bench run` on this repository's datasets, each
+manifest detected four ways: ChESS (the default), the Radon strategy, ChESS
+with the saddle-point refiner, and ChESS located by Radon (the
+`radon_locator` refiner, at its defaults, `on_unmatched = "drop"`). The
+workflow configuration is the default for every arm; DS8 from its local PNG
+copy. Reprojection RMS over the features each arm kept, px; feature-count
+changes against the ChESS arm in parentheses. ChArUco and PuzzleBoard targets
+were measured on private captures, not published; their results are given in
+words.
 
 | dataset | target | ChESS | Radon | saddle point | ChESS located by Radon |
 |---|---|---|---|---|---|
@@ -164,24 +165,6 @@ in parentheses; parameter movement against the ChESS arm.
 | `stereo` rig | chessboard | 0.281 | 0.177 | 0.179 | 0.177 |
 | DS8 (3 cameras, hand-eye) | chessboard | 0.313 | 0.269 (−2 % features) | 0.265 | 0.269 |
 | `opencv_stereo` (640 × 480 JPEG) | chessboard | 0.239 | 0.213 (−17 % features) | 0.199 (+4 %) | 0.227 (+4 %) |
-| `stereo_charuco` rig | ChArUco | 0.450 | 0.386 (−42 % features) | 0.455 | 0.446 (−23 %) |
-| `scheimpflug_rig` (6 × 720 × 540) | ChArUco | 0.832 | no board found | 0.817 | 0.522 (−61 %) |
-| `rtv3s_pb_a_cam0`, `_cam1`, `_cam2`, `rtv3s_pb_b_cam0` | PuzzleBoard | 0.062–0.088 | −6…−19 % RMS, −12…−20 % features | −24…+1 % RMS, −0.6…−1.3 % features | −7…+4 % RMS, ≤ 1 % fewer |
-| `imx226_pb_cam0`, `scheimpflug_rig_ref_cam0`, `_cam3` | PuzzleBoard | 0.21–0.36 | no board found | −9…−13 % RMS, 0…−0.5 % features | +17…+82 % RMS, −21…−42 % features |
-
-The PuzzleBoard saddle-point rows are measured with the refiner's pixels
-in pixels of the image (the detector doubles `radius` and `max_offset` for
-the 2× upscaled copy ChESS runs on, and divides the determinant thresholds
-by 16). Per camera, ChESS → saddle point, RMS px (features):
-`rtv3s_pb_a_cam0` 0.0667 → 0.0634 (3343 → 3315), `rtv3s_pb_a_cam1`
-0.0618 → 0.0467 (2863 → 2826), `rtv3s_pb_a_cam2` 0.0691 → 0.0523
-(2985 → 2966), `rtv3s_pb_b_cam0` 0.0878 → 0.0884 (3376 → 3348),
-`imx226_pb_cam0` 0.2106 → 0.1857 (2420 → 2420),
-`scheimpflug_rig_ref_cam0` 0.3588 → 0.3277 (3196 → 3185),
-`scheimpflug_rig_ref_cam3` 0.3086 → 0.2672 (2628 → 2614). With the
-parameters applied on the upscaled copy as given (a 5 × 5 patch there, half
-the image's), it was −5…−12 % on the high-resolution cameras and
-+5…+28 % on the low-resolution ones.
 
 - **Plain chessboards.** The saddle point lowers the reprojection RMS on all
   four (−9 % to −36 %), with the same corners on three and 4 % more on
@@ -193,27 +176,28 @@ the image's), it was −5…−12 % on the high-resolution cameras and
   against Radon's 0.213 px on 17 % fewer. The focal lengths move by up to
   0.12 px (`kuka_1`) and 0.57 px (DS8) with the saddle point, 0.9 px and
   5.1 px with Radon.
-- **ChArUco and low-resolution PuzzleBoards.** Radon's frame-relative floor
-  lets marker edges and dots in and loses the board. ChESS located by Radon
-  keeps the board but drops the corners its Radon detection does not
-  confirm within 1 px: a quarter to three fifths of them on these small
-  cells. Relaxed (`threshold_value = 0.01`, `max_distance_px = 1.5`) it
-  keeps more but fits worse. The saddle point is neutral on ChArUco; on
-  the PuzzleBoards it lowers the RMS on six of the seven cameras.
+- **ChArUco and PuzzleBoards** (private captures). Radon's frame-relative
+  floor lets marker edges and dots in and can lose the board. ChESS located
+  by Radon keeps the board but drops the corners its Radon detection does not
+  confirm within 1 px, a large share on small cells. Relaxed
+  (`threshold_value = 0.01`, `max_distance_px = 1.5`) it keeps more but fits
+  worse. The saddle point is neutral on ChArUco (on a low-resolution rig its
+  RMS was above the locator's, which kept far fewer corners) and lowers the
+  RMS on most PuzzleBoard cameras. That holds with the refiner's pixels in pixels of the
+  image: the detector doubles `radius` and `max_offset` for the 2× upscaled
+  copy ChESS runs on, and divides the determinant thresholds by 16. Applied
+  to the copy as given, they raised the RMS on low-resolution cameras.
 - **What this cannot say.** No dataset here has ground truth, and a lower
   reprojection RMS says the corners agree better with the calibrated model,
   not that they are nearer the truth; arms that keep different corners are
   not comparable at all. On etendue's rendered chessboards with exact truth
   the saddle point (under ChESS) placed corners at 0.012 px RMS against the
   Radon strategy's 0.058 and ChESS's 0.135 px; the Radon locator and the
-  ChArUco and PuzzleBoard targets were not measured against a truth. The
-  ChArUco rig's intrinsics move by hundreds of pixels between arms: that
-  calibration is poorly determined, and its parameters do not rank the
-  localizers.
-- **Detection time**, the run's detection stage on one machine (images in
-  parallel, no cache), on `kuka_1`, `stereo_charuco` and one high-resolution
-  PuzzleBoard camera: the saddle point ≈ 1× ChESS, Radon 0.9–4.7×, ChESS
-  located by Radon 1.7–5.2× (it runs both detections).
+  ChArUco and PuzzleBoard targets were not measured against a truth. Where a
+  capture determines the calibration poorly, its parameters move strongly
+  between the arms and do not rank the localizers.
+- **Detection time**: the saddle point costs about as much as ChESS; ChESS
+  located by Radon runs both detections and is the slowest.
 - **Default from 1.4.** These arms were measured as opt-ins against
   ChESS's centre of mass, then the default. From 1.4.0 an omitted refiner
   under ChESS is the saddle point at radius 2 for chessboards and

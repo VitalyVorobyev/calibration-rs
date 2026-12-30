@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing here used, and with it no longer build `rav1e` or `rand` 0.9. The
   image formats that can be read are the same.
 
+### Fixed
+
+- **Cached detections follow the image decoder.** Another version of the JPEG
+  decoder can return pixels that differ by a grey level, which moves the
+  features found in them by up to about 0.015 px, and a build with another
+  decoder still used the detections cached before. The cache key of a JPEG,
+  WebP or TIFF image, from `CacheKey::for_detection` or
+  `CacheKey::from_inputs`, now covers how the running build decodes such
+  images, so they are detected again once. Keys of other formats do not change.
+
 ## [1.9.0] - 2026-12-30
 
 Rigs with several cameras and line lasers can be checked: where two laser lines
@@ -119,8 +129,7 @@ without lasers. Nothing is deprecated or removed.
   the image's noise instead of using fixed thresholds, and leaves out what is
   not on the target's plane, such as the frame around a display, and glare.
   Where a second line runs beside the true one, as the reflection at the top
-  of a cover does, it separates the two when they are at least about 1.6
-  pixels apart. Laser lines are found again on a project's next run. The manifest's
+  of a cover does, it separates the two when they are far enough apart. Laser lines are found again on a project's next run. The manifest's
   `laser.sigma`, `laser.pos_thresh` and `laser.neg_thresh` no longer change
   what the app finds, and its form does not show them; an extractor of your
   own still receives them.
@@ -143,9 +152,7 @@ by default.
   slightly curved sheet instead of a plane, and its line on a flat target is
   then an arc. `optimize.estimate_bend = true` in the rig laserline device and
   laserline device workflows estimates one more number per laser, with its
-  uncertainty, given the laser's apex. On five captures of one sensor with
-  six lasers, the height error on views left out of the fit fell from
-  113–153 µm to 54–73 µm (root mean square of means over 60 image columns).
+  uncertainty, given the laser's apex.
   The laser plane then carries its `bend`: `mvg::laser::triangulate_laser` and
   the new `LaserPlane::intersect` measure on the bent sheet, in Python
   `LaserPlane.intersect` and `LaserPlane.point_distance` too. Off by default, and
@@ -165,10 +172,8 @@ by default.
 ### Changed
 
 - **Non-linear solves are several times faster on the default backend.** In
-  an application built with Cargo's default `release` profile, a complete
-  calibration of six tilted cameras behind a display cover, laser planes
-  included, takes 0.9 s instead of 7.8 s on 12 threads, and 3.3 s instead of 43 s
-  on one.
+  an application built with Cargo's default `release` profile, the complete
+  calibration of a large laser rig takes a fraction of the time.
   - The points one camera sees in one view share their camera and their pose
     chain, which are now evaluated once for all of them.
   - A long pose chain is differentiated by the one pose it composes instead
@@ -181,7 +186,7 @@ by default.
     which alone cost up to 2.4 times. The crates take longer to compile. The
     setting still helps the factrs backend, as the book says.
 
-  Results change by rounding only: on five captures and the regression suite
+  Results change by rounding only: on real captures and the regression suite
   no estimated parameter moved by more than a billionth of its σ.
 - **`tiny-solver` is no longer a dependency.** The default solver backend is
   the library's own code. It keeps its name, `tiny_solver`
@@ -189,8 +194,7 @@ by default.
   compare it with the crate. A native build compiles nine crates fewer,
   `rand` 0.8 and 0.9 among them.
 - **A rig's cameras are refined in parallel in the per-camera intrinsics
-  step**, which no longer computes covariances it does not report (six tilted
-  cameras, 12 cores: 0.36 to 0.14 s). The results, the error returned and the
+  step**, which no longer computes covariances it does not report. The results, the error returned and the
   order of the progress reports are the same.
 
 ### Fixed

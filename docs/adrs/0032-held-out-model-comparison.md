@@ -4,7 +4,7 @@
 
 Choosing a camera model (a distortion kind and which of its coefficients
 are free) was guidance in the book, backed by training reprojection errors
-on two private rigs. A training error cannot choose: a richer model nests
+on private rigs. A training error cannot choose: a richer model nests
 the simpler one, so it fits the views it saw at least as well whether its
 extra terms describe the lens or the noise. Users need a number that
 falls only when a term predicts something, with an error bar, from the
@@ -59,7 +59,7 @@ of the noise and no count of effective parameters; it costs refits.
 ## Consequences
 
 - The book's model-selection guidance is a runnable comparison instead of
-  numbers from one rig.
+  numbers from private rigs.
 - Cost is `(K + 1)` planar fits per candidate plus one small pose solve
   per view and fold.
 - **The planar blind spot.** The held-out pose is re-solved per view, so a
