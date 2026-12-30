@@ -3845,6 +3845,76 @@
       },
       "status": "available",
       "view_scatter": 52.976339303205194,
+      "view_scatter_groups": [
+        {
+          "added": 48.02570133561413,
+          "group": "camera",
+          "labels": [
+            "cam0.fx",
+            "cam0.fy",
+            "cam0.cx",
+            "cam0.cy",
+            "cam1.fx",
+            "cam1.fy",
+            "cam1.cx",
+            "cam1.cy",
+            "cam2.fx",
+            "cam2.fy",
+            "cam2.cx",
+            "cam2.cy",
+            "cam0.k1",
+            "cam0.k2",
+            "cam0.p1",
+            "cam0.p2",
+            "cam1.k1",
+            "cam1.k2",
+            "cam1.p1",
+            "cam1.p2",
+            "cam2.k1",
+            "cam2.k2",
+            "cam2.p1",
+            "cam2.p2"
+          ],
+          "total": 48.02570133561413
+        },
+        {
+          "added": 115.09027074834346,
+          "group": "rig_extrinsics",
+          "labels": [
+            "cam1.cam_se3_rig.rx",
+            "cam1.cam_se3_rig.ry",
+            "cam1.cam_se3_rig.rz",
+            "cam1.cam_se3_rig.tx",
+            "cam1.cam_se3_rig.ty",
+            "cam1.cam_se3_rig.tz",
+            "cam2.cam_se3_rig.rx",
+            "cam2.cam_se3_rig.ry",
+            "cam2.cam_se3_rig.rz",
+            "cam2.cam_se3_rig.tx",
+            "cam2.cam_se3_rig.ty",
+            "cam2.cam_se3_rig.tz"
+          ],
+          "total": 90.65096827859608
+        },
+        {
+          "group": "hand_eye",
+          "labels": [
+            "gripper_se3_rig.rx",
+            "gripper_se3_rig.ry",
+            "gripper_se3_rig.rz",
+            "gripper_se3_rig.tx",
+            "gripper_se3_rig.ty",
+            "gripper_se3_rig.tz",
+            "base_se3_target.rx",
+            "base_se3_target.ry",
+            "base_se3_target.rz",
+            "base_se3_target.tx",
+            "base_se3_target.ty",
+            "base_se3_target.tz"
+          ],
+          "total": 7.484632840918168
+        }
+      ],
       "views": [
         {
           "covariance": [

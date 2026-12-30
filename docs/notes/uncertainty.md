@@ -341,9 +341,9 @@ camera has 8–10 directions, and its ratio is as noisy as a whole set's), the
 rig extrinsics, and the hand-eye with the target pose (a robot pose sees
 only their product). All numbers below are measured; the harness is
 `crates/vision-calibration-bench/examples/view_scatter_study.rs` at commit
-`511bc2d5` (`-- ratios <ids>`, `-- split ds8 60`, `-- split kuka_1 200`,
+`600e996e` (`-- ratios <ids>`, `-- split ds8 60`, `-- split kuka_1 200`,
 `-- mc single|rig robot|warp|field <views> <trials>`). `C D² Cᵀ` as a
-method, with its tests, is at `49f991cf`.
+method, with its tests, is at `7ff703b7`.
 
 - **Ratios.** `total` is `k` with the steps projected on the group's own
   marginal, `R = Σ_gg^{-1/2} P_g`. `added` is `k` over the group's rows of
@@ -418,6 +418,14 @@ method, with its tests, is at `49f991cf`.
   the runs, two cameras 3.0–4.0 %; the single `k`'s σ stays honest
   (0.95–1.13). Robot stations with five times the error (1 in 5) are
   absorbed by the estimated prior: no group scatters.
+
+- **Re-derived independently** from the released Python package, with a
+  real refit per left-out view in place of the jackknife's one step, and
+  `E[Σ_J]` not subtracted (so a little higher): `ds8` 49 / 92 / 7.8
+  (cameras / rig / hand-eye), `kuka_1` 5.6 / 2.9. Other split halves, scaled
+  by the full set's ratios: `D Σ D` jointly 29 on `ds8` (40 splits), where
+  the single `k` gives 0.69; `C D² Cᵀ` for the hand-eye on `kuka_1` 1.65
+  over its parameters (200 splits), the single `k` 0.82.
 
 Pinned by `bench/tests/view_scatter_groups.rs`.
 

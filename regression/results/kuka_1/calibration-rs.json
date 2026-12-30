@@ -1617,6 +1617,42 @@
       },
       "status": "available",
       "view_scatter": 3.183477127417386,
+      "view_scatter_groups": [
+        {
+          "added": 5.3639207137382385,
+          "group": "camera",
+          "labels": [
+            "fx",
+            "fy",
+            "cx",
+            "cy",
+            "k1",
+            "k2",
+            "p1",
+            "p2"
+          ],
+          "total": 5.3639207137382385
+        },
+        {
+          "added": 1.7298480736708794,
+          "group": "hand_eye",
+          "labels": [
+            "gripper_se3_cam.rx",
+            "gripper_se3_cam.ry",
+            "gripper_se3_cam.rz",
+            "gripper_se3_cam.tx",
+            "gripper_se3_cam.ty",
+            "gripper_se3_cam.tz",
+            "base_se3_target.rx",
+            "base_se3_target.ry",
+            "base_se3_target.rz",
+            "base_se3_target.tx",
+            "base_se3_target.ty",
+            "base_se3_target.tz"
+          ],
+          "total": 2.1954742842448014
+        }
+      ],
       "views": [
         {
           "covariance": [
