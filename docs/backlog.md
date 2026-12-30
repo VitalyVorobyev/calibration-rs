@@ -853,14 +853,17 @@ Design: ADR 0035.
 - [~] P2-BA-DENSITY - A corner budget for the joint rig + hand-eye BA (a
   spatial subsample or per-stage decimation). **Reopen when:** an
   acceptance run of a rig exceeds about 5 min.
-- [~] NALGEBRA-035 - Move to `nalgebra` 0.35 / `faer` 0.24 / `faer-ext` 0.8,
-  a major release (AGENTS.md §7), batched with other breaks. **Reopen
-  when:** factrs releases on nalgebra 0.35; the tests' reference
+- [~] NALGEBRA-035 - Move to `nalgebra` 0.35 / `faer` 0.24, a major release (AGENTS.md
+  §7), batched with other breaks. No `faer-ext` is on nalgebra 0.35 (0.8.0 is
+  on 0.34); outside the tests only factrs needs it. **Reopen when:** factrs
+  releases on nalgebra 0.35 (rpl-cmu/factrs #60, in review 2026-12-30, also
+  drops faer-ext), or factrs goes (API-2-BREAKS); the tests' reference
   (tiny-solver) then needs a release on it too, or its frozen outputs in its
   place. Evidence: `notes/lm-stopping.md` § Open questions: solver
   backends. The move clears only part of the advisory noise a downstream
   build sees (issue 543, checked 2026-12-22): `paste` also comes through
-  `gemm` (0.19 still takes it) and directly through `factrs` 0.3.0. `rand`
+  `gemm` (0.19 still takes it; sarah-quinones/gemm #36 is open) and directly
+  through `factrs`, its main branch included. `rand`
   0.9 is no longer built (2026-12-30); lock files list it until `calib-targets`
   drops `image`'s `rayon` feature, which names `ravif`.
 - [~] UQ-GROUP-SCATTER-SCALING - Scale the covariance by the scatter of each
@@ -876,6 +879,13 @@ Design: ADR 0035.
   found, with what each buys and why it cannot land additively. So far:
   NALGEBRA-035; `SolverBackend::TinySolver` (`"tiny_solver"` in configs,
   schemas and exports) renamed to what it is, the library's own engine: a
-  variant and a serde value cannot be renamed additively.
+  variant and a serde value cannot be renamed additively; `factrs` dropped as
+  a backend, or kept as a reference of the tests like tiny-solver. It is
+  slower on every benchmark scene, runs no residual of a user's, and is what
+  holds nalgebra at 0.34 outside the tests; without it go its
+  adapter (about 1,800 lines), most of the WebAssembly module's size
+  (ADR 0040) and one path to `paste`. Removing the variant and the serde value
+  is the break. First the WebAssembly default moves to our engine, which
+  moves results there within 3e-4σ.
   **Reopen when:** NALGEBRA-035 reopens, or a wanted change
   cannot land additively (AGENTS.md §8).

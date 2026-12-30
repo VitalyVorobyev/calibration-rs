@@ -167,3 +167,12 @@ single `RobustLoss::rho` / `rho_prime` definition on both backends.
 - **Each backend's own optimizer** — factrs' LM panics on rank-deficient
   systems and has no bounds, and two loops would make a backend comparison
   measure LM flavours instead of engines.
+- **A solver crate of its own** — the abstraction is `LinearizationEngine`,
+  private to optim, with one loop behind it. What a crate could take is that
+  loop and the normal equations, about 1,000 lines. What makes a solve fast,
+  the linearizer that shares a view's camera and pose chain, reads our factor
+  kinds and would stay. A public trait would freeze faer's sparse matrices
+  into an API (AGENTS.md §7 allows nalgebra alone), and it has no second user:
+  the optimizers in our other projects fit a few parameters with small dense
+  matrices. A user's own residual already has a public way in (ADR 0027). A
+  second project with a large sparse problem would reopen this.
