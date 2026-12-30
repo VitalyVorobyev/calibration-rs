@@ -681,7 +681,7 @@ a larger angle to the camera's axis, moves them apart.
 | `uncertainty` | The covariance of the planes with the cameras (`cam0.plane.nx` … `cam0.plane.d`, `cam0.fx`, …), stage 1's share included. Metres and pixels. |
 | `per_cam_stats` | Per camera `mean_laser_error` and `per_view_laser_errors`, in pixels (in metres with `laser_residual_type = "point_to_plane"`). |
 | `target_cover`, `laser_scatter` | What was assumed about the cover. |
-| `laser_apexes_cam` | The lasers' apexes from the configuration (versions after 1.8.0). |
+| `laser_apexes_cam` | The lasers' apexes from the configuration (from version 1.9.0). |
 
 The hand-eye is in stage 1's `cameras_export.json`, under `handeye`. Keep both
 files.
@@ -983,12 +983,9 @@ laser_residual_type = "line_dist_normalized"
 laser_loss = { kind = "arctan", scale = 0.09 }
 ```
 
-On two sensors with six lasers each and seven captures, on views left out of the
-fit, the heights along the lines were 95–120 µm with the bend and 85–108 µm with
-the shape too, and two lasers' lines missed each other by 60–74 µm and 44–57 µm
-where they cross (root mean square, without the fewer than one point in 200 that
-lay more than 0.7 mm off the target). It costs about half a second for a rig of
-six cameras and 20 views.
+The gain is largest for single points and for short pieces of a line, as near a
+crossing of two lasers' lines. A straight fit over a whole line averages most of
+the waves away, so there the bend alone may be enough.
 
 - **Check it as the bend:** [leave views out](#leaving-a-view-out), calibrate the
   lasers with the bend alone and with both, and keep the shape only if the heights
@@ -1009,7 +1006,7 @@ has the model and its limits.
 
 Where the lines of two lasers cross on the display, two cameras measure the same
 point. The distance between the two lines there is an error of the
-calibration that no residual shows. This needs a version after 1.8.0:
+calibration that no residual shows. This needs version 1.9.0:
 
 ```python
 """How far apart the laser lines are where they cross on the display."""

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-30
+
+Rigs with several cameras and line lasers can be checked: where two laser lines
+cross, the distance between them shows an error no residual shows. A new check
+tells from a few fresh snaps whether any rig calibration still holds, with or
+without lasers. Nothing is deprecated or removed.
+
 ### Added
 
 - **ChArUco boards with small squares are found.** `upscale_2x = true` in a
@@ -23,11 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   target's brightness changes across a laser line, the line's measured centre is
   pulled toward the brighter side. With `line_sigma_px`, the line's measured
   width, in a manifest's `[laser]` section, the runner takes this shift back,
-  from the target image of the same view. On nine captures of a six-laser rig,
-  judged across captures, the gap between neighbouring lines fell from 30 to
-  24 µm RMS. It works in all three laser workflows, with any extractor; cached
-  extractions stay valid. Every laser image then needs a target image of the same
-  view and size. `dataset_runner::correct_pattern_shift` (Python
+  from the target image of the same view. It works in all three laser workflows,
+  with any extractor; cached extractions stay valid. Every laser image then needs
+  a target image of the same view and size. `dataset_runner::correct_pattern_shift` (Python
   `dataset_runner.correct_pattern_shift`) does the same for points measured
   later. There is no default width: absent, nothing changes.
 - **Laser points past the target's edge can be left out.** With
@@ -57,8 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plane, with σ, or why it cannot be said. With laser pixels it also measures the
   laser lines and their crossings. Bad detections are left out and counted; a
   camera that has moved is not mistaken for them. The book gives a procedure for
-  sensors with and without lasers, with an example of limits. The check cannot
-  see an error that moves every camera alike, nor the hand-eye.
+  sensors with and without lasers, and a way to find and test its limits. The
+  check cannot see an error that moves every camera alike, nor the hand-eye.
 - **The exports of the two rig laser workflows state the lasers' apexes**
   (`laser_apexes_cam`), as the configuration gave them; the field is absent
   without them. A result of an earlier version on a covered target may need a
@@ -67,11 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `optimize.estimate_shape = true` beside `estimate_bend`, in the rig laserline
   device and laserline device workflows, estimates four more numbers per laser:
   a smooth correction over the fan the laser lines covered, held constant beyond
-  it. On seven captures of two sensors with six lasers each, on views left out of
-  the fit, the heights along the lines fell from 95–120 µm to 85–108 µm, and the
-  distance between two lasers' lines where they cross from 60–74 µm to 44–57 µm
-  (root mean square, without the fewer than one point in 200 that lay more than
-  0.7 mm off the target). It corrects a camera together with its laser: use it only
+  it. It corrects a camera together with its laser: use it only
   with the camera, lens and line extraction it was calibrated with. The book says
   when to use it and how to check that it helps. The bend then carries its
   `LaserShape`, which `mvg::laser::triangulate_laser`, `LaserPlane::intersect` and
@@ -113,9 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not on the target's plane, such as the frame around a display, and glare.
   Where a second line runs beside the true one, as the reflection at the top
   of a cover does, it separates the two when they are at least about 1.6
-  pixels apart. On a rig without a cover the height error on views left out
-  of the fit is unchanged and the scatter along a line falls from 49 to
-  35 µm. Laser lines are found again on a project's next run. The manifest's
+  pixels apart. Laser lines are found again on a project's next run. The manifest's
   `laser.sigma`, `laser.pos_thresh` and `laser.neg_thresh` no longer change
   what the app finds, and its form does not show them; an extractor of your
   own still receives them.
@@ -196,83 +195,11 @@ by default.
 - **Cancelling a rig calibration while it estimates the blur shift** returns
   the cancelled error, not a numerical one.
 
-## [1.7.0] - 2026-12-26
-
-The library runs in the browser and is on npm as `@vitavision/calibration`,
-and calibrating a rig is faster. Nothing is deprecated or removed.
-
-### Added
-
-- **A recipe for a laser rig on a covered target, in the book.** A new chapter
-  calibrates a multi-camera laser rig on a robot against a display behind glass,
-  from the capture to the checked laser planes: both manifests and
-  configurations, a Python script with a laser-line extractor, the cover, the
-  laser apexes and the scatter surface, how to tell the pattern's line from a
-  reflection off the cover's top, what the planes' σ contains, and a table of
-  the likely mistakes with their messages.
-- **The comparison with OpenCV on the Performance page.** For each public
-  regression-suite entry that both libraries calibrate from the same corners:
-  every parameter both estimate, the difference, both stated standard
-  deviations, the reprojection error where it is of the same model, and for
-  synthetic scenes both errors against the truth. It is generated from the
-  stored results, for which every OpenCV solver runs until it converges.
-- **WebAssembly.** `vision-calibration` builds for and runs on
-  `wasm32-unknown-unknown` with a JavaScript host (a browser, Node), with
-  nothing to add to your manifest (the `fetch` feature does not build
-  there). Every calibration workflow runs there with
-  its covariance, and so do target detection from an image in memory,
-  triangulation, object pose and bundle adjustment. The solver is factrs,
-  which is the default backend on this target; a config that names
-  `tiny_solver` is an error there, not a silent change of backend. What needs
-  tiny-solver is an error too: a residual of your own, a calibration taken as
-  a prior, a distance as a bundle's scale, `refine_homography` and the
-  relative-pose estimates. Native builds keep their dependencies, default
-  backend and results.
-- **`@vitavision/calibration`, the library on npm.** `npm install
-  @vitavision/calibration` calibrates a camera in a browser or Node:
-  `calibratePlanarIntrinsics` returns the planar intrinsics export with its
-  uncertainty, `defaultPlanarIntrinsicsConfig` the config to start from, and
-  `exportCalibration` the camera as an OpenCV, ROS or Kalibr file. All take and
-  return the library's JSON, with TypeScript types generated from its schemas.
-  The package has no target detection, which makes it a quarter smaller: give
-  it the corners of `@vitavision/calib-targets`, `@vitavision/ringgrid` or a
-  detector of your own.
-- **A calibration in the browser, in the book.** The page "Calibrating in the
-  Browser" calibrates a synthetic camera on the reader's machine and shows each
-  parameter with its σ. The module behind it (`crates/vision-calibration-wasm`,
-  built from the repository with `wasm-pack`) also has `detectTarget`, which
-  finds a target in grey pixels.
-
-### Changed
-
-- **Calibrating a rig is faster, with the same results.** The residual of a
-  covered target evaluates its pose chain once per point instead of four
-  times, which takes about 30 % off the hand-eye bundle adjustment of a rig on
-  a covered target with refined robot poses. The cameras of a rig are
-  initialized in parallel, and a tilted camera's further linear starts are
-  computed only when the first one does not fit, which takes about a quarter
-  off the per-camera refinement of a tilted rig. Every exported number is the
-  same to the last bit.
-
-### Fixed
-
-- **An image of a few pixels no longer panics the detectors.** Detecting a
-  chessboard, ChArUco board or PuzzleBoard in an image under 11 px on a side,
-  or without pixels, now finds no target.
-- **The documentation of a ring grid's `pitch_m` on a hexagonal lattice.** It
-  was described as the distance between adjacent markers, which holds on a
-  rectangular lattice only: on a hexagonal one adjacent markers are
-  `√3 · pitch_m` apart. The library's behaviour has not changed; a manifest
-  that states the measured marker distance as the `pitch_m` of a hexagonal
-  board describes a board √3 times too large, and has to divide it by √3. The
-  reference now also says what the radii of a coded marker measure (the centre
-  lines of its strokes, not the edges of the ink), and the book shows how to
-  fill `[target]` from a `ringgrid` target file.
-
 ## Older releases
 
 Earlier releases are archived verbatim in the [repository](https://github.com/VitalyVorobyev/calibration-rs/tree/main/docs/changelog), one file per version:
 
+- [`1.7.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.7.0.md) - 2026-12-26
 - [`1.6.2`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.6.2.md) - 2026-12-26
 - [`1.6.1`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.6.1.md) - 2026-12-25
 - [`1.6.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.6.0.md) - 2026-12-22

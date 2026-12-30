@@ -10036,7 +10036,7 @@
           ]
         },
         "laser_crossing_warn_m": {
-          "description": "Largest acceptable distance between two laser lines where they cross\non the target, metres (> 0): for a pair of cameras the median over\nits views. A pair above it is named and the laser-crossing check\nwarns. Default `None`; with neither this nor `laser_crossing_fail_m`\nset there is no such check, because what is acceptable depends on\nwhat the rig measures. On a sensor of six lasers the worst pair had\n0.07 to 0.13 mm with bent sheets and 0.20 to 0.29 mm with planes\nfitted to them.",
+          "description": "Largest acceptable distance between two laser lines where they cross\non the target, metres (> 0): for a pair of cameras the median over\nits views. A pair above it is named and the laser-crossing check\nwarns. Default `None`; with neither this nor `laser_crossing_fail_m`\nset there is no such check, because what is acceptable depends on\nwhat the rig measures.",
           "format": "double",
           "type": [
             "number",
@@ -10074,7 +10074,7 @@
           "type": "number"
         },
         "min_mirror_angle_deg": {
-          "description": "How near the laser's mirror reflection a crossing may be seen to\ncount in the laser-crossing check, degrees in `[0, 180]`; `0` counts\nevery crossing. Default `20`: under a cover, light from the cover's\ntop joins the line there and moves it, by 0.2 to 0.6 mm in height\nbelow 16° on a sensor of six lasers. Without known laser apexes\nevery crossing counts.",
+          "description": "How near the laser's mirror reflection a crossing may be seen to\ncount in the laser-crossing check, degrees in `[0, 180]`; `0` counts\nevery crossing. Default `20`: under a cover, light from the cover's\ntop joins the line there and moves it, by some tenths of a\nmillimetre in height. Without known laser apexes every crossing\ncounts.",
           "format": "double",
           "type": "number"
         },

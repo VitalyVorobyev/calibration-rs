@@ -244,8 +244,8 @@ the target's calibrated pose, `height_m`, point by point.
 **The mirror direction.** A camera that looks into the laser's reflection off
 the target sees more than the line. Under a cover, light from the cover's
 top joins the line and moves it. The image does not show it, as the two are
-about a pixel apart. On one sensor with six lasers, lines seen within 16° of
-the reflection read 0.2 to 0.6 mm too high. Such crossings are reported, with their
+about a pixel apart. Lines seen near the reflection read some tenths of a
+millimetre too high. Such crossings are reported, with their
 angle, but the check leaves out those below `min_mirror_angle_deg` (20°). The
 angle needs the lasers' apexes (`laser_apexes_cam` in the configuration).
 Without them it is absent, and every crossing counts.
@@ -264,9 +264,9 @@ report = vc.assess(
 )
 ```
 
-On that sensor, sheets fitted with a [bend](laserline.md#a-bent-laser-sheet)
-had 0.07 to 0.13 mm for their worst pair, and planes fitted to the same bent
-sheets 0.20 to 0.29 mm.
+A worst pair that stays far above the others may have a bent laser sheet: planes
+fitted to bent sheets do not meet. Fit them with a
+[bend](laserline.md#a-bent-laser-sheet).
 
 **What it cannot see.** An error that all lasers share moves all lines
 alike, and they still meet: a wrong scale of the target, a wrong thickness of
@@ -404,33 +404,24 @@ The first check, right after the calibration, gives the numbers of your sensor
 in good order. Set the limits from them, at about twice the largest median, and
 from the accuracy you need.
 
-**An example of limits**, for one sensor with three cameras at 0.2 m from the
-target. Five calibrations of it were each checked on the snaps of the other
-four. Then an error was put into one of them, in the first camera, to see what a
-sensor that has changed would show:
+**Test your limits before you rely on them.** Two captures are enough:
 
-| | Largest median of five snaps | Largest single value |
-|---|---:|---:|
-| in good order, 20 checks | up to 0.026 mm | up to 0.108 mm |
-| turned by 0.2 mrad | 0.018 to 0.026 mm | 0.071 mm |
-| turned by 0.5 mrad | 0.043 to 0.061 mm | 0.121 mm |
-| moved sideways by 0.1 mm | 0.050 to 0.073 mm | 0.084 mm |
-| moved along its axis by 0.1 mm | 0.037 to 0.076 mm | 0.118 mm |
-| focal length 0.1 % too long | 0.070 to 0.102 mm | 0.168 mm |
+1. Calibrate on the first and run the check on the snaps of the second. Nothing has
+   changed between them, so these medians must stay below the limit. Repeat it with
+   the two exchanged, and with more captures if you have them.
+2. Put a known error into a copy of the calibration, for example turn one camera's
+   `cam_se3_rig` by 0.5 mrad, and run the check again. The medians must now be
+   above the limit. The smallest error that the check always finds is what it can
+   tell you, no less.
 
-There, a warning at 0.04 mm finds a turn of 0.5 mrad, and it did not fire in any
-of the 20 checks in good order. The single value of 0.108 mm came from a camera
-with 53 features in that snap, and no limit on single snaps would tell it from a
-real error. A turn of 0.2 mrad is below what five snaps can show.
+Judge the median, not a single snap: one snap with few features or a bad
+detection can read several times the median with nothing wrong.
 
-**The limit belongs to the sensor.** On a rig of six tilted cameras the largest
-median in good order was 0.057 mm over 26 pairs of calibrations, so 0.04 mm would
-warn half the time or more. A limit of 0.06 mm did not fire in good order, and
-found one camera turned by 0.5 mrad in about 80 % of the checks and by 1 mrad in
-all. That holds for the kind of target it was calibrated with. Calibrated on rings and
-checked on a PuzzleBoard, or the other way round, the medians there reached
-0.22 mm with nothing wrong; on the three-camera sensor, the kind of target made
-no such difference.
+**The limit belongs to the sensor and to the kind of target.** The error of a
+detected feature depends on what it is, a ring or a corner of a board, and on how
+steeply the camera sees it. On cameras that see the target at a steep angle this
+can shift the medians by more than the limit. So check with the kind of target
+the sensor was calibrated with, or find a limit for each kind.
 
 **Which camera has moved?** The shared pose is a compromise of all cameras, so
 an offset says that the cameras disagree. With three cameras or more the one
