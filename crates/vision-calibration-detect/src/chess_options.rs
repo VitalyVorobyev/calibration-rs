@@ -34,9 +34,26 @@ pub enum CornerStrategy {
     /// The ChESS response ([`default_chess_config`]). Fast; the default.
     #[default]
     Chess,
-    /// The whole-image Radon response (`DetectorConfig::radon`). Several
-    /// times slower than ChESS, and less biased at a corner's sub-pixel
-    /// position on sharp, finely sampled boards (e.g. rendered ones).
+    /// Deprecated: removed in the next major release, as `chess-corners`
+    /// removes its Radon detector. The whole-image Radon response
+    /// (`DetectorConfig::radon`). Several times slower than ChESS. On sharp,
+    /// finely sampled boards (e.g. rendered ones) it is less biased at a
+    /// corner's sub-pixel position than ChESS's centre of mass, but more
+    /// than the saddle point.
+    ///
+    /// Use the ChESS strategy with the saddle point instead. That is the
+    /// default for a chessboard and a PuzzleBoard; for a ChArUco board set
+    /// [`CornerRefiner::SaddlePoint`], and
+    /// [`upscale_2x`](ChessCornersConfig::upscale_2x) when its squares are
+    /// about 35 px or smaller. One case has no equal replacement: on plain
+    /// ChArUco boards with squares of about 10 to 16 px in slightly blurred
+    /// images, Radon finds more corners. There, take images with more pixels
+    /// per square or with better focus.
+    #[deprecated(
+        since = "1.10.0",
+        note = "use `Chess` with `CornerRefiner::SaddlePoint`, and `upscale_2x` for a ChArUco \
+                board with squares of about 35 px and less"
+    )]
     Radon,
 }
 
@@ -183,6 +200,9 @@ pub enum CornerRefiner {
     /// can disturb the fit, which can misplace a few corners of a turned
     /// ChArUco board.
     SaddlePoint(SaddlePointRefiner),
+    /// Deprecated: removed in the next major release with
+    /// [`CornerStrategy::Radon`], which says what to use instead.
+    ///
     /// ChESS located by Radon: the ChESS strategy finds the corners, with
     /// its absolute response floor and strengths (which the grid builders'
     /// [`min_corner_strength`](ChessCornersConfig::min_corner_strength) is
@@ -203,6 +223,11 @@ pub enum CornerRefiner {
     /// Radon's). It costs a Radon detection of the whole image on top of the
     /// ChESS one: several times the corner stage's time. The corners a
     /// ChArUco detector re-detects itself keep ChESS's position.
+    #[deprecated(
+        since = "1.10.0",
+        note = "use `SaddlePoint`, and `upscale_2x` for a ChArUco board with squares of about \
+                35 px and less"
+    )]
     RadonLocator(RadonLocator),
     /// ChESS's own localizer, the centre of mass of its response, with no
     /// image refiner: what a ChArUco detector does without a refiner, and
@@ -247,6 +272,7 @@ impl<'de> Deserialize<'de> for CornerRefiner {
             fn visit_str<E: serde::de::Error>(self, name: &str) -> Result<Self::Value, E> {
                 Err(E::custom(bare_refiner_message(name)))
             }
+            #[allow(deprecated, reason = "a deprecated refiner is still read")]
             fn visit_map<A: serde::de::MapAccess<'de>>(
                 self,
                 map: A,
@@ -340,9 +366,11 @@ impl SaddlePointRefiner {
 }
 
 /// What the Radon locator does with a ChESS corner no Radon corner is left
-/// for ([`RadonLocator::on_unmatched`]).
+/// for ([`RadonLocator::on_unmatched`]). Deprecated with
+/// [`CornerRefiner::RadonLocator`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[cfg_attr(feature = "schemars", schemars(extend("deprecated" = true)))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum UnmatchedCorner {
@@ -357,9 +385,11 @@ pub enum UnmatchedCorner {
     KeepChess,
 }
 
-/// The Radon locator's settings ([`CornerRefiner::RadonLocator`]).
+/// The Radon locator's settings ([`CornerRefiner::RadonLocator`], with which
+/// they are deprecated).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[cfg_attr(feature = "schemars", schemars(extend("deprecated" = true)))]
 #[serde(deny_unknown_fields, default)]
 #[non_exhaustive]
 pub struct RadonLocator {
@@ -447,12 +477,6 @@ pub enum ImageNoise {
     Stated(f32),
 }
 
-/// Lower the corner-detector half of the override.
-///
-/// # Errors
-///
-/// [`DetectError::InvalidConfig`] for a stated image noise that is not finite
-/// or is negative, before any detection.
 /// A detector's corner stage with the default refiner: under the ChESS
 /// strategy an absent refiner is the saddle point at its default tuning
 /// (for the chessboard and PuzzleBoard detectors).
@@ -466,12 +490,36 @@ pub(crate) fn with_default_refiner(
     Some(cfg)
 }
 
+/// The ChESS corner detector without a refiner: `calib-targets`' tuning, each
+/// corner at the centre of mass of its response.
+pub(crate) fn chess_config() -> DetectorConfig {
+    at_center_of_mass(default_chess_config())
+}
+
+/// `config` without an image refiner, and with the centre of mass for the
+/// corners that a refiner set later rejects. Stated here because a ChArUco
+/// board's default localizer, and what a rejected corner does, are this
+/// crate's: a `calib-targets` release that changes its own must not move
+/// them.
+fn at_center_of_mass(config: DetectorConfig) -> DetectorConfig {
+    config
+        .without_refiner()
+        .with_chess(|chess| chess.on_refiner_reject = OnRefinerReject::KeepCenterOfMass)
+}
+
+/// Lower the corner-detector half of the override.
+///
+/// # Errors
+///
+/// [`DetectError::InvalidConfig`] for a setting out of its range, or one the
+/// strategy does not take, before any detection.
+#[allow(deprecated, reason = "a deprecated corner option still runs")]
 pub(crate) fn chess_config_for_override(
     override_cfg: Option<ChessCornersConfig>,
 ) -> Result<DetectorConfig, DetectError> {
     let strategy = override_cfg.and_then(|cfg| cfg.strategy);
     let mut config = match strategy {
-        None | Some(CornerStrategy::Chess) => default_chess_config(),
+        None | Some(CornerStrategy::Chess) => chess_config(),
         Some(CornerStrategy::Radon) => radon_config(),
     };
     if let Some(threshold) = override_cfg.and_then(|cfg| cfg.threshold_value) {
@@ -523,12 +571,6 @@ pub(crate) fn chess_config_for_override(
         }
         Some(CornerRefiner::SaddlePoint(saddle)) => {
             config = config.with_refiner(ImageRefiner::SaddlePoint(saddle_point_config(saddle)?));
-            // A corner the saddle point rejects keeps its centre-of-mass
-            // position: a refiner never removes a corner. Stated here, so
-            // that a change of the upstream default cannot change it.
-            if let DetectionStrategy::Chess(chess) = &mut config.strategy {
-                chess.on_refiner_reject = OnRefinerReject::KeepCenterOfMass;
-            }
         }
         Some(CornerRefiner::RadonLocator(radon)) => {
             // Checked here, so that every detector refuses it the same way;
@@ -690,6 +732,8 @@ pub(crate) fn apply_board_override(
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
+
     use super::*;
 
     fn lower(cfg: Option<ChessCornersConfig>) -> DetectorConfig {
@@ -727,7 +771,7 @@ mod tests {
             strategy: Some(CornerStrategy::Chess),
             ..ChessCornersConfig::default()
         }));
-        assert_eq!(chess, default_chess_config());
+        assert_eq!(chess, chess_config());
     }
 
     #[test]
@@ -830,7 +874,23 @@ mod tests {
             ..ChessCornersConfig::default()
         }));
         assert!(matches!(radon.strategy, DetectionStrategy::Radon(_)));
-        assert_eq!(lower(None), default_chess_config());
+        assert_eq!(lower(None), chess_config());
+    }
+
+    /// ChESS without a refiner is the centre of mass also when
+    /// `calib-targets`' default sets a refiner that drops corners.
+    #[test]
+    fn chess_places_corners_at_the_centre_of_mass_whatever_the_upstream_default() {
+        let upstream = default_chess_config()
+            .with_refiner(ImageRefiner::SaddlePoint(SaddlePointConfig::default()))
+            .with_chess(|chess| chess.on_refiner_reject = OnRefinerReject::Drop);
+        assert_eq!(at_center_of_mass(upstream), chess_config());
+        let config = chess_config();
+        assert_eq!(config.refiner, None);
+        let DetectionStrategy::Chess(chess) = config.strategy else {
+            panic!("{:?}", config.strategy);
+        };
+        assert_eq!(chess.on_refiner_reject, OnRefinerReject::KeepCenterOfMass);
     }
 
     /// The defaults are this crate's own, whatever `chess-corners`' are.
@@ -846,9 +906,9 @@ mod tests {
 
     #[test]
     fn upscale_rescales_only_the_saddle_point() {
-        let mut config = default_chess_config();
+        let mut config = chess_config();
         saddle_point_for_upscale(&mut config, 2);
-        assert_eq!(config, default_chess_config());
+        assert_eq!(config, chess_config());
         let mut config = lower(Some(ChessCornersConfig {
             refiner: Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())),
             ..ChessCornersConfig::default()
@@ -890,7 +950,7 @@ mod tests {
             }
         );
         // The corner detector itself is untouched.
-        let mut expected = default_chess_config();
+        let mut expected = chess_config();
         expected.uncertainty = Uncertainty::Propagated {
             noise: NoiseLevel::Known(2.0),
         };

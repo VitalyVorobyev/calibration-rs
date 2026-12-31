@@ -36,6 +36,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing here used, and with it no longer build `rav1e` or `rand` 0.9. The
   image formats that can be read are the same.
 
+### Deprecated
+
+- **The Radon corner options**: `strategy = "radon"` and
+  `refiner = { radon_locator = {} }` in `[detector.chess_corners]`, with
+  `CornerStrategySpec::Radon`, `CornerRefinerSpec::RadonLocator`,
+  `CornerStrategy::Radon` and `CornerRefiner::RadonLocator` in Rust. They work
+  as before, with the same cached detections, and are removed in the next
+  major release, because the corner detector underneath removes its Radon
+  detector. Use instead:
+  - for a chessboard or a PuzzleBoard, the default: ChESS with the saddle
+    point;
+  - for a ChArUco board, `refiner = { saddle_point = {} }`, and
+    `upscale_2x = true` when its squares are about 35 px or smaller.
+
+  One case has no equal replacement: on plain ChArUco boards with squares of
+  about 10 to 16 px in slightly blurred images, Radon finds more corners.
+  There, take images with more pixels per square or with better focus.
+
 ### Fixed
 
 - **Cached detections follow the image decoder.** Another version of the JPEG

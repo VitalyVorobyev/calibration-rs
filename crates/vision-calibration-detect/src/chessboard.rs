@@ -317,6 +317,8 @@ fn label_bounds(labels: impl Iterator<Item = (i32, i32)>, rows: u32, cols: u32) 
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
+
     use super::*;
     use serde_json::Value;
 

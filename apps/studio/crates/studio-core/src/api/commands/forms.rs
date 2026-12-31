@@ -333,6 +333,8 @@ pub(crate) fn config_fields(config: &CalibrationConfig) -> Result<serde_json::Va
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
+
     use std::path::Path;
 
     use serde_json::json;

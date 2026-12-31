@@ -647,11 +647,11 @@ class ChessCornersDetectorSpec(TypedDict, total=False):
     localizer (ChESS's centre of mass, Radon's peak fit).
 
     `{ saddle_point = {} }` fits a quadratic surface to the image around
-    each corner (with either strategy); `{ radon_locator = {} }` is ChESS
-    located by Radon: ChESS finds the corners and each moves to the
-    nearest corner of a whole-image Radon detection (with the ChESS
-    strategy only); `{ center_of_mass = {} }` is ChESS's own centre of
-    mass, with no refiner (with the ChESS strategy only). See
+    each corner (with either strategy); `{ center_of_mass = {} }` is
+    ChESS's own centre of mass, with no refiner (with the ChESS strategy
+    only); `{ radon_locator = {} }` (deprecated) is ChESS located by
+    Radon: ChESS finds the corners and each moves to the nearest corner
+    of a whole-image Radon detection (with the ChESS strategy only). See
     `CornerRefinerSpec`.
     """
 
@@ -899,7 +899,10 @@ class CornerRefinerSpec_CenterOfMass(TypedDict):
 
 
 class CornerRefinerSpec_RadonLocator(TypedDict):
-    """ChESS located by Radon: ChESS finds the corners (its absolute
+    """Deprecated: removed in the next major release with
+    `CornerStrategySpec::Radon`, which says what to use instead.
+
+    ChESS located by Radon: ChESS finds the corners (its absolute
     response floor and strengths, on which `min_corner_strength` is
     tuned, decide which), and each is moved to the nearest corner of a
     whole-image Radon detection within `max_distance_px`; a Radon corner
@@ -958,9 +961,19 @@ CornerStrategySpec: TypeAlias = Literal["chess", "radon"]
 of the detector's corner strategy (see `DetectorSpec`).
 
 - ``"chess"``: The ChESS response. Fast; the default.
-- ``"radon"``: The whole-image Radon response. Several times slower than ChESS, and
-  less biased at a corner's sub-pixel position on sharp, finely sampled
-  boards (e.g. rendered ones).
+- ``"radon"``: Deprecated: removed in the next major release, as the corner detector
+  underneath removes its Radon detector. The whole-image Radon response.
+  Several times slower than ChESS. On sharp, finely sampled boards (e.g.
+  rendered ones) it is less biased at a corner's sub-pixel position than
+  ChESS's centre of mass, but more than the saddle point.
+
+  Use the ChESS strategy with the saddle point instead. That is the
+  default for a chessboard and a PuzzleBoard; for a ChArUco board set
+  `refiner = { saddle_point = {} }`, and `upscale_2x = true` when its
+  squares are about 35 px or smaller. One case has no equal
+  replacement: on plain ChArUco boards with squares of about 10 to
+  16 px in slightly blurred images, Radon finds more corners. There,
+  take images with more pixels per square or with better focus.
 """
 
 
@@ -5786,7 +5799,9 @@ class QualityThresholds(TypedDict, total=False):
 
 
 class RadonLocatorSpec(TypedDict, total=False):
-    """The Radon locator's settings: see `CornerRefinerSpec::RadonLocator`."""
+    """The Radon locator's settings: see `CornerRefinerSpec::RadonLocator`,
+    with which they are deprecated.
+    """
 
     max_distance_px: float | None
     """How far the Radon corner may lie from the ChESS corner it locates,
@@ -9153,7 +9168,8 @@ Unit: TypeAlias = Literal["pixel", "fraction", "ratio", "sigma", "correlation", 
 
 UnmatchedCornerSpec: TypeAlias = Literal["drop", "keep_chess"]
 """What the Radon locator does with a ChESS corner no Radon corner is left
-for: see `RadonLocatorSpec::on_unmatched`.
+for: see `RadonLocatorSpec::on_unmatched`. Deprecated with
+`CornerRefinerSpec::RadonLocator`.
 
 - ``"drop"``: Drop it, and report it in the detection detail. The default, and it
   stays the default: every corner is then placed by one localizer, so

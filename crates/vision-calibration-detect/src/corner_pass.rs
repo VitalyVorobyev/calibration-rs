@@ -85,6 +85,7 @@ impl CornerPass {
     /// # Errors
     ///
     /// As [`chess_config_for_override`].
+    #[allow(deprecated, reason = "a deprecated corner option still runs")]
     pub(crate) fn new(override_cfg: Option<ChessCornersConfig>) -> Result<Self, DetectError> {
         let finder = chess_config_for_override(override_cfg)?;
         let locator = match override_cfg.and_then(|cfg| cfg.refiner) {
@@ -321,10 +322,12 @@ pub(crate) fn subpixel_shifted(img: &image::GrayImage, shift: [f32; 2]) -> image
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
+
     use super::*;
-    use crate::chess_options::{RadonLocator, SaddlePointRefiner};
+    use crate::chess_options::{RadonLocator, SaddlePointRefiner, chess_config};
     use calib_targets::core::PositionCovariance;
-    use calib_targets::detect::{ImageRefiner, default_chess_config};
+    use calib_targets::detect::ImageRefiner;
     use chess_corners::DetectionStrategy;
 
     /// Each pixel of the copy is 9, 3, 3 and 1 sixteenths of the pixels
@@ -477,7 +480,7 @@ mod tests {
     #[test]
     fn the_pass_lowers_each_refiner() {
         let plain = CornerPass::new(None).unwrap();
-        assert_eq!(plain.finder, default_chess_config());
+        assert_eq!(plain.finder, chess_config());
         assert_eq!(plain.locator, None);
 
         let saddle = CornerPass::new(Some(ChessCornersConfig {
@@ -502,7 +505,7 @@ mod tests {
             ..ChessCornersConfig::default()
         }))
         .unwrap();
-        assert_eq!(radon.finder, default_chess_config());
+        assert_eq!(radon.finder, chess_config());
         let locator = radon.locator.expect("a Radon locator");
         assert!(matches!(
             locator.config.strategy,

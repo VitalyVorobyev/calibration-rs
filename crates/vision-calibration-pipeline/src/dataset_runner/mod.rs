@@ -639,6 +639,7 @@ pub enum CovarianceFault {
 /// types can grow, so the destructuring below cannot be exhaustive; the
 /// `lowering_covers_every_manifest_field` test fails instead when a knob is
 /// added to the manifest without being wired through here.
+#[allow(deprecated, reason = "a deprecated corner option still runs")]
 fn lower_chess_corners(spec: ChessCornersDetectorSpec) -> Result<ChessCornersConfig, RunError> {
     let ChessCornersDetectorSpec {
         strategy,
@@ -1721,6 +1722,8 @@ fn features_to_obs(features: &[Feature]) -> CorrespondenceView {
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
+
     use super::*;
     use vision_calibration_dataset::{
         CameraSource, ChessCornersDetectorSpec, DetectorSpec, ImagePattern,

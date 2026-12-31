@@ -408,19 +408,20 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   `saddles_land_at_the_rendered_corners` and the private PuzzleBoard
   entries. **Done when:** dropped (a result change) or kept with
   the measured reason in its rustdoc.
-- [ ] DETECT-CORNER-DEFAULT - Whether the saddle-point refiner is the right
-  default corner localizer of chess-corner targets. Studied without ground
-  truth on every bench dataset (`notes/corner-localizer-study.md`): at
-  radius 2 under ChESS it removes the centre of mass's pixel locking and
-  lowers the corner noise, at ChESS's corners and cost; it does not lower the parameters'
-  split-half scatter on chessboards, and the robot-predicted views are
-  neutral to slightly worse (`kuka_1` 4 % worse in every fold, the
-  PuzzleBoards neutral). Nothing shows it more accurate. **Done when:** a
-  real capture with a truth (a measured rig, or held-out views scored
-  against a reference calibration) decides it, and the default is kept or
-  changed with refrozen baselines, the reason in the book. The default was
-  changed for chessboards and PuzzleBoards in 1.4.0 by the owner's decision
-  before this was met; the item stays open.
+- [ ] DETECT-CORNER-DEFAULT - Whether the saddle point is the right default
+  corner localizer for a plain chessboard, and whether ChArUco takes it at the
+  next major. Held-out views of private captures, whose cameras were
+  calibrated on ring grids, were scored against that calibration: the saddle
+  point predicts held-out corners better than the centre of mass on
+  PuzzleBoards, sharp and blurred, and much better on sharp ChArUco boards; on
+  strongly blurred ChArUco boards it is slightly worse. Chessboards were not
+  measured. There the saddle point is the default since 1.4.0 by the owner's
+  decision, without evidence that it is more accurate
+  (`notes/corner-localizer-study.md`). ChArUco's default is the centre of mass,
+  set in `chess_options::chess_config` whatever `calib-targets`' own default
+  is. **Done when:** held-out chessboard views are scored against a reference
+  calibration and the default is kept or changed (AGENTS.md §8), and ChArUco's
+  default for the next major is decided, both with the reason in the book.
 - [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
   decodes nothing (the fixed-board search admits only the declared
   board's origins) and says only that the decode failed. On a decode
@@ -433,17 +434,6 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   every failed view. **Done when:** a board rendered at one origin and
   declared at another reports where it decodes, tested, and a correct
   declaration costs nothing extra.
-- [ ] DETECT-LOCATOR-SADDLE - The Radon locator places a corner by the
-  fit to Radon's response peak. Since chess-corners 2.2 a Radon corner
-  can also be placed by a saddle-point fit, which is closer to the truth
-  on rendered boards: on 72 ChArUco views with squares of 33 and 60 px
-  the RMS error is 0.12 instead of 0.25 px and 96 instead of 89 % of the
-  corners are found. On one private rig the saddle point under ChESS
-  had the larger reprojection RMS (`notes/planar-intrinsics.md`). That
-  comparison is not of this fit: it needs real-image evidence
-  first. **Done when:** the fit is measured on real
-  ChArUco captures, and an option of `radon_locator` asks for it, off by
-  default; or dropped with the reason.
 - [ ] DETECT-PUZZLE-WINDOW - Choose the PuzzleBoard's saddle-point window by
   the cell size. The default has radius 2 px of the image, fitted on the copy
   upscaled 2×. Measured against radius 4 on the image itself, RMS error in px
@@ -472,15 +462,6 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   lockfiles take the new version with the suite's observations frozen
   again and its accuracy the same or better, or the hold stays with the
   reason.
-- [ ] DETECT-CHARUCO-PROVENANCE - Per-corner provenance for ChArUco under
-  the Radon locator: the corners the board is assembled from are placed
-  by Radon, the corners the detector re-detects around decoded markers by
-  ChESS, so one detection mixes two localizers' biases, and an `unlocated`
-  rejection can come back as a ChESS-placed feature. Record each corner's
-  localizer in `CornerDetail` (and so in the app's overlay), or re-locate
-  the re-detected corners too. **Done when:** a ChArUco detail under the
-  locator says which localizer placed each corner, tested on a synthetic
-  board.
 - [ ] DETECT-CACHE-BACKEND-PIN - Pre-existing: the detection-cache key
   carries a hard-coded `"calib-targets 0.18.2 / chess-corners 2.2.1"`
   (`backend::CALIB_TARGETS`), checked against this workspace's lockfile,
@@ -889,3 +870,25 @@ Design: ADR 0035.
   moves results there within 3e-4σ.
   **Reopen when:** NALGEBRA-035 reopens, or a wanted change
   cannot land additively (AGENTS.md §8).
+- [~] API-2-CHESS-CORNERS-3 - Remove the deprecated Radon corner options and
+  move to chess-corners 3.0, which has no Radon detector. Exposed here:
+  - The Radon options, everywhere: `strategy = "radon"` and
+    `refiner.radon_locator` in the manifest (`CornerStrategySpec::Radon`,
+    `CornerRefinerSpec::RadonLocator`, `RadonLocatorSpec`,
+    `UnmatchedCornerSpec`), in the detect crate and the facade
+    (`CornerStrategy::Radon`, `CornerRefiner::RadonLocator`, `RadonLocator`,
+    `UnmatchedCorner`, `PointRejection::Unlocated` in the detection detail),
+    in the Python types, the schemas, the app's detector form and its
+    `detector_defaults`, and the localizer study's variants in the bench.
+  - The saddle point's `max_offset`, `det_margin` and `min_abs_det`, also gone
+    in 3.0: in the manifest (`SaddlePointRefinerSpec`), the API
+    (`SaddlePointRefiner` with its `DEFAULT_*` and `MAX_OFFSET_RANGE`
+    constants), Python, the schemas and the app.
+  - The corner position covariance, also gone: `chess_corners.covariance`
+    (`CornerCovarianceSpec`, `ImageNoiseSpec`; `CornerCovariance`,
+    `ImageNoise`) in the manifest, the API, Python, the schemas and the app.
+    `Feature::cov_px` stays for ring grids.
+  - Not exposed: `center_of_mass.radius` (`CenterOfMassRefiner` has no
+    fields), `nms_radius` and `merge_radius`.
+
+  **Reopen when:** the next major release is planned.

@@ -81,7 +81,7 @@
               "type": "null"
             }
           ],
-          "description": "How each corner the strategy finds is placed to sub-pixel accuracy.\n`None` (the default) is, for a chessboard or a PuzzleBoard under the\nChESS strategy, the saddle point at its default tuning; otherwise the strategy's own\nlocalizer (ChESS's centre of mass, Radon's peak fit).\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner (with either strategy); `{ radon_locator = {} }` is ChESS\nlocated by Radon: ChESS finds the corners and each moves to the\nnearest corner of a whole-image Radon detection (with the ChESS\nstrategy only); `{ center_of_mass = {} }` is ChESS's own centre of\nmass, with no refiner (with the ChESS strategy only). See\n[`CornerRefinerSpec`]."
+          "description": "How each corner the strategy finds is placed to sub-pixel accuracy.\n`None` (the default) is, for a chessboard or a PuzzleBoard under the\nChESS strategy, the saddle point at its default tuning; otherwise the strategy's own\nlocalizer (ChESS's centre of mass, Radon's peak fit).\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner (with either strategy); `{ center_of_mass = {} }` is\nChESS's own centre of mass, with no refiner (with the ChESS strategy\nonly); `{ radon_locator = {} }` (deprecated) is ChESS located by\nRadon: ChESS finds the corners and each moves to the nearest corner\nof a whole-image Radon detection (with the ChESS strategy only). See\n[`CornerRefinerSpec`]."
         },
         "strategy": {
           "anyOf": [
@@ -142,7 +142,8 @@
         },
         {
           "additionalProperties": false,
-          "description": "ChESS located by Radon: ChESS finds the corners (its absolute\nresponse floor and strengths, on which `min_corner_strength` is\ntuned, decide which), and each is moved to the nearest corner of a\nwhole-image Radon detection within `max_distance_px`; a Radon corner\nplaces one corner only (the nearest). A corner left without one is\ndropped and reported in the detection detail, unless `on_unmatched =\n\"keep_chess\"`. Radon's sub-pixel positions without Radon's\nframe-relative floor, which lets marker edges and dots of ChArUco and\nPuzzleBoard targets into the corners. Needs the ChESS strategy; costs\na Radon detection of the whole image besides the ChESS one.",
+          "deprecated": true,
+          "description": "Deprecated: removed in the next major release with\n[`CornerStrategySpec::Radon`], which says what to use instead.\n\nChESS located by Radon: ChESS finds the corners (its absolute\nresponse floor and strengths, on which `min_corner_strength` is\ntuned, decide which), and each is moved to the nearest corner of a\nwhole-image Radon detection within `max_distance_px`; a Radon corner\nplaces one corner only (the nearest). A corner left without one is\ndropped and reported in the detection detail, unless `on_unmatched =\n\"keep_chess\"`. Radon's sub-pixel positions without Radon's\nframe-relative floor, which lets marker edges and dots of ChArUco and\nPuzzleBoard targets into the corners. Needs the ChESS strategy; costs\na Radon detection of the whole image besides the ChESS one.",
           "properties": {
             "radon_locator": {
               "$ref": "#/$defs/RadonLocatorSpec"
@@ -178,7 +179,8 @@
         },
         {
           "const": "radon",
-          "description": "The whole-image Radon response. Several times slower than ChESS, and\nless biased at a corner's sub-pixel position on sharp, finely sampled\nboards (e.g. rendered ones).",
+          "deprecated": true,
+          "description": "Deprecated: removed in the next major release, as the corner detector\nunderneath removes its Radon detector. The whole-image Radon response.\nSeveral times slower than ChESS. On sharp, finely sampled boards (e.g.\nrendered ones) it is less biased at a corner's sub-pixel position than\nChESS's centre of mass, but more than the saddle point.\n\nUse the ChESS strategy with the saddle point instead. That is the\ndefault for a chessboard and a PuzzleBoard; for a ChArUco board set\n`refiner = { saddle_point = {} }`, and `upscale_2x = true` when its\nsquares are about 35 px or smaller. One case has no equal\nreplacement: on plain ChArUco boards with squares of about 10 to\n16 px in slightly blurred images, Radon finds more corners. There,\ntake images with more pixels per square or with better focus.",
           "type": "string"
         }
       ]
@@ -694,7 +696,8 @@
     },
     "RadonLocatorSpec": {
       "additionalProperties": false,
-      "description": "The Radon locator's settings: see [`CornerRefinerSpec::RadonLocator`].",
+      "deprecated": true,
+      "description": "The Radon locator's settings: see [`CornerRefinerSpec::RadonLocator`],\nwith which they are deprecated.",
       "properties": {
         "max_distance_px": {
           "description": "How far the Radon corner may lie from the ChESS corner it locates,\nin pixels of the input image, in `[0.05, 4.0]`. `None` keeps 1.0.",
@@ -1276,7 +1279,8 @@
       ]
     },
     "UnmatchedCornerSpec": {
-      "description": "What the Radon locator does with a ChESS corner no Radon corner is left\nfor: see [`RadonLocatorSpec::on_unmatched`].",
+      "deprecated": true,
+      "description": "What the Radon locator does with a ChESS corner no Radon corner is left\nfor: see [`RadonLocatorSpec::on_unmatched`]. Deprecated with\n[`CornerRefinerSpec::RadonLocator`].",
       "oneOf": [
         {
           "const": "drop",
