@@ -143,6 +143,16 @@ describe("the detector sheet", () => {
     ).toBe("1.5");
   });
 
+  it("shows a manifest's Radon strategy, marked as deprecated", () => {
+    const onChange = sheet("charuco", { chess_corners: { strategy: "radon" } });
+    const strategy = screen.getByRole("radiogroup", { name: /^Strategy/ });
+    expect(
+      within(strategy).getByRole("radio", { name: "Radon (deprecated)" }),
+    ).toHaveProperty("checked", true);
+    fireEvent.click(within(strategy).getByRole("radio", { name: "ChESS" }));
+    expect(onChange.mock.lastCall![0]).toEqual({});
+  });
+
   it("offers the upscaled corner search to ChArUco only", () => {
     const onChange = sheet("charuco", {});
     const upscale = screen.getByRole("radiogroup", { name: /Upscale/ });

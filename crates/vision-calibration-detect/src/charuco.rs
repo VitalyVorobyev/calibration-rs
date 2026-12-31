@@ -114,6 +114,7 @@ pub fn validate_charuco_layout(rows: u32, cols: u32, dictionary: &str) -> Result
         .map_err(|e| DetectError::InvalidConfig(format!("invalid charuco board: {e}")))
 }
 
+#[allow(deprecated, reason = "a deprecated corner option still runs")]
 fn params_for(cfg: &CharucoConfig) -> Result<(CharucoParams, CornerPass), DetectError> {
     validate_charuco_layout(cfg.rows, cfg.cols, &cfg.dictionary)?;
     let dictionary = builtins::builtin_dictionary(&cfg.dictionary)
@@ -409,6 +410,8 @@ fn board_ordered(quad: [[f32; 2]; 4], linear: [[i32; 2]; 2]) -> [[f64; 2]; 4] {
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
+
     use super::*;
     use serde_json::Value;
 
@@ -592,7 +595,7 @@ mod tests {
         let mut cfg: CharucoConfig = serde_json::from_value(board_config()).unwrap();
         assert_eq!(
             params_for(&cfg).unwrap().0.chess,
-            calib_targets::detect::default_chess_config(),
+            crate::chess_options::chess_config(),
             "no override keeps the detector's default"
         );
         cfg.chess_corners = Some(ChessCornersConfig {
@@ -606,6 +609,63 @@ mod tests {
             params_for(&cfg).unwrap().0.chess,
             crate::chess_options::chess_config_for_override(cfg.chess_corners).unwrap()
         );
+    }
+
+    /// Without `chess_corners`, and with any override that names no refiner,
+    /// a ChArUco board's corners are placed by ChESS's centre of mass: in the
+    /// corner finder, on the image or its upscaled copy, and in the
+    /// detector's own re-detection.
+    #[test]
+    fn the_default_corner_stage_has_no_refiner() {
+        let (_, base) = small_board(21, [0.0; 2]);
+        let mut configs = vec![base.clone()];
+        for corners in [
+            json!({}),
+            json!({ "strategy": "chess" }),
+            json!({ "threshold_value": 30.0, "min_corner_strength": 0.0 }),
+            json!({ "covariance": {} }),
+            json!({ "upscale_2x": true }),
+            json!({ "refiner": { "center_of_mass": {} } }),
+        ] {
+            configs.push(with_corners(&base, corners));
+        }
+        for cfg in configs {
+            let (params, pass) = params_for(&cfg).unwrap();
+            for chess in [params.chess, pass.finder] {
+                assert_eq!(chess.refiner, None, "{:?}", cfg.chess_corners);
+            }
+            assert_eq!(pass.locator, None, "{:?}", cfg.chess_corners);
+        }
+    }
+
+    /// The default's positions themselves, px: a change of the corner
+    /// detector underneath that moves a ChArUco board's corners by a
+    /// hundredth of a pixel shows here. The saddle point places them
+    /// elsewhere, so the test tells the two apart.
+    #[test]
+    fn the_default_corner_positions_are_pinned() {
+        let img =
+            crate::corner_pass::subpixel_shifted(&synthetic_board_image().to_luma8(), [0.3, 0.6]);
+        let cfg: CharucoConfig = serde_json::from_value(board_config()).unwrap();
+        let saddle = with_corners(&cfg, json!({ "refiner": { "saddle_point": {} } }));
+        let first_row = |cfg: &CharucoConfig| -> Vec<[f64; 2]> {
+            let features = detect(cfg, &img).unwrap();
+            assert_eq!(features.len(), 49);
+            features[..4].iter().map(|f| f.image_xy).collect()
+        };
+        let pinned = [
+            [530.1445, 1043.9200],
+            [767.1444, 1043.9200],
+            [1003.1445, 1043.9200],
+            [1239.1405, 1043.9208],
+        ];
+        let distance = |a: &[f64; 2], b: &[f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        for ((default, saddle), pinned) in
+            first_row(&cfg).iter().zip(&first_row(&saddle)).zip(&pinned)
+        {
+            assert!(distance(default, pinned) < 0.01, "{default:?}");
+            assert!(distance(saddle, pinned) > 0.03, "{saddle:?}");
+        }
     }
 
     // ── Upscaled corner finder ───────────────────────────────────────────────

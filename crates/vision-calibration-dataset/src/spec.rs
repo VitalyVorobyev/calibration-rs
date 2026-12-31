@@ -1019,9 +1019,24 @@ pub enum CornerStrategySpec {
     /// The ChESS response. Fast; the default.
     #[default]
     Chess,
-    /// The whole-image Radon response. Several times slower than ChESS, and
-    /// less biased at a corner's sub-pixel position on sharp, finely sampled
-    /// boards (e.g. rendered ones).
+    /// Deprecated: removed in the next major release, as the corner detector
+    /// underneath removes its Radon detector. The whole-image Radon response.
+    /// Several times slower than ChESS. On sharp, finely sampled boards (e.g.
+    /// rendered ones) it is less biased at a corner's sub-pixel position than
+    /// ChESS's centre of mass, but more than the saddle point.
+    ///
+    /// Use the ChESS strategy with the saddle point instead. That is the
+    /// default for a chessboard and a PuzzleBoard; for a ChArUco board set
+    /// `refiner = { saddle_point = {} }`, and `upscale_2x = true` when its
+    /// squares are about 35 px or smaller. One case has no equal
+    /// replacement: on plain ChArUco boards with squares of about 10 to
+    /// 16 px in slightly blurred images, Radon finds more corners. There,
+    /// take images with more pixels per square or with better focus.
+    #[deprecated(
+        since = "1.10.0",
+        note = "use `Chess` with `CornerRefinerSpec::SaddlePoint`, and `upscale_2x` for a ChArUco \
+                board with squares of about 35 px and less"
+    )]
     Radon,
 }
 
@@ -1095,11 +1110,11 @@ pub struct ChessCornersDetectorSpec {
     /// localizer (ChESS's centre of mass, Radon's peak fit).
     ///
     /// `{ saddle_point = {} }` fits a quadratic surface to the image around
-    /// each corner (with either strategy); `{ radon_locator = {} }` is ChESS
-    /// located by Radon: ChESS finds the corners and each moves to the
-    /// nearest corner of a whole-image Radon detection (with the ChESS
-    /// strategy only); `{ center_of_mass = {} }` is ChESS's own centre of
-    /// mass, with no refiner (with the ChESS strategy only). See
+    /// each corner (with either strategy); `{ center_of_mass = {} }` is
+    /// ChESS's own centre of mass, with no refiner (with the ChESS strategy
+    /// only); `{ radon_locator = {} }` (deprecated) is ChESS located by
+    /// Radon: ChESS finds the corners and each moves to the nearest corner
+    /// of a whole-image Radon detection (with the ChESS strategy only). See
     /// [`CornerRefinerSpec`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refiner: Option<CornerRefinerSpec>,
@@ -1158,6 +1173,9 @@ pub enum CornerRefinerSpec {
     /// ChArUco re-detection runs it too. Marker edges and dots next to a
     /// corner can disturb the fit.
     SaddlePoint(SaddlePointRefinerSpec),
+    /// Deprecated: removed in the next major release with
+    /// [`CornerStrategySpec::Radon`], which says what to use instead.
+    ///
     /// ChESS located by Radon: ChESS finds the corners (its absolute
     /// response floor and strengths, on which `min_corner_strength` is
     /// tuned, decide which), and each is moved to the nearest corner of a
@@ -1168,6 +1186,11 @@ pub enum CornerRefinerSpec {
     /// frame-relative floor, which lets marker edges and dots of ChArUco and
     /// PuzzleBoard targets into the corners. Needs the ChESS strategy; costs
     /// a Radon detection of the whole image besides the ChESS one.
+    #[deprecated(
+        since = "1.10.0",
+        note = "use `SaddlePoint`, and `upscale_2x` for a ChArUco board with squares of about \
+                35 px and less"
+    )]
     RadonLocator(RadonLocatorSpec),
     /// ChESS's own localizer, the centre of mass of its response, with no
     /// image refiner: a ChArUco detector's default, and the chessboard's and
@@ -1222,6 +1245,7 @@ impl<'de> Deserialize<'de> for CornerRefinerSpec {
                     ),
                 }))
             }
+            #[allow(deprecated, reason = "a deprecated refiner is still read")]
             fn visit_map<A: serde::de::MapAccess<'de>>(
                 self,
                 map: A,
@@ -1279,9 +1303,11 @@ impl SaddlePointRefinerSpec {
 }
 
 /// What the Radon locator does with a ChESS corner no Radon corner is left
-/// for: see [`RadonLocatorSpec::on_unmatched`].
+/// for: see [`RadonLocatorSpec::on_unmatched`]. Deprecated with
+/// [`CornerRefinerSpec::RadonLocator`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[cfg_attr(feature = "schemars", schemars(extend("deprecated" = true)))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum UnmatchedCornerSpec {
@@ -1295,9 +1321,11 @@ pub enum UnmatchedCornerSpec {
     KeepChess,
 }
 
-/// The Radon locator's settings: see [`CornerRefinerSpec::RadonLocator`].
+/// The Radon locator's settings: see [`CornerRefinerSpec::RadonLocator`],
+/// with which they are deprecated.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[cfg_attr(feature = "schemars", schemars(extend("deprecated" = true)))]
 #[serde(deny_unknown_fields, default)]
 #[non_exhaustive]
 pub struct RadonLocatorSpec {

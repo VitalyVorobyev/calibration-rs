@@ -106,9 +106,9 @@ export function detectorFields(
     },
     "detector.chess_corners.strategy": {
       label: "Strategy",
-      hint: "ChESS is fast and the default. Radon is several times slower and less biased on sharp, finely sampled boards (rendered ones).",
+      hint: "ChESS is fast and the default. Radon is deprecated and goes in the next major release: use ChESS with the saddle point, and for a ChArUco board with squares of about 35 px or smaller also Upscale 2×. On plain ChArUco boards with squares of about 10–16 px in slightly blurred images Radon still finds more corners: take images with more pixels per square or better focus.",
       implied: "chess",
-      enumLabels: { chess: "ChESS", radon: "Radon" },
+      enumLabels: { chess: "ChESS", radon: "Radon (deprecated)" },
     },
     // Two floors on the same response, at two stages: which peaks become
     // corners, and which corners the grid builder trusts.
@@ -122,8 +122,11 @@ export function detectorFields(
     },
     "detector.chess_corners.refiner": {
       label: "Refiner",
-      hint: "How each corner is placed. Left out, the strategy's own fit. The saddle point fits the image around each corner (either strategy) and never removes one. The Radon locator moves each corner ChESS finds to the nearest corner of a whole-image Radon detection (ChESS only, several times slower); a corner without one is dropped unless it is kept at its ChESS position. Pixels are the image's.",
-      enumLabels: { saddle_point: "Saddle point", radon_locator: "Radon locator" },
+      hint: "How each corner is placed. Left out, the saddle point for a chessboard or a PuzzleBoard under ChESS, otherwise the strategy's own fit. The saddle point fits the image around each corner (either strategy) and never removes one. The Radon locator is deprecated, as the Radon strategy is; it moves each corner ChESS finds to the nearest corner of a whole-image Radon detection (ChESS only, several times slower); a corner without one is dropped unless it is kept at its ChESS position. Pixels are the image's.",
+      enumLabels: {
+        saddle_point: "Saddle point",
+        radon_locator: "Radon locator (deprecated)",
+      },
     },
     // The implied values are the back end's (`detector_defaults.refiner`).
     "detector.chess_corners.refiner.saddle_point": { frame: false },
@@ -164,7 +167,7 @@ export function detectorFields(
     // An `Option<bool>`, shown as `measure_blur` is.
     "detector.chess_corners.upscale_2x": {
       label: "Upscale 2×",
-      hint: "Finds the corners on a copy of the image upscaled 2×. Turn it on when the board's squares are about 25 px or smaller in the image and views are lost. ChESS only, and not with a corner covariance.",
+      hint: "Finds the corners on a copy of the image upscaled 2×. Turn it on when the board's squares are about 35 px or smaller in the image and views are lost. ChESS only, and not with a corner covariance.",
       enumLabels: { true: "On", false: "Off" },
       implied: false,
       // Refused for the other targets: shown there only while set, to be cleared.

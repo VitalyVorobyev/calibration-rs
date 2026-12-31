@@ -679,7 +679,8 @@ export type CornerRefinerSpec =
     };
 /**
  * What the Radon locator does with a ChESS corner no Radon corner is left
- * for: see [`RadonLocatorSpec::on_unmatched`].
+ * for: see [`RadonLocatorSpec::on_unmatched`]. Deprecated with
+ * [`CornerRefinerSpec::RadonLocator`].
  */
 export type UnmatchedCornerSpec = "drop" | "keep_chess";
 /**
@@ -3901,11 +3902,11 @@ export interface ChessCornersDetectorSpec {
    * localizer (ChESS's centre of mass, Radon's peak fit).
    *
    * `{ saddle_point = {} }` fits a quadratic surface to the image around
-   * each corner (with either strategy); `{ radon_locator = {} }` is ChESS
-   * located by Radon: ChESS finds the corners and each moves to the
-   * nearest corner of a whole-image Radon detection (with the ChESS
-   * strategy only); `{ center_of_mass = {} }` is ChESS's own centre of
-   * mass, with no refiner (with the ChESS strategy only). See
+   * each corner (with either strategy); `{ center_of_mass = {} }` is
+   * ChESS's own centre of mass, with no refiner (with the ChESS strategy
+   * only); `{ radon_locator = {} }` (deprecated) is ChESS located by
+   * Radon: ChESS finds the corners and each moves to the nearest corner
+   * of a whole-image Radon detection (with the ChESS strategy only). See
    * [`CornerRefinerSpec`].
    */
   refiner?: CornerRefinerSpec | null;
@@ -3993,7 +3994,9 @@ export interface SaddlePointRefinerSpec {
   radius?: number | null;
 }
 /**
- * The Radon locator's settings: see [`CornerRefinerSpec::RadonLocator`].
+ * @deprecated
+ * The Radon locator's settings: see [`CornerRefinerSpec::RadonLocator`],
+ * with which they are deprecated.
  */
 export interface RadonLocatorSpec {
   /**

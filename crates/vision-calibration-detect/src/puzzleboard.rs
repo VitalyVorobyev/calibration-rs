@@ -403,6 +403,8 @@ fn edge_bits(
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
+
     use super::*;
     use serde_json::Value;
 

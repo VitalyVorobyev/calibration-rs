@@ -489,6 +489,7 @@ fn validate_target(target: &TargetSpec) -> Result<(), ValidationError> {
     Ok(())
 }
 
+#[allow(deprecated, reason = "a deprecated corner option is still validated")]
 fn validate_detector_override(spec: &DatasetSpec) -> Result<(), ValidationError> {
     let Some(detector) = &spec.detector else {
         return Ok(());
@@ -538,6 +539,7 @@ fn validate_detector_override(spec: &DatasetSpec) -> Result<(), ValidationError>
 }
 
 /// The corner refiner's ranges, and the strategy it needs.
+#[allow(deprecated, reason = "a deprecated corner option is still validated")]
 fn validate_refiner(
     refiner: &CornerRefinerSpec,
     strategy: Option<CornerStrategySpec>,
@@ -622,6 +624,7 @@ fn validate_refiner(
 /// `chess_corners.upscale_2x`: a ChArUco setting, under the ChESS strategy
 /// and without a corner covariance. `false` changes nothing and is accepted,
 /// except for a PuzzleBoard, whose detector upscales in any case.
+#[allow(deprecated, reason = "a deprecated corner option is still validated")]
 fn validate_upscale(
     chess: &ChessCornersDetectorSpec,
     target: &TargetSpec,
@@ -960,6 +963,8 @@ fn expected_rotation_columns(format: RotationFormat) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
+
     use super::*;
     use crate::spec::{
         CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, DatasetSpec, DetectorSpec,
