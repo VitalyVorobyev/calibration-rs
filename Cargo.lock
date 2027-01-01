@@ -3441,7 +3441,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vision-calibration"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "anyhow",
  "calib-targets",
@@ -3463,7 +3463,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-bench"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3490,7 +3490,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-cli"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3505,7 +3505,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-core"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "anyhow",
  "nalgebra 0.34.2",
@@ -3520,7 +3520,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-dataset"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "schemars",
  "serde",
@@ -3534,7 +3534,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-detect"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "calib-targets",
  "chess-corners",
@@ -3550,7 +3550,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-linear"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "criterion",
  "log",
@@ -3566,7 +3566,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-optim"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "criterion",
  "factrs",
@@ -3585,7 +3585,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-pipeline"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "anyhow",
  "calib-targets",
@@ -3614,7 +3614,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-py"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "anyhow",
  "numpy",
@@ -3629,7 +3629,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-wasm"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "serde_json",
  "vision-calibration",
@@ -3638,7 +3638,7 @@ dependencies = [
 
 [[package]]
 name = "vision-geometry"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "nalgebra 0.34.2",
  "thiserror 2.0.24",
@@ -3658,7 +3658,7 @@ dependencies = [
 
 [[package]]
 name = "vision-mvg"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "nalgebra 0.34.2",
  "num-dual 0.12.1",

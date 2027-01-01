@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2027-01-01
+
+A result now says which group of parameters scatters across views, and the
+library's own solver runs in WebAssembly. Corner settings that the next major
+release removes are deprecated; they still work, and results stay the same up
+to rounding. Detections cached by an earlier version are computed again once.
+
 ### Added
 
 - **The library's own solver backend runs in WebAssembly.** `tiny_solver`,
@@ -35,6 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The crates no longer build the AVIF encoder of the `image` crate, which
   nothing here used, and with it no longer build `rav1e` or `rand` 0.9. The
   image formats that can be read are the same.
+- **The corner detectors are `chess-corners` 2.4.0 and `calib-targets`
+  0.19.1.** The same corners are found, with the same ids and positions; only
+  a ChArUco corner that is searched for again near its predicted place can
+  differ, in the last digit of its single-precision position. The key of a
+  cached detection names the versions of this library and its detectors, so
+  cached detections are computed again once. `calib-targets` 0.19 places corners
+  differently by default; this library does not follow, and a ChArUco board's
+  corners stay at ChESS's centre of mass.
 
 ### Deprecated
 
@@ -42,9 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `refiner = { radon_locator = {} }` in `[detector.chess_corners]`, with
   `CornerStrategySpec::Radon`, `CornerRefinerSpec::RadonLocator`,
   `CornerStrategy::Radon` and `CornerRefiner::RadonLocator` in Rust. They work
-  as before, with the same cached detections, and are removed in the next
-  major release, because the corner detector underneath removes its Radon
-  detector. Use instead:
+  as before, and are removed in the next major release, because the corner
+  detector underneath removes its Radon detector. Use instead:
   - for a chessboard or a PuzzleBoard, the default: ChESS with the saddle
     point;
   - for a ChArUco board, `refiner = { saddle_point = {} }`, and
@@ -53,6 +67,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   One case has no equal replacement: on plain ChArUco boards with squares of
   about 10 to 16 px in slightly blurred images, Radon finds more corners.
   There, take images with more pixels per square or with better focus.
+- **Three settings of the saddle point**: `max_offset`, `det_margin` and
+  `min_abs_det` in `refiner = { saddle_point = {} }`, with their `DEFAULT_*`
+  constants and `MAX_OFFSET_RANGE` in Rust. Leave them out: the next major
+  release makes each a constant with the value of its default (1.5 px, 0.001
+  and 0.0001). `radius` stays.
+- **The corner covariance**: `covariance` in `[detector.chess_corners]`, with
+  `CornerCovarianceSpec`, `ImageNoiseSpec`, `CornerCovariance` and `ImageNoise`
+  in Rust. The corner detector underneath removes it, because on real images
+  it does not tell accurate corners from inaccurate ones. Leave it out: every
+  corner then counts alike, and the calibration estimates the noise from its
+  residuals. Not deprecated: the covariances that observations carry
+  (`cov_px`, `Feature::cov_px`), and a ring grid's centre covariance.
 
 ### Fixed
 
@@ -62,7 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decoder still used the detections cached before. The cache key of a JPEG,
   WebP or TIFF image, from `CacheKey::for_detection` or
   `CacheKey::from_inputs`, now covers how the running build decodes such
-  images, so they are detected again once. Keys of other formats do not change.
+  images, so they are detected again once.
 - The book's figures for `view_scatter` on the public data sets were out of
   date.
 
@@ -183,75 +209,11 @@ without lasers. Nothing is deprecated or removed.
   of a run. The switch there read as if there were none, although the run used
   it.
 
-## [1.8.0] - 2026-12-27
-
-Calibration is several times faster on the default backend, and a laser's
-sheet may be bent. Nothing is deprecated or removed; every new option is off
-by default.
-
-### Added
-
-- **The bend of a laser's sheet, as an option.** A line laser may project a
-  slightly curved sheet instead of a plane, and its line on a flat target is
-  then an arc. `optimize.estimate_bend = true` in the rig laserline device and
-  laserline device workflows estimates one more number per laser, with its
-  uncertainty, given the laser's apex.
-  The laser plane then carries its `bend`: `mvg::laser::triangulate_laser` and
-  the new `LaserPlane::intersect` measure on the bent sheet, in Python
-  `LaserPlane.intersect` and `LaserPlane.point_distance` too. Off by default, and
-  then every result and file is unchanged. The book says when to use it and how to
-  check that it helps. Lines that do not determine a bend, their fan too
-  narrow, are an error (`Error::BendUndetermined` of the optimization crate).
-  The joint rig hand-eye laserline workflow refuses the option for now. An
-  older version reads a result with bends as planes alone, and rejects a config or
-  a session that has the option on (unknown field `estimate_bend`).
-- **The book says what to do with laser lines that lie partly on another
-  surface**, such as glare on a display's cover: an arctan `laser_loss` together
-  with the bend.
-- **The README compares the speed with Ceres Solver**, on five bundle
-  adjustments with one to six cameras: 0.65 to 1.56 times Ceres' time.
-  `calib-bench ceres` in the repository repeats it.
-
-### Changed
-
-- **Non-linear solves are several times faster on the default backend.** In
-  an application built with Cargo's default `release` profile, the complete
-  calibration of a large laser rig takes a fraction of the time.
-  - The points one camera sees in one view share their camera and their pose
-    chain, which are now evaluated once for all of them.
-  - A long pose chain is differentiated by the one pose it composes instead
-    of by every pose in it.
-  - The inverses that take an iteration, of a lens distortion and of the
-    refraction in a cover, iterate on plain numbers; one more step gives
-    their derivatives.
-  - An application needs no `codegen-units = 1` any more: with the default
-    profile the compiler left the arithmetic of the derivatives out of line,
-    which alone cost up to 2.4 times. The crates take longer to compile. The
-    setting still helps the factrs backend, as the book says.
-
-  Results change by rounding only: on real captures and the regression suite
-  no estimated parameter moved by more than a billionth of its σ.
-- **`tiny-solver` is no longer a dependency.** The default solver backend is
-  the library's own code. It keeps its name, `tiny_solver`
-  (`SolverBackend::TinySolver`), and its conventions; the library's tests
-  compare it with the crate. A native build compiles nine crates fewer,
-  `rand` 0.8 and 0.9 among them.
-- **A rig's cameras are refined in parallel in the per-camera intrinsics
-  step**, which no longer computes covariances it does not report. The results, the error returned and the
-  order of the progress reports are the same.
-
-### Fixed
-
-- **A residual of your own that has no derivative in a block held fixed
-  solves** on the default backend. The derivative is not needed, and asking
-  for it made the solve fail with "not differentiable".
-- **Cancelling a rig calibration while it estimates the blur shift** returns
-  the cancelled error, not a numerical one.
-
 ## Older releases
 
 Earlier releases are archived verbatim in the [repository](https://github.com/VitalyVorobyev/calibration-rs/tree/main/docs/changelog), one file per version:
 
+- [`1.8.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.8.0.md) - 2026-12-27
 - [`1.7.0`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.7.0.md) - 2026-12-26
 - [`1.6.2`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.6.2.md) - 2026-12-26
 - [`1.6.1`](https://github.com/VitalyVorobyev/calibration-rs/blob/main/docs/changelog/1.6.1.md) - 2026-12-25
