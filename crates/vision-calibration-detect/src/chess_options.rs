@@ -14,7 +14,9 @@
 
 use calib_targets::chessboard::ChessboardParams;
 use calib_targets::core::{DetectorConfig, PositionCovariance};
-use calib_targets::detect::{ImageRefiner, NoiseLevel, Uncertainty, default_chess_config};
+use calib_targets::detect::{ImageRefiner, default_chess_config};
+#[allow(deprecated, reason = "a deprecated corner option still runs")]
+use calib_targets::detect::{NoiseLevel, Uncertainty};
 use chess_corners::{DetectionStrategy, OnRefinerReject, SaddlePointConfig};
 use std::ops::RangeInclusive;
 
@@ -107,13 +109,19 @@ pub struct ChessCornersConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_corner_strength: Option<f32>,
 
+    /// Deprecated: removed in the next major release, as `chess-corners`
+    /// removes its corner covariance. Leave it out; see
+    /// [`CornerCovariance`] for the reason.
+    ///
     /// Report a position covariance for every corner
     /// ([`Feature::cov_px`](crate::Feature::cov_px)). `None` (the default)
     /// reports none and leaves detection untouched. Honoured by the
     /// chessboard and ChArUco detectors.
-    ///
-    /// The covariance is a report, not a recommended weight; see
-    /// [`CornerCovariance`].
+    #[deprecated(
+        since = "1.10.0",
+        note = "leave it out: every corner then counts alike, and a calibration estimates the \
+                noise from its residuals"
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covariance: Option<CornerCovariance>,
 
@@ -324,21 +332,42 @@ pub struct SaddlePointRefiner {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 16)))]
     pub radius: Option<u32>,
+    /// Deprecated: a constant, `1e-3`, from the next major release on. Leave
+    /// it out.
+    ///
     /// Margin on the determinant of the fitted quadratic's Hessian
     /// (finite and `>= 0`): a saddle is confirmed only when
     /// `det(H) < −det_margin`. `None` keeps `1e-3`. Raise it to demand a
     /// sharper saddle.
+    #[deprecated(
+        since = "1.10.0",
+        note = "leave it out: a constant (0.001) from the next major release on"
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub det_margin: Option<f32>,
+    /// Deprecated: a constant, 1.5, from the next major release on. Leave it
+    /// out.
+    ///
     /// Largest move from the detector's position to the fitted saddle, in
     /// pixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). A
     /// refinement that moves farther is rejected. `None` keeps 1.5.
+    #[deprecated(
+        since = "1.10.0",
+        note = "leave it out: a constant (1.5) from the next major release on"
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 16.5)))]
     pub max_offset: Option<f32>,
+    /// Deprecated: a constant, `1e-4`, from the next major release on. Leave
+    /// it out.
+    ///
     /// Smallest `|det(H)|` (finite and `>= 0`): a patch whose fitted surface
     /// is flatter is rejected. `None` keeps `1e-4`.
+    #[deprecated(
+        since = "1.10.0",
+        note = "leave it out: a constant (0.0001) from the next major release on"
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub min_abs_det: Option<f32>,
@@ -350,13 +379,17 @@ impl SaddlePointRefiner {
     /// [`radius`](Self::radius)'s range, pixels.
     pub const RADIUS_RANGE: RangeInclusive<u32> = 1..=16;
     /// [`det_margin`](Self::det_margin)'s default.
+    #[deprecated(since = "1.10.0", note = "removed with `det_margin`")]
     pub const DEFAULT_DET_MARGIN: f32 = 1e-3;
     /// [`max_offset`](Self::max_offset)'s default, pixels.
+    #[deprecated(since = "1.10.0", note = "removed with `max_offset`")]
     pub const DEFAULT_MAX_OFFSET: f32 = 1.5;
     /// [`max_offset`](Self::max_offset)'s range, pixels: up to the largest
     /// radius plus half a pixel, the farthest a fit can move.
+    #[deprecated(since = "1.10.0", note = "removed with `max_offset`")]
     pub const MAX_OFFSET_RANGE: RangeInclusive<f32> = 0.0..=16.5;
     /// [`min_abs_det`](Self::min_abs_det)'s default.
+    #[deprecated(since = "1.10.0", note = "removed with `min_abs_det`")]
     pub const DEFAULT_MIN_ABS_DET: f32 = 1e-4;
 
     /// The saddle-point refiner with the default tuning.
@@ -428,7 +461,13 @@ impl RadonLocator {
     }
 }
 
-/// Per-corner covariance options; see [`ChessCornersConfig::covariance`].
+/// Per-corner covariance options; see [`ChessCornersConfig::covariance`],
+/// with which they are deprecated: removed in the next major release, as
+/// `chess-corners` removes its corner covariance. On real images it does not
+/// tell accurate corners from inaccurate ones. Leave it out: every corner
+/// then counts alike, and a calibration estimates the noise from its
+/// residuals. [`Feature::cov_px`](crate::Feature::cov_px) and the ring-grid
+/// centre covariance stay.
 ///
 /// The covariance is the image noise propagated through the corner
 /// localizer plus the localizer's systematic-error model.
@@ -444,6 +483,7 @@ impl RadonLocator {
 /// different estimate and is not affected.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[cfg_attr(feature = "schemars", schemars(extend("deprecated" = true)))]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct CornerCovariance {
@@ -460,11 +500,13 @@ impl CornerCovariance {
     }
 }
 
-/// The pixel-noise level behind a corner covariance.
+/// The pixel-noise level behind a corner covariance. Deprecated with
+/// [`CornerCovariance`].
 ///
 /// In JSON: `"estimate"` or `{"stated": 2.0}`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[cfg_attr(feature = "schemars", schemars(extend("deprecated" = true)))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ImageNoise {
@@ -590,6 +632,7 @@ pub(crate) fn chess_config_for_override(
 
 /// `chess-corners`' saddle-point tuning for `refiner`, every field left out
 /// at this crate's default.
+#[allow(deprecated, reason = "a deprecated corner option still runs")]
 fn saddle_point_config(refiner: SaddlePointRefiner) -> Result<SaddlePointConfig, DetectError> {
     let radius = refiner.radius.unwrap_or(SaddlePointRefiner::DEFAULT_RADIUS);
     if !SaddlePointRefiner::RADIUS_RANGE.contains(&radius) {
@@ -638,6 +681,7 @@ fn saddle_point_config(refiner: SaddlePointRefiner) -> Result<SaddlePointConfig,
 /// of its response. Its preset places the corners with a saddle-point fit
 /// since `chess-corners` 2.2; here that is
 /// [`CornerRefiner::SaddlePoint`]'s to ask for.
+#[allow(deprecated, reason = "a deprecated corner option still runs")]
 pub(crate) fn radon_config() -> DetectorConfig {
     DetectorConfig::radon().without_refiner()
 }
@@ -647,6 +691,7 @@ pub(crate) fn radon_config() -> DetectorConfig {
 /// pixels of the input image: the radius and the largest offset grow by
 /// `factor`, and the determinant thresholds, on a Hessian in gray levels per
 /// pixel², shrink by `factor⁴`. Any other refiner is left alone.
+#[allow(deprecated, reason = "a deprecated corner option still runs")]
 pub(crate) fn saddle_point_for_upscale(config: &mut DetectorConfig, factor: u32) {
     if let Some(ImageRefiner::SaddlePoint(saddle)) = &mut config.refiner {
         let f = factor as f32;

@@ -463,7 +463,7 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   again and its accuracy the same or better, or the hold stays with the
   reason.
 - [ ] DETECT-CACHE-BACKEND-PIN - Pre-existing: the detection-cache key
-  carries a hard-coded `"calib-targets 0.18.2 / chess-corners 2.2.1"`
+  carries a hard-coded `"calib-targets 0.19.1 / chess-corners 2.4.0"`
   (`backend::CALIB_TARGETS`), checked against this workspace's lockfile,
   while the published requirements are carets: a downstream build that
   resolves a later patch release reuses cached detections the new release
@@ -471,8 +471,8 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   PuzzleBoard and Radon corners (1.6.1 undoes that), and neither updating
   to it nor going back to 2.1.1 changes those releases' cache key, so a
   cache can hold corners of both. 1.6.1 has a new key and computes all
-  again. Either pin the detection crates exactly (`=0.18.2`,
-  `=2.2.1`) or key on the resolved versions (a build script reading the
+  again. Either pin the detection crates exactly (`=0.19.1`,
+  `=2.4.0`) or key on the resolved versions (a build script reading the
   lockfile, or hashing the lowered detector config with the crates'
   `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved
   patch release of a detection crate changes the cache key, tested.
@@ -870,8 +870,9 @@ Design: ADR 0035.
   moves results there within 3e-4σ.
   **Reopen when:** NALGEBRA-035 reopens, or a wanted change
   cannot land additively (AGENTS.md §8).
-- [~] API-2-CHESS-CORNERS-3 - Remove the deprecated Radon corner options and
-  move to chess-corners 3.0, which has no Radon detector. Exposed here:
+- [~] API-2-CHESS-CORNERS-3 - Remove the deprecated corner options and move to
+  chess-corners 3.0, which has no Radon detector, no corner covariance and a
+  fixed saddle-point tuning. All of it is deprecated here:
   - The Radon options, everywhere: `strategy = "radon"` and
     `refiner.radon_locator` in the manifest (`CornerStrategySpec::Radon`,
     `CornerRefinerSpec::RadonLocator`, `RadonLocatorSpec`,
@@ -880,15 +881,29 @@ Design: ADR 0035.
     `UnmatchedCorner`, `PointRejection::Unlocated` in the detection detail),
     in the Python types, the schemas, the app's detector form and its
     `detector_defaults`, and the localizer study's variants in the bench.
-  - The saddle point's `max_offset`, `det_margin` and `min_abs_det`, also gone
-    in 3.0: in the manifest (`SaddlePointRefinerSpec`), the API
-    (`SaddlePointRefiner` with its `DEFAULT_*` and `MAX_OFFSET_RANGE`
-    constants), Python, the schemas and the app.
-  - The corner position covariance, also gone: `chess_corners.covariance`
+  - The saddle point's `max_offset`, `det_margin` and `min_abs_det`: in the
+    manifest (`SaddlePointRefinerSpec`), the API (`SaddlePointRefiner` with
+    their `DEFAULT_*` and `MAX_OFFSET_RANGE` constants), Python, the schemas
+    and the app with its `detector_defaults`. `radius` stays.
+  - The corner position covariance: `chess_corners.covariance`
     (`CornerCovarianceSpec`, `ImageNoiseSpec`; `CornerCovariance`,
-    `ImageNoise`) in the manifest, the API, Python, the schemas and the app.
-    `Feature::cov_px` stays for ring grids.
+    `ImageNoise`) in the manifest, the API, Python, the schemas and the app,
+    with `CornerQuality::{noise_sigma, median_sigma_px}` in the detection
+    detail and `RunError::CovarianceUnsupported`. `Feature::cov_px` and the
+    ring-grid covariance stay.
   - Not exposed: `center_of_mass.radius` (`CenterOfMassRefiner` has no
     fields), `nms_radius` and `merge_radius`.
+
+  To settle before the move: on the image upscaled 2x (the PuzzleBoard default
+  and `upscale_2x`), `saddle_point_for_upscale` doubles `max_offset` and
+  divides `det_margin` and `min_abs_det` by 16. chess-corners 3.0 fixes the
+  three in pixels of the image it is given, so that pass would get half the
+  largest move. Run with the unscaled constants, the determinant limits
+  change nothing. The halved move changes no label, but it turns down more
+  refinements: on most images no corner changes, a few corners on the others
+  stay at the centre of mass and agree less well with their grid neighbours,
+  and one public PuzzleBoard image is no longer decoded. So chess-corners
+  should keep a way to state the largest move, or scale it with the image,
+  before this library moves.
 
   **Reopen when:** the next major release is planned.

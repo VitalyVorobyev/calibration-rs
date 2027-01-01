@@ -154,6 +154,7 @@ pub(crate) fn detect(
 }
 
 /// [`detect`], with the detection's detail.
+#[allow(deprecated, reason = "a deprecated corner option still runs")]
 pub(crate) fn detect_detailed(
     cfg: &PuzzleboardConfig,
     luma: &image::GrayImage,

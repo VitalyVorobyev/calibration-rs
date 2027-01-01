@@ -639,7 +639,8 @@ export type ImagePattern =
 /**
  * The pixel-noise level behind a corner covariance: estimated from the
  * image, or stated by the user. The manifest's copy of the detector's
- * image-noise option (see [`DetectorSpec`]).
+ * image-noise option (see [`DetectorSpec`]). Deprecated with
+ * [`ChessCornersDetectorSpec::covariance`].
  *
  * In JSON / TOML: `"estimate"` or `{ stated = 2.0 }`.
  */
@@ -3857,6 +3858,13 @@ export interface DetectorSpec {
  */
 export interface ChessCornersDetectorSpec {
   /**
+   * @deprecated
+   * Deprecated: removed in the next major release, as the corner detector
+   * underneath removes its corner covariance. Leave it out: every corner
+   * then counts alike, and the calibration estimates the noise from its
+   * residuals. [`RinggridDetectorSpec::covariance`] and the covariances
+   * observations carry (`cov_px`) stay.
+   *
    * Attach the detector's per-corner position covariance to every
    * observation. Absent (the default) = off.
    *
@@ -3952,7 +3960,9 @@ export interface ChessCornersDetectorSpec {
   upscale_2x?: boolean | null;
 }
 /**
- * Per-corner covariance options; see [`ChessCornersDetectorSpec::covariance`].
+ * @deprecated
+ * Per-corner covariance options; see [`ChessCornersDetectorSpec::covariance`],
+ * with which they are deprecated.
  * The manifest's copy of the detector's covariance options (see
  * [`DetectorSpec`]).
  */
@@ -3972,17 +3982,29 @@ export interface CornerCovarianceSpec {
  */
 export interface SaddlePointRefinerSpec {
   /**
+   * @deprecated
+   * Deprecated: a constant, `1e-3`, from the next major release on. Leave
+   * it out.
+   *
    * Margin on the fitted Hessian's determinant (finite, `>= 0`): a saddle
    * needs `det(H) < −det_margin`. `None` keeps `1e-3`.
    */
   det_margin?: number | null;
   /**
+   * @deprecated
+   * Deprecated: a constant, 1.5, from the next major release on. Leave it
+   * out.
+   *
    * Largest move from the detector's position to the fitted saddle, in
    * pixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None`
    * keeps 1.5.
    */
   max_offset?: number | null;
   /**
+   * @deprecated
+   * Deprecated: a constant, `1e-4`, from the next major release on. Leave
+   * it out.
+   *
    * Smallest `|det(H)|` of an accepted fit (finite, `>= 0`). `None`
    * keeps `1e-4`.
    */
@@ -5395,12 +5417,14 @@ export interface CornerQuality {
   /**
    * Median over the corners of their 1σ position uncertainty along the
    * least certain direction, px; `None` when no corner carries a
-   * covariance.
+   * covariance. Goes with the deprecated corner covariance in the next
+   * major release.
    */
   median_sigma_px?: number | null;
   /**
    * The image noise level, gray levels (1σ), the corner covariances were
-   * computed with; `None` when no covariance was computed.
+   * computed with; `None` when no covariance was computed. Goes with the
+   * deprecated corner covariance in the next major release.
    */
   noise_sigma?: number | null;
 }

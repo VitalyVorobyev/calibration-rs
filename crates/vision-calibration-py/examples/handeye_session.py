@@ -59,7 +59,9 @@ def detect_observation(path: Path, square_size_m: float) -> vc.Observation | Non
     image = load_gray(path)
     detection = calib_targets.detect_chessboard(
         image,
-        chess_cfg=calib_targets.ChessConfig(),
+        # Corners at the centre of mass of the detector's response, whatever
+        # refiner calib-targets uses by default.
+        chess_cfg=calib_targets.ChessConfig(refiner=None),
         params=calib_targets.ChessboardParams(
             expected_rows=BOARD_ROWS,
             expected_cols=BOARD_COLS,

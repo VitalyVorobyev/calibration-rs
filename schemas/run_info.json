@@ -516,7 +516,8 @@
               "type": "null"
             }
           ],
-          "description": "Attach the detector's per-corner position covariance to every\nobservation. Absent (the default) = off.\n\nThe covariance is the image noise propagated through the corner\nlocalizer, plus the localizer's systematic-error model. When present,\na calibration weights each corner by it (whitened residuals) and its\nreport gives the unit-weight scale factor σ̂₀ instead of an RMS in\npixels.\n\nOff by default, and not recommended for calibration. On real\nchessboard and ChArUco images, weighting by it did not improve the\naccuracy on held-out views and made it slightly worse on some\ncameras; its stated uncertainty was no closer to the real scatter.\nIt even ranks corners in the wrong order: corners with a larger\nreported covariance agree better with the calibrated geometry. Use it\nas a report, not as a weight.\n\nSupported by the `chessboard` and `charuco` targets only: the\nPuzzleBoard detector reports no corner covariance (under the ChESS\nstrategy it finds its corners on an upscaled image, for which none\nis reported), and a ring grid states its markers' through\n[`RinggridDetectorSpec::covariance`]. A manifest that sets it for\nanother target is an error."
+          "deprecated": true,
+          "description": "Deprecated: removed in the next major release, as the corner detector\nunderneath removes its corner covariance. Leave it out: every corner\nthen counts alike, and the calibration estimates the noise from its\nresiduals. [`RinggridDetectorSpec::covariance`] and the covariances\nobservations carry (`cov_px`) stay.\n\nAttach the detector's per-corner position covariance to every\nobservation. Absent (the default) = off.\n\nThe covariance is the image noise propagated through the corner\nlocalizer, plus the localizer's systematic-error model. When present,\na calibration weights each corner by it (whitened residuals) and its\nreport gives the unit-weight scale factor σ̂₀ instead of an RMS in\npixels.\n\nOff by default, and not recommended for calibration. On real\nchessboard and ChArUco images, weighting by it did not improve the\naccuracy on held-out views and made it slightly worse on some\ncameras; its stated uncertainty was no closer to the real scatter.\nIt even ranks corners in the wrong order: corners with a larger\nreported covariance agree better with the calibrated geometry. Use it\nas a report, not as a weight.\n\nSupported by the `chessboard` and `charuco` targets only: the\nPuzzleBoard detector reports no corner covariance (under the ChESS\nstrategy it finds its corners on an upscaled image, for which none\nis reported), and a ring grid states its markers' through\n[`RinggridDetectorSpec::covariance`]. A manifest that sets it for\nanother target is an error."
         },
         "min_corner_strength": {
           "description": "Minimum corner strength for a detected corner to enter the grid\nbuilder. `None` keeps the detector default (`33.0`). The floor is on\nthe strategy's response scale, of the image the corner finder runs on\n(for a PuzzleBoard under ChESS, and with `upscale_2x`, the image\nupscaled 2×); under Radon the default never binds.\n\nThe default drops weakly-firing corners, which is the right trade\nwhenever corners are plentiful. Set `0.0` to disable it on small or\nsoft image tiles, where the floor can remove a third of the board and\nthe resulting sparse view conditions worse than the weak corners did.",
@@ -573,7 +574,8 @@
     },
     "CornerCovarianceSpec": {
       "additionalProperties": false,
-      "description": "Per-corner covariance options; see [`ChessCornersDetectorSpec::covariance`].\nThe manifest's copy of the detector's covariance options (see\n[`DetectorSpec`]).",
+      "deprecated": true,
+      "description": "Per-corner covariance options; see [`ChessCornersDetectorSpec::covariance`],\nwith which they are deprecated.\nThe manifest's copy of the detector's covariance options (see\n[`DetectorSpec`]).",
       "properties": {
         "image_noise": {
           "$ref": "#/$defs/ImageNoiseSpec",
@@ -1552,7 +1554,8 @@
       "type": "object"
     },
     "ImageNoiseSpec": {
-      "description": "The pixel-noise level behind a corner covariance: estimated from the\nimage, or stated by the user. The manifest's copy of the detector's\nimage-noise option (see [`DetectorSpec`]).\n\nIn JSON / TOML: `\"estimate\"` or `{ stated = 2.0 }`.",
+      "deprecated": true,
+      "description": "The pixel-noise level behind a corner covariance: estimated from the\nimage, or stated by the user. The manifest's copy of the detector's\nimage-noise option (see [`DetectorSpec`]). Deprecated with\n[`ChessCornersDetectorSpec::covariance`].\n\nIn JSON / TOML: `\"estimate\"` or `{ stated = 2.0 }`.",
       "oneOf": [
         {
           "const": "estimate",
@@ -3534,7 +3537,8 @@
       "description": "The saddle-point refiner's tuning: see [`CornerRefinerSpec::SaddlePoint`].\nEach field left out keeps the detector's default (stated on each field).\nThe determinant thresholds are on the quadratic fitted to the 8-bit gray\nlevels, whose Hessian is in gray levels per pixel².",
       "properties": {
         "det_margin": {
-          "description": "Margin on the fitted Hessian's determinant (finite, `>= 0`): a saddle\nneeds `det(H) < −det_margin`. `None` keeps `1e-3`.",
+          "deprecated": true,
+          "description": "Deprecated: a constant, `1e-3`, from the next major release on. Leave\nit out.\n\nMargin on the fitted Hessian's determinant (finite, `>= 0`): a saddle\nneeds `det(H) < −det_margin`. `None` keeps `1e-3`.",
           "format": "float",
           "minimum": 0.0,
           "type": [
@@ -3543,7 +3547,8 @@
           ]
         },
         "max_offset": {
-          "description": "Largest move from the detector's position to the fitted saddle, in\npixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None`\nkeeps 1.5.",
+          "deprecated": true,
+          "description": "Deprecated: a constant, 1.5, from the next major release on. Leave it\nout.\n\nLargest move from the detector's position to the fitted saddle, in\npixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None`\nkeeps 1.5.",
           "format": "float",
           "maximum": 16.5,
           "minimum": 0.0,
@@ -3553,7 +3558,8 @@
           ]
         },
         "min_abs_det": {
-          "description": "Smallest `|det(H)|` of an accepted fit (finite, `>= 0`). `None`\nkeeps `1e-4`.",
+          "deprecated": true,
+          "description": "Deprecated: a constant, `1e-4`, from the next major release on. Leave\nit out.\n\nSmallest `|det(H)|` of an accepted fit (finite, `>= 0`). `None`\nkeeps `1e-4`.",
           "format": "float",
           "minimum": 0.0,
           "type": [

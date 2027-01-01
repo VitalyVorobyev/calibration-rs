@@ -25,8 +25,11 @@ const SQUARE_SIZE_M: f64 = 0.02; // 20 mm squares
 # fn detect_one(path: &Path) -> anyhow::Result<Option<ChessboardDetection>> {
 let board_params = ChessboardParams::default();
 
+// Each corner at the centre of mass of the detector's response.
+let corner_config = default_chess_config().without_refiner();
+
 let img = image::ImageReader::open(path)?.decode()?.to_luma8();
-let Ok(detection) = detect::detect_chessboard(&detect::gray_view(&img), &default_chess_config(), &board_params)
+let Ok(detection) = detect::detect_chessboard(&detect::gray_view(&img), &corner_config, &board_params)
 else {
     return Ok(None); // no board found in this image
 };

@@ -130,7 +130,7 @@
           ]
         },
         "median_sigma_px": {
-          "description": "Median over the corners of their 1σ position uncertainty along the\nleast certain direction, px; `None` when no corner carries a\ncovariance.",
+          "description": "Median over the corners of their 1σ position uncertainty along the\nleast certain direction, px; `None` when no corner carries a\ncovariance. Goes with the deprecated corner covariance in the next\nmajor release.",
           "format": "double",
           "type": [
             "number",
@@ -138,7 +138,7 @@
           ]
         },
         "noise_sigma": {
-          "description": "The image noise level, gray levels (1σ), the corner covariances were\ncomputed with; `None` when no covariance was computed.",
+          "description": "The image noise level, gray levels (1σ), the corner covariances were\ncomputed with; `None` when no covariance was computed. Goes with the\ndeprecated corner covariance in the next major release.",
           "format": "double",
           "type": [
             "number",

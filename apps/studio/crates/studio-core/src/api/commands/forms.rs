@@ -165,6 +165,7 @@ const MIN_FEATURES_PER_VIEW: usize = 4;
 
 impl DetectorDefaults {
     /// The defaults of the detector and the runner this back end links.
+    #[allow(deprecated, reason = "the form still serves the deprecated corner options")]
     fn linked() -> Self {
         // The detector's grid-builder floor: `ChessboardParams`' default,
         // which the plain chessboard detector starts from and ChArUco's

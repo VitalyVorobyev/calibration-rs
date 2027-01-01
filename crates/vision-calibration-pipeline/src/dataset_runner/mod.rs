@@ -990,6 +990,7 @@ fn cached_or_detected_detail(
 
 /// The detector config for `target`, with the manifest's detector override
 /// applied. The one place a manifest target is lowered to a detector.
+#[allow(deprecated, reason = "a deprecated corner option still runs")]
 fn detector_config(
     target: &TargetSpec,
     detector: Option<&DetectorSpec>,
