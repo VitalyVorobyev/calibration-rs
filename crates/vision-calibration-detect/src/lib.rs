@@ -100,7 +100,7 @@ pub use image_view::GrayImageView;
 /// alone does not move them.
 pub(crate) mod backend {
     #[cfg(any(feature = "chessboard", feature = "charuco", feature = "puzzleboard"))]
-    pub const CALIB_TARGETS: &str = "calib-targets 0.18.2 / chess-corners 2.2.1";
+    pub const CALIB_TARGETS: &str = "calib-targets 0.19.1 / chess-corners 2.4.0";
     #[cfg(feature = "ringgrid")]
     pub const RINGGRID: &str = "ringgrid 0.20.4";
 }
@@ -247,6 +247,7 @@ impl DetectorConfig {
     /// corner's (chessboard and ChArUco, `ChessCornersConfig::covariance`)
     /// or a ring centre's (`RinggridConfig::covariance`). The PuzzleBoard
     /// detector provides none (it refuses a config that asks).
+    #[allow(deprecated, reason = "a deprecated corner option still runs")]
     pub fn requests_covariance(&self) -> bool {
         match self {
             #[cfg(feature = "chessboard")]

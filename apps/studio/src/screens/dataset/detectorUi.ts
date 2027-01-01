@@ -152,16 +152,19 @@ export function detectorFields(
       implied: refiner?.saddle_point.radius,
     },
     "detector.chess_corners.refiner.saddle_point.max_offset": {
-      label: "Max offset",
+      label: "Max offset (deprecated)",
+      hint: "Deprecated: a constant (1.5 px) from the next major release on. Leave it out.",
       unit: "px",
       implied: refiner?.saddle_point.max_offset,
     },
     "detector.chess_corners.refiner.saddle_point.det_margin": {
-      label: "Det margin",
+      label: "Det margin (deprecated)",
+      hint: "Deprecated: a constant (0.001) from the next major release on. Leave it out.",
       implied: refiner?.saddle_point.det_margin,
     },
     "detector.chess_corners.refiner.saddle_point.min_abs_det": {
-      label: "Min |det|",
+      label: "Min |det| (deprecated)",
+      hint: "Deprecated: a constant (0.0001) from the next major release on. Leave it out.",
       implied: refiner?.saddle_point.min_abs_det,
     },
     // An `Option<bool>`, shown as `measure_blur` is.
@@ -174,7 +177,8 @@ export function detectorFields(
       hidden: targetKind !== "charuco" && detector?.chess_corners?.upscale_2x == null,
     },
     "detector.chess_corners.covariance": {
-      label: "Corner covariance",
+      label: "Corner covariance (deprecated)",
+      hint: "Deprecated, and goes in the next major release: on real images it does not tell accurate corners from inaccurate ones. Leave it off: every corner then counts alike, and the calibration estimates the noise from its residuals.",
       // Refused for a PuzzleBoard: shown there only while set, to be cleared.
       hidden:
         !reportsCornerCovariance(targetKind) &&

@@ -127,12 +127,14 @@ pub struct CornerDetail {
 #[non_exhaustive]
 pub struct CornerQuality {
     /// The image noise level, gray levels (1σ), the corner covariances were
-    /// computed with; `None` when no covariance was computed.
+    /// computed with; `None` when no covariance was computed. Goes with the
+    /// deprecated corner covariance in the next major release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noise_sigma: Option<f64>,
     /// Median over the corners of their 1σ position uncertainty along the
     /// least certain direction, px; `None` when no corner carries a
-    /// covariance.
+    /// covariance. Goes with the deprecated corner covariance in the next
+    /// major release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub median_sigma_px: Option<f64>,
     /// Number of corners with enough labelled neighbours (six of the eight)

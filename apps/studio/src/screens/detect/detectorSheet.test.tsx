@@ -153,6 +153,21 @@ describe("the detector sheet", () => {
     expect(onChange.mock.lastCall![0]).toEqual({});
   });
 
+  it("marks the corner settings that go as deprecated", () => {
+    sheet("charuco", { chess_corners: { refiner: { saddle_point: {} } } });
+    for (const name of [
+      /^Max offset \(deprecated\)/,
+      /^Det margin \(deprecated\)/,
+      /^Min \|det\| \(deprecated\)/,
+    ]) {
+      expect(screen.getByRole("spinbutton", { name })).toBeTruthy();
+    }
+    expect(screen.queryByRole("spinbutton", { name: /^Radius.*deprecated/ })).toBeNull();
+    expect(
+      screen.getByRole("switch", { name: /Corner covariance \(deprecated\)/ }),
+    ).toBeTruthy();
+  });
+
   it("offers the upscaled corner search to ChArUco only", () => {
     const onChange = sheet("charuco", {});
     const upscale = screen.getByRole("radiogroup", { name: /Upscale/ });

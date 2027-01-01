@@ -602,7 +602,13 @@ class ChessCornersDetectorSpec(TypedDict, total=False):
     """
 
     covariance: CornerCovarianceSpec | None
-    """Attach the detector's per-corner position covariance to every
+    """Deprecated: removed in the next major release, as the corner detector
+    underneath removes its corner covariance. Leave it out: every corner
+    then counts alike, and the calibration estimates the noise from its
+    residuals. `RinggridDetectorSpec::covariance` and the covariances
+    observations carry (`cov_px`) stay.
+
+    Attach the detector's per-corner position covariance to every
     observation. Absent (the default) = off.
 
     The covariance is the image noise propagated through the corner
@@ -811,7 +817,8 @@ assert_eq!(ConfigPatch::from_config(&config), patch);
 
 
 class CornerCovarianceSpec(TypedDict, total=False):
-    """Per-corner covariance options; see `ChessCornersDetectorSpec::covariance`.
+    """Per-corner covariance options; see `ChessCornersDetectorSpec::covariance`,
+    with which they are deprecated.
     The manifest's copy of the detector's covariance options (see
     `DetectorSpec`).
     """
@@ -879,12 +886,14 @@ class CornerQuality(_CornerQualityRequired, total=False):
     median_sigma_px: float | None
     """Median over the corners of their 1σ position uncertainty along the
     least certain direction, px; `None` when no corner carries a
-    covariance.
+    covariance. Goes with the deprecated corner covariance in the next
+    major release.
     """
 
     noise_sigma: float | None
     """The image noise level, gray levels (1σ), the corner covariances were
-    computed with; `None` when no covariance was computed.
+    computed with; `None` when no covariance was computed. Goes with the
+    deprecated corner covariance in the next major release.
     """
 
 
@@ -3187,7 +3196,8 @@ class ImageNoiseSpec_Stated(TypedDict):
 ImageNoiseSpec: TypeAlias = Literal["estimate"] | ImageNoiseSpec_Stated
 """The pixel-noise level behind a corner covariance: estimated from the
 image, or stated by the user. The manifest's copy of the detector's
-image-noise option (see `DetectorSpec`).
+image-noise option (see `DetectorSpec`). Deprecated with
+`ChessCornersDetectorSpec::covariance`.
 
 In JSON / TOML: `"estimate"` or `{ stated = 2.0 }`.
 
@@ -7786,18 +7796,27 @@ class SaddlePointRefinerSpec(TypedDict, total=False):
     """
 
     det_margin: float | None
-    """Margin on the fitted Hessian's determinant (finite, `>= 0`): a saddle
+    """Deprecated: a constant, `1e-3`, from the next major release on. Leave
+    it out.
+
+    Margin on the fitted Hessian's determinant (finite, `>= 0`): a saddle
     needs `det(H) < −det_margin`. `None` keeps `1e-3`.
     """
 
     max_offset: float | None
-    """Largest move from the detector's position to the fitted saddle, in
+    """Deprecated: a constant, 1.5, from the next major release on. Leave it
+    out.
+
+    Largest move from the detector's position to the fitted saddle, in
     pixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None`
     keeps 1.5.
     """
 
     min_abs_det: float | None
-    """Smallest `|det(H)|` of an accepted fit (finite, `>= 0`). `None`
+    """Deprecated: a constant, `1e-4`, from the next major release on. Leave
+    it out.
+
+    Smallest `|det(H)|` of an accepted fit (finite, `>= 0`). `None`
     keeps `1e-4`.
     """
 

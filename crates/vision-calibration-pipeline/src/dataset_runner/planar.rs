@@ -172,6 +172,8 @@ pub struct PlanarRunResult {
 
 #[cfg(test)]
 mod tests {
+    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
+
     use super::*;
     use vision_calibration_dataset::{CameraSource, ImagePattern, TargetSpec};
     use vision_calibration_detect::DetectionCache;

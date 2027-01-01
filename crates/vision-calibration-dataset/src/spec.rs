@@ -1078,6 +1078,12 @@ pub struct ChessCornersDetectorSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_corner_strength: Option<f32>,
 
+    /// Deprecated: removed in the next major release, as the corner detector
+    /// underneath removes its corner covariance. Leave it out: every corner
+    /// then counts alike, and the calibration estimates the noise from its
+    /// residuals. [`RinggridDetectorSpec::covariance`] and the covariances
+    /// observations carry (`cov_px`) stay.
+    ///
     /// Attach the detector's per-corner position covariance to every
     /// observation. Absent (the default) = off.
     ///
@@ -1101,6 +1107,11 @@ pub struct ChessCornersDetectorSpec {
     /// is reported), and a ring grid states its markers' through
     /// [`RinggridDetectorSpec::covariance`]. A manifest that sets it for
     /// another target is an error.
+    #[deprecated(
+        since = "1.10.0",
+        note = "leave it out: every corner then counts alike, and the calibration estimates the \
+                noise from its residuals"
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covariance: Option<CornerCovarianceSpec>,
 
@@ -1277,19 +1288,40 @@ pub struct SaddlePointRefinerSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 16)))]
     pub radius: Option<u32>,
+    /// Deprecated: a constant, `1e-3`, from the next major release on. Leave
+    /// it out.
+    ///
     /// Margin on the fitted Hessian's determinant (finite, `>= 0`): a saddle
     /// needs `det(H) < −det_margin`. `None` keeps `1e-3`.
+    #[deprecated(
+        since = "1.10.0",
+        note = "leave it out: a constant (0.001) from the next major release on"
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub det_margin: Option<f32>,
+    /// Deprecated: a constant, 1.5, from the next major release on. Leave it
+    /// out.
+    ///
     /// Largest move from the detector's position to the fitted saddle, in
     /// pixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None`
     /// keeps 1.5.
+    #[deprecated(
+        since = "1.10.0",
+        note = "leave it out: a constant (1.5) from the next major release on"
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 16.5)))]
     pub max_offset: Option<f32>,
+    /// Deprecated: a constant, `1e-4`, from the next major release on. Leave
+    /// it out.
+    ///
     /// Smallest `|det(H)|` of an accepted fit (finite, `>= 0`). `None`
     /// keeps `1e-4`.
+    #[deprecated(
+        since = "1.10.0",
+        note = "leave it out: a constant (0.0001) from the next major release on"
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub min_abs_det: Option<f32>,
@@ -1360,11 +1392,13 @@ impl ChessCornersDetectorSpec {
     }
 }
 
-/// Per-corner covariance options; see [`ChessCornersDetectorSpec::covariance`].
+/// Per-corner covariance options; see [`ChessCornersDetectorSpec::covariance`],
+/// with which they are deprecated.
 /// The manifest's copy of the detector's covariance options (see
 /// [`DetectorSpec`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[cfg_attr(feature = "schemars", schemars(extend("deprecated" = true)))]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct CornerCovarianceSpec {
@@ -1384,11 +1418,13 @@ impl CornerCovarianceSpec {
 
 /// The pixel-noise level behind a corner covariance: estimated from the
 /// image, or stated by the user. The manifest's copy of the detector's
-/// image-noise option (see [`DetectorSpec`]).
+/// image-noise option (see [`DetectorSpec`]). Deprecated with
+/// [`ChessCornersDetectorSpec::covariance`].
 ///
 /// In JSON / TOML: `"estimate"` or `{ stated = 2.0 }`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
+#[cfg_attr(feature = "schemars", schemars(extend("deprecated" = true)))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ImageNoiseSpec {

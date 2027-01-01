@@ -9,17 +9,18 @@ elongated one is trusted more across its long axis than along it.
 
 ## Stating covariances
 
-A detector can state them for you: the chessboard and ChArUco corner
-covariance (`[detector.chess_corners.covariance]`) and the photometric
-ring-centre covariance (`covariance = {}` under `[detector.ringgrid]`), see
-[Calibration Targets and Detection](detection.md). Otherwise state them
-yourself.
+The ring-grid detector can state them for you: the photometric ring-centre
+covariance (`covariance = {}` under `[detector.ringgrid]`), see
+[Calibration Targets and Detection](detection.md#ring-centre-covariance).
+Otherwise state them yourself.
 
-The chess corner covariance is a report, not a recommended weight: on real
-images, weighting by it did not make calibrations more accurate, and it
-ranks corners in the wrong order
+The chessboard and ChArUco corner covariance
+(`[detector.chess_corners.covariance]`) is deprecated: on real images it does
+not tell accurate corners from inaccurate ones. Leave it out, so that every
+corner counts alike
 ([Corner covariance from the detector](detection.md#corner-covariance-from-the-detector)).
-The ring-centre covariance is a different estimate and is not affected.
+Covariances you state yourself and the ring-centre covariance are not
+affected.
 
 A covariance is the symmetric 2 × 2 matrix `[[xx, xy], [xy, yy]]` in px²,
 one per point of a view. It must be finite and positive definite (`xx > 0`,

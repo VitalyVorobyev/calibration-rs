@@ -58,9 +58,11 @@ where
             .with_context(|| format!("failed to decode {}", img_path.display()))?
             .to_luma8();
 
+        // Corners at the centre of mass of the detector's response, whatever
+        // refiner `calib-targets` uses by default.
         let detection = match detect::detect_chessboard(
             &detect::gray_view(&img),
-            &default_chess_config(),
+            &default_chess_config().without_refiner(),
             board_params,
         ) {
             Ok(result) => result,

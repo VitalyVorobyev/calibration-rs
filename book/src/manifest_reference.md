@@ -183,7 +183,7 @@ ChESS corner extractor overrides. The manifest's copy of the detector's ChESS op
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `covariance` | [CornerCovarianceSpec](#cornercovariancespec) | no | Attach the detector's per-corner position covariance to every observation. Absent (the default) = off.<br><br>The covariance is the image noise propagated through the corner localizer, plus the localizer's systematic-error model. When present, a calibration weights each corner by it (whitened residuals) and its report gives the unit-weight scale factor σ̂₀ instead of an RMS in pixels.<br><br>Off by default, and not recommended for calibration. On real chessboard and ChArUco images, weighting by it did not improve the accuracy on held-out views and made it slightly worse on some cameras; its stated uncertainty was no closer to the real scatter. It even ranks corners in the wrong order: corners with a larger reported covariance agree better with the calibrated geometry. Use it as a report, not as a weight.<br><br>Supported by the `chessboard` and `charuco` targets only: the PuzzleBoard detector reports no corner covariance (under the ChESS strategy it finds its corners on an upscaled image, for which none is reported), and a ring grid states its markers' through [`RinggridDetectorSpec::covariance`]. A manifest that sets it for another target is an error. |
+| `covariance` | [CornerCovarianceSpec](#cornercovariancespec) | no | Deprecated: removed in the next major release, as the corner detector underneath removes its corner covariance. Leave it out: every corner then counts alike, and the calibration estimates the noise from its residuals. [`RinggridDetectorSpec::covariance`] and the covariances observations carry (`cov_px`) stay.<br><br>Attach the detector's per-corner position covariance to every observation. Absent (the default) = off.<br><br>The covariance is the image noise propagated through the corner localizer, plus the localizer's systematic-error model. When present, a calibration weights each corner by it (whitened residuals) and its report gives the unit-weight scale factor σ̂₀ instead of an RMS in pixels.<br><br>Off by default, and not recommended for calibration. On real chessboard and ChArUco images, weighting by it did not improve the accuracy on held-out views and made it slightly worse on some cameras; its stated uncertainty was no closer to the real scatter. It even ranks corners in the wrong order: corners with a larger reported covariance agree better with the calibrated geometry. Use it as a report, not as a weight.<br><br>Supported by the `chessboard` and `charuco` targets only: the PuzzleBoard detector reports no corner covariance (under the ChESS strategy it finds its corners on an upscaled image, for which none is reported), and a ring grid states its markers' through [`RinggridDetectorSpec::covariance`]. A manifest that sets it for another target is an error. |
 | `min_corner_strength` | number | no | Minimum corner strength for a detected corner to enter the grid builder. `None` keeps the detector default (`33.0`). The floor is on the strategy's response scale, of the image the corner finder runs on (for a PuzzleBoard under ChESS, and with `upscale_2x`, the image upscaled 2×); under Radon the default never binds.<br><br>The default drops weakly-firing corners, which is the right trade whenever corners are plentiful. Set `0.0` to disable it on small or soft image tiles, where the floor can remove a third of the board and the resulting sparse view conditions worse than the weak corners did. |
 | `refiner` | [CornerRefinerSpec](#cornerrefinerspec) | no | How each corner the strategy finds is placed to sub-pixel accuracy. `None` (the default) is, for a chessboard or a PuzzleBoard under the ChESS strategy, the saddle point at its default tuning; otherwise the strategy's own localizer (ChESS's centre of mass, Radon's peak fit).<br><br>`{ saddle_point = {} }` fits a quadratic surface to the image around each corner (with either strategy); `{ center_of_mass = {} }` is ChESS's own centre of mass, with no refiner (with the ChESS strategy only); `{ radon_locator = {} }` (deprecated) is ChESS located by Radon: ChESS finds the corners and each moves to the nearest corner of a whole-image Radon detection (with the ChESS strategy only). See [`CornerRefinerSpec`]. |
 | `strategy` | [CornerStrategySpec](#cornerstrategyspec) | no | Corner detector. `None` keeps ChESS. |
@@ -194,7 +194,7 @@ Unknown fields are rejected.
 
 ## CornerCovarianceSpec
 
-Per-corner covariance options; see [`ChessCornersDetectorSpec::covariance`]. The manifest's copy of the detector's covariance options (see [`DetectorSpec`]).
+Per-corner covariance options; see [`ChessCornersDetectorSpec::covariance`], with which they are deprecated. The manifest's copy of the detector's covariance options (see [`DetectorSpec`]).
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -204,7 +204,7 @@ Unknown fields are rejected.
 
 ## ImageNoiseSpec
 
-The pixel-noise level behind a corner covariance: estimated from the image, or stated by the user. The manifest's copy of the detector's image-noise option (see [`DetectorSpec`]).
+The pixel-noise level behind a corner covariance: estimated from the image, or stated by the user. The manifest's copy of the detector's image-noise option (see [`DetectorSpec`]). Deprecated with [`ChessCornersDetectorSpec::covariance`].
 
 In JSON / TOML: `"estimate"` or `{ stated = 2.0 }`.
 
@@ -240,9 +240,9 @@ The saddle-point refiner's tuning: see [`CornerRefinerSpec::SaddlePoint`]. Each 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `det_margin` | number | no | Margin on the fitted Hessian's determinant (finite, `>= 0`): a saddle needs `det(H) < −det_margin`. `None` keeps `1e-3`. |
-| `max_offset` | number | no | Largest move from the detector's position to the fitted saddle, in pixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None` keeps 1.5. |
-| `min_abs_det` | number | no | Smallest `\|det(H)\|` of an accepted fit (finite, `>= 0`). `None` keeps `1e-4`. |
+| `det_margin` | number | no | Deprecated: a constant, `1e-3`, from the next major release on. Leave it out.<br><br>Margin on the fitted Hessian's determinant (finite, `>= 0`): a saddle needs `det(H) < −det_margin`. `None` keeps `1e-3`. |
+| `max_offset` | number | no | Deprecated: a constant, 1.5, from the next major release on. Leave it out.<br><br>Largest move from the detector's position to the fitted saddle, in pixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None` keeps 1.5. |
+| `min_abs_det` | number | no | Deprecated: a constant, `1e-4`, from the next major release on. Leave it out.<br><br>Smallest `\|det(H)\|` of an accepted fit (finite, `>= 0`). `None` keeps `1e-4`. |
 | `radius` | integer | no | Half-size of the fitted patch in pixels, in `1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2. |
 
 Unknown fields are rejected.
