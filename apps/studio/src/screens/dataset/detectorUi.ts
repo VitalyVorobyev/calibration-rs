@@ -18,13 +18,6 @@ export function usesCorners(targetKind: string): boolean {
   );
 }
 
-/** Whether the target's detector can report a corner covariance (a plain
- * chessboard and ChArUco: a PuzzleBoard's corners are found on an upscaled
- * image, and the library refuses the setting for it). */
-function reportsCornerCovariance(targetKind: string): boolean {
-  return targetKind === "chessboard" || targetKind === "charuco";
-}
-
 /** Whether the target's detector can measure the blur at each corner (a
  * plain chessboard and PuzzleBoard). */
 export function measuresBlur(targetKind: string): boolean {
@@ -74,17 +67,14 @@ export function detectorGroups(
   ];
 }
 
-/** The detector's fields. `strategy` is the corner strategy in force (the
- * thresholds' defaults and scales differ between them); `defaults` are the
- * library's values, `null` while they load; `detector` the settings shown. */
+/** The detector's fields. `defaults` are the library's values, `null` while
+ * they load; `detector` the settings shown. */
 export function detectorFields(
   targetKind: string,
-  strategy: "chess" | "radon",
   defaults: DetectorDefaults | null,
   detector?: DetectorSpec | null,
 ): Record<string, FieldUi> {
-  const corner = defaults?.[strategy];
-  const refiner = defaults?.refiner;
+  const corner = defaults?.chess;
   const show = shown(targetKind, detector);
   return {
     // Optional blocks whose absence means "the detector's defaults": shown as
@@ -95,20 +85,7 @@ export function detectorFields(
       frame: false,
       hidden: !show.corners,
       // The order a person tunes them in, not the schema's alphabetical one.
-      order: [
-        "strategy",
-        "refiner",
-        "threshold_value",
-        "min_corner_strength",
-        "upscale_2x",
-        "covariance",
-      ],
-    },
-    "detector.chess_corners.strategy": {
-      label: "Strategy",
-      hint: "ChESS is fast and the default. Radon is deprecated and goes in the next major release: use ChESS with the saddle point, and for a ChArUco board with squares of about 35 px or smaller also Upscale 2×. On plain ChArUco boards with squares of about 10–16 px in slightly blurred images Radon still finds more corners: take images with more pixels per square or better focus.",
-      implied: "chess",
-      enumLabels: { chess: "ChESS", radon: "Radon (deprecated)" },
+      order: ["refiner", "threshold_value", "min_corner_strength", "upscale_2x"],
     },
     // Two floors on the same response, at two stages: which peaks become
     // corners, and which corners the grid builder trusts.
@@ -122,71 +99,24 @@ export function detectorFields(
     },
     "detector.chess_corners.refiner": {
       label: "Refiner",
-      hint: "How each corner is placed. Left out, the saddle point for a chessboard or a PuzzleBoard under ChESS, otherwise the strategy's own fit. The saddle point fits the image around each corner (either strategy) and never removes one. The Radon locator is deprecated, as the Radon strategy is; it moves each corner ChESS finds to the nearest corner of a whole-image Radon detection (ChESS only, several times slower); a corner without one is dropped unless it is kept at its ChESS position. Pixels are the image's.",
-      enumLabels: {
-        saddle_point: "Saddle point",
-        radon_locator: "Radon locator (deprecated)",
-      },
+      hint: "How each corner is placed. Left out, the saddle point for a chessboard or a PuzzleBoard and the detector's own fit for ChArUco. The saddle point fits the image around each corner and never removes one. Pixels are the image's.",
+      enumLabels: { saddle_point: "Saddle point" },
     },
     // The implied values are the back end's (`detector_defaults.refiner`).
     "detector.chess_corners.refiner.saddle_point": { frame: false },
-    "detector.chess_corners.refiner.radon_locator": { frame: false },
-    "detector.chess_corners.refiner.radon_locator.max_distance_px": {
-      label: "Max distance",
-      unit: "px",
-      implied: refiner?.radon_locator.max_distance_px,
-    },
-    "detector.chess_corners.refiner.radon_locator.threshold_value": {
-      label: "Radon threshold",
-      implied: refiner?.radon_locator.threshold_value,
-    },
-    "detector.chess_corners.refiner.radon_locator.on_unmatched": {
-      label: "Unmatched corners",
-      hint: "A corner without a Radon corner: dropped (the default; every corner then has one localizer's bias) or kept at its ChESS position.",
-      implied: refiner?.radon_locator.on_unmatched,
-      enumLabels: { drop: "Drop", keep_chess: "Keep at ChESS" },
-    },
     "detector.chess_corners.refiner.saddle_point.radius": {
       label: "Radius",
       unit: "px",
-      implied: refiner?.saddle_point.radius,
-    },
-    "detector.chess_corners.refiner.saddle_point.max_offset": {
-      label: "Max offset (deprecated)",
-      hint: "Deprecated: a constant (1.5 px) from the next major release on. Leave it out.",
-      unit: "px",
-      implied: refiner?.saddle_point.max_offset,
-    },
-    "detector.chess_corners.refiner.saddle_point.det_margin": {
-      label: "Det margin (deprecated)",
-      hint: "Deprecated: a constant (0.001) from the next major release on. Leave it out.",
-      implied: refiner?.saddle_point.det_margin,
-    },
-    "detector.chess_corners.refiner.saddle_point.min_abs_det": {
-      label: "Min |det| (deprecated)",
-      hint: "Deprecated: a constant (0.0001) from the next major release on. Leave it out.",
-      implied: refiner?.saddle_point.min_abs_det,
+      implied: defaults?.refiner.saddle_point.radius,
     },
     // An `Option<bool>`, shown as `measure_blur` is.
     "detector.chess_corners.upscale_2x": {
       label: "Upscale 2×",
-      hint: "Finds the corners on a copy of the image upscaled 2×. Turn it on when the board's squares are about 35 px or smaller in the image and views are lost. ChESS only, and not with a corner covariance.",
+      hint: "Finds the corners on the image at twice its size. Turn it on when the board's squares are about 35 px or smaller in the image and views are lost.",
       enumLabels: { true: "On", false: "Off" },
       implied: false,
       // Refused for the other targets: shown there only while set, to be cleared.
       hidden: targetKind !== "charuco" && detector?.chess_corners?.upscale_2x == null,
-    },
-    "detector.chess_corners.covariance": {
-      label: "Corner covariance (deprecated)",
-      hint: "Deprecated, and goes in the next major release: on real images it does not tell accurate corners from inaccurate ones. Leave it off: every corner then counts alike, and the calibration estimates the noise from its residuals.",
-      // Refused for a PuzzleBoard: shown there only while set, to be cleared.
-      hidden:
-        !reportsCornerCovariance(targetKind) &&
-        detector?.chess_corners?.covariance == null,
-    },
-    "detector.chess_corners.covariance.image_noise": {
-      label: "Image noise",
-      enumLabels: { estimate: "Estimate", stated: "Stated σ" },
     },
     // An `Option<bool>`: the form offers its two values as a strip, the
     // detector's own one chosen while the manifest leaves it out.
@@ -219,13 +149,4 @@ export function detectorFields(
       implied: defaults?.min_features_per_view,
     },
   };
-}
-
-/** The corner strategy a manifest's detector section sets (ChESS when it
- * sets none). */
-export function cornerStrategy(detector: unknown): "chess" | "radon" {
-  const strategy = (
-    detector as { chess_corners?: { strategy?: unknown } } | null | undefined
-  )?.chess_corners?.strategy;
-  return strategy === "radon" ? "radon" : "chess";
 }

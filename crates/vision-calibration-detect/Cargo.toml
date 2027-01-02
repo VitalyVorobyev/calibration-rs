@@ -20,12 +20,12 @@ features = ["schemars"]
 
 [features]
 default = ["chessboard", "charuco", "puzzleboard", "ringgrid"]
-chessboard = ["dep:calib-targets", "dep:chess-corners"]
+chessboard = ["dep:calib-targets"]
 # `diagnostics`: the ChArUco and PuzzleBoard detection detail reads the
 # detectors' diagnostics (rejected marker cells, edge bits). Measured to
 # leave `detect`'s features bit-identical and its time unchanged.
-charuco = ["dep:calib-targets", "dep:chess-corners", "calib-targets/diagnostics"]
-puzzleboard = ["dep:calib-targets", "dep:chess-corners", "calib-targets/diagnostics"]
+charuco = ["dep:calib-targets", "calib-targets/diagnostics"]
+puzzleboard = ["dep:calib-targets", "calib-targets/diagnostics"]
 ringgrid = ["dep:ringgrid", "dep:getrandom"]
 schemars = ["dep:schemars"]
 
@@ -38,7 +38,6 @@ thiserror = { workspace = true }
 image = { workspace = true }
 schemars = { workspace = true, optional = true }
 calib-targets = { workspace = true, optional = true }
-chess-corners = { workspace = true, optional = true }
 ringgrid = { workspace = true, optional = true }
 
 # `ringgrid` asks `rand` for the operating system's entropy (its own RNG is

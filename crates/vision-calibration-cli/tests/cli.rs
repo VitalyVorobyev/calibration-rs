@@ -412,6 +412,27 @@ fn check_names_the_new_place_of_a_moved_target_key() {
     assert_eq!(status, 0, "{stderr}");
 }
 
+/// A removed corner setting is refused by `vcal check`, which says what to
+/// write instead.
+#[test]
+fn check_says_what_to_write_instead_of_a_removed_key() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write_views(dir);
+    assert_eq!(vcal(&["init", path(dir)]), 0);
+    complete_manifest(dir);
+    let manifest = dir.join("dataset.toml");
+    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    text.push_str("\n[detector.chess_corners]\nstrategy = \"radon\"\n");
+    std::fs::write(&manifest, text).unwrap();
+    let (status, _, stderr) = vcal_output(&["check", path(&manifest)]);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(
+        stderr.contains("`detector.chess_corners.strategy` was removed: leave it out"),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn a_config_that_names_an_unknown_field_is_an_error() {
     let tmp = tempfile::tempdir().unwrap();

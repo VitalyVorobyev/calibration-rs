@@ -126,17 +126,6 @@ pub struct CornerDetail {
 #[cfg_attr(feature = "schemars", derive(JsonSchema))]
 #[non_exhaustive]
 pub struct CornerQuality {
-    /// The image noise level, gray levels (1σ), the corner covariances were
-    /// computed with; `None` when no covariance was computed. Goes with the
-    /// deprecated corner covariance in the next major release.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub noise_sigma: Option<f64>,
-    /// Median over the corners of their 1σ position uncertainty along the
-    /// least certain direction, px; `None` when no corner carries a
-    /// covariance. Goes with the deprecated corner covariance in the next
-    /// major release.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub median_sigma_px: Option<f64>,
     /// Number of corners with enough labelled neighbours (six of the eight)
     /// for the leave-one-out check: each such corner's position is
     /// predicted from its neighbours.
@@ -408,14 +397,6 @@ pub enum PointRejection {
         /// The detector's confidence in the centre, in `[0, 1]`.
         confidence: f64,
     },
-    /// A corner the Radon locator left without a Radon corner, dropped
-    /// (the locator's `on_unmatched = "drop"`), at its ChESS position. Every
-    /// such corner is listed. The ChArUco detector's own re-detection of
-    /// missing corners can still place a corner there, at ChESS's position.
-    Unlocated {
-        /// The ChESS response.
-        strength: f64,
-    },
 }
 
 impl DetectionDetail {
@@ -476,8 +457,6 @@ impl CornerQuality {
     #[cfg(any(feature = "chessboard", feature = "charuco", feature = "puzzleboard"))]
     pub(crate) fn from_calib_targets(q: &calib_targets::core::DetectionQuality) -> Self {
         Self {
-            noise_sigma: q.noise_sigma.map(f64::from),
-            median_sigma_px: q.median_sigma_px.map(f64::from),
             local_residual_count: q.local_residual_count,
             local_residual_rms_px: q.local_residual_rms_px.map(f64::from),
         }
@@ -507,8 +486,6 @@ mod tests {
 
     fn quality() -> CornerQuality {
         CornerQuality {
-            noise_sigma: Some(1.5),
-            median_sigma_px: Some(0.031),
             local_residual_count: 12,
             local_residual_rms_px: Some(0.044),
         }

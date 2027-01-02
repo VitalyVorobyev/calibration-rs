@@ -41,7 +41,7 @@ pub fn time_entry(
     for _ in 0..rounds.max(1) {
         for (k, variant) in variants.iter().enumerate() {
             let mut s = spec.clone();
-            variant.apply(&mut s)?;
+            variant.apply(&mut s);
             let cache = TimingCache::new(Some(images));
             // A view without a board is not an error here; only the time counts.
             let _ = build_planar_input(

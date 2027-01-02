@@ -22,8 +22,7 @@ pub struct Feature {
     pub world_xyz: [f64; 3],
     /// Covariance of `image_xy` as `[xx, xy, yy]` in px², in the image
     /// frame of `image_xy`. Present only when the detector was asked for it
-    /// (`ChessCornersConfig::covariance` for a corner,
-    /// `RinggridConfig::covariance` for a photometric ring centre) and
+    /// (`RinggridConfig::covariance`, for a photometric ring centre) and
     /// measured one; `None` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cov_px: Option<[f64; 3]>,

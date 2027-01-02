@@ -12,7 +12,7 @@ use nalgebra::{Matrix3, Rotation3, Vector3};
 use serde::Serialize;
 use vision_calibration_core::RunControl;
 use vision_calibration_dataset::DatasetSpec;
-use vision_calibration_pipeline::dataset_runner::{Detection, build_planar_input};
+use vision_calibration_pipeline::dataset_runner::{Detection, RunError, build_planar_input};
 
 use super::stats::uniform;
 use super::variant::Variant;
@@ -209,10 +209,15 @@ fn score(
         "detector": { "min_features_per_view": 4 }
     }))
     .context("synthetic manifest")?;
-    variant.apply(&mut spec)?;
-    let built = build_planar_input(&spec, dir, Detection::Uncached, &RunControl::default());
+    variant.apply(&mut spec);
+    let built = match build_planar_input(&spec, dir, Detection::Uncached, &RunControl::default()) {
+        Ok(built) => Some(built),
+        // The variant found no board in any image.
+        Err(RunError::InsufficientUsableViews { .. }) => None,
+        Err(err) => return Err(err).context("synthetic images"),
+    };
     let (mut errs, mut mean_all, mut found) = (Vec::new(), [0.0f64; 2], 0usize);
-    if let Ok(built) = built {
+    if let Some(built) = built {
         for (view, path) in built.input.views.iter().zip(&built.view_paths) {
             let idx: usize = path
                 .file_stem()

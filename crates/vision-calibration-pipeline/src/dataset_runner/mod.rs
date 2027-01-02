@@ -66,10 +66,9 @@ use vision_calibration_core::{
     RunControl, View, lexical_absolute,
 };
 use vision_calibration_dataset::{
-    ChessCornersDetectorSpec, CornerCovarianceSpec, CornerRefinerSpec, CornerStrategySpec,
-    DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern, ProblemKind, RadonLocatorSpec,
-    RinggridCenterSpec, RinggridCodingSpec, RinggridDetectorSpec, RinggridLatticeSpec,
-    SaddlePointRefinerSpec, TargetSpec, UnmatchedCornerSpec, ValidationError,
+    ChessCornersDetectorSpec, CornerRefinerSpec, DatasetSpec, DetectorSpec, ImagePattern,
+    ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridDetectorSpec, RinggridLatticeSpec,
+    SaddlePointRefinerSpec, TargetSpec, ValidationError,
 };
 // One natural order for listing a glob's images, shared with the folder
 // sniffer, which checks a `by_index` pairing in it.
@@ -77,10 +76,9 @@ use lens::CameraLens;
 use vision_calibration_dataset::natural_cmp;
 use vision_calibration_detect::{
     CacheError, CacheKey, CachedFeatures, CenterOfMassRefiner, CharucoConfig, ChessCornersConfig,
-    ChessboardConfig, CornerCovariance, CornerRefiner, CornerStrategy, DetectionCache,
-    DetectionDetail, DetectionOutcome, DetectorConfig, Feature, GrayImageView, ImageNoise,
-    PuzzleboardConfig, RadonLocator, RinggridCenterMethod, RinggridCoding, RinggridConfig,
-    RinggridCovariance, RinggridLattice, SaddlePointRefiner, UnmatchedCorner,
+    ChessboardConfig, CornerRefiner, DetectionCache, DetectionDetail, DetectionOutcome,
+    DetectorConfig, Feature, GrayImageView, PuzzleboardConfig, RinggridCenterMethod,
+    RinggridCoding, RinggridConfig, RinggridCovariance, RinggridLattice, SaddlePointRefiner,
     validate_charuco_layout,
 };
 
@@ -299,9 +297,8 @@ pub enum RunError {
         source: vision_calibration_detect::DetectError,
     },
 
-    /// Feature covariance was requested (`detector.chess_corners.covariance`
-    /// for corners, `detector.ringgrid.covariance` for ring centres) but the
-    /// detector's output for this image does not carry a usable one.
+    /// Feature covariance was requested (`detector.ringgrid.covariance`) but
+    /// the detector's output for this image does not carry a usable one.
     #[error("detector {detector} on {path}: {fault}")]
     CornerCovariance {
         /// Detector name.
@@ -310,17 +307,6 @@ pub enum RunError {
         path: PathBuf,
         /// What is wrong with the reported covariance.
         fault: CovarianceFault,
-    },
-
-    /// The manifest asks for corner covariance on a target whose detector
-    /// reports none.
-    #[error(
-        "detector.chess_corners.covariance is supported for chessboard and charuco \
-         targets only, not {target}"
-    )]
-    CovarianceUnsupported {
-        /// The manifest's target kind (e.g. `"puzzleboard"`).
-        target: &'static str,
     },
 
     /// `detector.ringgrid.distortion_aware` where it cannot apply: given to
@@ -527,7 +513,6 @@ impl RunError {
             Self::PoseParse { .. } => Some("robot_poses".into()),
             Self::BadPairingRegex { .. } => Some("pose_pairing.regex".into()),
             Self::PairingTokenMismatch { .. } => Some("pose_pairing".into()),
-            Self::CovarianceUnsupported { .. } => Some("detector.chess_corners.covariance".into()),
             Self::DistortionAware { .. } => Some("detector.ringgrid.distortion_aware".into()),
             Self::AskUser { field, .. } => Some(field.clone()),
             Self::UpstreamCalibration { .. } => Some("upstream_calibration".into()),
@@ -606,16 +591,12 @@ impl<'a> ImageProgress<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum CovarianceFault {
-    /// `missing` of the image's `total` corners carry no covariance.
-    #[error(
-        "the detector reported no covariance for {missing} of {total} corners in this \
-         image; on JPEG or demosaiced input the per-image noise estimate declines — \
-         set `image_noise = {{ stated = σ }}` (gray levels) instead"
-    )]
+    /// `missing` of the image's `total` features carry no covariance.
+    #[error("the detector reported no covariance for {missing} of {total} features in this image")]
     Missing {
-        /// Corners without a covariance.
+        /// Features without a covariance.
         missing: usize,
-        /// Corners in the image.
+        /// Features in the image.
         total: usize,
     },
     /// A feature's covariance is not finite and positive definite.
@@ -639,96 +620,33 @@ pub enum CovarianceFault {
 /// types can grow, so the destructuring below cannot be exhaustive; the
 /// `lowering_covers_every_manifest_field` test fails instead when a knob is
 /// added to the manifest without being wired through here.
-#[allow(deprecated, reason = "a deprecated corner option still runs")]
 fn lower_chess_corners(spec: ChessCornersDetectorSpec) -> Result<ChessCornersConfig, RunError> {
     let ChessCornersDetectorSpec {
-        strategy,
         threshold_value,
         min_corner_strength,
-        covariance,
         refiner,
         upscale_2x,
         ..
     } = spec;
-    let unsupported =
-        |option: &'static str, value: String| RunError::UnsupportedOption { option, value };
-    let strategy = strategy
-        .map(|s| match s {
-            CornerStrategySpec::Chess => Ok(CornerStrategy::Chess),
-            CornerStrategySpec::Radon => Ok(CornerStrategy::Radon),
-            other => Err(unsupported(
-                "detector.chess_corners.strategy",
-                format!("{other:?}"),
-            )),
-        })
-        .transpose()?;
-    let covariance = covariance
-        .map(|CornerCovarianceSpec { image_noise, .. }| {
-            let image_noise = match image_noise {
-                ImageNoiseSpec::Estimate => ImageNoise::Estimate,
-                ImageNoiseSpec::Stated(sigma) => ImageNoise::Stated(sigma),
-                other => {
-                    return Err(unsupported(
-                        "detector.chess_corners.covariance.image_noise",
-                        format!("{other:?}"),
-                    ));
-                }
-            };
-            Ok(CornerCovariance::new(image_noise))
-        })
-        .transpose()?;
     let refiner = refiner
         .map(|r| match r {
-            CornerRefinerSpec::SaddlePoint(SaddlePointRefinerSpec {
-                radius,
-                det_margin,
-                max_offset,
-                min_abs_det,
-                ..
-            }) => {
+            CornerRefinerSpec::SaddlePoint(SaddlePointRefinerSpec { radius, .. }) => {
                 let mut saddle = SaddlePointRefiner::new();
                 saddle.radius = radius;
-                saddle.det_margin = det_margin;
-                saddle.max_offset = max_offset;
-                saddle.min_abs_det = min_abs_det;
                 Ok(CornerRefiner::SaddlePoint(saddle))
-            }
-            CornerRefinerSpec::RadonLocator(RadonLocatorSpec {
-                max_distance_px,
-                threshold_value,
-                on_unmatched,
-                ..
-            }) => {
-                let mut radon = RadonLocator::new();
-                radon.max_distance_px = max_distance_px;
-                radon.threshold_value = threshold_value;
-                radon.on_unmatched = match on_unmatched {
-                    None => None,
-                    Some(UnmatchedCornerSpec::Drop) => Some(UnmatchedCorner::Drop),
-                    Some(UnmatchedCornerSpec::KeepChess) => Some(UnmatchedCorner::KeepChess),
-                    Some(other) => {
-                        return Err(unsupported(
-                            "detector.chess_corners.refiner.radon_locator.on_unmatched",
-                            format!("{other:?}"),
-                        ));
-                    }
-                };
-                Ok(CornerRefiner::RadonLocator(radon))
             }
             CornerRefinerSpec::CenterOfMass(_) => {
                 Ok(CornerRefiner::CenterOfMass(CenterOfMassRefiner::new()))
             }
-            other => Err(unsupported(
-                "detector.chess_corners.refiner",
-                format!("{other:?}"),
-            )),
+            other => Err(RunError::UnsupportedOption {
+                option: "detector.chess_corners.refiner",
+                value: format!("{other:?}"),
+            }),
         })
         .transpose()?;
     let mut config = ChessCornersConfig::default();
-    config.strategy = strategy;
     config.threshold_value = threshold_value;
     config.min_corner_strength = min_corner_strength;
-    config.covariance = covariance;
     config.refiner = refiner;
     // `false` is the detector's default and leaves the cache key as it is.
     config.upscale_2x = upscale_2x.unwrap_or(false);
@@ -990,7 +908,6 @@ fn cached_or_detected_detail(
 
 /// The detector config for `target`, with the manifest's detector override
 /// applied. The one place a manifest target is lowered to a detector.
-#[allow(deprecated, reason = "a deprecated corner option still runs")]
 fn detector_config(
     target: &TargetSpec,
     detector: Option<&DetectorSpec>,
@@ -1025,9 +942,6 @@ fn detector_config(
     };
     let refuse_chess_override = |name: &'static str| -> Result<(), RunError> {
         match chess_corners {
-            Some(c) if c.covariance.is_some() => {
-                Err(RunError::CovarianceUnsupported { target: name })
-            }
             Some(_) => Err(RunError::InvalidTargetConfig {
                 message: format!(
                     "detector.chess_corners applies to chessboard, charuco and puzzleboard \
@@ -1035,16 +949,6 @@ fn detector_config(
                 ),
             }),
             None => Ok(()),
-        }
-    };
-    // The PuzzleBoard detector honours every corner option but the
-    // covariance, which it does not report (under either strategy).
-    let refuse_corner_covariance = |name: &'static str| -> Result<(), RunError> {
-        match chess_corners {
-            Some(c) if c.covariance.is_some() => {
-                Err(RunError::CovarianceUnsupported { target: name })
-            }
-            _ => Ok(()),
         }
     };
     match target {
@@ -1094,7 +998,6 @@ fn detector_config(
             origin_col,
             ..
         } => {
-            refuse_corner_covariance("puzzleboard")?;
             // Refused here and not only by the detector, whose config does
             // not tell an explicit `false` from an absent setting.
             if detector
@@ -1103,8 +1006,8 @@ fn detector_config(
             {
                 return Err(RunError::InvalidTargetConfig {
                     message: "detector.chess_corners.upscale_2x applies to charuco targets, not \
-                              puzzleboard: its detector already finds the chess strategy's \
-                              corners on the image upscaled 2x"
+                              puzzleboard: its detector already finds the corners on the \
+                              image upscaled 2x"
                         .to_string(),
                 });
             }
@@ -1406,7 +1309,7 @@ fn pattern_repr(p: &ImagePattern) -> String {
 ///
 /// Returns the features plus whether they came from the cache. When the
 /// detector config requests corner covariance, cached and fresh features
-/// alike are checked by [`check_corner_covariances`]; a feature's measured
+/// alike are checked by [`check_covariances`]; a feature's measured
 /// blur, when it has one, by [`check_feature_blur`].
 fn detect_features(
     config: &DetectorConfig,
@@ -1417,7 +1320,7 @@ fn detect_features(
 ) -> Result<(Vec<Feature>, bool), RunError> {
     let (features, cache_hit) = cached_or_detected(config, roi, image_path, detection, lens)?;
     if config.requests_covariance() {
-        check_corner_covariances(&features, config.name(), image_path)?;
+        check_covariances(&features, config.name(), image_path)?;
     }
     check_feature_blur(&features, config.name(), image_path)?;
     Ok((features, cache_hit))
@@ -1448,13 +1351,12 @@ fn check_feature_blur(
 }
 
 /// Every feature of an image must carry a covariance that the calibration
-/// can whiten with (finite, positive definite): a corner's or, with
-/// `detector.ringgrid.covariance`, a ring centre's. No feature is dropped to
+/// can whiten with (finite, positive definite). No feature is dropped to
 /// make a view pass: one without a covariance would otherwise force the whole
 /// input back to unweighted, or be silently unweighted among weighted ones.
 /// (The ring-grid detector never returns a marker without one when it is
 /// asked for them: its unrefined markers are not features.)
-fn check_corner_covariances(
+fn check_covariances(
     features: &[Feature],
     detector: &str,
     image_path: &Path,
@@ -1694,9 +1596,8 @@ fn features_to_obs(features: &[Feature]) -> CorrespondenceView {
         .iter()
         .map(|f| {
             f.cov_px.map(|[xx, xy, yy]| {
-                PointCovariance::new(xx, xy, yy).expect(
-                    "covariances are validated by check_corner_covariances in detect_features",
-                )
+                PointCovariance::new(xx, xy, yy)
+                    .expect("covariances are validated by check_covariances in detect_features")
             })
         })
         .collect();
@@ -1723,8 +1624,6 @@ fn features_to_obs(features: &[Feature]) -> CorrespondenceView {
 
 #[cfg(test)]
 mod tests {
-    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
-
     use super::*;
     use vision_calibration_dataset::{
         CameraSource, ChessCornersDetectorSpec, DetectorSpec, ImagePattern,
@@ -1892,9 +1791,7 @@ mod tests {
             let mut value = DetectorSpec::default();
             value.chess_corners = Some({
                 let mut value = ChessCornersDetectorSpec::default();
-                value.strategy = Some(CornerStrategySpec::Radon);
-                value.threshold_value = Some(0.2);
-                value.covariance = Some(CornerCovarianceSpec::new(ImageNoiseSpec::Stated(2.0)));
+                value.threshold_value = Some(20.0);
                 value
             });
             value.min_features_per_view = None;
@@ -1906,22 +1803,7 @@ mod tests {
         // `lower_chess_corners` destructures the manifest struct exhaustively,
         // so a new manifest knob that is not wired through fails to compile.
         let lowered = config.chess_corners.expect("the override is attached");
-        assert_eq!(lowered.strategy, Some(CornerStrategy::Radon));
-        assert_eq!(lowered.threshold_value, Some(0.2));
-        assert_eq!(
-            lowered.covariance,
-            Some(CornerCovariance::new(ImageNoise::Stated(2.0)))
-        );
-        assert_eq!(
-            lower_chess_corners({
-                let mut value = ChessCornersDetectorSpec::default();
-                value.covariance = Some(CornerCovarianceSpec::default());
-                value
-            })
-            .unwrap()
-            .covariance,
-            Some(CornerCovariance::new(ImageNoise::Estimate))
-        );
+        assert_eq!(lowered.threshold_value, Some(20.0));
         assert_eq!(
             lowered,
             lower_chess_corners(spec.detector.unwrap().chess_corners.unwrap()).unwrap()
@@ -1952,8 +1834,7 @@ mod tests {
         );
     }
 
-    /// A PuzzleBoard's origin and corner options reach its detector; a
-    /// corner covariance is refused before any image is read.
+    /// A PuzzleBoard's origin and corner options reach its detector.
     #[test]
     fn puzzleboard_origin_and_corner_options_reach_the_detector() {
         let mut spec = spec_for_target(TargetSpec::puzzleboard_with_origin(
@@ -1965,7 +1846,7 @@ mod tests {
         spec.detector = Some(
             serde_json::from_str(
                 r#"{"chess_corners": {"threshold_value": 20.0, "min_corner_strength": 10.0,
-                    "refiner": {"radon_locator": {"max_distance_px": 1.5}}}}"#,
+                    "refiner": {"saddle_point": {"radius": 3}}}}"#,
             )
             .unwrap(),
         );
@@ -1976,21 +1857,9 @@ mod tests {
         let corners = config.chess_corners.expect("the corner options");
         assert_eq!(corners.threshold_value, Some(20.0));
         assert_eq!(corners.min_corner_strength, Some(10.0));
-        let Some(CornerRefiner::RadonLocator(radon)) = corners.refiner else {
-            panic!("{:?}", corners.refiner);
-        };
-        assert_eq!(radon.max_distance_px, Some(1.5));
-        assert_eq!(radon.threshold_value, None);
-        assert_eq!(radon.on_unmatched, None);
-
-        spec.detector =
-            Some(serde_json::from_str(r#"{"chess_corners": {"covariance": {}}}"#).unwrap());
-        assert!(matches!(
-            target_to_detector_config(&spec),
-            Err(RunError::CovarianceUnsupported {
-                target: "puzzleboard"
-            })
-        ));
+        let mut saddle = SaddlePointRefiner::new();
+        saddle.radius = Some(3);
+        assert_eq!(corners.refiner, Some(CornerRefiner::SaddlePoint(saddle)));
     }
 
     /// The upscaled corner finder reaches a ChArUco detector, `false` lowers
@@ -2032,31 +1901,12 @@ mod tests {
                 .unwrap()
                 .refiner
         };
-        let Some(CornerRefiner::SaddlePoint(saddle)) = lower(
-            r#"{"refiner": {"saddle_point": {"radius": 3, "det_margin": 0.01,
-                "max_offset": 1.0, "min_abs_det": 0.001}}}"#,
-        ) else {
-            panic!("a saddle-point refiner");
-        };
-        assert_eq!(saddle.radius, Some(3));
-        assert_eq!(saddle.det_margin, Some(0.01));
-        assert_eq!(saddle.max_offset, Some(1.0));
-        assert_eq!(saddle.min_abs_det, Some(0.001));
-        let Some(CornerRefiner::RadonLocator(radon)) = lower(
-            r#"{"refiner": {"radon_locator": {"max_distance_px": 2.0, "threshold_value": 0.1,
-                "on_unmatched": "keep_chess"}}}"#,
-        ) else {
-            panic!("a Radon locator");
-        };
-        assert_eq!(radon.max_distance_px, Some(2.0));
-        assert_eq!(radon.threshold_value, Some(0.1));
-        assert_eq!(radon.on_unmatched, Some(UnmatchedCorner::KeepChess));
-        let Some(CornerRefiner::RadonLocator(radon)) =
-            lower(r#"{"refiner": {"radon_locator": {"on_unmatched": "drop"}}}"#)
-        else {
-            panic!("a Radon locator");
-        };
-        assert_eq!(radon.on_unmatched, Some(UnmatchedCorner::Drop));
+        let mut saddle = SaddlePointRefiner::new();
+        saddle.radius = Some(3);
+        assert_eq!(
+            lower(r#"{"refiner": {"saddle_point": {"radius": 3}}}"#),
+            Some(CornerRefiner::SaddlePoint(saddle))
+        );
         assert!(matches!(
             lower(r#"{"refiner": {"center_of_mass": {}}}"#),
             Some(CornerRefiner::CenterOfMass(_))
@@ -2064,11 +1914,11 @@ mod tests {
         assert_eq!(lower("{}"), None);
     }
 
-    /// The manifest validator's refiner ranges are the detector's: at each
+    /// The manifest validator's radius range is the detector's: at each
     /// bound and just past it, a manifest validates exactly when its
     /// detector accepts the lowered config.
     #[test]
-    fn the_validator_and_the_detector_agree_on_the_refiner_ranges() {
+    fn the_validator_and_the_detector_agree_on_the_radius_range() {
         let pixels = vec![128u8; 32 * 32];
         let image = GrayImageView::new(32, 32, &pixels).unwrap();
         for refiner in [
@@ -2076,19 +1926,6 @@ mod tests {
             r#"{"saddle_point": {"radius": 1}}"#,
             r#"{"saddle_point": {"radius": 16}}"#,
             r#"{"saddle_point": {"radius": 17}}"#,
-            r#"{"saddle_point": {"max_offset": -0.01}}"#,
-            r#"{"saddle_point": {"max_offset": 0.0}}"#,
-            r#"{"saddle_point": {"max_offset": 16.5}}"#,
-            r#"{"saddle_point": {"max_offset": 16.51}}"#,
-            r#"{"saddle_point": {"det_margin": -0.01, "min_abs_det": 0.0}}"#,
-            r#"{"saddle_point": {"det_margin": 0.0, "min_abs_det": -0.01}}"#,
-            r#"{"radon_locator": {"max_distance_px": 0.049}}"#,
-            r#"{"radon_locator": {"max_distance_px": 0.05}}"#,
-            r#"{"radon_locator": {"max_distance_px": 4.0}}"#,
-            r#"{"radon_locator": {"max_distance_px": 4.01}}"#,
-            r#"{"radon_locator": {"threshold_value": 0.0}}"#,
-            r#"{"radon_locator": {"threshold_value": 1.0}}"#,
-            r#"{"radon_locator": {"threshold_value": 1.01}}"#,
         ] {
             for target in [
                 TargetSpec::chessboard(6, 8, 0.02),
@@ -2226,7 +2063,7 @@ mod tests {
 
     /// `detector.ringgrid.covariance` reaches the detector config, which
     /// then asks for each feature's covariance (checked by
-    /// `check_corner_covariances` on every image); with ellipse centres it
+    /// `check_covariances` on every image); with ellipse centres it
     /// is refused before any detection.
     #[test]
     fn ringgrid_covariance_maps_and_needs_photometric_centres() {
@@ -2549,20 +2386,10 @@ mod tests {
             schema_fields::<ChessCornersDetectorSpec>(),
             set(&[
                 "center_of_mass",
-                "covariance",
-                "det_margin",
-                "image_noise",
-                "max_distance_px",
-                "max_offset",
-                "min_abs_det",
                 "min_corner_strength",
-                "on_unmatched",
                 "radius",
-                "radon_locator",
                 "refiner",
                 "saddle_point",
-                "stated",
-                "strategy",
                 "threshold_value",
                 "upscale_2x",
             ])
@@ -2609,24 +2436,15 @@ mod tests {
                 "center_of_mass",
                 "chess_corners",
                 "covariance",
-                "det_margin",
                 "distortion_aware",
-                "image_noise",
-                "max_distance_px",
-                "max_offset",
                 "measure_blur",
-                "min_abs_det",
                 "min_confidence",
                 "min_corner_strength",
                 "min_features_per_view",
-                "on_unmatched",
                 "radius",
-                "radon_locator",
                 "refiner",
                 "ringgrid",
                 "saddle_point",
-                "stated",
-                "strategy",
                 "threshold_value",
                 "upscale_2x",
             ])
@@ -2873,12 +2691,6 @@ mod tests {
                     },
                 },
                 None,
-            ),
-            (
-                RunError::CovarianceUnsupported {
-                    target: "puzzleboard",
-                },
-                Some("detector.chess_corners.covariance"),
             ),
             (RunError::Cache(CacheError::Serde("x".into())), None),
             (

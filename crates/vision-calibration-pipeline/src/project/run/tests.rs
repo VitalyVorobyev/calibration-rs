@@ -529,6 +529,76 @@ fn unrecorded_and_unreadable_runs_are_listed_and_others_skipped() {
     assert_eq!(calibrate(&project).id, "run-011");
 }
 
+/// A run whose record names a removed setting is listed with the message
+/// that names it, and nothing starts from it. Deleting the setting brings the
+/// whole run back; its calibration can also be added again as an import.
+#[test]
+fn a_run_recorded_with_a_removed_setting_says_so_and_imports_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut project = planar_project(tmp.path());
+    let run = calibrate(&project);
+    let path = run.dir.join(RUN_RECORD_FILE);
+    let before = bytes(&path);
+    let mut saved: serde_json::Value = serde_json::from_slice(&before).unwrap();
+    saved["source"]["inputs"]["dataset"]["detector"] =
+        json!({ "chess_corners": { "strategy": "chess" } });
+    std::fs::write(&path, saved.to_string()).unwrap();
+
+    let listed = project.runs().unwrap();
+    let RunState::Unreadable { message } = &listed[0].state else {
+        panic!("{:?}", listed[0].state);
+    };
+    assert!(
+        message.contains("`detector.chess_corners.strategy` was removed"),
+        "{message}"
+    );
+    let again = project.import_export(&run.dir, RunNotes::new()).unwrap();
+    assert_eq!(record(&again).summary.cameras[0].views, 7);
+
+    project.spec_mut().seed = Some(SeedSource::Run("runs/run-001".into()));
+    let err = project.check().unwrap_err().to_string();
+    assert!(
+        err.contains("`detector.chess_corners.strategy` was removed"),
+        "{err}"
+    );
+
+    let chess = saved["source"]["inputs"]["dataset"]["detector"]["chess_corners"].as_object_mut();
+    chess.unwrap().remove("strategy").unwrap();
+    std::fs::write(&path, saved.to_string()).unwrap();
+    project.check().unwrap();
+    let back = project.run(&run.id).unwrap();
+    assert_eq!(record(&back).timestamp, record(&run).timestamp);
+    assert_eq!(calibrated(&back).images.len(), 7);
+}
+
+/// A run of the app's earlier format keeps its camera names in its
+/// `manifest.json`: one that does not read is not passed over in silence.
+#[test]
+fn an_unrecorded_run_whose_manifest_has_a_removed_setting_says_so() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = planar_project(tmp.path());
+    let run = calibrate(&project);
+    let mut manifest = serde_json::to_value(&calibrated(&run).inputs.dataset).unwrap();
+    let old = tmp.path().join(RUNS_DIR).join("before");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::copy(run.export_path(), old.join(EXPORT_FILE)).unwrap();
+    std::fs::write(old.join("manifest.json"), manifest.to_string()).unwrap();
+    let info = project.run("before").unwrap();
+    assert!(matches!(info.state, RunState::Unrecorded(_)));
+    assert_eq!(info.summary().unwrap().cameras[0].id, "cam0");
+
+    manifest["detector"] = json!({ "chess_corners": { "strategy": "chess" } });
+    std::fs::write(old.join("manifest.json"), manifest.to_string()).unwrap();
+    let info = project.run("before").unwrap();
+    let RunState::Unreadable { message } = &info.state else {
+        panic!("{:?}", info.state);
+    };
+    assert!(
+        message.contains("`detector.chess_corners.strategy` was removed"),
+        "{message}"
+    );
+}
+
 #[test]
 fn a_bare_export_is_imported_with_its_images_resolving_from_the_run() {
     let tmp = tempfile::tempdir().unwrap();

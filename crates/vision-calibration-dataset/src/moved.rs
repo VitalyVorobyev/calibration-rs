@@ -1,4 +1,5 @@
-//! Keys that moved out of the manifest's `target` table.
+//! Keys that a manifest no longer takes: those that moved out of its `target`
+//! table, and the corner settings that were removed.
 //!
 //! The target holds the board's geometry and `detector` holds how it is
 //! detected. Earlier manifests kept three detection settings under `target`;
@@ -7,11 +8,14 @@
 //! target's serde input: the target's own keys plus the moved ones, so every
 //! reader of a manifest (a manifest file, a project file that embeds one,
 //! the Python bindings) reports the move the same way.
+//!
+//! A removed key ([`REMOVED_KEYS`]) is an unknown one to the parser;
+//! [`chess_corners`] replaces that error with what to write instead.
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-use crate::spec::{RinggridCodingSpec, RinggridLatticeSpec, TargetSpec};
+use crate::spec::{ChessCornersDetectorSpec, RinggridCodingSpec, RinggridLatticeSpec, TargetSpec};
 
 /// Each moved `target` key and its place under `detector`, as dotted paths.
 pub(crate) const MOVED_TARGET_KEYS: [(&str, &str); 3] = [
@@ -19,6 +23,67 @@ pub(crate) const MOVED_TARGET_KEYS: [(&str, &str); 3] = [
     ("target.min_confidence", "detector.ringgrid.min_confidence"),
     ("target.measure_blur", "detector.measure_blur"),
 ];
+
+/// Each removed key, as a dotted path, and what to write instead.
+pub(crate) const REMOVED_KEYS: [(&str, &str); 6] = [
+    (
+        "detector.chess_corners.strategy",
+        "leave it out, ChESS is the only corner detector. In place of \"radon\", also leave out \
+         its `threshold_value`, which was a fraction of the largest response. For a charuco \
+         target set `refiner = { saddle_point = {} }`, and `upscale_2x = true` when its squares \
+         are about 35 px or smaller; with squares below about 25 px this can find fewer boards, \
+         so compare, and take images with more pixels per square or better focus",
+    ),
+    (
+        "detector.chess_corners.covariance",
+        "leave it out, every corner counts alike and the calibration estimates the noise from \
+         its residuals",
+    ),
+    (
+        "detector.chess_corners.refiner.radon_locator",
+        "write `refiner = { saddle_point = {} }`. For a charuco target whose squares are about \
+         35 px or smaller, also set `upscale_2x = true`; with squares below about 25 px this can \
+         find fewer boards",
+    ),
+    (
+        "detector.chess_corners.refiner.saddle_point.max_offset",
+        "leave it out, it is a constant: 1.5 px",
+    ),
+    (
+        "detector.chess_corners.refiner.saddle_point.det_margin",
+        "leave it out, it is a constant: 0.001",
+    ),
+    (
+        "detector.chess_corners.refiner.saddle_point.min_abs_det",
+        "leave it out, the constant limit on the determinant (0.001) covers it",
+    ),
+];
+
+/// The message of a removed key: the one wording every reader reports.
+pub(crate) fn removed_message(key: &str, instead: &str) -> String {
+    format!("`{key}` was removed: {instead}")
+}
+
+/// Reads `detector.chess_corners`. The error for a removed key says what to
+/// write instead.
+pub(crate) fn chess_corners<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ChessCornersDetectorSpec>, D::Error> {
+    Option::deserialize(deserializer).map_err(|error: D::Error| {
+        // serde names the key it does not know in backticks: "unknown field
+        // `strategy`, expected ...".
+        let message = error.to_string();
+        let unknown = message.split_once("unknown ").map(|(_, rest)| rest);
+        let key = unknown.and_then(|rest| rest.split('`').nth(1));
+        let removed = REMOVED_KEYS
+            .iter()
+            .find(|(path, _)| path.rsplit('.').next() == key);
+        match removed {
+            Some((path, instead)) => serde::de::Error::custom(removed_message(path, instead)),
+            None => error,
+        }
+    })
+}
 
 /// The moved key among the keys of a `target` table, with its new place.
 pub(crate) fn moved_target_key(
@@ -301,5 +366,97 @@ min_confidence = 0.17
             let spec: TargetSpec = serde_json::from_value(value.clone()).unwrap();
             assert_eq!(serde_json::to_value(&spec).unwrap(), value);
         }
+    }
+
+    /// A manifest with `corners` as its `detector.chess_corners`, refused:
+    /// the messages from JSON and from TOML.
+    fn refused(corners: serde_json::Value) -> [String; 2] {
+        let manifest = serde_json::json!({
+            "version": 1,
+            "topology": "planar_intrinsics",
+            "cameras": [{ "id": "cam0", "images": { "kind": "glob", "pattern": "*.png" } }],
+            "target": { "kind": "chessboard", "rows": 5, "cols": 7, "square_size_m": 0.03 },
+            "detector": { "chess_corners": corners },
+        });
+        let json = manifest.to_string();
+        let toml = toml::to_string(&manifest).unwrap();
+        [
+            serde_json::from_str::<DatasetSpec>(&json)
+                .expect_err(&json)
+                .to_string(),
+            toml::from_str::<DatasetSpec>(&toml)
+                .expect_err(&toml)
+                .to_string(),
+        ]
+    }
+
+    /// Every removed key is refused by name with what to write instead, in
+    /// JSON and in TOML. The keys are written out, so that none can leave
+    /// [`REMOVED_KEYS`] unnoticed.
+    #[test]
+    fn a_removed_key_says_what_to_write_instead() {
+        use serde_json::json;
+        let saddle = |key: &str| json!({ "refiner": { "saddle_point": { key: 1.0 } } });
+        let cases = [
+            ("strategy", json!({ "strategy": "radon" })),
+            ("covariance", json!({ "covariance": {} })),
+            (
+                "refiner.radon_locator",
+                json!({ "refiner": { "radon_locator": {} } }),
+            ),
+            ("refiner.saddle_point.max_offset", saddle("max_offset")),
+            ("refiner.saddle_point.det_margin", saddle("det_margin")),
+            ("refiner.saddle_point.min_abs_det", saddle("min_abs_det")),
+        ];
+        assert_eq!(cases.len(), REMOVED_KEYS.len());
+        for (key, corners) in cases {
+            for err in refused(corners) {
+                let named = format!("`detector.chess_corners.{key}` was removed: ");
+                assert!(err.contains(&named), "{key}: {err}");
+            }
+        }
+    }
+
+    /// A second refiner is an error in either order, and a removed one keeps
+    /// its message.
+    #[test]
+    fn two_refiners_are_an_error() {
+        let removed = "`detector.chess_corners.refiner.radon_locator` was removed: ";
+        for (a, b, message) in [
+            ("center_of_mass", "saddle_point", "one refiner"),
+            ("center_of_mass", "radon_locator", removed),
+            ("saddle_point", "typo", "`typo`"),
+        ] {
+            // Texts, not values: a JSON value would sort the two keys.
+            for (first, second) in [(a, b), (b, a)] {
+                let json = format!(r#"{{"refiner":{{"{first}":{{}},"{second}":{{}}}}}}"#);
+                let toml = format!("refiner = {{ {first} = {{}}, {second} = {{}} }}");
+                #[derive(Debug, Deserialize)]
+                struct Detector {
+                    #[serde(rename = "chess_corners", deserialize_with = "chess_corners")]
+                    _corners: Option<ChessCornersDetectorSpec>,
+                }
+                let from_json =
+                    serde_json::from_str::<Detector>(&format!(r#"{{"chess_corners":{json}}}"#));
+                let from_toml = toml::from_str::<Detector>(&format!("[chess_corners]\n{toml}"));
+                for err in [
+                    from_json.expect_err(&json).to_string(),
+                    from_toml.expect_err(&toml).to_string(),
+                ] {
+                    assert!(err.contains(message), "{first}, {second}: {err}");
+                }
+            }
+        }
+    }
+
+    /// A key that never was a corner setting keeps the parser's own error.
+    #[test]
+    fn an_unknown_corner_key_is_an_error() {
+        let err = serde_json::from_str::<crate::DetectorSpec>(
+            r#"{"chess_corners":{"refiner":{"saddle_point":{"r":1}}}}"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("unknown field `r`"), "{err}");
     }
 }

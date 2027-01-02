@@ -271,9 +271,12 @@ name = "box-image-pyramid"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c06553bd01c7b869b9451d34075123d999055bfed988b7b69aece37604430baa"
-dependencies = [
- "rayon",
-]
+
+[[package]]
+name = "box-image-pyramid"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c61a2fc72cbf6856318867dbba9ea12b7e917e6520687e7b4e6156101d461d3"
 
 [[package]]
 name = "built"
@@ -327,9 +330,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "calib-targets"
-version = "0.19.2"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86a0ca05e125c640c6566bd30d67d51e044090777edd5706480d266429dc72e9"
+checksum = "cbf87e4ac21848a4190b54e41b446eac23481aab26177044c694a0f2f75cd61a"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-charuco",
@@ -345,9 +348,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-aruco"
-version = "0.19.2"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6443097bb226d599cbd6c4510bb67e4de2587cdbf931766fb753fc8b0adecc34"
+checksum = "644d01b91384ab923225f0a974d2508ff96cd60bfcc5c40a9aab0b71e0f0a3f2"
 dependencies = [
  "calib-targets-core",
  "log",
@@ -358,9 +361,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-charuco"
-version = "0.19.2"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b89072d83f457f3f1a2128309538268a7e08ab6c34523e16c6401661886da7ef"
+checksum = "6f0043b671a3b30b3690254b53ea8f7594231abc6b91f7933027efe8c876e1c9"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-chessboard",
@@ -376,9 +379,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-chessboard"
-version = "0.19.2"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59918b5d037648bc514abae6bd4d7a5455f957e57a114460c8c153eebb887024"
+checksum = "a21afbf9be982c60ba8e768b96838cb3b2dd8d9b86e43240dcde425b0940c7e2"
 dependencies = [
  "calib-targets-core",
  "chess-corners",
@@ -390,9 +393,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-core"
-version = "0.19.2"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0099b1f67c703cc17bab0f423d58a522e7d30419b07cb6a9a39a8af6684301b6"
+checksum = "9d305caae1a3ad3cd83d269b3141f785ab671a12e83745b089ab28d7d1d7788a"
 dependencies = [
  "chess-corners",
  "libm",
@@ -405,9 +408,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-marker"
-version = "0.19.2"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ac68d383ec991b79b5c43e1af4c3e2a77b185d059ddcbed93705e3ba0f1ada4"
+checksum = "45802fe98ab3165404841abdf167592fb66a6e1466569c7e9bc49034a54aac40"
 dependencies = [
  "calib-targets-chessboard",
  "calib-targets-core",
@@ -418,9 +421,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-print"
-version = "0.19.2"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f053c702e294ad82ed0b3e3ff5eeb05ca3bfe04719960f0a73d8e13e59d457d"
+checksum = "01c57ff4bc80c51681a9c2bc1a5bd081b0e91c315f1276b106c8743572e14e0f"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-charuco",
@@ -435,9 +438,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-puzzleboard"
-version = "0.19.2"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98bd0502b976d7677118701dbc623a5fae72a8cd3639c54e71d118809904339d"
+checksum = "a3bacd043bb9d81203d8741bae8df39b28accd70b60677ac5adb230b6236d42c"
 dependencies = [
  "calib-targets-chessboard",
  "calib-targets-core",
@@ -489,11 +492,11 @@ dependencies = [
 
 [[package]]
 name = "chess-corners"
-version = "2.4.0"
+version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "941e697f371404b3291b08b9a407797ef7ae1b85161ee1d48b10c5db74211e99"
+checksum = "b6b72a993f230abda6bc072aaaead2dfaf672b9e7ae6bb1913f66b075a7680b5"
 dependencies = [
- "box-image-pyramid",
+ "box-image-pyramid 3.0.0",
  "chess-corners-core",
  "image",
  "rayon",
@@ -502,9 +505,9 @@ dependencies = [
 
 [[package]]
 name = "chess-corners-core"
-version = "2.4.0"
+version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "324c22572caecb9c00e5c8be737fc5ee6b3e3f8a1b67ccf871daf127a9c08c3e"
+checksum = "dcd3d9fb6f2e34c41f471876845728057af8e7e883177a6c5666489c8e34243e"
 dependencies = [
  "rayon",
  "serde",
@@ -2500,7 +2503,7 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "838cf80a8c8de702af8fd29f1f911f023814e6deadeba21dc51ceb979032923e"
 dependencies = [
- "box-image-pyramid",
+ "box-image-pyramid 2.4.0",
  "nalgebra 0.34.2",
  "thiserror 2.0.24",
 ]
@@ -3537,7 +3540,6 @@ name = "vision-calibration-detect"
 version = "1.10.1"
 dependencies = [
  "calib-targets",
- "chess-corners",
  "getrandom 0.4.4",
  "image",
  "ringgrid",

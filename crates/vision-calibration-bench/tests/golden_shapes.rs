@@ -608,8 +608,6 @@ fn detection_detail() {
     let quad = json!([[0.5, 0.5], [10.5, 0.5], [10.5, 10.5], [0.5, 10.5]]);
     let corner = json!({ "grid": [1, 2], "id": 7, "score": 0.5, "axes_rad": [0.1, 1.7] });
     let quality = json!({
-        "noise_sigma": 1.5,
-        "median_sigma_px": 0.03,
         "local_residual_count": 12,
         "local_residual_rms_px": 0.04,
     });

@@ -193,6 +193,9 @@ fn load(run: &RunInfo) -> Result<Loaded, ProjectError> {
     let export = calibrated_cameras(&text).map_err(|e| ProjectError::parse(&path, e))?;
     let cameras = export.camera_params().len();
     let invalid = |message: String| ProjectError::Compare(Error::invalid_input(message));
+    if let RunState::Unreadable { message } = &run.state {
+        return Err(invalid(format!("run {}: {message}", run.id)));
+    }
     let summary = run
         .summary()
         .filter(|s| s.cameras.len() == cameras)

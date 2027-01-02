@@ -328,7 +328,8 @@ pub enum RunState {
     /// A run of the desktop app's earlier format: an export with no
     /// record. It is listed, never rewritten.
     Unrecorded(UnrecordedRun),
-    /// A run whose record this version cannot read.
+    /// A run whose record, or the manifest that stands in for one in the
+    /// earlier format, this version cannot read.
     Unreadable {
         /// Why.
         message: String,

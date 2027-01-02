@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::DatasetSpec;
-use crate::moved::moved_target_key;
+use crate::moved::{MOVED_TARGET_KEYS, REMOVED_KEYS, removed_message};
 
 /// Why a manifest file could not be loaded.
 #[derive(Debug, thiserror::Error)]
@@ -40,17 +40,30 @@ pub enum ManifestError {
         /// (`detector.ringgrid.min_confidence`).
         moved_to: String,
     },
+    /// The manifest sets a key that was removed. The manifest is refused
+    /// rather than read without the setting.
+    #[error("invalid manifest {}: {}", path.display(), removed_message(key, instead))]
+    RemovedKey {
+        /// The manifest path.
+        path: PathBuf,
+        /// The key as the manifest sets it, as a dotted path
+        /// (`detector.chess_corners.strategy`).
+        key: String,
+        /// What to write instead.
+        instead: String,
+    },
 }
 
 impl ManifestError {
-    /// The manifest field the error is about, as a dotted path: the moved
-    /// key of [`MovedKey`](Self::MovedKey); `None` for a read failure or
+    /// The manifest field the error is about, as a dotted path: the key of
+    /// [`MovedKey`](Self::MovedKey) and [`RemovedKey`](Self::RemovedKey);
+    /// `None` for a read failure or
     /// text that does not parse, which are about the manifest file as a
     /// whole (the parser's message gives the position).
     pub fn field(&self) -> Option<String> {
         match self {
             Self::Io { .. } | Self::Parse { .. } => None,
-            Self::MovedKey { key, .. } => Some(key.clone()),
+            Self::MovedKey { key, .. } | Self::RemovedKey { key, .. } => Some(key.clone()),
         }
     }
 }
@@ -66,7 +79,8 @@ impl DatasetSpec {
     ///
     /// [`ManifestError::Io`] when the file cannot be read,
     /// [`ManifestError::MovedKey`] when it sets a key at a place the key has
-    /// moved from, [`ManifestError::Parse`] when it is otherwise not a
+    /// moved from, [`ManifestError::RemovedKey`] when it sets a key that was
+    /// removed, [`ManifestError::Parse`] when it is otherwise not a
     /// manifest.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self, ManifestError> {
         let path = path.as_ref();
@@ -82,31 +96,37 @@ impl DatasetSpec {
         } else {
             serde_json::from_str(&text).map_err(|err| err.to_string())
         };
-        parsed.map_err(|message| match moved_key(&text, is_toml) {
-            Some((key, moved_to)) => ManifestError::MovedKey {
-                path: path.to_path_buf(),
-                key: key.to_string(),
-                moved_to: moved_to.to_string(),
-            },
-            None => ManifestError::Parse {
-                path: path.to_path_buf(),
-                message,
-            },
+        parsed.map_err(|message| {
+            // The typed error of a moved or a removed key, found in the text
+            // by its path; the parser only gives a message.
+            let value: Option<serde_json::Value> = if is_toml {
+                toml::from_str(&text).ok()
+            } else {
+                serde_json::from_str(&text).ok()
+            };
+            let set = |key: &str| {
+                let pointer = format!("/{}", key.replace('.', "/"));
+                value
+                    .as_ref()
+                    .is_some_and(|v| v.pointer(&pointer).is_some())
+            };
+            let path = path.to_path_buf();
+            if let Some((key, moved_to)) = MOVED_TARGET_KEYS.iter().find(|(key, _)| set(key)) {
+                ManifestError::MovedKey {
+                    path,
+                    key: key.to_string(),
+                    moved_to: moved_to.to_string(),
+                }
+            } else if let Some((key, instead)) = REMOVED_KEYS.iter().find(|(key, _)| set(key)) {
+                ManifestError::RemovedKey {
+                    path,
+                    key: key.to_string(),
+                    instead: instead.to_string(),
+                }
+            } else {
+                ManifestError::Parse { path, message }
+            }
         })
-    }
-}
-
-/// The moved key a manifest that did not parse sets, with its new place;
-/// `None` when it sets none, or is not a table of tables at all.
-fn moved_key(text: &str, is_toml: bool) -> Option<(&'static str, &'static str)> {
-    if is_toml {
-        let table: toml::Table = toml::from_str(text).ok()?;
-        let target = table.get("target")?.as_table()?;
-        moved_target_key(|key| target.contains_key(key))
-    } else {
-        let value: serde_json::Value = serde_json::from_str(text).ok()?;
-        let target = value.get("target")?.as_object()?;
-        moved_target_key(|key| target.contains_key(key))
     }
 }
 
@@ -185,6 +205,30 @@ square_size_m = 0.03
             moved_to: "detector.ringgrid.min_confidence".into(),
         };
         assert_eq!(moved.field().as_deref(), Some("target.min_confidence"));
+    }
+
+    /// A manifest with a removed key fails with the typed error, in TOML and
+    /// in JSON.
+    #[test]
+    fn a_removed_key_is_a_typed_error() {
+        let dir = std::env::temp_dir().join(format!("vc-manifest-removed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = format!("{MANIFEST_TOML}\n[detector.chess_corners]\nstrategy = \"radon\"\n");
+        let toml_path = dir.join("dataset.toml");
+        std::fs::write(&toml_path, &old).unwrap();
+        let json_path = dir.join("dataset.json");
+        let value: serde_json::Value = toml::from_str(&old).unwrap();
+        std::fs::write(&json_path, value.to_string()).unwrap();
+        for path in [toml_path, json_path] {
+            let err = DatasetSpec::from_path(&path).unwrap_err();
+            assert!(matches!(err, ManifestError::RemovedKey { .. }), "{err}");
+            assert_eq!(
+                err.field().as_deref(),
+                Some("detector.chess_corners.strategy")
+            );
+            assert!(err.to_string().contains("leave it out"), "{err}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A manifest that keeps a detection setting under `target` fails with

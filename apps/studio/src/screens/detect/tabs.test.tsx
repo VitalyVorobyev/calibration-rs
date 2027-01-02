@@ -68,7 +68,6 @@ describe("the Features tab", () => {
     expect(strip.textContent).toContain("4 of 4");
     expect(strip.textContent).toContain("rejected1");
     expect(strip.textContent).toContain("cell20.0 px");
-    expect(strip.textContent).toContain("noise σ1.50");
     expect(strip.textContent).toContain("leave-one-out0.040 px");
     const table = screen.getByRole("table", { name: "Features of this image" });
     expect(within(table).getAllByRole("row")).toHaveLength(5);
@@ -220,7 +219,7 @@ describe("the score histogram", () => {
     expect(props.floor.onRule).toHaveBeenCalledWith(expect.any(Number));
   });
 
-  it("has no rule on a PuzzleBoard, and a frozen one under Radon", () => {
+  it("has no rule on a PuzzleBoard", () => {
     features(puzzleboardDetail(), {
       floor: {
         rule: ruleOf("puzzleboard", {}, DETECTOR_DEFAULTS),
@@ -233,24 +232,6 @@ describe("the score histogram", () => {
       },
     });
     expect(screen.queryByRole("slider")).toBeNull();
-    cleanup();
-    features(chessboardDetail(), {
-      floor: {
-        rule: ruleOf(
-          "chessboard",
-          { chess_corners: { strategy: "radon" } },
-          DETECTOR_DEFAULTS,
-        ),
-        baseValue: 33,
-        savedValue: null,
-        applyBlocked: null,
-        onRule: vi.fn(),
-        onApply: vi.fn(),
-        onDiscard: vi.fn(),
-      },
-    });
-    const rule = screen.getAllByRole("slider", { name: "Strength floor" })[0]!;
-    expect(rule.getAttribute("aria-disabled")).toBe("true");
   });
 });
 

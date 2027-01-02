@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+What to change, with every removed name: the book's
+[Moving from 1.x to 2.0](book/src/migrating_to_2_0.md).
+
+### Breaking
+
+- **The corner settings deprecated since 1.10 are gone**:
+  `strategy`, `covariance`, `refiner = { radon_locator = … }` and the saddle
+  point's `max_offset`, `det_margin` and `min_abs_det` under
+  `[detector.chess_corners]`, with their Rust types. A manifest, project or
+  `detect_target` call that still sets one fails with an error that names the
+  key and says what to write instead. The covariances of observations
+  (`cov_px`) and the ring grid's `covariance` stay.
+- A project run that was made with one of these keys is listed with that
+  message instead of its summary. Delete the key from its `run.json` to get it
+  back. Its `export.json` still reads and can be imported again.
+- `RunError::CovarianceUnsupported`, `PointRejection::Unlocated`, and
+  `CornerQuality::noise_sigma` and `median_sigma_px` of the detection detail.
+
+### Changed
+
+- **The corner detectors are `chess-corners` 3.0 and `calib-targets` 0.20.**
+  Cached detections are computed again once. The corners of chessboards and of
+  ChArUco boards without `upscale_2x` are the same as in 1.10.1.
+- **A PuzzleBoard's corners, and a ChArUco board's with `upscale_2x`, are
+  fitted on the image as given**, no longer on the image at twice its size.
+  Positions move by a few hundredths of a pixel. On sharp images with small
+  squares the error grows: on rendered boards from 0.021 to 0.075 px for
+  ChArUco squares of 15 px, and from 0.101 to 0.120 px for PuzzleBoard squares
+  of 8 px. There, below about 18 and 10 px, set
+  `refiner = { saddle_point = { radius = 1 } }` (0.015 and 0.020 px). Positions
+  with `refiner = { center_of_mass = {} }` do not change.
+  With the saddle point, corners 4 to 5 px from the image border are now found,
+  and a single corner whose fit is rejected, which stays at its centre of mass,
+  can be clearly less accurate than before.
+- Where the search runs at twice the size, corners closer than 3 px are merged
+  into one (before, 1.5 px). ChArUco views with squares up to about 24 px can
+  lose the board; on rendered boards more views gained it than lost it.
+- The replacement of Radon for ChArUco boards finds sharp boards that Radon
+  missed and loses some with squares below about 25 px; the migration chapter
+  of the book has the numbers.
+
+### Added
+
+- `ManifestError::RemovedKey`: the manifest sets a removed key, with what to
+  write instead.
+
+### Fixed
+
+- A `refiner` table with two entries is an error. Before, the second was
+  ignored, also when its name was unknown.
+- Comparing with a run whose `run.json` cannot be read gives the reason. So
+  does the list for a run of the app's earlier format whose `manifest.json`
+  cannot be read; before, the run lost its camera names without a word.
+
 ## [1.10.1] - 2027-01-02
 
 A fix for ChArUco boards: until now the detector could give corners wrong ids,

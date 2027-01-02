@@ -225,6 +225,30 @@ fn fewer_than_two_runs_are_an_error() {
     fewer(project.compare_runs(&[&run.id], &options));
 }
 
+/// A run whose record cannot be read is refused with the reason, here the
+/// removed setting.
+#[test]
+fn an_unreadable_record_is_refused_with_its_message() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = planar_project(tmp.path());
+    let (a, b) = (calibrate(&project), calibrate(&project));
+    let path = b.dir.join(crate::project::RUN_RECORD_FILE);
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    saved["source"]["inputs"]["dataset"]["detector"] =
+        serde_json::json!({ "chess_corners": { "strategy": "chess" } });
+    std::fs::write(&path, saved.to_string()).unwrap();
+    let err = project
+        .compare_runs(&[&a.id, &b.id], &CompareRunsOptions::new())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains(&b.id), "{err}");
+    assert!(
+        err.contains("`detector.chess_corners.strategy` was removed"),
+        "{err}"
+    );
+}
+
 /// A run seeded from another reaches the same optimum on the same data, but
 /// a seed can bound or hold what the solve estimates: the two are the same
 /// data under different estimators, the seed listed among the configuration

@@ -54,7 +54,7 @@ moving camera with known motion (a hand-eye chain over one target pose).
   `TargetCoverSpec::stated`, `StatedCoverThickness` in Python) or
   `{"kind": "estimate", "initial_m"}`; the index defaults to 1.5 and is never
   estimated. A user-supplied value is `Stated` throughout the API
-  (`Noise::Stated`, `ImageNoiseSpec::Stated`, ADR 0024), so the held
+  (`Noise::Stated`, ADR 0024), so the held
   thickness is too. `TargetConfig::with_cover` is a builder on `self`, like
   `with_blur_shift`. The cover's wire form (`TargetCover` in an export)
   accepts unknown keys, so a 1.x export that adds a field still reads (ADR

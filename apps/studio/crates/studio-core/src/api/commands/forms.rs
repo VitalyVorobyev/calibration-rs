@@ -5,15 +5,13 @@
 
 use calib_targets::aruco::builtins;
 use calib_targets::chessboard::ChessboardParams;
-use calib_targets::core::{DetectorConfig as CornerDetectorConfig, default_chess_config};
+use calib_targets::core::default_chess_config;
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::{Deserialize, Serialize};
-use vision_calibration::dataset::{
-    DatasetSpec, ProblemKind, RinggridCenterSpec, UnmatchedCornerSpec,
-};
+use vision_calibration::dataset::{DatasetSpec, ProblemKind, RinggridCenterSpec};
 use vision_calibration::dataset_runner::{CalibrationConfig, ConfigPatch};
 use vision_calibration::detect::{
-    ChessboardConfig as ChessboardDetectorConfig, RadonLocator, SaddlePointRefiner,
+    ChessboardConfig as ChessboardDetectorConfig, SaddlePointRefiner,
 };
 use vision_calibration::laserline_device::LaserlineDeviceConfig;
 use vision_calibration::planar_intrinsics::PlanarIntrinsicsConfig;
@@ -78,13 +76,9 @@ pub struct DatasetForm {
 /// them out, read from the detector and the runner this back end links.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct DetectorDefaults {
-    /// The corner stage under the ChESS strategy (`chess_corners.strategy`
-    /// left out or `"chess"`).
+    /// The corner stage (`detector.chess_corners`).
     pub chess: CornerDefaults,
-    /// The corner stage under the Radon strategy.
-    pub radon: CornerDefaults,
-    /// The corner refiners (`chess_corners.refiner`), under either
-    /// strategy.
+    /// The corner refiners (`chess_corners.refiner`).
     pub refiner: RefinerDefaults,
     /// The ring-grid detector (`detector.ringgrid`), for a `ringgrid`
     /// target.
@@ -98,17 +92,14 @@ pub struct DetectorDefaults {
     pub min_features_per_view: usize,
 }
 
-/// The corner stage's defaults under one strategy
-/// (`detector.chess_corners`).
+/// The corner stage's defaults (`detector.chess_corners`).
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CornerDefaults {
     /// `chess_corners.threshold_value`: the corner detector's acceptance
-    /// threshold. Under ChESS an absolute floor on the raw response; under
-    /// Radon a fraction in `(0, 1]` of the frame's maximum response.
+    /// threshold, an absolute floor on the response.
     pub threshold_value: f32,
     /// `chess_corners.min_corner_strength`: the grid builder's floor on a
-    /// corner's strength, on the strategy's response scale. Radon's scores
-    /// are orders of magnitude above ChESS's, so it never binds under Radon.
+    /// corner's strength.
     pub min_corner_strength: f32,
 }
 
@@ -118,8 +109,6 @@ pub struct CornerDefaults {
 pub struct RefinerDefaults {
     /// `refiner.saddle_point`.
     pub saddle_point: SaddlePointDefaults,
-    /// `refiner.radon_locator`.
-    pub radon_locator: RadonLocatorDefaults,
 }
 
 /// The saddle-point refiner's defaults, in pixels of the input image.
@@ -127,25 +116,6 @@ pub struct RefinerDefaults {
 pub struct SaddlePointDefaults {
     /// `radius`: the fitted patch's half-size, px.
     pub radius: u32,
-    /// `max_offset`: the largest move to the fitted saddle, px.
-    pub max_offset: f64,
-    /// `det_margin`: the margin on the fitted Hessian's determinant.
-    pub det_margin: f64,
-    /// `min_abs_det`: the smallest accepted `|det(H)|`.
-    pub min_abs_det: f64,
-}
-
-/// The Radon locator's defaults.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct RadonLocatorDefaults {
-    /// `max_distance_px`: how far a Radon corner may lie from the ChESS
-    /// corner it locates, px.
-    pub max_distance_px: f64,
-    /// `threshold_value`: the Radon detection's floor, a fraction of the
-    /// frame's strongest response.
-    pub threshold_value: f64,
-    /// `on_unmatched`: what happens to a corner without a Radon corner.
-    pub on_unmatched: UnmatchedCornerSpec,
 }
 
 /// The ring-grid detector's defaults (`detector.ringgrid`).
@@ -165,10 +135,6 @@ const MIN_FEATURES_PER_VIEW: usize = 4;
 
 impl DetectorDefaults {
     /// The defaults of the detector and the runner this back end links.
-    #[allow(
-        deprecated,
-        reason = "the form still serves the deprecated corner options"
-    )]
     fn linked() -> Self {
         // The detector's grid-builder floor: `ChessboardParams`' default,
         // which the plain chessboard detector starts from and ChArUco's
@@ -179,21 +145,9 @@ impl DetectorDefaults {
                 threshold_value: default_chess_config().threshold,
                 min_corner_strength,
             },
-            radon: CornerDefaults {
-                threshold_value: CornerDetectorConfig::radon().threshold,
-                min_corner_strength,
-            },
             refiner: RefinerDefaults {
                 saddle_point: SaddlePointDefaults {
                     radius: SaddlePointRefiner::DEFAULT_RADIUS,
-                    max_offset: decimal(SaddlePointRefiner::DEFAULT_MAX_OFFSET),
-                    det_margin: decimal(SaddlePointRefiner::DEFAULT_DET_MARGIN),
-                    min_abs_det: decimal(SaddlePointRefiner::DEFAULT_MIN_ABS_DET),
-                },
-                radon_locator: RadonLocatorDefaults {
-                    max_distance_px: decimal(RadonLocator::DEFAULT_MAX_DISTANCE_PX),
-                    threshold_value: decimal(RadonLocator::DEFAULT_THRESHOLD_VALUE),
-                    on_unmatched: UnmatchedCornerSpec::default(),
                 },
             },
             ringgrid: RinggridDefaults {
@@ -337,8 +291,6 @@ pub(crate) fn config_fields(config: &CalibrationConfig) -> Result<serde_json::Va
 
 #[cfg(test)]
 mod tests {
-    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
-
     use std::path::Path;
 
     use serde_json::json;
@@ -347,15 +299,12 @@ mod tests {
     use vision_calibration::dataset::RinggridCenterSpec;
     use vision_calibration::dataset_runner::{Detection, RejectReason, build_planar_input};
     use vision_calibration::detect::{
-        CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig,
-        CornerStrategy, DetectError, DetectionCache, DetectorConfig, Feature, FsDetectionCache,
-        GrayImageView, PuzzleboardConfig, RinggridCenterMethod, RinggridConfig,
+        CacheKey, CachedFeatures, CharucoConfig, ChessCornersConfig, ChessboardConfig, DetectError,
+        DetectionCache, DetectorConfig, Feature, FsDetectionCache, GrayImageView,
+        PuzzleboardConfig, RinggridCenterMethod, RinggridConfig,
     };
 
-    use super::{
-        DetectorDefaults, MIN_FEATURES_PER_VIEW, RadonLocator, SaddlePointRefiner,
-        UnmatchedCornerSpec,
-    };
+    use super::{DetectorDefaults, MIN_FEATURES_PER_VIEW, SaddlePointRefiner};
     use crate::api::{Api, ErrorKind};
     use crate::scope::RootScope;
 
@@ -490,88 +439,39 @@ mod tests {
             .to_luma8()
     }
 
-    /// Under each strategy, stating the served corner-stage defaults detects
-    /// what leaving them out does; the served values are the sources the
-    /// detector starts from.
+    /// Stating the served corner-stage defaults detects what leaving them out
+    /// does; the served values are the sources the detector starts from.
     #[test]
     fn the_served_corner_defaults_are_the_detectors() {
+        use vision_calibration::detect::CornerRefiner;
         let defaults = DetectorDefaults::linked();
         let chess = calib_targets::core::default_chess_config().threshold;
-        let radon = calib_targets::core::DetectorConfig::radon().threshold;
         let strength = calib_targets::chessboard::ChessboardParams::default().min_corner_strength;
         assert_eq!(defaults.chess.threshold_value, chess);
-        assert_eq!(defaults.radon.threshold_value, radon);
         assert_eq!(defaults.chess.min_corner_strength, strength);
-        assert_eq!(defaults.radon.min_corner_strength, strength);
-
-        let board = rendered_board();
-        let image = GrayImageView::new(board.width(), board.height(), board.as_raw()).unwrap();
-        for (strategy, served) in [
-            (CornerStrategy::Chess, &defaults.chess),
-            (CornerStrategy::Radon, &defaults.radon),
-        ] {
-            let mut left_out = ChessCornersConfig::new();
-            left_out.strategy = Some(strategy);
-            let mut stated = left_out;
-            stated.threshold_value = Some(served.threshold_value);
-            stated.min_corner_strength = Some(served.min_corner_strength);
-            let detect = |corners: ChessCornersConfig| {
-                let mut config = ChessboardConfig::new(6, 8, 0.02);
-                config.chess_corners = Some(corners);
-                DetectorConfig::Chessboard(config).detect(image).unwrap()
-            };
-            let plain = detect(left_out);
-            assert_eq!(plain.len(), 48, "{strategy:?}: every corner of the board");
-            assert_eq!(
-                format!("{:?}", detect(stated)),
-                format!("{plain:?}"),
-                "{strategy:?}"
-            );
-        }
-    }
-
-    /// The served refiner defaults are the detector's: stating them detects
-    /// what leaving them out does, for each refiner.
-    #[test]
-    fn the_served_refiner_defaults_are_the_detectors() {
-        use vision_calibration::detect::{CornerRefiner, UnmatchedCorner};
-        let served = DetectorDefaults::linked().refiner;
-        let json = serde_json::to_value(&served).unwrap();
         assert_eq!(
-            json,
-            json!({
-                "saddle_point": {"radius": 2, "max_offset": 1.5, "det_margin": 0.001,
-                    "min_abs_det": 0.0001},
-                "radon_locator": {"max_distance_px": 1.0, "threshold_value": 0.05,
-                    "on_unmatched": "drop"},
-            })
+            serde_json::to_value(&defaults.refiner).unwrap(),
+            json!({ "saddle_point": { "radius": 2 } })
         );
+
         let board = rendered_board();
         let image = GrayImageView::new(board.width(), board.height(), board.as_raw()).unwrap();
-        let detect = |refiner: CornerRefiner| {
-            let mut corners = ChessCornersConfig::new();
-            corners.refiner = Some(refiner);
+        let detect = |corners: ChessCornersConfig| {
             let mut config = ChessboardConfig::new(6, 8, 0.02);
             config.chess_corners = Some(corners);
-            format!(
-                "{:?}",
-                DetectorConfig::Chessboard(config).detect(image).unwrap()
-            )
+            DetectorConfig::Chessboard(config).detect(image).unwrap()
         };
         let mut saddle = SaddlePointRefiner::new();
-        let left_out = detect(CornerRefiner::SaddlePoint(saddle));
-        saddle.radius = Some(served.saddle_point.radius);
-        saddle.max_offset = Some(served.saddle_point.max_offset as f32);
-        saddle.det_margin = Some(served.saddle_point.det_margin as f32);
-        saddle.min_abs_det = Some(served.saddle_point.min_abs_det as f32);
-        assert_eq!(detect(CornerRefiner::SaddlePoint(saddle)), left_out);
-        let mut radon = RadonLocator::new();
-        let left_out = detect(CornerRefiner::RadonLocator(radon));
-        radon.max_distance_px = Some(served.radon_locator.max_distance_px as f32);
-        radon.threshold_value = Some(served.radon_locator.threshold_value as f32);
-        radon.on_unmatched = Some(UnmatchedCorner::Drop);
-        assert_eq!(served.radon_locator.on_unmatched, UnmatchedCornerSpec::Drop);
-        assert_eq!(detect(CornerRefiner::RadonLocator(radon)), left_out);
+        let mut left_out = ChessCornersConfig::new();
+        left_out.refiner = Some(CornerRefiner::SaddlePoint(saddle));
+        let plain = detect(left_out);
+        assert_eq!(plain.len(), 48, "every corner of the board");
+        saddle.radius = Some(defaults.refiner.saddle_point.radius);
+        let mut stated = ChessCornersConfig::new();
+        stated.threshold_value = Some(defaults.chess.threshold_value);
+        stated.min_corner_strength = Some(defaults.chess.min_corner_strength);
+        stated.refiner = Some(CornerRefiner::SaddlePoint(saddle));
+        assert_eq!(format!("{:?}", detect(stated)), format!("{plain:?}"));
     }
 
     /// The served ring-grid and blur defaults are the detectors': the floor

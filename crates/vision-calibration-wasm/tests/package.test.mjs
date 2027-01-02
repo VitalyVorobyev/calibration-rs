@@ -187,6 +187,14 @@ test("bad input is an error, not a panic", () => {
       [/unknown variant `cube`/, () => detectTarget(new Uint8Array(12), 4, 3, '{"kind":"cube"}')],
       [/./, () => detectTarget(new Uint8Array(12), 4, 3, JSON.stringify({ ...target, rows: 0 }))],
       [/unknown field/, () => detectTarget(new Uint8Array(12), 4, 3, json, '{"nothing":1}')],
+      [
+        /threshold_value must be finite and positive/,
+        () => detectTarget(new Uint8Array(12), 4, 3, json, '{"chess_corners":{"threshold_value":-1}}'),
+      ],
+      [
+        /`detector.chess_corners.strategy` was removed/,
+        () => detectTarget(new Uint8Array(12), 4, 3, json, '{"chess_corners":{"strategy":"radon"}}'),
+      ],
     );
   }
   for (const [message, call] of calls) {

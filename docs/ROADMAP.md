@@ -87,10 +87,11 @@ lands in 1.x without breaking the API.
 
 ### 2.0
 
-Not scheduled. A break is taken only in a major release, batched
-(AGENTS.md §8). The known candidate is `nalgebra` 0.35, which waits for both
-solver backends (backlog NALGEBRA-035). The cost of waiting grows as users'
-other crates move on.
+In preparation: the corner detectors `chess-corners` 3.0 and `calib-targets`
+0.20, without the corner settings 1.10 deprecated. A break is taken only in a
+major release, batched (AGENTS.md §8); the other candidates are in the backlog
+(API-2-BREAKS). `nalgebra` 0.35 waits for both solver backends
+(NALGEBRA-035), and the cost of waiting grows as users' other crates move on.
 
 ## Landscape
 

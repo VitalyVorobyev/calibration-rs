@@ -633,7 +633,10 @@ pub(crate) fn read_run(dir: &Path, id: String) -> Option<RunInfo> {
             Err(message) => RunState::Unreadable { message },
         }
     } else if dir.join(EXPORT_FILE).is_file() {
-        RunState::Unrecorded(unrecorded_run(dir))
+        match unrecorded_run(dir) {
+            Ok(run) => RunState::Unrecorded(run),
+            Err(message) => RunState::Unreadable { message },
+        }
     } else {
         return None;
     };
@@ -650,8 +653,9 @@ pub(crate) fn read_run(dir: &Path, id: String) -> Option<RunInfo> {
 }
 
 /// A run of the desktop app's earlier format: its export, the manifest it
-/// used and its `diagnostics.json`.
-fn unrecorded_run(dir: &Path) -> UnrecordedRun {
+/// used and its `diagnostics.json`; or why its manifest, which names the
+/// cameras, cannot be read.
+fn unrecorded_run(dir: &Path) -> Result<UnrecordedRun, String> {
     #[derive(Deserialize)]
     struct Diagnostics {
         usable_views: Option<usize>,
@@ -660,11 +664,15 @@ fn unrecorded_run(dir: &Path) -> UnrecordedRun {
     let diagnostics: Option<Diagnostics> = std::fs::read(dir.join("diagnostics.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok());
-    let ids: Vec<String> = std::fs::read(dir.join("manifest.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<DatasetSpec>(&b).ok())
-        .map(|m| m.cameras.into_iter().map(|c| c.id).collect())
-        .unwrap_or_default();
+    let ids: Vec<String> = match std::fs::read(dir.join("manifest.json")) {
+        Ok(b) => serde_json::from_slice::<DatasetSpec>(&b)
+            .map_err(|e| format!("manifest.json: {e}"))?
+            .cameras
+            .into_iter()
+            .map(|c| c.id)
+            .collect(),
+        Err(_) => Vec::new(),
+    };
     let summary = std::fs::read_to_string(dir.join(EXPORT_FILE))
         .ok()
         .and_then(|text| {
@@ -678,11 +686,11 @@ fn unrecorded_run(dir: &Path) -> UnrecordedRun {
                 cameras: camera_summaries(cameras.as_ref(), &ids, &[]),
             })
         });
-    UnrecordedRun {
+    Ok(UnrecordedRun {
         summary,
         usable_views: diagnostics.as_ref().and_then(|d| d.usable_views),
         total_views: diagnostics.as_ref().and_then(|d| d.total_views),
-    }
+    })
 }
 
 /// Each frame of the export's image manifest (its root still the data root)

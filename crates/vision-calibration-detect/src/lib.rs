@@ -52,8 +52,6 @@ mod chess_options;
 mod chessboard;
 #[cfg(any(feature = "chessboard", feature = "puzzleboard"))]
 mod corner_blur;
-#[cfg(any(feature = "charuco", feature = "chessboard", feature = "puzzleboard"))]
-mod corner_pass;
 #[cfg(feature = "puzzleboard")]
 mod puzzleboard;
 #[cfg(feature = "ringgrid")]
@@ -75,8 +73,7 @@ pub use pixel_mapper::PixelMapper;
 pub use charuco::{CharucoConfig, validate_charuco_layout, validate_dictionary};
 #[cfg(any(feature = "charuco", feature = "chessboard", feature = "puzzleboard"))]
 pub use chess_options::{
-    CenterOfMassRefiner, ChessCornersConfig, CornerCovariance, CornerRefiner, CornerStrategy,
-    ImageNoise, RadonLocator, SaddlePointRefiner, UnmatchedCorner,
+    CenterOfMassRefiner, ChessCornersConfig, CornerRefiner, SaddlePointRefiner,
 };
 #[cfg(feature = "chessboard")]
 pub use chessboard::ChessboardConfig;
@@ -100,7 +97,7 @@ pub use image_view::GrayImageView;
 /// alone does not move them.
 pub(crate) mod backend {
     #[cfg(any(feature = "chessboard", feature = "charuco", feature = "puzzleboard"))]
-    pub const CALIB_TARGETS: &str = "calib-targets 0.19.2 / chess-corners 2.4.0";
+    pub const CALIB_TARGETS: &str = "calib-targets 0.20.0 / chess-corners 3.0.0";
     #[cfg(feature = "ringgrid")]
     pub const RINGGRID: &str = "ringgrid 0.20.4";
 }
@@ -243,17 +240,10 @@ impl DetectorConfig {
         }
     }
 
-    /// Whether the config asks for each feature's pixel covariance: a
-    /// corner's (chessboard and ChArUco, `ChessCornersConfig::covariance`)
-    /// or a ring centre's (`RinggridConfig::covariance`). The PuzzleBoard
-    /// detector provides none (it refuses a config that asks).
-    #[allow(deprecated, reason = "a deprecated corner option still runs")]
+    /// Whether the config asks for each feature's pixel covariance
+    /// (`RinggridConfig::covariance`). Only the ring-grid detector has one.
     pub fn requests_covariance(&self) -> bool {
         match self {
-            #[cfg(feature = "chessboard")]
-            Self::Chessboard(cfg) => cfg.chess_corners.is_some_and(|c| c.covariance.is_some()),
-            #[cfg(feature = "charuco")]
-            Self::Charuco(cfg) => cfg.chess_corners.is_some_and(|c| c.covariance.is_some()),
             #[cfg(feature = "ringgrid")]
             Self::Ringgrid(cfg) => cfg.covariance.is_some(),
             // Reached by the variants of the other detector features;
@@ -316,6 +306,52 @@ struct ReadmeDoctests;
 ))]
 mod tests {
     use super::*;
+
+    /// A corner setting the detector cannot run with is an error for every
+    /// board that takes one, not an image without the board.
+    #[test]
+    fn an_invalid_corner_setting_is_an_error_for_every_board() {
+        let refiner = CornerRefiner::SaddlePoint(SaddlePointRefiner { radius: Some(0) });
+        let invalid = [
+            ChessCornersConfig {
+                threshold_value: Some(-1.0),
+                ..ChessCornersConfig::new()
+            },
+            ChessCornersConfig {
+                min_corner_strength: Some(f32::NAN),
+                ..ChessCornersConfig::new()
+            },
+            ChessCornersConfig {
+                refiner: Some(refiner),
+                ..ChessCornersConfig::new()
+            },
+        ];
+        let pixels = vec![127; 64 * 64];
+        let image = GrayImageView::new(64, 64, &pixels).unwrap();
+        for corners in invalid.map(Some) {
+            let mut chessboard = ChessboardConfig::new(6, 8, 0.03);
+            chessboard.chess_corners = corners;
+            let mut charuco = CharucoConfig::new(7, 9, 0.03, 0.02, "DICT_4X4_50");
+            charuco.chess_corners = corners;
+            let mut puzzleboard = PuzzleboardConfig::new(7, 9, 0.03);
+            puzzleboard.chess_corners = corners;
+            for config in [
+                DetectorConfig::Chessboard(chessboard),
+                DetectorConfig::Charuco(charuco),
+                DetectorConfig::Puzzleboard(puzzleboard),
+            ] {
+                let plain = config.detect(image).map(|_| ());
+                let detailed = config.detect_detailed(image).map(|_| ());
+                for found in [plain, detailed] {
+                    assert!(
+                        matches!(found, Err(DetectError::InvalidConfig(_))),
+                        "{}: {corners:?}: {found:?}",
+                        config.name()
+                    );
+                }
+            }
+        }
+    }
 
     /// An image too small for a target, down to one without pixels, is an
     /// image without the target.

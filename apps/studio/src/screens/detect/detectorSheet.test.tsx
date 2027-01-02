@@ -102,70 +102,24 @@ describe("the detector sheet", () => {
     expect(screen.queryByRole("radiogroup", { name: /Measure blur/ })).toBeNull();
   });
 
-  it("offers the corner refiner to every chessboard-like target, and the covariance to the ones that report it", () => {
+  it("offers the corner refiner to every chessboard-like target", () => {
     for (const kind of ["chessboard", "charuco", "puzzleboard"]) {
       sheet(kind, {});
       expect(screen.getByRole("heading", { name: "Corners" })).toBeTruthy();
       expect(screen.getByRole("switch", { name: /Refiner/ })).toBeTruthy();
-      const covariance = screen.queryByRole("switch", { name: /Corner covariance/ });
-      expect(covariance === null).toBe(kind === "puzzleboard");
       cleanup();
     }
-    // A covariance a PuzzleBoard refuses stays where it can be cleared.
-    sheet("puzzleboard", { chess_corners: { covariance: {} } });
-    expect(screen.getByRole("switch", { name: /Corner covariance/ })).toBeTruthy();
-    cleanup();
     // A refiner's parameters show the back end's defaults and write only what is changed.
     const onChange = sheet("chessboard", {
-      chess_corners: { refiner: { radon_locator: {} } },
+      chess_corners: { refiner: { saddle_point: {} } },
     });
-    const distance = screen.getByRole<HTMLInputElement>("spinbutton", {
-      name: /^Max distance/,
-    });
-    expect(distance.placeholder).toBe("1");
-    expect(
-      screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Radon threshold/ })
-        .placeholder,
-    ).toBe("0.05");
-    fireEvent.change(distance, { target: { value: "1.5" } });
-    fireEvent.blur(distance);
+    const radius = screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Radius/ });
+    expect(radius.placeholder).toBe("2");
+    fireEvent.change(radius, { target: { value: "3" } });
+    fireEvent.blur(radius);
     expect(onChange.mock.lastCall![0]).toEqual({
-      chess_corners: { refiner: { radon_locator: { max_distance_px: 1.5 } } },
+      chess_corners: { refiner: { saddle_point: { radius: 3 } } },
     });
-    cleanup();
-    sheet("chessboard", { chess_corners: { refiner: { saddle_point: {} } } });
-    expect(
-      screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Radius/ }).placeholder,
-    ).toBe("2");
-    expect(
-      screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Max offset/ })
-        .placeholder,
-    ).toBe("1.5");
-  });
-
-  it("shows a manifest's Radon strategy, marked as deprecated", () => {
-    const onChange = sheet("charuco", { chess_corners: { strategy: "radon" } });
-    const strategy = screen.getByRole("radiogroup", { name: /^Strategy/ });
-    expect(
-      within(strategy).getByRole("radio", { name: "Radon (deprecated)" }),
-    ).toHaveProperty("checked", true);
-    fireEvent.click(within(strategy).getByRole("radio", { name: "ChESS" }));
-    expect(onChange.mock.lastCall![0]).toEqual({});
-  });
-
-  it("marks the corner settings that go as deprecated", () => {
-    sheet("charuco", { chess_corners: { refiner: { saddle_point: {} } } });
-    for (const name of [
-      /^Max offset \(deprecated\)/,
-      /^Det margin \(deprecated\)/,
-      /^Min \|det\| \(deprecated\)/,
-    ]) {
-      expect(screen.getByRole("spinbutton", { name })).toBeTruthy();
-    }
-    expect(screen.queryByRole("spinbutton", { name: /^Radius.*deprecated/ })).toBeNull();
-    expect(
-      screen.getByRole("switch", { name: /Corner covariance \(deprecated\)/ }),
-    ).toBeTruthy();
   });
 
   it("offers the upscaled corner search to ChArUco only", () => {

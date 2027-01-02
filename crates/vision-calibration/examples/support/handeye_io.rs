@@ -66,9 +66,12 @@ where
             board_params,
         ) {
             Ok(result) => result,
-            Err(err) => {
+            Err(err) if err.is_not_found() => {
                 eprintln!("Skipping view {image_index:02}: {err}");
                 continue;
+            }
+            Err(err) => {
+                return Err(err).with_context(|| format!("failed on {}", img_path.display()));
             }
         };
 

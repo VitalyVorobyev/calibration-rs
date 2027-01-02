@@ -79,24 +79,18 @@ describe("ruleOf", () => {
   it("has none for the targets no floor gates", () => {
     expect(ruleOf("puzzleboard", {}, defaults)).toEqual({ kind: "none" });
   });
-
-  it("is frozen, with the reason, under the Radon detector", () => {
-    const rule = ruleOf("chessboard", { chess_corners: { strategy: "radon" } }, defaults);
-    expect(rule).toMatchObject({ kind: "locked", value: DEFAULT_MIN_STRENGTH });
-    expect("reason" in rule && rule.reason).toMatch(/Radon/);
-  });
 });
 
 describe("withFloor", () => {
   it("writes the strength floor into the draft and keeps the other settings", () => {
     const spec = withFloor(
       "chessboard",
-      { min_features_per_view: 8, chess_corners: { strategy: "chess" } },
+      { min_features_per_view: 8, chess_corners: { threshold_value: 20 } },
       47.456,
     );
     expect(spec).toEqual({
       min_features_per_view: 8,
-      chess_corners: { strategy: "chess", min_corner_strength: 47.46 },
+      chess_corners: { threshold_value: 20, min_corner_strength: 47.46 },
     });
   });
 

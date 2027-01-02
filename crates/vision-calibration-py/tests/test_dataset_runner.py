@@ -158,20 +158,15 @@ class DetectTargetTest(unittest.TestCase):
         result = vc.planar_intrinsics.run_calibration(vc.PlanarIntrinsicsInput(views=views))
         self.assertAlmostEqual(result.camera.intrinsics.fx, _images.FX, delta=0.03 * _images.FX)
 
-    def test_corner_covariance_is_opt_in(self) -> None:
+    def test_feature_covariances_reach_the_observation(self) -> None:
         r, t = _images.board_poses(1)[0]
-        image = _images.render_board(r, t)
-        plain = vc.detect_target(image, _images.TARGET)
+        plain = vc.detect_target(_images.render_board(r, t), _images.TARGET)
         self.assertIsNone(plain.cov_px)
-        detector = {"chess_corners": {"covariance": {"image_noise": {"stated": 2.0}}}}
-        features = vc.detect_target(image, _images.TARGET, detector)
-        assert features.cov_px is not None
-        self.assertEqual(features.cov_px.shape, (len(features), 3))
-        np.testing.assert_array_equal(features.image_xy, plain.image_xy)
-        obs = features.to_observation()
-        assert obs.cov_px is not None
-        self.assertEqual(len(obs.cov_px), len(features))
         self.assertIsNone(plain.to_observation().cov_px)
+        cov_px = np.tile([0.04, 0.0, 0.09], (len(plain), 1))
+        obs = vc.Features(image_xy=plain.image_xy, world_xyz=plain.world_xyz, cov_px=cov_px).to_observation()
+        assert obs.cov_px is not None
+        self.assertEqual(len(obs.cov_px), len(plain))
         with self.assertRaises(ValueError):
             vc.Features(image_xy=np.zeros((2, 2)), world_xyz=np.zeros((2, 3)), cov_px=np.zeros((3, 3)))
 
@@ -182,27 +177,41 @@ class DetectTargetTest(unittest.TestCase):
         for refiner in (
             {"saddle_point": {}},
             {"saddle_point": {"radius": 3}},
-            {"radon_locator": {}},
-            {"radon_locator": {"on_unmatched": "keep_chess"}},
+            {"center_of_mass": {}},
         ):
             features = vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": refiner}})
             self.assertEqual(len(features), len(plain), refiner)
             np.testing.assert_array_equal(features.world_xyz, plain.world_xyz)
             moved = np.linalg.norm(features.image_xy - plain.image_xy, axis=1)
             self.assertLess(moved.max(), 0.5, refiner)
-        # Radon cannot locate the Radon strategy's own corners; checked before detection.
-        with self.assertRaises(vc.RunError):
-            vc.detect_target(
-                image, _images.TARGET, {"chess_corners": {"strategy": "radon", "refiner": {"radon_locator": {}}}}
-            )
+        # A removed setting is refused with what to write instead.
+        for key, corners in (
+            ("strategy", {"strategy": "radon"}),
+            ("covariance", {"covariance": {}}),
+            ("refiner.radon_locator", {"refiner": {"radon_locator": {}}}),
+            ("refiner.radon_locator", {"refiner": {"center_of_mass": {}, "radon_locator": {}}}),
+            ("refiner.radon_locator", {"refiner": {"radon_locator": {}, "center_of_mass": {}}}),
+        ):
+            with self.assertRaises(Exception) as ctx:
+                vc.detect_target(image, _images.TARGET, {"chess_corners": corners})
+            self.assertIn(f"`detector.chess_corners.{key}` was removed", str(ctx.exception))
+        # So is a second refiner, known or not.
+        for second in ("saddle_point", "typo"):
+            for names in (("center_of_mass", second), (second, "center_of_mass")):
+                refiner = {name: {} for name in names}
+                with self.assertRaises(Exception) as ctx:
+                    vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": refiner}})
+                self.assertRegex(str(ctx.exception), "one refiner|`typo`")
         # A bare refiner name is refused with the table spelling.
         with self.assertRaises(Exception) as ctx:
             vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": "saddle_point"}})
         self.assertIn("saddle_point = {}", str(ctx.exception))
-        # Out of range is refused before detection.
-        for refiner in ({"saddle_point": {"radius": 17}}, {"radon_locator": {"max_distance_px": 5.0}}):
-            with self.assertRaises(Exception):
-                vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": refiner}})
+        # A value the detector cannot run with is an error, not an image
+        # without a board.
+        for corners in ({"refiner": {"saddle_point": {"radius": 17}}}, {"threshold_value": -1.0}):
+            with self.assertRaises(vc.RunError) as ctx:
+                vc.detect_target(image, _images.TARGET, {"chess_corners": corners})
+            self.assertEqual(ctx.exception.kind, "detection")
 
     def test_upscaled_corner_finder(self) -> None:
         blank = np.zeros((64, 64), dtype=np.uint8)
@@ -216,11 +225,10 @@ class DetectTargetTest(unittest.TestCase):
         }
         upscaled = {"chess_corners": {"upscale_2x": True}}
         self.assertEqual(len(vc.detect_target(blank, charuco, upscaled)), 0)
-        # A ChArUco setting: refused for the other targets, and with a covariance.
+        # A ChArUco setting: refused for the other targets.
         for target, detector in (
             (_images.TARGET, upscaled),
             ({"kind": "puzzleboard", "layout": "puzzle_12x12", "cell_size_m": 0.012}, upscaled),
-            (charuco, {"chess_corners": {"upscale_2x": True, "covariance": {}}}),
         ):
             with self.assertRaises(vc.RunError) as ctx:
                 vc.detect_target(blank, target, detector)
@@ -231,13 +239,9 @@ class DetectTargetTest(unittest.TestCase):
         target = {"kind": "puzzleboard", "layout": "puzzle_12x12", "cell_size_m": 0.012}
         cut = {**target, "origin_row": 37, "origin_col": 101}
         self.assertEqual(len(vc.detect_target(blank, cut)), 0)
-        # The corner options reach a PuzzleBoard; a corner covariance does not.
-        self.assertEqual(
-            len(vc.detect_target(blank, cut, {"chess_corners": {"refiner": {"radon_locator": {}}}})), 0
-        )
-        with self.assertRaises(vc.RunError) as ctx:
-            vc.detect_target(blank, cut, {"chess_corners": {"covariance": {}}})
-        self.assertEqual(ctx.exception.field, "detector.chess_corners.covariance")
+        # The corner options reach a PuzzleBoard.
+        center_of_mass = {"chess_corners": {"refiner": {"center_of_mass": {}}}}
+        self.assertEqual(len(vc.detect_target(blank, cut, center_of_mass)), 0)
         # A board past the 501-square master pattern is refused.
         with self.assertRaises(Exception):
             vc.detect_target(blank, {**target, "origin_row": 490})

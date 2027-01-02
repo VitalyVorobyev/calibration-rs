@@ -28,7 +28,7 @@ use vision_calibration_dataset::DatasetSpec;
 
 /// Re-exported so callers naming [`DetectorOverride::chess_corners`] do not
 /// need a direct `vision-calibration-dataset` dependency.
-pub use vision_calibration_dataset::{ChessCornersDetectorSpec, CornerStrategySpec};
+pub use vision_calibration_dataset::ChessCornersDetectorSpec;
 use vision_calibration_optim::{HandeyeMode, RobustLoss, SolverBackend};
 use vision_calibration_pipeline::analysis::QualityThresholds;
 use vision_calibration_pipeline::common::config::{
