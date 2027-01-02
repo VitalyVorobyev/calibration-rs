@@ -405,8 +405,18 @@ mod tests {
                 })
             )
         );
-        let charuco = crate::CharucoConfig::new(9, 7, 0.02, 0.015, "DICT_4X4_50");
-        assert_eq!(DetectorConfig::Charuco(charuco).output_revision(), Some(2));
+        // ChArUco: raised only where the default refiner changed.
+        for (corners, revision) in [
+            (r#"{}"#, 2),
+            (r#"{"upscale_2x": true}"#, 1),
+            (r#"{"refiner": {"center_of_mass": {}}}"#, 1),
+            (r#"{"refiner": {"saddle_point": {}}}"#, 1),
+        ] {
+            let mut charuco = crate::CharucoConfig::new(9, 7, 0.02, 0.015, "DICT_4X4_50");
+            charuco.chess_corners = Some(serde_json::from_str(corners).unwrap());
+            let detector = DetectorConfig::Charuco(charuco);
+            assert_eq!(detector.output_revision(), Some(revision), "{corners}");
+        }
         // A crop is part of the key.
         let puzzle = DetectorConfig::Puzzleboard(crate::PuzzleboardConfig::new(10, 10, 0.01));
         assert_eq!(

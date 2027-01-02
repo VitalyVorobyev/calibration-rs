@@ -8,9 +8,10 @@ one judge with an external reference (a robot's prediction of held-out
 views) on its own. The numbers here are those of the four public chessboard
 datasets and of rendered boards. ChArUco and PuzzleBoard were measured on
 private captures only; those results are not published and are stated in words.
-From 2.0 ChArUco takes the saddle point too; the rendered-board table behind
-that is in the book's migration chapter. Measured 2026-12-13 on calibration-rs
-1.3.0, with the study tooling at the commit that last changes this note.
+From 2.0 ChArUco takes the saddle point too, except with `upscale_2x`; the
+rendered-board tables behind that are in the book's migration and detection
+chapters. Measured 2026-12-13 on calibration-rs 1.3.0, with the study tooling
+at the commit that last changes this note.
 
 ## Answer
 
@@ -579,3 +580,17 @@ stats, synth, timing, variant}` with their `diagnose localizer*`
 subcommands. Until then the harness stays so the numbers above can be
 rerun: the open evidence item (a capture with a truth, backlog
 DETECT-CORNER-DEFAULT) needs it.
+
+## ChArUco: the gap between a corner and the markers
+
+With `upscale_2x` the default stays the centre of mass. The reason is the table
+of the book's detection chapter, by the white gap between a corner and the
+nearest marker. Its views: 960 × 720 px, a board of 14 × 10 squares,
+`DICT_4X4_100` with markers of 0.75 of the square and `DICT_5X5_250`
+with 0.8, in equal parts. Squares of 12, 14, 16, 18, 20, 24, 28, 32 and 40 px at
+the board's centre, blur σ 0.4, 0.7, 1.0 and 1.5 px, and five conditions
+(frontal within 7°, tilted by 34 to 57°, an illumination falling to a fifth
+across the image, noise of 8 grey levels, a contrast of 40 levels), eight views
+each: 1440. Black is 30 and white 210, the noise elsewhere is 1.5 levels. The
+gap of a corner is `(1 − marker / square) / 2` times the smallest singular value
+of the board-to-image map's derivative there.

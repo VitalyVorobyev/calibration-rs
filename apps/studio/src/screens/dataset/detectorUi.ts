@@ -99,7 +99,7 @@ export function detectorFields(
     },
     "detector.chess_corners.refiner": {
       label: "Refiner",
-      hint: "How each corner is placed. Left out, the saddle point, which fits the image around each corner and never removes one. Pixels are the image's.",
+      hint: "How each corner is placed. Left out, the saddle point, which fits the image around each corner and never removes one; with Upscale 2×, the centre of mass. Pixels are the image's.",
       enumLabels: { saddle_point: "Saddle point" },
     },
     // The implied values are the back end's (`detector_defaults.refiner`).
@@ -112,7 +112,7 @@ export function detectorFields(
     // An `Option<bool>`, shown as `measure_blur` is.
     "detector.chess_corners.upscale_2x": {
       label: "Upscale 2×",
-      hint: "Finds the corners on the image at twice its size. Turn it on when the board's squares are about 35 px or smaller in the image and views are lost.",
+      hint: "Finds the corners on the image at twice its size. Turn it on when the board's squares are about 35 px or smaller in the image and views are lost. Left out, the refiner is then the centre of mass.",
       enumLabels: { true: "On", false: "Off" },
       implied: false,
       // Refused for the other targets: shown there only while set, to be cleared.

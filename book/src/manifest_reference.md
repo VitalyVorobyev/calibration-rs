@@ -184,9 +184,9 @@ ChESS corner extractor overrides. The manifest's copy of the detector's ChESS op
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `min_corner_strength` | number | no | Minimum corner strength for a detected corner to enter the grid builder. `None` keeps the detector default (`33.0`). The floor is on the response of the image the corner finder runs on (for a PuzzleBoard, and with `upscale_2x`, the image upscaled 2×).<br><br>The default drops weakly-firing corners, which is the right trade whenever corners are plentiful. Set `0.0` to disable it on small or soft image tiles, where the floor can remove a third of the board and the resulting sparse view conditions worse than the weak corners did. |
-| `refiner` | [CornerRefinerSpec](#cornerrefinerspec) | no | How each corner is placed to sub-pixel accuracy. `None` (the default) is the saddle point with radius 2.<br><br>`{ saddle_point = {} }` fits a quadratic surface to the image around each corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with no refiner. See [`CornerRefinerSpec`]. |
+| `refiner` | [CornerRefinerSpec](#cornerrefinerspec) | no | How each corner is placed to sub-pixel accuracy. `None` (the default) is the saddle point with radius 2, and with `upscale_2x` the centre of mass, because on small squares the saddle point's patch can reach the markers.<br><br>`{ saddle_point = {} }` fits a quadratic surface to the image around each corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with no refiner. See [`CornerRefinerSpec`]. |
 | `threshold_value` | number | no | Acceptance threshold on the corner response: an absolute floor on the raw ChESS response; a corner is kept when its response exceeds it. `None` keeps the detector default (`15.0`). The response is that of the image the corner finder runs on: for a PuzzleBoard, and with `upscale_2x`, the image upscaled 2×.<br><br>A sibling `threshold_mode` key is rejected by `deny_unknown_fields`: the corner detector has no threshold mode. |
-| `upscale_2x` | boolean | no | Find a ChArUco board's corners on a copy of the image upscaled 2× (bilinear). Absent or `false` (the default) finds them on the image as given.<br><br>Set it for boards with small squares (about 35 px and less), where the detector can otherwise lose part of the board or all of it. On larger or softer squares it can lose corners instead, and it costs time.<br><br>Positions stay in pixels of the image as given, and the saddle point is fitted there (with sharp squares below about 18 px, set its `radius` to 1); `threshold_value` and `min_corner_strength` act on the copy's responses.<br><br>For the `charuco` target only. An error for a chessboard, and for a PuzzleBoard (whose corner finder always runs on such a copy, so `false` is an error there too). |
+| `upscale_2x` | boolean | no | Find a ChArUco board's corners on a copy of the image upscaled 2× (bilinear). Absent or `false` (the default) finds them on the image as given.<br><br>Set it for boards with small squares (about 35 px and less), where the detector can otherwise lose part of the board or all of it. On larger or softer squares it can lose corners instead, and it costs time.<br><br>Positions stay in pixels of the image as given, and the saddle point is fitted there; `threshold_value` and `min_corner_strength` act on the copy's responses. An absent `refiner` is then the centre of mass; the saddle point is more accurate where the white gap between a corner and the nearest marker is wide enough for its `radius`.<br><br>For the `charuco` target only. An error for a chessboard, and for a PuzzleBoard (whose corner finder always runs on such a copy, so `false` is an error there too). |
 
 Unknown fields are rejected.
 
@@ -196,7 +196,7 @@ How a corner is placed to sub-pixel accuracy. The manifest's copy of the detecto
 
 In JSON: `{"saddle_point": {}}` or `{"center_of_mass": {}}`, each with its optional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A bare `refiner = "saddle_point"` is refused with an error that names that spelling.
 
-Measured on rendered boards with exact ground truth, the saddle point places corners closer to the truth than the centre of mass, most of all on a plain chessboard; rendered images do not show which is better on a real camera's.
+Measured on rendered boards with exact ground truth, the saddle point places corners closer to the truth than the centre of mass, most of all on a plain chessboard, unless its patch reaches a marker; rendered images do not show which is better on a real camera's.
 
 One of:
 
@@ -210,7 +210,7 @@ The saddle-point refiner's settings: see [`CornerRefinerSpec::SaddlePoint`].
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `radius` | integer | no | Half-size of the fitted patch in pixels of the image as given, in `1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.<br><br>Set 1 on sharp images with small squares, below about 18 px on a ChArUco board and about 10 px on a PuzzleBoard: it is more accurate there. On larger squares 2 is. |
+| `radius` | integer | no | Half-size of the fitted patch in pixels of the image as given, in `1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.<br><br>On a ChArUco board the patch must stay clear of the markers: 2 needs a white gap of at least about 3 px between a corner and the nearest marker, `(1 − marker / square) / 2` of a square's side in the image, taken where a tilted board is shortened the most. In a narrower gap 1 is more accurate on sharp images, but not on noisy or low-contrast ones. On a PuzzleBoard set 1 for sharp squares below about 10 px. |
 
 Unknown fields are rejected.
 

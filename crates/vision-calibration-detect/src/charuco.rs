@@ -520,12 +520,11 @@ mod tests {
         assert_eq!(detect_detailed(&cfg, &img).unwrap().features, features);
     }
 
-    /// Without `chess_corners`, and with any override that names no refiner,
-    /// a ChArUco board's corners are placed by the saddle point: in the
-    /// corner finder, on the image or its upscaled copy, and in the
-    /// detector's own re-detection, which share one config.
+    /// Without a refiner a ChArUco board's corners are placed by the saddle
+    /// point, and with `upscale_2x` by the centre of mass: in the corner
+    /// finder and in the detector's own re-detection, which share one config.
     #[test]
-    fn the_default_corner_stage_is_the_saddle_point() {
+    fn the_default_corner_stage_depends_on_the_upscaling() {
         let base: CharucoConfig = serde_json::from_value(board_config()).unwrap();
         let refiner = |corners| {
             params_for(&with_corners(&base, corners))
@@ -539,14 +538,16 @@ mod tests {
         for corners in [
             json!({}),
             json!({ "threshold_value": 30.0, "min_corner_strength": 0.0 }),
-            json!({ "upscale_2x": true }),
+            json!({ "upscale_2x": true, "refiner": { "saddle_point": {} } }),
         ] {
             assert_eq!(refiner(corners), saddle);
         }
-        assert_eq!(
-            refiner(json!({ "refiner": { "center_of_mass": {} } })),
-            None
-        );
+        for corners in [
+            json!({ "upscale_2x": true }),
+            json!({ "refiner": { "center_of_mass": {} } }),
+        ] {
+            assert_eq!(refiner(corners), None);
+        }
     }
 
     /// The positions themselves, px: a change of the corner detector
