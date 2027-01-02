@@ -645,7 +645,8 @@ class ChessCornersDetectorSpec(TypedDict, total=False):
     time.
 
     Positions stay in pixels of the image as given, and the saddle point
-    is fitted there; `threshold_value` and `min_corner_strength` act on
+    is fitted there (with sharp squares below about 18 px, set its
+    `radius` to 1); `threshold_value` and `min_corner_strength` act on
     the copy's responses.
 
     For the `charuco` target only. An error for a chessboard, and for a
@@ -7609,8 +7610,13 @@ class SaddlePointRefinerSpec(TypedDict, total=False):
     """The saddle-point refiner's settings: see `CornerRefinerSpec::SaddlePoint`."""
 
     radius: int | None
-    """Half-size of the fitted patch in pixels, in `1..=16` (the patch is
-    `(2·radius + 1)²`). `None` keeps 2.
+    """Half-size of the fitted patch in pixels of the image as given, in
+    `1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.
+
+    Set 1 on sharp images with small squares: below about 18 px on a
+    ChArUco board and about 10 px on a PuzzleBoard the default patch
+    reaches the marker or the pattern next to the corner. On larger
+    squares 2 is more accurate.
     """
 
 

@@ -292,6 +292,7 @@ upscale_2x = true
 - **When to use it.** When views with small squares are lost or keep only a part of the visible corners. On sharp images with squares of about 35 px or less it found boards that were lost without it, and no image lost corners. It takes a little longer.
 - **When not to.** On larger or softer squares it can lose many corners. Count the corners of your own images with and without it.
 - **What stays the same.** Corner positions are in pixels of the image you give, and so is the saddle point's `radius`: it fits the image as given. A corner found both ways therefore has almost the same position with the saddle point. The centre of mass, the default for ChArUco, depends more on the resolution: there a corner can move by a noticeable fraction of a pixel, with no common shift. Markers are read from the image as given.
+- **Sharp squares below about 18 px.** With the saddle point, also set its `radius` to 1, `refiner = { saddle_point = { radius = 1 } }`: the default patch of 5 × 5 pixels reaches the marker beside the corner and pulls the fit. On sharp rendered boards with squares of 15 px the RMS error is 0.075 px with radius 2 and 0.015 px with radius 1. From about 19 px radius 2 is the better one.
 - **What changes.** `threshold_value` and `min_corner_strength` act on the responses of the larger image, so check them again if you set them.
 - **Where it is refused.** The setting is an error for a chessboard, whose detector uses the image as given, and for a PuzzleBoard, whose detector always searches at twice the size.
 
@@ -301,7 +302,7 @@ In Rust it is `ChessCornersConfig::upscale_2x`, in the manifest types `ChessCorn
 
 The corner detector finds each corner as a peak of its response, and places it at the centre of mass of that peak. `refiner` replaces that placement. **Chessboards and PuzzleBoards use the saddle point by default** (`refiner` left out is `{ saddle_point = {} }`; see [the default corner localizer](#the-default-corner-localizer-changed-in-14)); ChArUco targets keep the centre of mass unless `refiner` is set.
 
-- **`{ saddle_point = {} }`**: fits a quadratic surface to the image patch around each corner and moves the corner to the fitted saddle. It never removes a corner: one that the fit rejects or does not converge on keeps its centre of mass. Its optional parameter is `radius` (half-size of the fitted patch, 1 to 16 px of the image as given; default 2). ChArUco uses it in its re-detection pass too.
+- **`{ saddle_point = {} }`**: fits a quadratic surface to the image patch around each corner and moves the corner to the fitted saddle. It never removes a corner: one that the fit rejects or does not converge on keeps its centre of mass. Its optional parameter is `radius` (half-size of the fitted patch, 1 to 16 px of the image as given; default 2). Set it to 1 on sharp images with small squares, below about 18 px on a ChArUco board and about 10 px on a PuzzleBoard, where the default patch reaches the pattern beside the corner. ChArUco uses it in its re-detection pass too.
 - **`{ center_of_mass = {} }`**: the centre of mass of the response peak, with no refiner: what ChArUco targets use when `refiner` is left out. Set it for a chessboard or a PuzzleBoard to get the results of releases before 1.4 back.
 
 ```toml

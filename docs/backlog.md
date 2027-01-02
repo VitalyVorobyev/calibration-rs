@@ -436,12 +436,16 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   declaration costs nothing extra.
 - [ ] DETECT-PUZZLE-WINDOW - Choose the PuzzleBoard's saddle-point window by
   the cell size. The default has radius 2 px of the image. Measured
-  against radius 4, RMS error in px on rendered views (blur 0.7 and 1.3 px; noise 0.3 to 5 grey levels; even
-  light and light falling to 35 % across the image): cells of 9 px 0.25–0.29
-  → 0.61–0.64 and of 14 px 0.07–0.19 → 0.44–0.48, as the wide window reaches
-  the pattern beside the corner; of 25 px 0.027–0.033 → 0.035–0.042 with
-  noise up to 1.5 and 0.11–0.16 → 0.10–0.14 with noise 5; of 40 px
-  0.026–0.17 → 0.007–0.15, better throughout. On Blender renders with cells
+  against radius 4, RMS error in px on rendered views (blur 0.7 and 1.3 px;
+  noise 0.3 to 5 grey levels; even light and light falling to 35 % across
+  the image): cells of 9 px 0.25–0.29 → 0.61–0.64 and of 14 px 0.07–0.19 →
+  0.44–0.48, as the wide window reaches the pattern beside the corner; of
+  25 px 0.027–0.033 → 0.035–0.042 with noise up to 1.5 and 0.11–0.16 →
+  0.10–0.14 with noise 5; of 40 px 0.026–0.17 → 0.007–0.15, better
+  throughout. Against radius 1, on sharp renders (blur 0.4 px, noise 1):
+  cells of 8 px 0.120 → 0.020, of 10 px 0.023 → 0.013, of 12 px and more
+  0.008 → 0.013. A ChArUco board searched at twice its size behaves alike
+  with its turn at 18 px (15 px: 0.075 → 0.015). On Blender renders with cells
   of 23 and 64 px it was better in even light without noise (0.011 → 0.008)
   and worse where the light falls off (0.012 → 0.018) or with noise 5 and
   little blur (0.034 → 0.038). Private real images do not agree on
@@ -471,10 +475,18 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   to it nor going back to 2.1.1 changes those releases' cache key, so a
   cache can hold corners of both. 1.6.1 has a new key and computes all
   again. Either pin `calib-targets` exactly (`=0.20.0`; its own
-  requirement on chess-corners is a caret still) or key on the resolved versions (a build script reading
-  the lockfile, or hashing the lowered detector config with the crates'
-  `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved
-  patch release of a detection crate changes the cache key, tested.
+  requirement on chess-corners is a caret still) or key on the resolved
+  versions (a build script reading the lockfile, or hashing the lowered
+  detector config with the crates' `CARGO_PKG_VERSION` exported by them).
+  **Done when:** a caret-resolved patch release of a detection crate changes
+  the cache key, tested.
+- [ ] DETECT-CHARUCO-SMALL-LOSS - Upstream in `calib-targets`: on clean
+  renders of an 8 × 8 ChArUco board with squares of 18 to 22 px and
+  `upscale_2x`, the board is lost ("chessboard not detected") at some
+  sub-pixel positions: with the saddle point 3 of 8 at 20 px, none at 19 and
+  21 px, and with the centre of mass up to 3 of 8. 1.10 loses as many.
+  **Done when:** every position of these renders gives the whole board, or
+  the limit is in the option's docs.
 - [ ] DETECT-BLUR-PATTERN-INDEPENDENT - `Feature::blur` is not yet a
   measurement of the PSF's second moment that holds across target kinds
   and blur levels. Downstream evidence (etendue gate G25.3: synthetic

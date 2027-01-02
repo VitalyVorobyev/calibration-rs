@@ -84,7 +84,8 @@ pub struct ChessCornersConfig {
     /// point is fitted, and the detector's own re-detection of corners it
     /// rejects runs, on the image as given. Corner positions stay in pixels of
     /// the image as given; the response thresholds act on the copy's
-    /// responses.
+    /// responses. With the saddle point and sharp squares below about 18 px,
+    /// set its [`radius`](SaddlePointRefiner::radius) to 1.
     ///
     /// ChArUco detector only. An error for a chessboard, and for a
     /// PuzzleBoard, whose corner finder always runs on such a copy.
@@ -203,9 +204,12 @@ fn bare_refiner_message(name: &str) -> String {
 #[non_exhaustive]
 pub struct SaddlePointRefiner {
     /// Half-size of the fitted image patch, in pixels (the patch is
-    /// `(2·radius + 1)²`); in `1..=16`. `None` keeps 2 (a 5×5 patch). On
-    /// cells of about 4 px the default patch spans the neighbouring
-    /// corners.
+    /// `(2·radius + 1)²`); in `1..=16`. `None` keeps 2 (a 5×5 patch).
+    ///
+    /// Set 1 on sharp images with small squares: below about 18 px on a
+    /// ChArUco board and about 10 px on a PuzzleBoard the default patch
+    /// reaches the marker or the pattern next to the corner. On larger
+    /// squares 2 is more accurate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 16)))]
     pub radius: Option<u32>,

@@ -642,6 +642,26 @@ mod tests {
         }
     }
 
+    /// On sharp squares of about 15 px the default 5 × 5 patch of the saddle
+    /// point reaches the marker next to the corner; a 3 × 3 patch does not.
+    #[test]
+    fn a_small_fit_patch_suits_small_squares() {
+        let shift = [0.3, 0.6];
+        let (img, cfg) = small_board(15, shift);
+        let rms = |radius: u32| {
+            let corners = json!({
+                "refiner": { "saddle_point": { "radius": radius } },
+                "upscale_2x": true,
+            });
+            let features = detect(&with_corners(&cfg, corners), &img).unwrap();
+            let (n, _, rms) = against_truth(&features, 15, shift);
+            assert_eq!(n, 49, "radius {radius}");
+            rms
+        };
+        let (small, default) = (rms(1), rms(2));
+        assert!(small < 0.03 && default > 0.05, "{small} and {default} px");
+    }
+
     /// A cut-out of a board with squares of 8 or 9 px shows a few readable
     /// markers at most. Its corners get their own ids or none: placed on the
     /// board by a chance match, every corner would have a wrong one.

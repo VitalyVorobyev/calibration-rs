@@ -529,6 +529,31 @@ fn unrecorded_and_unreadable_runs_are_listed_and_others_skipped() {
     assert_eq!(calibrate(&project).id, "run-011");
 }
 
+/// A run whose record names a removed setting is listed with the message
+/// that names it, and its calibration can be added again as an import.
+#[test]
+fn a_run_recorded_with_a_removed_setting_says_so_and_imports_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = planar_project(tmp.path());
+    let run = calibrate(&project);
+    let path = run.dir.join(RUN_RECORD_FILE);
+    let mut saved: serde_json::Value = serde_json::from_slice(&bytes(&path)).unwrap();
+    saved["source"]["inputs"]["dataset"]["detector"] =
+        json!({ "chess_corners": { "strategy": "chess" } });
+    std::fs::write(&path, saved.to_string()).unwrap();
+
+    let listed = project.runs().unwrap();
+    let RunState::Unreadable { message } = &listed[0].state else {
+        panic!("{:?}", listed[0].state);
+    };
+    assert!(
+        message.contains("`detector.chess_corners.strategy` was removed"),
+        "{message}"
+    );
+    let again = project.import_export(&run.dir, RunNotes::new()).unwrap();
+    assert_eq!(record(&again).summary.cameras[0].views, 7);
+}
+
 #[test]
 fn a_bare_export_is_imported_with_its_images_resolving_from_the_run() {
     let tmp = tempfile::tempdir().unwrap();

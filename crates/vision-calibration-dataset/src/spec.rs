@@ -1061,7 +1061,8 @@ pub struct ChessCornersDetectorSpec {
     /// time.
     ///
     /// Positions stay in pixels of the image as given, and the saddle point
-    /// is fitted there; `threshold_value` and `min_corner_strength` act on
+    /// is fitted there (with sharp squares below about 18 px, set its
+    /// `radius` to 1); `threshold_value` and `min_corner_strength` act on
     /// the copy's responses.
     ///
     /// For the `charuco` target only. An error for a chessboard, and for a
@@ -1165,8 +1166,13 @@ impl<'de> Deserialize<'de> for CornerRefinerSpec {
 #[serde(deny_unknown_fields, default)]
 #[non_exhaustive]
 pub struct SaddlePointRefinerSpec {
-    /// Half-size of the fitted patch in pixels, in `1..=16` (the patch is
-    /// `(2·radius + 1)²`). `None` keeps 2.
+    /// Half-size of the fitted patch in pixels of the image as given, in
+    /// `1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.
+    ///
+    /// Set 1 on sharp images with small squares: below about 18 px on a
+    /// ChArUco board and about 10 px on a PuzzleBoard the default patch
+    /// reaches the marker or the pattern next to the corner. On larger
+    /// squares 2 is more accurate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 16)))]
     pub radius: Option<u32>,

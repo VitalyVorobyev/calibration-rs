@@ -155,6 +155,7 @@
 
 # Reference
 
+- [Moving from 1.x to 2.0](migrating_to_2_0.md)
 - [Synthetic Data Generation](synthetic.md)
 - [Data Types Quick Reference](types_reference.md)
 - [References](references.md)
