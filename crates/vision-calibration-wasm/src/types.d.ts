@@ -349,19 +349,6 @@ export type SensorParams =
       type: "scheimpflug";
     };
 /**
- * Which engine linearizes the problem.
- *
- * Both run the same Levenberg–Marquardt loop over the same residual
- * kernels, fold a robust loss in by iterative reweighting (each residual
- * block scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they
- * differ in how they evaluate the Jacobian and in how a step moves a pose.
- *
- * Every build has both. The default is `TinySolver`,
- * and `Factrs` in a WebAssembly build. A problem that the
- * chosen backend cannot solve is an error, never a silent change of backend.
- */
-export type SolverBackend = "tiny_solver" | "factrs";
-/**
  * The uncertainty of a result's estimated parameters.
  */
 export type Uncertainty =
@@ -1332,7 +1319,7 @@ export interface SecondOrderError {
   nees_ratio: number;
 }
 /**
- * The solver engine: iteration budget, verbosity and backend, shared by
+ * The solver engine: iteration budget and verbosity, shared by
  * every problem's non-linear stages.
  *
  * It holds engine settings only. What a stage minimizes — its robust losses
@@ -1351,12 +1338,6 @@ export interface SecondOrderError {
  * 50 — the plain value used by problems with no reason to deviate.
  */
 export interface SolverConfig {
-  /**
-   * Engine that linearizes the problem for the Levenberg–Marquardt loop.
-   * Both reach the same minimizer; see `SolverBackend`. Default
-   * `tiny_solver`; `factrs` in a WebAssembly build.
-   */
-  backend?: SolverBackend;
   /**
    * Iteration cap of the Levenberg–Marquardt solve. Valid range: 1 or
    * more (0 is a configuration error). The solver stops at convergence,

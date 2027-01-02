@@ -43,8 +43,7 @@ test("only the npm package has no target detection", () => {
   assert.equal(detectTarget === undefined, onNpm);
 });
 
-// The reference is a native result of the native default backend. Each solve
-// stops within 0.01 sigma of the minimum.
+// The reference is a native result. Each solve stops within 0.01 sigma of the minimum.
 test("a planar calibration reaches the native reference", () => {
   const found = JSON.parse(calibratePlanarIntrinsics(JSON.stringify(planar)));
   const { labels, covariance, status } = found.uncertainty;
@@ -67,21 +66,20 @@ test("the config in the book is applied", () => {
   const dataset = JSON.stringify(planar);
   const found = JSON.parse(calibratePlanarIntrinsics(dataset, JSON.stringify(config)));
   assert.deepEqual(found.uncertainty.labels, ["fx", "fy", "cx", "cy", "k1", "p1", "p2"]);
+});
 
-  // The backend that a config saved by a native build names.
-  config.solver.backend = "tiny_solver";
-  const native = JSON.parse(calibratePlanarIntrinsics(dataset, JSON.stringify(config)));
-  assert.deepEqual(native.uncertainty.labels, found.uncertainty.labels);
-  native.uncertainty.covariance.forEach((row, i) => {
-    const sigma = Math.sqrt(row[i]);
-    const change = sigma / Math.sqrt(found.uncertainty.covariance[i][i]) - 1;
-    assert.ok(Math.abs(change) < 1e-3, `sigma of ${found.uncertainty.labels[i]}: ${sigma}`);
-  });
+test("a config that 1.10.1 saved is read, without its solver choice", () => {
+  const files = resolve(crate, "../vision-calibration-bench/tests/written_by_1_10_1");
+  const saved = JSON.parse(readFileSync(`${files}/planar_intrinsics.config.wasm.json`, "utf8"));
+  assert.equal(saved.solver.backend, "factrs");
+  const dataset = JSON.stringify(planar);
+  assert.equal(calibratePlanarIntrinsics(dataset, JSON.stringify(saved)), calibratePlanarIntrinsics(dataset));
+  saved.solver.backend = "ceres";
+  assert.throws(() => calibratePlanarIntrinsics(dataset, JSON.stringify(saved)), /solver\.backend/);
 });
 
 test("the default config is the one used without a config", () => {
   const json = defaultPlanarIntrinsicsConfig();
-  assert.equal(JSON.parse(json).solver.backend, "factrs");
   const dataset = JSON.stringify(planar);
   assert.equal(calibratePlanarIntrinsics(dataset, json), calibratePlanarIntrinsics(dataset));
 });

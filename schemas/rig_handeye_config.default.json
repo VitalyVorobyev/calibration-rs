@@ -46,7 +46,6 @@
     }
   },
   "solver": {
-    "backend": "tiny_solver",
     "max_iters": 50,
     "verbosity": 0
   }

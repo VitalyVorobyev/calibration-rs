@@ -23,8 +23,8 @@ use vision_calibration_core::{
 };
 use vision_calibration_optim::{
     BackendSolveOptions, HandeyeMode, RigLaserlineDataset, RigLaserlineEstimate,
-    RigLaserlineSolveOptions, RigLaserlineUpstream, RigLaserlineView, SolverBackend,
-    handeye_upstream_uncertainty, optimize_rig_laserline,
+    RigLaserlineSolveOptions, RigLaserlineUpstream, RigLaserlineView, handeye_upstream_uncertainty,
+    optimize_rig_laserline,
 };
 
 const CAMERAS: usize = 2;
@@ -209,10 +209,8 @@ fn solve(
     initial: &[LaserPlane],
     apexes: Option<&[[f64; 3]]>,
     shape: bool,
-    backend: SolverBackend,
 ) -> RigLaserlineEstimate {
     let options = BackendSolveOptions {
-        backend,
         max_iters: 200,
         min_abs_decrease: Some(1e-30),
         sigma_tolerance: 0.0,
@@ -481,14 +479,7 @@ fn check_upstream_share(
     shape: bool,
     coordinates: &[Coordinate],
 ) {
-    let estimate = solve(
-        &dataset,
-        &upstream,
-        &truth,
-        apexes,
-        shape,
-        SolverBackend::TinySolver,
-    );
+    let estimate = solve(&dataset, &upstream, &truth, apexes, shape);
     let reference = estimate.laser_planes_cam;
     let held = estimate.uncertainty.covariance().expect("the planes' own");
 
@@ -497,17 +488,7 @@ fn check_upstream_share(
         let h = coordinate.step();
         let solve_at = |h: f64| {
             let moved = coordinate.moved(&upstream, h);
-            planes(
-                &solve(
-                    &dataset,
-                    &moved,
-                    &truth,
-                    apexes,
-                    shape,
-                    SolverBackend::TinySolver,
-                ),
-                &reference,
-            )
+            planes(&solve(&dataset, &moved, &truth, apexes, shape), &reference)
         };
         let (up, down) = (solve_at(h), solve_at(-h));
         let a: Vec<f64> = up
@@ -520,14 +501,7 @@ fn check_upstream_share(
 
         let mut with = upstream.clone();
         with.uncertainty = coordinate.alone(sigma);
-        let estimate = solve(
-            &dataset,
-            &with,
-            &truth,
-            apexes,
-            shape,
-            SolverBackend::TinySolver,
-        );
+        let estimate = solve(&dataset, &with, &truth, apexes, shape);
         let cov = estimate.uncertainty.covariance().expect("covariance");
         let labels = plane_labels(match (apexes, shape) {
             (None, _) => 4,
@@ -572,63 +546,6 @@ fn check_upstream_share(
             cross_worst < 5e-3,
             "{label}: cross off by {cross_worst:.1e}"
         );
-    }
-}
-
-/// The joint covariance is the same on both backends.
-#[test]
-fn both_backends_give_the_upstream_share() {
-    let (dataset, mut upstream, truth) = scene();
-    let mut labels: Vec<String> = vec!["cam0.fx".into(), "cam1.k1".into()];
-    labels.extend(pose_labels("cam1.cam_se3_rig"));
-    labels.extend(pose_labels("view3.rig_se3_target"));
-    let n = labels.len();
-    let variance = |l: &str| match l.rsplit('.').next().unwrap() {
-        "fx" => 0.25,
-        "k1" => 1e-6,
-        "rx" | "ry" | "rz" => 1e-7,
-        _ => 1e-8,
-    };
-    let covariance = (0..n)
-        .map(|i| {
-            (0..n)
-                .map(|j| if i == j { variance(&labels[i]) } else { 0.0 })
-                .collect()
-        })
-        .collect();
-    upstream.uncertainty = Uncertainty::Available(ParameterCovariance::new(
-        labels,
-        covariance,
-        Vec::new(),
-        0,
-        0,
-    ));
-    let tiny = solve(
-        &dataset,
-        &upstream,
-        &truth,
-        None,
-        false,
-        SolverBackend::TinySolver,
-    );
-    let factrs = solve(
-        &dataset,
-        &upstream,
-        &truth,
-        None,
-        false,
-        SolverBackend::Factrs,
-    );
-    let (a, b) = (
-        tiny.uncertainty.covariance().unwrap(),
-        factrs.uncertainty.covariance().unwrap(),
-    );
-    assert_eq!(a.labels, b.labels);
-    let m = DMatrix::from_fn(a.labels.len(), a.labels.len(), |i, j| a.covariance[i][j]);
-    for (ra, rb) in a.covariance.iter().zip(&b.covariance) {
-        for (x, y) in ra.iter().zip(rb) {
-            assert!((x - y).abs() <= 1e-6 * m.amax(), "{x:e} vs {y:e}");
-        }
     }
 }
 

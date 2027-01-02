@@ -20,8 +20,8 @@ use vision_calibration_optim::{
     BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolution,
     HandeyeSolveOptions, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
     PlanarIntrinsicsSolveOptions, RigExtrinsicsEstimate, RigExtrinsicsParams,
-    RigExtrinsicsSolveOptions, RobotPoseMeta, SolverBackend, optimize_handeye,
-    optimize_planar_intrinsics, optimize_rig_extrinsics,
+    RigExtrinsicsSolveOptions, RobotPoseMeta, optimize_handeye, optimize_planar_intrinsics,
+    optimize_rig_extrinsics,
 };
 
 const FOCUS_M: f64 = 0.52;
@@ -156,7 +156,6 @@ fn solve(
     dataset: &PlanarDataset,
     initial: PlanarIntrinsicsParams,
     estimate_blur_shift: bool,
-    backend: SolverBackend,
 ) -> PlanarIntrinsicsEstimate {
     let opts = PlanarIntrinsicsSolveOptions {
         fix: fix(),
@@ -173,7 +172,6 @@ fn solve(
         &initial,
         opts,
         BackendSolveOptions {
-            backend,
             max_iters: 200,
             ..Default::default()
         },
@@ -237,37 +235,31 @@ fn held_out_rms(
     (2.0 * fit.report.final_cost / points as f64).sqrt()
 }
 
-/// An injected shift is recovered within its stated σ on both backends, and
-/// the backends agree; the camera's principal point and tilt land within
-/// their σ of the truth.
+/// An injected shift is recovered within its stated σ; the camera's principal
+/// point and tilt land within their σ of the truth.
 #[test]
-fn shift_is_recovered_on_both_backends() {
+fn shift_is_recovered() {
     let truth = BlurShift::new(0.12, -0.2).unwrap();
     let poses = poses(14, 3);
     let data = dataset(&poses, truth, 7);
-    let tiny = solve(&data, start(&poses), true, SolverBackend::TinySolver);
-    let factrs = solve(&data, start(&poses), true, SolverBackend::Factrs);
-    let c = tiny.params.blur_shift.unwrap();
+    let found = solve(&data, start(&poses), true);
+    let c = found.params.blur_shift.unwrap();
     let (su, sv) = (
-        std_dev(&tiny, "blur_shift.u"),
-        std_dev(&tiny, "blur_shift.v"),
+        std_dev(&found, "blur_shift.u"),
+        std_dev(&found, "blur_shift.v"),
     );
     eprintln!(
         "c = ({:.4} ± {su:.4}, {:.4} ± {sv:.4}), z [cx, cy, tx, ty] = {:.2?}",
         c.u(),
         c.v(),
-        z_scores(&tiny)
+        z_scores(&found)
     );
     assert!((c.u() - truth.u()).abs() < 3.0 * su, "u {} ± {su}", c.u());
     assert!((c.v() - truth.v()).abs() < 3.0 * sv, "v {} ± {sv}", c.v());
     assert!(su < 0.03 && sv < 0.03, "σ(c) ({su}, {sv})");
-    for z in z_scores(&tiny) {
-        assert!(z.abs() < 3.0, "{:?}", z_scores(&tiny));
+    for z in z_scores(&found) {
+        assert!(z.abs() < 3.0, "{:?}", z_scores(&found));
     }
-    let cf = factrs.params.blur_shift.unwrap();
-    assert!((c.u() - cf.u()).abs() < 1e-6 && (c.v() - cf.v()).abs() < 1e-6);
-    let sf = std_dev(&factrs, "blur_shift.u");
-    assert!((su - sf).abs() < 1e-3 * su, "σ {su} vs {sf}");
 }
 
 /// On data without a shift the term finds none, moves the camera by a
@@ -279,56 +271,54 @@ fn no_shift_is_invented_on_plain_data() {
     let data = dataset(&poses, BlurShift::ZERO, 11);
     let held_poses = tilted_board_poses(&seeded_tilts(6, 0.5, 91), (0.12, 0.09), 0.47, 0.015);
     let held = dataset(&held_poses, BlurShift::ZERO, 12);
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let without = solve(&data, start(&poses), false, backend);
-        let with = solve(&data, start(&poses), true, backend);
-        let c = with.params.blur_shift.unwrap();
-        let (su, sv) = (
-            std_dev(&with, "blur_shift.u"),
-            std_dev(&with, "blur_shift.v"),
-        );
-        assert!(
-            c.u().abs() < 3.0 * su && c.v().abs() < 3.0 * sv,
-            "{c:?} ± ({su}, {sv})"
-        );
-        let (k0, k1) = (
-            without.params.camera.intrinsics,
-            with.params.camera.intrinsics,
-        );
-        let moved = [
-            (k1.cx - k0.cx) / std_dev(&without, "cx"),
-            (k1.cy - k0.cy) / std_dev(&without, "cy"),
-            (k1.fx - k0.fx) / std_dev(&without, "fx"),
-            (tilt(&with.params.camera).0 - tilt(&without.params.camera).0)
-                / std_dev(&without, "tilt_x"),
-            (tilt(&with.params.camera).1 - tilt(&without.params.camera).1)
-                / std_dev(&without, "tilt_y"),
-        ];
-        let (rms_without, rms_with) = (
-            held_out_rms(&without, &held, &held_poses),
-            held_out_rms(&with, &held, &held_poses),
-        );
-        eprintln!(
-            "{backend:?}: c = ({:.4} ± {su:.4}, {:.4} ± {sv:.4}); camera moved {moved:.2?} σ; \
-             held-out {rms_without:.4} → {rms_with:.4} px",
-            c.u(),
-            c.v()
-        );
-        // The shift's own scatter moves the camera along their correlation;
-        // with it 3σ from zero at most, the camera stays within its σ.
-        for m in moved {
-            assert!(m.abs() < 3.0, "{moved:?}");
-        }
-        // The RMS of the 2-D error of a point is `√2·NOISE_PX`.
-        assert!(
-            rms_with > 0.95 * 2f64.sqrt() * NOISE_PX,
-            "held-out {rms_with}"
-        );
-        assert!(
-            rms_with > rms_without - 0.002,
-            "{rms_with} vs {rms_without}"
-        );
+    let without = solve(&data, start(&poses), false);
+    let with = solve(&data, start(&poses), true);
+    let c = with.params.blur_shift.unwrap();
+    let (su, sv) = (
+        std_dev(&with, "blur_shift.u"),
+        std_dev(&with, "blur_shift.v"),
+    );
+    assert!(
+        c.u().abs() < 3.0 * su && c.v().abs() < 3.0 * sv,
+        "{c:?} ± ({su}, {sv})"
+    );
+    let (k0, k1) = (
+        without.params.camera.intrinsics,
+        with.params.camera.intrinsics,
+    );
+    let moved = [
+        (k1.cx - k0.cx) / std_dev(&without, "cx"),
+        (k1.cy - k0.cy) / std_dev(&without, "cy"),
+        (k1.fx - k0.fx) / std_dev(&without, "fx"),
+        (tilt(&with.params.camera).0 - tilt(&without.params.camera).0)
+            / std_dev(&without, "tilt_x"),
+        (tilt(&with.params.camera).1 - tilt(&without.params.camera).1)
+            / std_dev(&without, "tilt_y"),
+    ];
+    let (rms_without, rms_with) = (
+        held_out_rms(&without, &held, &held_poses),
+        held_out_rms(&with, &held, &held_poses),
+    );
+    eprintln!(
+        "c = ({:.4} ± {su:.4}, {:.4} ± {sv:.4}); camera moved {moved:.2?} σ; \
+         held-out {rms_without:.4} → {rms_with:.4} px",
+        c.u(),
+        c.v()
+    );
+    // The shift's own scatter moves the camera along their correlation;
+    // with it 3σ from zero at most, the camera stays within its σ.
+    for m in moved {
+        assert!(m.abs() < 3.0, "{moved:?}");
     }
+    // The RMS of the 2-D error of a point is `√2·NOISE_PX`.
+    assert!(
+        rms_with > 0.95 * 2f64.sqrt() * NOISE_PX,
+        "held-out {rms_with}"
+    );
+    assert!(
+        rms_with > rms_without - 0.002,
+        "{rms_with} vs {rms_without}"
+    );
 }
 
 /// Without the term a shift biases the principal point and the tilt: on
@@ -341,9 +331,9 @@ fn shift_biases_tilt_and_principal_point_unless_modelled() {
     let poses = poses(14, 3);
     let exact = dataset_with_noise(&poses, truth, 5, 0.0);
     let noisy = dataset(&poses, truth, 5);
-    let sigma = solve(&noisy, start(&poses), true, SolverBackend::TinySolver);
-    let without = solve(&exact, start(&poses), false, SolverBackend::TinySolver);
-    let with = solve(&exact, start(&poses), true, SolverBackend::TinySolver);
+    let sigma = solve(&noisy, start(&poses), true);
+    let without = solve(&exact, start(&poses), false);
+    let with = solve(&exact, start(&poses), true);
     let truth_camera = camera();
     let offsets = |e: &PlanarIntrinsicsEstimate| {
         let k = e.params.camera.intrinsics;
@@ -489,39 +479,32 @@ fn rig_std_dev(estimate: &RigExtrinsicsEstimate, label: &str) -> f64 {
         .unwrap_or_else(|| panic!("no σ for {label}"))
 }
 
-/// Each rig camera's shift is recovered within its σ on both backends, alone
-/// and with the board under a given cover; the backends agree.
+/// Each rig camera's shift is recovered within its σ, alone and with the board
+/// under a given cover.
 #[test]
 fn rig_recovers_each_cameras_shift() {
     let cover = TargetCover::new(0.0015, 1.5).unwrap();
     for given_cover in [None, Some(cover)] {
         let (cam_se3_rig, rig_se3_target, dataset) = rig_scene(given_cover, 17);
-        let solve = |backend| {
-            optimize_rig_extrinsics(
-                dataset.clone(),
-                rig_start(&cam_se3_rig, &rig_se3_target).with_target_cover(given_cover),
-                RigExtrinsicsSolveOptions {
-                    fix: vec![fix(); 2],
-                    fix_extrinsics: vec![true, false],
-                    estimate_blur_shift: true,
-                    ..Default::default()
-                },
-                BackendSolveOptions {
-                    backend,
-                    max_iters: 200,
-                    ..Default::default()
-                },
-            )
-            .expect("rig solve")
-        };
-        let (tiny, factrs) = (
-            solve(SolverBackend::TinySolver),
-            solve(SolverBackend::Factrs),
-        );
-        let shifts = tiny.params.blur_shifts.clone().unwrap();
+        let found = optimize_rig_extrinsics(
+            dataset.clone(),
+            rig_start(&cam_se3_rig, &rig_se3_target).with_target_cover(given_cover),
+            RigExtrinsicsSolveOptions {
+                fix: vec![fix(); 2],
+                fix_extrinsics: vec![true, false],
+                estimate_blur_shift: true,
+                ..Default::default()
+            },
+            BackendSolveOptions {
+                max_iters: 200,
+                ..Default::default()
+            },
+        )
+        .expect("rig solve");
+        let shifts = found.params.blur_shifts.clone().unwrap();
         for (cam, (truth, c)) in SHIFTS.iter().zip(&shifts).enumerate() {
-            let su = rig_std_dev(&tiny, &format!("cam{cam}.blur_shift.u"));
-            let sv = rig_std_dev(&tiny, &format!("cam{cam}.blur_shift.v"));
+            let su = rig_std_dev(&found, &format!("cam{cam}.blur_shift.u"));
+            let sv = rig_std_dev(&found, &format!("cam{cam}.blur_shift.v"));
             eprintln!(
                 "cover {:?}, camera {cam}: c = ({:.4} ± {su:.4}, {:.4} ± {sv:.4})",
                 given_cover.map(|c| c.thickness_m()),
@@ -538,9 +521,6 @@ fn rig_recovers_each_cameras_shift() {
                 "cam {cam} v {} ± {sv}",
                 c.v()
             );
-        }
-        for (a, b) in shifts.iter().zip(factrs.params.blur_shifts.unwrap()) {
-            assert!((a.u() - b.u()).abs() < 1e-6 && (a.v() - b.v()).abs() < 1e-6);
         }
     }
 }
@@ -586,7 +566,7 @@ fn rig_holds_given_shifts() {
 }
 
 /// The hand-eye solve recovers each camera's shift as the rig solve does,
-/// eye-in-hand with exact robot poses, on both backends.
+/// eye-in-hand with exact robot poses.
 #[test]
 fn handeye_recovers_each_cameras_shift() {
     let (cam_se3_rig, rig_se3_target, dataset) = rig_scene(None, 29);
@@ -616,30 +596,23 @@ fn handeye_recovers_each_cameras_shift() {
         HandeyeSolution::new(HandeyeMode::EyeInHand, gripper_se3_rig, base_se3_target),
     )
     .with_blur_shifts(start.blur_shifts);
-    let solve = |backend| {
-        optimize_handeye(
-            dataset.clone(),
-            params.clone(),
-            HandeyeSolveOptions {
-                fix: vec![fix(); 2],
-                fix_extrinsics: vec![true, false],
-                estimate_blur_shift: true,
-                ..Default::default()
-            },
-            BackendSolveOptions {
-                backend,
-                max_iters: 200,
-                ..Default::default()
-            },
-        )
-        .expect("hand-eye solve")
-    };
-    let (tiny, factrs) = (
-        solve(SolverBackend::TinySolver),
-        solve(SolverBackend::Factrs),
-    );
-    let shifts = tiny.params.blur_shifts.clone().unwrap();
-    let cov = tiny.uncertainty.covariance().unwrap();
+    let found = optimize_handeye(
+        dataset.clone(),
+        params.clone(),
+        HandeyeSolveOptions {
+            fix: vec![fix(); 2],
+            fix_extrinsics: vec![true, false],
+            estimate_blur_shift: true,
+            ..Default::default()
+        },
+        BackendSolveOptions {
+            max_iters: 200,
+            ..Default::default()
+        },
+    )
+    .expect("hand-eye solve");
+    let shifts = found.params.blur_shifts.clone().unwrap();
+    let cov = found.uncertainty.covariance().unwrap();
     for (cam, (truth, c)) in SHIFTS.iter().zip(&shifts).enumerate() {
         let su = cov.std_dev(&format!("cam{cam}.blur_shift.u")).unwrap();
         let sv = cov.std_dev(&format!("cam{cam}.blur_shift.v")).unwrap();
@@ -650,9 +623,6 @@ fn handeye_recovers_each_cameras_shift() {
         );
         assert!((c.u() - truth.0).abs() < 3.0 * su);
         assert!((c.v() - truth.1).abs() < 3.0 * sv);
-    }
-    for (a, b) in shifts.iter().zip(factrs.params.blur_shifts.unwrap()) {
-        assert!((a.u() - b.u()).abs() < 1e-6 && (a.v() - b.v()).abs() < 1e-6);
     }
 }
 
@@ -667,7 +637,7 @@ fn blur_shift_sigma_matches_monte_carlo() {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let trial = |seed: u64| {
         let data = dataset(&poses, truth, 5000 + seed);
-        let e = solve(&data, start(&poses), true, SolverBackend::TinySolver);
+        let e = solve(&data, start(&poses), true);
         let c = e.params.blur_shift.unwrap();
         (
             [c.u(), c.v()],

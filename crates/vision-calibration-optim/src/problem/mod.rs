@@ -94,7 +94,7 @@ pub use residual::{Noise, Residual, se3, so3};
 
 use crate::Error;
 use crate::backend::covariance::{self, Coordinate, ParamUncertainty};
-use crate::backend::{self, BackendSolveOptions, SolveReport, SolverBackend};
+use crate::backend::{self, BackendSolveOptions, SolveReport};
 use crate::factors::reprojection_model::{reproj_free_point_residual, reproj_residual};
 use crate::ir::{
     Bound, CustomFactor, CustomNoise, CustomResidual, FactorKind, FixedMask, ManifoldKind, ParamId,
@@ -936,7 +936,7 @@ impl Problem {
     }
 
     /// Labels of the free coordinates of blocks no residual reads: nothing
-    /// observes them, and the backend leaves them out of the solve.
+    /// observes them, and the solver leaves them out.
     fn unread_coordinates(&self, labels: &[BlockLabels]) -> Vec<String> {
         let mut read = vec![false; self.blocks.len()];
         for term in &self.residuals {
@@ -991,10 +991,6 @@ impl Problem {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct SolveOptions {
-    /// The engine that linearizes the problem. A problem with a residual
-    /// you wrote runs on [`SolverBackend::TinySolver`] only, which is not
-    /// the default in a WebAssembly build: name it there.
-    pub backend: SolverBackend,
     /// Most Levenberg–Marquardt iterations; a solve that stops on this
     /// budget has no covariance.
     pub max_iters: usize,
@@ -1021,19 +1017,17 @@ pub struct SolveOptions {
 }
 
 impl SolveOptions {
-    /// Construct default solver options (the default [`SolverBackend`], 100
-    /// iterations).
+    /// Construct default solver options (100 iterations).
     pub fn new() -> Self {
         Self::default()
     }
 }
 
 impl Default for SolveOptions {
-    /// The default [`SolverBackend`], 100 iterations, no control.
+    /// 100 iterations, no control.
     fn default() -> Self {
         let backend_opts = BackendSolveOptions::default();
         Self {
-            backend: backend_opts.backend,
             max_iters: backend_opts.max_iters,
             verbosity: backend_opts.verbosity,
             min_abs_decrease: backend_opts.min_abs_decrease,
@@ -1175,12 +1169,13 @@ fn add_consider_share(
 /// Solve `problem` from its initial values.
 ///
 /// The cost thresholds use the robust objective, twice
-/// [`SolveReport::final_cost`]. The backend's other stopping rules remain active.
+/// [`SolveReport::final_cost`]. The solver's other stopping rules remain active.
 ///
 /// # Errors
 ///
-/// [`Error::InvalidInput`] for non-finite or negative stopping tolerances, for
-/// a problem with a residual you wrote and the factrs backend;
+/// [`Error::InvalidInput`] for non-finite or negative stopping tolerances, and for
+/// a calibration added with [`Use::Prior`] beside a residual of estimated
+/// noise;
 /// [`Error::Numerical`] when the solve fails, among others
 /// when a residual or its Jacobian is not finite where the solver
 /// linearizes (a residual not differentiable there);
@@ -1198,23 +1193,15 @@ pub fn solve(problem: &Problem, options: &SolveOptions) -> Result<Solution, Erro
         }
     }
     let calibration = problem.calibration.as_ref();
-    if calibration.is_some_and(|c| c.usage == Use::Prior) {
-        if options.backend == SolverBackend::Factrs {
-            return Err(backend::needs_tiny_solver(
-                "factrs backend: a calibration added with Use::Prior cannot run",
-            ));
-        }
-        if problem.has_estimated_noise() {
-            return Err(Error::invalid_input(
-                "a calibration added with Use::Prior is weighed by its covariance, so every \
-                 residual's noise is stated too (PixelNoise::Stated, Noise::Stated); a laser \
-                 residual's noise is estimated, so it cannot join such a problem",
-            ));
-        }
+    if calibration.is_some_and(|c| c.usage == Use::Prior) && problem.has_estimated_noise() {
+        return Err(Error::invalid_input(
+            "a calibration added with Use::Prior is weighed by its covariance, so every \
+             residual's noise is stated too (PixelNoise::Stated, Noise::Stated); a laser \
+             residual's noise is estimated, so it cannot join such a problem",
+        ));
     }
     let (ir, initial) = problem.lower(false);
     let opts = BackendSolveOptions {
-        backend: options.backend,
         max_iters: options.max_iters,
         verbosity: options.verbosity,
         min_abs_decrease: options.min_abs_decrease,

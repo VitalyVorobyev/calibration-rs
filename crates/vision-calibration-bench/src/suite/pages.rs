@@ -14,8 +14,7 @@
 //!   the RMS of error over stated σ per parameter group, about 1 when the σ
 //!   is honest;
 //! - **speed** — the wall-clock of each entry's calibration, median of
-//!   several repeats, on each solver backend, and the largest difference of
-//!   the two backends' results in units of the stated σ;
+//!   several repeats;
 //! - **overlays** — the corners and residuals of one view of an entry whose
 //!   images may be redistributed, drawn over its image by the page.
 //!
@@ -38,7 +37,6 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use vision_calibration_optim::SolverBackend;
 use vision_calibration_pipeline::analysis::{QualityThresholds, assess};
 use vision_calibration_pipeline::common::calibrated_cameras;
 
@@ -47,7 +45,7 @@ use super::measure::{BoardMeasurement, measure_board};
 use super::significance::ParameterChange;
 use super::synthetic::synthesize_noise_draw;
 use super::truth::truth_errors;
-use super::{Suite, SuiteEntry, load_observations, load_truth, parameter_changes};
+use super::{Suite, SuiteEntry, load_observations, load_truth};
 use crate::stats::median;
 
 /// Licences whose images the page may show: they allow redistribution.
@@ -60,10 +58,8 @@ const REDISTRIBUTABLE: [&str; 3] = [
 /// How the page data is measured.
 #[derive(Debug, Clone)]
 pub struct PageOptions {
-    /// Timed calibrations per entry and backend.
+    /// Timed calibrations per entry.
     pub repeats: usize,
-    /// The backends timed; the first one also produces every other number.
-    pub backends: Vec<SolverBackend>,
     /// Monte-Carlo replicates per synthetic entry; 0 leaves the section out.
     pub replicates: usize,
     /// The `suite fetch` image cache the overlay images are read from.
@@ -134,12 +130,10 @@ pub struct PageMeta {
     pub machine: MachineMeta,
     /// The suite version.
     pub suite_version: String,
-    /// Timed calibrations per entry and backend.
+    /// Timed calibrations per entry.
     pub repeats: usize,
     /// Monte-Carlo replicates per synthetic entry.
     pub replicates: usize,
-    /// The backends timed.
-    pub backends: Vec<String>,
     /// The command that wrote the file.
     pub command: String,
 }
@@ -362,18 +356,6 @@ pub struct SpeedEntry {
     pub views: usize,
     /// Features.
     pub features: usize,
-    /// Per backend, in the order of the options.
-    pub backends: Vec<BackendTiming>,
-    /// The largest difference of a parameter between the first and each
-    /// other backend, in units of the first one's stated σ.
-    pub backend_max_abs_z: Option<f64>,
-}
-
-/// The wall-clock of one backend.
-#[derive(Debug, Clone, Serialize)]
-pub struct BackendTiming {
-    /// Backend name.
-    pub backend: String,
     /// Median, seconds.
     pub median_s: f64,
     /// Fastest, seconds.
@@ -424,9 +406,6 @@ pub fn performance_page(
     options: &PageOptions,
 ) -> Result<PerformancePage> {
     ensure!(options.repeats > 0, "repeats must be at least 1");
-    let Some(&primary) = options.backends.first() else {
-        bail!("at least one backend is needed");
-    };
     let meta = page_meta(suite, options);
     let mut page = PerformancePage {
         meta,
@@ -443,40 +422,25 @@ pub fn performance_page(
         let config = entry.config.as_ref();
         let export = set
             .input
-            .calibrate(config, Some(primary))
+            .calibrate(config)
             .with_context(|| format!("calibrate {}", entry.id))?;
         let image_sizes: Vec<[u32; 2]> = set.cameras.iter().map(|c| c.image_size).collect();
         let fit = fit_summary(&export, &image_sizes)?;
 
-        let mut backends = Vec::new();
-        let mut backend_max_abs_z: Option<f64> = None;
-        for &backend in &options.backends {
-            let mut times = Vec::with_capacity(options.repeats);
-            let mut last = None;
-            for _ in 0..options.repeats {
-                let start = Instant::now();
-                let result = set.input.calibrate(config, Some(backend))?;
-                times.push(start.elapsed().as_secs_f64());
-                last = Some(result);
-            }
-            if backend != primary
-                && let Some(other) = last
-            {
-                let largest = parameter_changes(&export, &other)?
-                    .iter()
-                    .map(|c| c.z().abs())
-                    .fold(0.0, f64::max);
-                backend_max_abs_z = Some(backend_max_abs_z.unwrap_or(0.0).max(largest));
-            }
-            backends.push(timing(backend, &mut times));
+        let mut times = Vec::with_capacity(options.repeats);
+        for _ in 0..options.repeats {
+            let start = Instant::now();
+            set.input.calibrate(config)?;
+            times.push(start.elapsed().as_secs_f64());
         }
         page.speed.push(SpeedEntry {
             id: entry.id.clone(),
             problem: fit.problem.clone(),
             views: fit.views,
             features: fit.features,
-            backends,
-            backend_max_abs_z,
+            median_s: median(&mut times).unwrap_or(f64::NAN),
+            min_s: times.iter().copied().fold(f64::INFINITY, f64::min),
+            max_s: times.iter().copied().fold(0.0, f64::max),
         });
 
         if entry.synthetic.is_some() {
@@ -496,7 +460,7 @@ pub fn performance_page(
             });
             if options.replicates > 0 {
                 page.uncertainty
-                    .push(monte_carlo(entry, options.replicates, primary)?);
+                    .push(monte_carlo(entry, options.replicates)?);
             }
         } else {
             let cameras = calibrated_cameras(&export.to_string())?;
@@ -517,7 +481,7 @@ pub fn performance_page(
             }
             let measurement = match &entry.measure_board {
                 Some(spec) => Some(measurement_summary(
-                    &measure_board(&set, config, Some(primary), spec)
+                    &measure_board(&set, config, spec)
                         .with_context(|| format!("measure_board {}", entry.id))?,
                     spec.square_size_m,
                 )),
@@ -553,17 +517,6 @@ fn snake(value: &impl Serialize) -> Result<String> {
     match serde_json::to_value(value)? {
         Value::String(s) => Ok(s),
         other => bail!("expected a unit variant, got {other}"),
-    }
-}
-
-fn timing(backend: SolverBackend, times: &mut [f64]) -> BackendTiming {
-    let min_s = times.iter().copied().fold(f64::INFINITY, f64::min);
-    let max_s = times.iter().copied().fold(0.0, f64::max);
-    BackendTiming {
-        backend: snake(&backend).unwrap_or_else(|_| format!("{backend:?}")),
-        median_s: median(times).unwrap_or(f64::NAN),
-        min_s,
-        max_s,
     }
 }
 
@@ -656,7 +609,7 @@ const GROUP_ORDER: [&str; 6] = [
 /// Calibrate `replicates` noise redraws of a synthetic entry's scene (draws
 /// `1..=replicates`; draw 0 is the entry's own) and pool
 /// each parameter group's `error / σ`.
-fn monte_carlo(entry: &SuiteEntry, replicates: usize, backend: SolverBackend) -> Result<McEntry> {
+fn monte_carlo(entry: &SuiteEntry, replicates: usize) -> Result<McEntry> {
     let scene = entry
         .synthetic
         .as_deref()
@@ -666,7 +619,7 @@ fn monte_carlo(entry: &SuiteEntry, replicates: usize, backend: SolverBackend) ->
     for draw in 1..=replicates as u64 {
         let outcome = (|| -> Result<Vec<ParameterChange>> {
             let (set, truth) = synthesize_noise_draw(scene, draw)?;
-            let export = set.input.calibrate(entry.config.as_ref(), Some(backend))?;
+            let export = set.input.calibrate(entry.config.as_ref())?;
             truth_errors(&export, &truth)
         })();
         match outcome {
@@ -1047,11 +1000,6 @@ fn page_meta(suite: &Suite, options: &PageOptions) -> PageMeta {
         suite_version: suite.manifest.suite_version.clone(),
         repeats: options.repeats,
         replicates: options.replicates,
-        backends: options
-            .backends
-            .iter()
-            .map(|b| snake(b).unwrap_or_else(|_| format!("{b:?}")))
-            .collect(),
         command: options.command.clone(),
     }
 }

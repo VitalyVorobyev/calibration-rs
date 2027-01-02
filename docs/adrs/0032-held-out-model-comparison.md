@@ -39,7 +39,7 @@ of the noise and no count of effective parameters; it costs refits.
   what is scored is what a user would get.
 - **Held-out scoring uses the fold's camera only.** Each held-out view's
   pose is seeded from the camera's bearings and solved alone with every
-  camera parameter fixed (the config's loss and backend), so no other view
+  camera parameter fixed (the config's loss), so no other view
   and no full-data pose enters it. The score is the Euclidean pixel error
   of every point, nothing trimmed; the robust loss shapes only the pose.
   Each view is scored once, by the fold that held it out.

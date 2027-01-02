@@ -351,7 +351,7 @@ pub struct RigHandeyeLaserlineEstimate {
     /// Per-camera laser plane expressed in rig frame (convenience: derived
     /// from `params.laser_planes_cam` + `params.cam_se3_rig`).
     pub laser_planes_rig: Vec<LaserPlane>,
-    /// Backend solve report.
+    /// The solve's report.
     pub report: SolveReport,
     /// Mean target-corner reprojection error across all cameras (pixels).
     pub mean_reproj_error: f64,
@@ -377,7 +377,7 @@ pub struct RigHandeyeLaserlineEstimate {
 /// # Errors
 ///
 /// Returns [`Error`] if IR construction fails (the initial hand-eye not in
-/// the dataset's mode among the reasons) or the solver backend returns an
+/// the dataset's mode among the reasons) or the solver returns an
 /// error.
 pub fn optimize_rig_handeye_laserline(
     dataset: RigHandeyeLaserlineDataset,

@@ -54,7 +54,7 @@ pub(crate) struct Bound {
 
 /// Fixed parameter mask for a block.
 ///
-/// Backends interpret this as per-index fixing for Euclidean blocks.
+/// On a Euclidean block each index is fixed on its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FixedMask {
     fixed_indices: HashSet<usize>,
@@ -240,41 +240,26 @@ pub enum HandeyeMode {
 
 /// Camera-block layout of a [`CameraModelSpec`] in the IR: intrinsics, then
 /// the projection, distortion and sensor blocks whose dimension is non-zero.
-pub(crate) trait CameraSpecLayout {
-    /// Number of leading camera parameter blocks implied by the spec.
-    fn num_cam_blocks(self) -> usize;
-    /// Expected camera parameter slots, in IR order.
-    fn param_slots(self) -> Vec<ParamSlotSpec>;
-}
-
-impl CameraSpecLayout for CameraModelSpec {
-    fn num_cam_blocks(self) -> usize {
-        1 + usize::from(self.projection.dim() > 0)
-            + usize::from(self.distortion.dim() > 0)
-            + usize::from(self.sensor.dim() > 0)
-    }
-
-    fn param_slots(self) -> Vec<ParamSlotSpec> {
-        let mut slots = vec![ParamSlotSpec {
-            dim: INTRINSICS_PARAM_NAMES.len(),
-            manifold: ManifoldKind::Euclidean,
-            role: "intrinsics",
-        }];
-        for (dim, role) in [
-            (self.projection.dim(), "projection"),
-            (self.distortion.dim(), "distortion"),
-            (self.sensor.dim(), "sensor"),
-        ] {
-            if dim > 0 {
-                slots.push(ParamSlotSpec {
-                    dim,
-                    manifold: ManifoldKind::Euclidean,
-                    role,
-                });
-            }
+fn camera_param_slots(model: CameraModelSpec) -> Vec<ParamSlotSpec> {
+    let mut slots = vec![ParamSlotSpec {
+        dim: INTRINSICS_PARAM_NAMES.len(),
+        manifold: ManifoldKind::Euclidean,
+        role: "intrinsics",
+    }];
+    for (dim, role) in [
+        (model.projection.dim(), "projection"),
+        (model.distortion.dim(), "distortion"),
+        (model.sensor.dim(), "sensor"),
+    ] {
+        if dim > 0 {
+            slots.push(ParamSlotSpec {
+                dim,
+                manifold: ManifoldKind::Euclidean,
+                role,
+            });
         }
-        slots
     }
+    slots
 }
 
 /// Pose chain of a [`FactorKind::ReprojPoint`] or
@@ -638,7 +623,7 @@ pub(crate) struct ParamSlotSpec {
     pub role: &'static str,
 }
 
-/// Backend-agnostic factor kinds.
+/// The kinds of factor.
 ///
 /// Each factor kind implies its parameter layout and residual dimension.
 #[derive(Debug, Clone, PartialEq)]
@@ -804,7 +789,7 @@ impl FactorKind {
                 blur,
                 ..
             } => {
-                let mut slots = model.param_slots();
+                let mut slots = camera_param_slots(*model);
                 if blur.is_some() {
                     slots.push(ParamSlotSpec {
                         dim: 2,
@@ -823,7 +808,7 @@ impl FactorKind {
                 slots
             }
             FactorKind::ReprojFreePoint { model, chain, .. } => {
-                let mut slots = model.param_slots();
+                let mut slots = camera_param_slots(*model);
                 slots.extend(chain.param_slots());
                 slots.push(ParamSlotSpec {
                     dim: 3,
@@ -846,7 +831,7 @@ impl FactorKind {
                 bend,
                 ..
             } => {
-                let mut slots = model.param_slots();
+                let mut slots = camera_param_slots(*model);
                 slots.extend(chain.param_slots());
                 if surface.on_cover() {
                     slots.push(ParamSlotSpec {
@@ -963,9 +948,7 @@ pub(crate) struct ResidualBlock {
     pub residual_dim: usize,
 }
 
-/// Backend-agnostic optimization problem representation.
-///
-/// Backends compile this IR into solver-specific problems.
+/// An optimization problem as data: what the solver evaluates.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ProblemIR {
     /// Parameter blocks in this optimization problem.
@@ -978,20 +961,6 @@ impl ProblemIR {
     /// Creates an empty IR.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Whether any residual block has a robust loss.
-    pub(crate) fn has_robust_loss(&self) -> bool {
-        self.residuals.iter().any(|r| r.loss != RobustLoss::None)
-    }
-
-    /// The same problem with every robust loss removed.
-    pub(crate) fn without_losses(&self) -> Self {
-        let mut ir = self.clone();
-        for residual in &mut ir.residuals {
-            residual.loss = RobustLoss::None;
-        }
-        ir
     }
 
     /// Checks that `initial` holds a value of the right dimension for every
@@ -1437,20 +1406,14 @@ mod tests {
 
     #[test]
     fn camera_model_desc_block_counts() {
-        assert_eq!(
-            CameraModelSpec::pinhole(DistortionKind::None, SensorKind::Identity).num_cam_blocks(),
-            1
-        );
-        assert_eq!(
-            CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Identity)
-                .num_cam_blocks(),
-            2
-        );
-        assert_eq!(
-            CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Scheimpflug)
-                .num_cam_blocks(),
-            3
-        );
+        for (distortion, sensor, blocks) in [
+            (DistortionKind::None, SensorKind::Identity, 1),
+            (DistortionKind::BrownConrady5, SensorKind::Identity, 2),
+            (DistortionKind::BrownConrady5, SensorKind::Scheimpflug, 3),
+        ] {
+            let model = CameraModelSpec::pinhole(distortion, sensor);
+            assert_eq!(camera_param_slots(model).len(), blocks);
+        }
     }
 
     #[test]
@@ -1473,7 +1436,7 @@ mod tests {
                     ReprojChain::Handeye { .. } => 3,
                     ReprojChain::HandeyeRobotDelta { .. } => 4,
                 };
-                assert_eq!(layout.len(), model.num_cam_blocks() + chain_blocks);
+                assert_eq!(layout.len(), camera_param_slots(model).len() + chain_blocks);
                 // Camera slots lead with the intrinsics block.
                 assert_eq!(layout[0].role, "intrinsics");
                 assert_eq!(layout[0].dim, 4);

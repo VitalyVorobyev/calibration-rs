@@ -25,7 +25,7 @@ How you work:
   `#[doc(hidden)]` or crate-private.
 - **Wire formats and numbers do not move by accident.** Unless the brief
   says otherwise, `cargo xtask emit-schemas --check`, the golden shapes and
-  `calib-bench suite check` on both backends pass unchanged. A gate that
+  `calib-bench suite check` pass unchanged. A gate that
   only a blessed fixture or baseline would pass is reported, not blessed
   (AGENTS.md §6).
 - Rust, Python and the book move together: a public capability gets its

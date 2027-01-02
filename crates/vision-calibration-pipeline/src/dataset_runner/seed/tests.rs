@@ -14,7 +14,7 @@ use vision_calibration_core::{
     SensorKind, SensorParams, Uncertainty, View,
 };
 use vision_calibration_dataset::{DatasetSpec, ProblemKind};
-use vision_calibration_optim::{HandeyeMode, SolverBackend, camera_parameters};
+use vision_calibration_optim::{HandeyeMode, camera_parameters};
 
 use super::OrderedSeed;
 use crate::Error;
@@ -36,8 +36,7 @@ use crate::rig_handeye_laserline::{
     RigHandeyeLaserlineProblem, RigHandeyeLaserlineView,
 };
 use crate::rig_laserline_device::{
-    RigLaserlineDataset, RigLaserlineDeviceConfig, RigLaserlineDeviceInput,
-    RigLaserlineDeviceProblem, RigUpstreamCalibration,
+    RigLaserlineDataset, RigLaserlineDeviceInput, RigLaserlineDeviceProblem, RigUpstreamCalibration,
 };
 use crate::session::{CalibrationSession, ProblemType};
 use crate::single_cam_handeye::{
@@ -365,8 +364,8 @@ fn ids(n: usize) -> Vec<String> {
     (0..n).map(|i| format!("cam{i}")).collect()
 }
 
-/// The scene of `kind`, solved on `backend`.
-fn scene(kind: ProblemKind, backend: SolverBackend) -> Scene {
+/// The scene of `kind`.
+fn scene(kind: ProblemKind) -> Scene {
     let b = Builder::new(0x5EED_0000 + kind as u64);
     let model = pinhole_model(SensorKind::Identity);
     match kind {
@@ -377,7 +376,6 @@ fn scene(kind: ProblemKind, backend: SolverBackend) -> Scene {
                 PlanarDataset::new(obs.into_iter().map(View::without_meta).collect()).unwrap();
             let mut config = PlanarIntrinsicsConfig::default();
             config.camera.model = model;
-            config.solver.backend = backend;
             Scene {
                 config: CalibrationConfig::PlanarIntrinsics(config),
                 input: Input::Planar(input),
@@ -399,7 +397,6 @@ fn scene(kind: ProblemKind, backend: SolverBackend) -> Scene {
             let mut config = SingleCamHandeyeConfig::default();
             config.camera.model = model;
             config.handeye_init.handeye_mode = HandeyeMode::EyeInHand;
-            config.solver.backend = backend;
             Scene {
                 config: CalibrationConfig::SingleCamHandeye(config),
                 input: Input::SingleCamHandeye(SingleCamHandeyeInput::new(views).unwrap()),
@@ -425,7 +422,6 @@ fn scene(kind: ProblemKind, backend: SolverBackend) -> Scene {
                 .collect();
             let mut config = LaserlineDeviceConfig::default();
             config.camera.model = model;
-            config.solver.backend = backend;
             Scene {
                 config: CalibrationConfig::LaserlineDevice(config),
                 input: Input::Laserline(LaserlineDataset::new(views).unwrap()),
@@ -449,7 +445,6 @@ fn scene(kind: ProblemKind, backend: SolverBackend) -> Scene {
                 .collect();
             let mut config = RigExtrinsicsConfig::default();
             config.camera.model = model;
-            config.solver.backend = backend;
             Scene {
                 config: CalibrationConfig::RigExtrinsics(config),
                 input: Input::Rig(RigDataset::new(views, 2).unwrap()),
@@ -477,7 +472,6 @@ fn scene(kind: ProblemKind, backend: SolverBackend) -> Scene {
                 .collect();
             let mut config = RigHandeyeConfig::default();
             config.camera.model = model;
-            config.solver.backend = backend;
             Scene {
                 config: CalibrationConfig::RigHandeye(config),
                 input: Input::RigHandeye(RigDataset::new(views, 2).unwrap()),
@@ -497,10 +491,8 @@ fn scene(kind: ProblemKind, backend: SolverBackend) -> Scene {
             let views = b.rig_laser_views(&cameras, &layout, &planes, &rig_poses);
             let dataset = RigLaserlineDataset::new(views, 2).unwrap();
             let upstream = RigUpstreamCalibration::new(cameras.clone(), layout, rig_poses);
-            let mut config = RigLaserlineDeviceConfig::default();
-            config.solver.backend = backend;
             Scene {
-                config: CalibrationConfig::RigLaserlineDevice(config),
+                config: CalibrationConfig::RigLaserlineDevice(Default::default()),
                 input: Input::RigLaserline(RigLaserlineDeviceInput::new(dataset, upstream)),
                 ids: ids(2),
                 sizes: vec![[1280, 960]; 2],
@@ -522,9 +514,6 @@ fn scene(kind: ProblemKind, backend: SolverBackend) -> Scene {
                 .collect();
             let mut config = RigHandeyeLaserlineConfig::default();
             config.handeye.camera.model = model;
-            config.handeye.solver.backend = backend;
-            config.laserline.solver.backend = backend;
-            config.solver.backend = backend;
             Scene {
                 config: CalibrationConfig::RigHandeyeLaserline(config),
                 input: Input::RigHandeyeLaserline(RigHandeyeLaserlineInput::new(views, 2)),
@@ -967,7 +956,7 @@ fn sibling_seed(seed: &DeviceSeed) -> DeviceSeed {
 #[test]
 fn an_unseeded_run_is_the_workflow_s_public_step_list() {
     for kind in TOPOLOGIES {
-        let scene = scene(kind, SolverBackend::default());
+        let scene = scene(kind);
         let through_seed_path = run(&scene, None).unwrap();
         let by_public_steps = public_steps(&scene).unwrap();
         assert_eq!(json(&through_seed_path), json(&by_public_steps), "{kind:?}");
@@ -1055,42 +1044,26 @@ fn at_the_unseeded_optimum(d: &Diff, precision: Option<&Diff>) -> bool {
 /// Seeded with its own calibration, and with a sibling unit's, each
 /// topology's run lands on the unseeded run's optimum
 /// ([`at_the_unseeded_optimum`]).
-fn assert_seeded_runs_reach_the_unseeded_optimum(backend: SolverBackend) {
+#[test]
+fn seeded_runs_reach_the_unseeded_optimum() {
     for kind in TOPOLOGIES {
-        let scene = scene(kind, backend);
+        let scene = scene(kind);
         let unseeded = run(&scene, None).unwrap();
         let precision = stage_precision(&scene, &unseeded);
         if let Some(precision) = &precision {
-            println!("{backend:?} {kind:?} stage precision: {precision:?}");
+            println!("{kind:?} stage precision: {precision:?}");
         }
         let seed = self_seed(&scene, &unseeded);
         for (name, seed) in [("self", seed.clone()), ("sibling", sibling_seed(&seed))] {
             let seeded = run(&scene, Some(&seed)).unwrap();
             let d = diff(&unseeded, &seeded);
-            println!("{backend:?} {kind:?} {name}: {d:?}");
+            println!("{kind:?} {name}: {d:?}");
             assert!(
                 at_the_unseeded_optimum(&d, precision.as_ref()),
-                "{backend:?} {kind:?} {name}: {d:?} (precision {precision:?})"
+                "{kind:?} {name}: {d:?} (precision {precision:?})"
             );
         }
     }
-}
-
-#[test]
-fn seeded_runs_reach_the_unseeded_optimum() {
-    assert_seeded_runs_reach_the_unseeded_optimum(SolverBackend::default());
-}
-
-/// The same on the other solver backend.
-#[test]
-#[ignore = "release-only: every topology on the second backend"]
-fn seeded_runs_reach_the_unseeded_optimum_on_the_other_backend() {
-    let other = if SolverBackend::default() == SolverBackend::Factrs {
-        SolverBackend::TinySolver
-    } else {
-        SolverBackend::Factrs
-    };
-    assert_seeded_runs_reach_the_unseeded_optimum(other);
 }
 
 /// A rig hand-eye run seeded from a calibration whose reference camera is
@@ -1098,7 +1071,7 @@ fn seeded_runs_reach_the_unseeded_optimum_on_the_other_backend() {
 /// re-expressed in the configured reference camera's.
 #[test]
 fn a_seed_in_another_rig_frame_reaches_the_same_optimum() {
-    let scene = scene(ProblemKind::RigHandeye, SolverBackend::default());
+    let scene = scene(ProblemKind::RigHandeye);
     let unseeded = run(&scene, None).unwrap();
     let CalibrationConfig::RigHandeye(config) = &scene.config else {
         unreachable!()
@@ -1181,48 +1154,46 @@ fn a_wrong_seed_converges_or_is_flagged() {
             perturb_handeye(s, 90.0, 0.0)
         }),
     ];
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        for (kind, name, perturb) in cells {
-            let scene = scene(kind, backend);
-            let unseeded = run(&scene, None).unwrap();
-            let precision = stage_precision(&scene, &unseeded);
-            let mut seed = self_seed(&scene, &unseeded);
-            perturb(&mut seed);
-            let outcome = match run(&scene, Some(&seed)) {
-                Err(err) => Outcome::Failed(err.to_string()),
-                Ok(seeded) => {
-                    let d = diff(&unseeded, &seeded);
-                    if at_the_unseeded_optimum(&d, precision.as_ref()) {
-                        Outcome::Converged
-                    } else {
-                        let report =
-                            assess(&seeded, &scene.sizes, &QualityThresholds::default()).unwrap();
-                        let off = truth_z(&scene, &seeded);
-                        assert!(
-                            report.verdict != Verdict::Pass || off <= 5.0,
-                            "{backend:?} {kind:?} {name}: a wrong basin passes ({off:.1} σ from \
-                             the truth)"
-                        );
-                        Outcome::Elsewhere {
-                            diff: d,
-                            verdict: report.verdict,
-                            truth_sigma: off,
-                        }
+    for (kind, name, perturb) in cells {
+        let scene = scene(kind);
+        let unseeded = run(&scene, None).unwrap();
+        let precision = stage_precision(&scene, &unseeded);
+        let mut seed = self_seed(&scene, &unseeded);
+        perturb(&mut seed);
+        let outcome = match run(&scene, Some(&seed)) {
+            Err(err) => Outcome::Failed(err.to_string()),
+            Ok(seeded) => {
+                let d = diff(&unseeded, &seeded);
+                if at_the_unseeded_optimum(&d, precision.as_ref()) {
+                    Outcome::Converged
+                } else {
+                    let report =
+                        assess(&seeded, &scene.sizes, &QualityThresholds::default()).unwrap();
+                    let off = truth_z(&scene, &seeded);
+                    assert!(
+                        report.verdict != Verdict::Pass || off <= 5.0,
+                        "{kind:?} {name}: a wrong basin passes ({off:.1} σ from \
+                         the truth)"
+                    );
+                    Outcome::Elsewhere {
+                        diff: d,
+                        verdict: report.verdict,
+                        truth_sigma: off,
                     }
                 }
-            };
-            match &outcome {
-                Outcome::Converged => println!("{backend:?} {kind:?} {name}: converged"),
-                Outcome::Elsewhere {
-                    diff,
-                    verdict,
-                    truth_sigma,
-                } => println!(
-                    "{backend:?} {kind:?} {name}: elsewhere, {diff:?}, verdict {verdict:?}, \
-                     {truth_sigma:.2} σ from the truth"
-                ),
-                Outcome::Failed(err) => println!("{backend:?} {kind:?} {name}: failed: {err}"),
             }
+        };
+        match &outcome {
+            Outcome::Converged => println!("{kind:?} {name}: converged"),
+            Outcome::Elsewhere {
+                diff,
+                verdict,
+                truth_sigma,
+            } => println!(
+                "{kind:?} {name}: elsewhere, {diff:?}, verdict {verdict:?}, \
+                 {truth_sigma:.2} σ from the truth"
+            ),
+            Outcome::Failed(err) => println!("{kind:?} {name}: failed: {err}"),
         }
     }
 }
@@ -1266,70 +1237,66 @@ fn truth_z(scene: &Scene, export: &CalibrationExport) -> f64 {
 /// A planar Scheimpflug calibration seeded with its own result: the seeded
 /// refinement starts its leading radial coefficient from a fixed sweep, not
 /// from the seed. For strong barrel distortion the seeded run still lands on
-/// the optimum of the truth's basin, on both backends.
+/// the optimum of the truth's basin.
 #[test]
-#[ignore = "release-only: three lenses on both backends"]
+#[ignore = "release-only: three lenses"]
 fn a_seeded_scheimpflug_k1_lands_on_the_optimum() {
     let tilted = pinhole_model(SensorKind::Scheimpflug);
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        for k1 in [-0.30, -0.45, -0.60] {
-            let mut truth = pinhole(1000.0, 990.0, 640.0, 480.0, k1, 0.0);
-            truth.sensor = SensorParams::Scheimpflug {
-                params: ScheimpflugParams {
-                    tilt_x: 0.087,
+    for k1 in [-0.30, -0.45, -0.60] {
+        let mut truth = pinhole(1000.0, 990.0, 640.0, 480.0, k1, 0.0);
+        truth.sensor = SensorParams::Scheimpflug {
+            params: ScheimpflugParams {
+                tilt_x: 0.087,
+                tilt_y: 0.0,
+            },
+        };
+        let b = Builder::new(0x5C4E_0000);
+        let obs = b.observe(&truth, &b.board_poses(0.5, 0.6, 0.4), 0);
+        let input = PlanarDataset::new(obs.into_iter().map(View::without_meta).collect()).unwrap();
+        let mut config = PlanarIntrinsicsConfig::default();
+        config.camera.model = tilted;
+        let scene = Scene {
+            config: CalibrationConfig::PlanarIntrinsics(config),
+            input: Input::Planar(input),
+            ids: ids(1),
+            sizes: vec![[1280, 960]],
+            truth: vec![truth.clone()],
+        };
+        // The datasheet start (a coarse focal and the mount tilt), then
+        // the seed of that run's own result.
+        let mut nominal = DeviceSeed::new(vec![crate::device_seed::SeedCamera::new(
+            "cam0",
+            [1280, 960],
+            SeedLens::Nominal {
+                intrinsics: FxFyCxCy {
+                    fx: 920.0,
+                    fy: 920.0,
+                    cx: 640.0,
+                    cy: 480.0,
+                },
+                sensor: ScheimpflugParams {
+                    tilt_x: 0.08,
                     tilt_y: 0.0,
                 },
-            };
-            let b = Builder::new(0x5C4E_0000);
-            let obs = b.observe(&truth, &b.board_poses(0.5, 0.6, 0.4), 0);
-            let input =
-                PlanarDataset::new(obs.into_iter().map(View::without_meta).collect()).unwrap();
-            let mut config = PlanarIntrinsicsConfig::default();
-            config.camera.model = tilted;
-            config.solver.backend = backend;
-            let scene = Scene {
-                config: CalibrationConfig::PlanarIntrinsics(config),
-                input: Input::Planar(input),
-                ids: ids(1),
-                sizes: vec![[1280, 960]],
-                truth: vec![truth.clone()],
-            };
-            // The datasheet start (a coarse focal and the mount tilt), then
-            // the seed of that run's own result.
-            let mut nominal = DeviceSeed::new(vec![crate::device_seed::SeedCamera::new(
-                "cam0",
-                [1280, 960],
-                SeedLens::Nominal {
-                    intrinsics: FxFyCxCy {
-                        fx: 920.0,
-                        fy: 920.0,
-                        cx: 640.0,
-                        cy: 480.0,
-                    },
-                    sensor: ScheimpflugParams {
-                        tilt_x: 0.08,
-                        tilt_y: 0.0,
-                    },
-                },
-            )]);
-            nominal.description = Some("datasheet".into());
-            let from_datasheet = run(&scene, Some(&nominal)).unwrap();
-            let seeded = run(&scene, Some(&self_seed(&scene, &from_datasheet))).unwrap();
-            let d = diff(&from_datasheet, &seeded);
-            let off = truth_z(&scene, &seeded);
-            let seeded_k1 = camera_parameters(&seeded.camera_params()[0])
-                .unwrap()
-                .into_iter()
-                .find(|(label, _)| *label == "k1")
-                .map(|(_, value)| value)
-                .unwrap();
-            println!(
-                "{backend:?} k1={k1}: seeded k1={seeded_k1:.5}, Δ to the datasheet-seeded run \
-                 {d:?}, {off:.2} σ from the truth"
-            );
-            assert!(d.max_z < 0.01, "{backend:?} k1={k1}: {d:?}");
-            assert!(off < 5.0, "{backend:?} k1={k1}: {off} σ from the truth");
-        }
+            },
+        )]);
+        nominal.description = Some("datasheet".into());
+        let from_datasheet = run(&scene, Some(&nominal)).unwrap();
+        let seeded = run(&scene, Some(&self_seed(&scene, &from_datasheet))).unwrap();
+        let d = diff(&from_datasheet, &seeded);
+        let off = truth_z(&scene, &seeded);
+        let seeded_k1 = camera_parameters(&seeded.camera_params()[0])
+            .unwrap()
+            .into_iter()
+            .find(|(label, _)| *label == "k1")
+            .map(|(_, value)| value)
+            .unwrap();
+        println!(
+            "k1={k1}: seeded k1={seeded_k1:.5}, Δ to the datasheet-seeded run \
+             {d:?}, {off:.2} σ from the truth"
+        );
+        assert!(d.max_z < 0.01, "k1={k1}: {d:?}");
+        assert!(off < 5.0, "k1={k1}: {off} σ from the truth");
     }
 }
 

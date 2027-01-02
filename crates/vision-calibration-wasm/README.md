@@ -75,9 +75,8 @@ Schemas.
   message. So is a camera that a format cannot hold exactly, such as one with
   `k3` for Kalibr.
 - A calibration blocks until it returns: run it in a web worker.
-- The default solver is `"factrs"`. `solver.backend` also takes
-  `"tiny_solver"`, the default of a native build, so a config that a native
-  build saved can be used as it is.
+- A config that the Rust library or the Python package saved can be used as it
+  is.
 - `diagnostics.per_feature_residuals.target` has the residual of every corner.
   Its `view` and `feature` are the indices in the dataset.
 

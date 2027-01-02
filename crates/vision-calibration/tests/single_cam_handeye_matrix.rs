@@ -16,7 +16,7 @@ use vision_calibration::common::config::RobotPoseConfig;
 use vision_calibration::core::{
     BrownConrady5, FxFyCxCy, Iso3, PinholeCamera, Pt3, Uncertainty, make_pinhole_camera,
 };
-use vision_calibration::optim::{HandeyeMode, SolverBackend};
+use vision_calibration::optim::HandeyeMode;
 use vision_calibration::session::CalibrationSession;
 use vision_calibration::single_cam_handeye::{
     SingleCamHandeyeConfig, SingleCamHandeyeExport, SingleCamHandeyeInput, SingleCamHandeyeProblem,
@@ -98,69 +98,11 @@ fn solve(input: SingleCamHandeyeInput, mode: HandeyeMode) -> SingleCamHandeyeExp
     solve_with(input, mode, true)
 }
 
-/// Same, with control over robot-pose refinement (the default is `true`):
-/// both solver backends, checked to agree; the default backend's export.
+/// Same, with control over robot-pose refinement (the default is `true`).
 fn solve_with(
     input: SingleCamHandeyeInput,
     mode: HandeyeMode,
     refine_robot_poses: bool,
-) -> SingleCamHandeyeExport {
-    let tiny = solve_on(
-        input.clone(),
-        mode,
-        refine_robot_poses,
-        SolverBackend::TinySolver,
-    );
-    let factrs = solve_on(input, mode, refine_robot_poses, SolverBackend::Factrs);
-    // In units of the result's own σ: each backend stops on its own path to
-    // the same minimum, and with refined robot poses the hand-eye is
-    // determined by their priors, to millimetres here.
-    let Uncertainty::Available(cov) = &tiny.uncertainty else {
-        panic!("no covariance: {:?}", tiny.uncertainty);
-    };
-    let sd = |label: &str| cov.std_dev(label).expect("estimated parameter");
-    let (a, b) = (&tiny.camera.intrinsics, &factrs.camera.intrinsics);
-    for (name, x, y) in [
-        ("fx", a.fx, b.fx),
-        ("fy", a.fy, b.fy),
-        ("cx", a.cx, b.cx),
-        ("cy", a.cy, b.cy),
-    ] {
-        assert!(
-            (x - y).abs() <= 0.05 * sd(name),
-            "backends disagree on {name}: {x} vs {y} (σ {})",
-            sd(name)
-        );
-    }
-    if let (
-        SingleCamHandeyeSolution::EyeInHand {
-            gripper_se3_cam: a, ..
-        },
-        SingleCamHandeyeSolution::EyeInHand {
-            gripper_se3_cam: b, ..
-        },
-    ) = (tiny.handeye, factrs.handeye)
-    {
-        let (dt, dr) = pose_error(&a, &b);
-        let min_sd = |axes: [&str; 3]| {
-            axes.iter()
-                .map(|c| sd(&format!("gripper_se3_cam.{c}")))
-                .fold(f64::INFINITY, f64::min)
-        };
-        let (st, sr) = (min_sd(["tx", "ty", "tz"]), min_sd(["rx", "ry", "rz"]));
-        assert!(
-            dt <= 0.05 * st && dr <= 0.05 * sr,
-            "hand-eye {dt} m / {dr} rad apart (σ {st} m / {sr} rad)"
-        );
-    }
-    tiny
-}
-
-fn solve_on(
-    input: SingleCamHandeyeInput,
-    mode: HandeyeMode,
-    refine_robot_poses: bool,
-    backend: SolverBackend,
 ) -> SingleCamHandeyeExport {
     let mut session = CalibrationSession::<SingleCamHandeyeProblem>::new();
     let mut config = SingleCamHandeyeConfig::default();
@@ -168,7 +110,6 @@ fn solve_on(
     if !refine_robot_poses {
         config.handeye_optimize.robot_poses = RobotPoseConfig::Exact;
     }
-    config.solver.backend = backend;
     session.set_config(config).expect("config");
     session.set_input(input).expect("input");
     step_intrinsics_init(&mut session, None).expect("intrinsics init");

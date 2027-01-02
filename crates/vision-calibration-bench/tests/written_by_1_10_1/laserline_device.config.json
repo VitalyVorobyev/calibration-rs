@@ -1,0 +1,34 @@
+{
+  "intrinsics_init": {
+    "iterations": 2,
+    "fix_k3": true
+  },
+  "camera": {
+    "model": {
+      "projection": "pinhole",
+      "distortion": "brown_conrady5",
+      "sensor": "identity"
+    },
+    "fix": {}
+  },
+  "solver": {
+    "max_iters": 50,
+    "verbosity": 0,
+    "backend": "tiny_solver"
+  },
+  "optimize": {
+    "reprojection_loss": {
+      "kind": "huber",
+      "scale": 1.0
+    },
+    "reprojection_weight": 1.0,
+    "laser_loss": {
+      "kind": "huber",
+      "scale": 1.0
+    },
+    "laser_weight": 1.0,
+    "fix_poses": [],
+    "fix_plane": false,
+    "laser_residual_type": "line_dist_normalized"
+  }
+}

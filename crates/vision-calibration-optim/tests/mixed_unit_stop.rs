@@ -1,7 +1,7 @@
 //! The stopping rule in a joint solve whose residual families have different
 //! units and noise: reprojection in pixels beside a point-to-plane laser
 //! residual in metres. Started a σ off in the plane, the solve must end
-//! within 0.01 of the plane's own σ of its minimum, on both backends.
+//! within 0.01 of the plane's own σ of its minimum.
 
 #![allow(missing_docs)]
 
@@ -15,7 +15,7 @@ use vision_calibration_core::{
 };
 use vision_calibration_optim::{
     BackendSolveOptions, LaserlineDataset, LaserlineMeta, LaserlineParams, LaserlineResidualType,
-    LaserlineSolveOptions, SolverBackend, optimize_laserline,
+    LaserlineSolveOptions, optimize_laserline,
 };
 
 fn scene() -> (LaserlineDataset, LaserlineParams) {
@@ -81,43 +81,39 @@ fn a_plane_measured_in_metres_beside_pixels_ends_at_its_minimum() {
         laser_residual_type: LaserlineResidualType::PointToPlane,
         ..LaserlineSolveOptions::default()
     };
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let tight = BackendSolveOptions {
-            backend,
-            max_iters: 300,
-            sigma_tolerance: 0.0,
-            min_abs_decrease: Some(0.0),
-            min_rel_decrease: Some(1e-15),
-            ..BackendSolveOptions::default()
-        };
-        let reference = optimize_laserline(&dataset, &truth, &opts, &tight).unwrap();
-        let Uncertainty::Available(cov) = &reference.uncertainty else {
-            panic!("{backend:?}: no covariance");
-        };
-        let sigma_d = cov.std_dev("plane.d").unwrap();
-        let minimum = reference.params.laser_plane.distance();
-        // The minimum, the plane moved a σ along its distance.
-        let start_plane = LaserPlane::new(
-            reference.params.laser_plane.normal().into_inner(),
-            minimum + sigma_d,
-        )
-        .unwrap();
-        let start = LaserlineParams::new(
-            reference.params.camera.clone(),
-            reference.params.cam_se3_target.clone(),
-            start_plane,
-        )
-        .unwrap();
-        let default = BackendSolveOptions {
-            backend,
-            ..BackendSolveOptions::default()
-        };
-        let solved = optimize_laserline(&dataset, &start, &opts, &default).unwrap();
-        let off = (solved.params.laser_plane.distance() - minimum).abs() / sigma_d;
-        println!(
-            "{backend:?}: σ(d) {sigma_d:.3e} m, ends {off:.2e} σ off after {} iterations ({:?})",
-            solved.report.num_iters, solved.report.termination
-        );
-        assert!(off <= 0.01, "{backend:?}: the plane ends {off:.4} σ off");
-    }
+    let tight = BackendSolveOptions {
+        max_iters: 300,
+        sigma_tolerance: 0.0,
+        min_abs_decrease: Some(0.0),
+        min_rel_decrease: Some(1e-15),
+        ..BackendSolveOptions::default()
+    };
+    let reference = optimize_laserline(&dataset, &truth, &opts, &tight).unwrap();
+    let Uncertainty::Available(cov) = &reference.uncertainty else {
+        panic!("no covariance");
+    };
+    let sigma_d = cov.std_dev("plane.d").unwrap();
+    let minimum = reference.params.laser_plane.distance();
+    // The minimum, the plane moved a σ along its distance.
+    let start_plane = LaserPlane::new(
+        reference.params.laser_plane.normal().into_inner(),
+        minimum + sigma_d,
+    )
+    .unwrap();
+    let start = LaserlineParams::new(
+        reference.params.camera.clone(),
+        reference.params.cam_se3_target.clone(),
+        start_plane,
+    )
+    .unwrap();
+    let default = BackendSolveOptions {
+        ..BackendSolveOptions::default()
+    };
+    let solved = optimize_laserline(&dataset, &start, &opts, &default).unwrap();
+    let off = (solved.params.laser_plane.distance() - minimum).abs() / sigma_d;
+    println!(
+        "σ(d) {sigma_d:.3e} m, ends {off:.2e} σ off after {} iterations ({:?})",
+        solved.report.num_iters, solved.report.termination
+    );
+    assert!(off <= 0.01, "the plane ends {off:.4} σ off");
 }

@@ -207,8 +207,8 @@ struct Sensor;
 #[doc = include_str!("../../../book/src/session.md")]
 struct Session;
 
-#[doc = include_str!("../../../book/src/solver_backends.md")]
-struct SolverBackends;
+#[doc = include_str!("../../../book/src/solver.md")]
+struct Solver;
 
 #[doc = include_str!("../../../book/src/step_functions.md")]
 struct StepFunctions;

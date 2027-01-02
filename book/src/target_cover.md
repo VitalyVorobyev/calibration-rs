@@ -425,8 +425,3 @@ scatters on exactly one surface. Not modelled:
   than for the light the corners are seen in. None of these has a model,
   and none has been measured.
 - **Several layers** are one cover ([above](#a-display-is-a-stack-of-layers)).
-
-The factrs solver cannot take a covered laser line together with per-view
-robot pose corrections (the residual would have seven parameter blocks);
-the joint laser calibration refuses that combination on factrs when the
-config is set, and runs it on the default solver.

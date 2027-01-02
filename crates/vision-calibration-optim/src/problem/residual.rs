@@ -1,5 +1,5 @@
 //! The user residual: the [`Residual`] trait, its [`Noise`] model, and the
-//! bridge to the backend's object-safe factor.
+//! bridge to the solver's object-safe factor.
 
 use nalgebra::{DVector, Isometry3, Quaternion, RealField, Translation3, UnitQuaternion};
 
@@ -111,7 +111,7 @@ pub fn so3<T: RealField>(block: &DVector<T>) -> UnitQuaternion<T> {
     ))
 }
 
-/// A [`Residual`] in the object-safe form the backend stores, with its
+/// A [`Residual`] in the object-safe form the solver stores, with its
 /// dimensions read once and the factor it is scaled by.
 pub(super) struct Bridge<R> {
     residual: R,
@@ -133,7 +133,7 @@ impl<R: Residual> Bridge<R> {
     }
 
     /// The scaled residual, or `NaN`s (a rejected step) when it has the
-    /// wrong length: the backend sizes its rows by `dim`.
+    /// wrong length: the solver sizes its rows by `dim`.
     fn checked<T: RealField>(&self, blocks: &[DVector<T>]) -> DVector<T> {
         let r = self.residual.eval(blocks);
         if r.len() != self.dim {

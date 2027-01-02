@@ -1,7 +1,9 @@
-//! Both backends on one solve: the same minimum, fixed components left
-//! exactly in place, bounds enforced.
+//! A planar calibration built by hand: the truth recovered, with and without
+//! outliers, fixed components left exactly in place, bounds enforced.
 
-use crate::backend::{self, BackendSolveOptions, SolverBackend};
+use crate::backend::linearizer::Linearizer;
+use crate::backend::lm::LinearizationEngine;
+use crate::backend::{self, BackendSolveOptions};
 use crate::ir::{
     Bound, CameraModelSpec, FactorKind, FixedMask, ManifoldKind, ProblemIR, ReprojChain,
     ResidualBlock, RobustLoss,
@@ -14,8 +16,6 @@ use std::collections::HashMap;
 use vision_calibration_core::{
     BrownConrady5, Camera, FxFyCxCy, IdentitySensor, Pinhole, Pt3, Real,
 };
-
-const BACKENDS: [SolverBackend; 2] = [SolverBackend::TinySolver, SolverBackend::Factrs];
 
 /// How a [`planar_problem`]'s observations deviate from the truth.
 #[derive(Clone, Copy)]
@@ -162,9 +162,8 @@ fn planar_problem(
     (ir, initial, k_gt)
 }
 
-fn opts(backend: SolverBackend) -> BackendSolveOptions {
+fn opts() -> BackendSolveOptions {
     BackendSolveOptions {
-        backend,
         max_iters: 200,
         min_abs_decrease: Some(1e-14),
         sigma_tolerance: 0.0,
@@ -177,66 +176,58 @@ fn opts(backend: SolverBackend) -> BackendSolveOptions {
 #[test]
 fn fixed_components_stay_exactly_in_place_and_bounds_hold() {
     let (ir, initial, _) = planar_problem(RobustLoss::None, Data::Exact, true);
-    for backend in BACKENDS {
-        let solution = backend::solve(&ir, &initial, &opts(backend)).expect("solve");
-        let dist = &solution.params["dist"];
-        assert_eq!(dist[2], initial["dist"][2], "{backend:?}: k3 moved");
-        assert_eq!(
-            solution.params["pose/0"], initial["pose/0"],
-            "{backend:?}: the fixed pose moved"
-        );
-        let fx = solution.params["cam"][0];
-        assert!(
-            (790.0..=799.0).contains(&fx),
-            "{backend:?}: fx {fx} left its bounds"
-        );
-        assert_ne!(dist[0], initial["dist"][0], "{backend:?}: k1 did not move");
-    }
+    let solution = backend::solve(&ir, &initial, &opts()).expect("solve");
+    let dist = &solution.params["dist"];
+    assert_eq!(dist[2], initial["dist"][2], "k3 moved");
+    assert_eq!(
+        solution.params["pose/0"], initial["pose/0"],
+        "the fixed pose moved"
+    );
+    let fx = solution.params["cam"][0];
+    assert!((790.0..=799.0).contains(&fx), "fx {fx} left its bounds");
+    assert_ne!(dist[0], initial["dist"][0], "k1 did not move");
 }
 
-/// On noisy data, with and without outliers, both backends stop at the same
-/// minimum of the same robust objective.
+/// On noisy data, with and without outliers, the solve stops where the robust
+/// objective is stationary: no free coordinate has a gradient left that is
+/// worth a thousandth of its own σ.
 #[test]
-fn backends_reach_the_same_minimum() {
+fn a_robust_solve_stops_at_its_minimum() {
     for (loss, outliers) in [
         (RobustLoss::None, false),
         (RobustLoss::Huber { scale: 1.0 }, true),
         (RobustLoss::Cauchy { scale: 1.0 }, true),
         (RobustLoss::Arctan { scale: 4.0 }, true),
     ] {
-        let (ir, initial, _) = planar_problem(loss, Data::Noisy { outliers }, false);
-        let tiny = backend::solve(&ir, &initial, &opts(SolverBackend::TinySolver)).unwrap();
-        let factrs = backend::solve(&ir, &initial, &opts(SolverBackend::Factrs)).unwrap();
-        for (name, a) in &tiny.params {
-            let b = &factrs.params[name];
-            let scale = a.amax().max(1.0);
-            assert!(
-                (a - b).amax() <= 1e-6 * scale,
-                "{loss:?}: {name} differs: {a} vs {b}"
-            );
+        let (ir, initial, k_gt) = planar_problem(loss, Data::Noisy { outliers }, false);
+        let solution = backend::solve(&ir, &initial, &opts()).unwrap();
+        let engine = Linearizer::new(&ir, &solution.params).unwrap();
+        let (r, j) = engine.linearize(&engine.values(&solution.params));
+        let r = r.col_as_slice(0);
+        let sigma = (r.iter().map(|v| v * v).sum::<f64>() / r.len() as f64).sqrt();
+        for c in 0..j.ncols() {
+            let column = j.row_idx_of_col(c).zip(j.val_of_col(c));
+            let (g, h) = column.fold((0.0, 0.0), |(g, h), (row, v)| (g + v * r[row], h + v * v));
+            let left = g.abs() / h.sqrt() / sigma;
+            assert!(left < 1e-3, "{loss:?}: column {c} has {left:.1e} σ left");
         }
-        let (ct, cf) = (tiny.solve_report.final_cost, factrs.solve_report.final_cost);
-        assert!(
-            (ct - cf).abs() <= 1e-9 * ct,
-            "{loss:?}: final cost {ct} vs {cf}"
-        );
+        let fx = solution.params["cam"][0];
+        assert!((fx - k_gt.fx).abs() < 0.01 * k_gt.fx, "{loss:?}: fx {fx}");
     }
 }
 
-/// Noise-free and unbounded, both backends recover the truth.
+/// Noise-free and unbounded, the solve recovers the truth.
 #[test]
-fn backends_recover_ground_truth() {
+fn a_solve_recovers_ground_truth() {
     let (ir, initial, k_gt) = planar_problem(RobustLoss::None, Data::Exact, false);
-    for backend in BACKENDS {
-        let solution = backend::solve(&ir, &initial, &opts(backend)).unwrap();
-        let cam = &solution.params["cam"];
-        for (got, want) in cam.iter().zip([k_gt.fx, k_gt.fy, k_gt.cx, k_gt.cy]) {
-            assert!(
-                (got - want).abs() < 1e-6 * want,
-                "{backend:?}: intrinsics {cam} vs truth"
-            );
-        }
-        let cost = solution.solve_report.final_cost;
-        assert!(cost < 1e-9, "{backend:?}: final cost {cost:e}");
+    let solution = backend::solve(&ir, &initial, &opts()).unwrap();
+    let cam = &solution.params["cam"];
+    for (got, want) in cam.iter().zip([k_gt.fx, k_gt.fy, k_gt.cx, k_gt.cy]) {
+        assert!(
+            (got - want).abs() < 1e-6 * want,
+            "intrinsics {cam} vs truth"
+        );
     }
+    let cost = solution.solve_report.final_cost;
+    assert!(cost < 1e-9, "final cost {cost:e}");
 }

@@ -56,11 +56,11 @@ LM is a **trust region method**: $\lambda$ controls the size of the region where
 
 ### Convergence Criteria
 
-LM stops when the cost is small enough, when it stops decreasing, when a step can no longer change the parameters, or after an iteration budget. The exact rules and thresholds calibration-rs uses are in [The Levenberg–Marquardt Loop](solver_backends.md#the-levenbergmarquardt-loop).
+LM stops when the cost is small enough, when it stops decreasing, when a step can no longer change the parameters, or after an iteration budget. The exact rules and thresholds calibration-rs uses are in [The Levenberg–Marquardt Loop](solver.md#the-levenbergmarquardt-loop).
 
 ## Sparsity
 
-In bundle adjustment problems, the Jacobian $J$ is **sparse**: each residual depends on only a few parameter blocks (one camera intrinsics, one distortion, one pose). $J^T J$ has a block-arrow structure, so calibration-rs solves the damped normal equations with a sparse Cholesky factorization: the sparsity pattern and its symbolic analysis are computed once per solve, and only the numeric factorization repeats per step. The Marquardt damping keeps the system positive definite, which is what makes Cholesky (rather than QR) sufficient. See [Solver Backends](solver_backends.md).
+In bundle adjustment problems, the Jacobian $J$ is **sparse**: each residual depends on only a few parameter blocks (one camera intrinsics, one distortion, one pose). $J^T J$ has a block-arrow structure, so calibration-rs solves the damped normal equations with a sparse Cholesky factorization: the sparsity pattern and its symbolic analysis are computed once per solve, and only the numeric factorization repeats per step. The Marquardt damping keeps the system positive definite, which is what makes Cholesky (rather than QR) sufficient. See [The Solver](solver.md).
 
 ## Cost Function vs. Reprojection Error
 
@@ -80,4 +80,4 @@ Its gradient is $\sum_i \rho'(s_i)\, J_i^T \mathbf{r}_i$, so to first order the 
 
 $$J^T W J \, \boldsymbol{\delta} = -J^T W \mathbf{r}, \qquad W = \text{diag}\left(\rho'(s_i)\right)$$
 
-with each block's weight repeated over its rows: iteratively reweighted least squares. See [Robust Loss Functions](robust_loss.md) for the loss functions and how each backend folds them into the linearization.
+with each block's weight repeated over its rows: iteratively reweighted least squares. See [Robust Loss Functions](robust_loss.md) for the loss functions and how the solver folds them into the linearization.

@@ -333,7 +333,7 @@ fn split_halves(id: &str, splits: u64) -> Vec<[f64; 2]> {
             ProblemInput::SingleCamHandeye(d) => d.views.retain(|_| *at.next().unwrap()),
             _ => unreachable!("a hand-eye set"),
         }
-        let export = half.calibrate(None, None).unwrap();
+        let export = half.calibrate(None).unwrap();
         let covariance = covariance_of(&export);
         (export, covariance)
     };
@@ -388,7 +388,7 @@ fn disjoint_halves_agree_with_each_groups_total() {
 
 /// The covariance of a public set's calibration.
 fn public_set(id: &str) -> ParameterCovariance {
-    covariance_of(&observations(id).calibrate(None, None).unwrap())
+    covariance_of(&observations(id).calibrate(None).unwrap())
 }
 
 /// On `ds8` the rig's extrinsics and the cameras scatter most, and the

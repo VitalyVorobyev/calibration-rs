@@ -80,7 +80,6 @@
     border: 1px solid rgba(255,255,255,.04); overflow: hidden; }
   .bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 4px; }
   .bar .one { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--ink); opacity: .7; }
-  .speedbars { display: grid; gap: 3px; min-width: 110px; }
   figure { margin: 0; }
   .overlay { position: relative; width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid var(--edge);
     background: var(--track); }
@@ -204,14 +203,11 @@
   <section id="speed-section">
     <h2>Speed</h2>
     <p class="desc">Wall-clock time of one complete calibration — initialization, every refinement stage,
-      the covariance and the export — per suite entry, in a release build, on each of the two solver
-      backends. Times are the median of several runs; the bars are on a logarithmic scale.
-      <i>Agreement</i> is the largest difference of any parameter between the two backends' results,
-      in units of its stated σ: the backends reach the same answer.</p>
-    <div class="legend" id="speed-legend"></div>
+      the covariance and the export — per suite entry, in a release build. Times are the median of
+      several runs, with the fastest and the slowest below; the bars are on a logarithmic scale.</p>
     <div class="card scroll"><table id="speed"><thead><tr>
       <th>Entry</th><th>Workflow</th><th class="num">Views</th><th class="num">Corners</th>
-      <th class="num" id="speed-h0"></th><th class="num" id="speed-h1"></th><th></th><th class="num">Agreement</th>
+      <th class="num">Time</th><th></th>
     </tr></thead><tbody></tbody></table></div>
   </section>
 
@@ -391,27 +387,17 @@ function renderMc(mc) {
   });
 }
 
-function renderSpeed(speed, backends) {
+function renderSpeed(speed) {
   if (!speed.length) { document.getElementById("speed-section").hidden = true; return; }
-  document.getElementById("speed-legend").innerHTML = backends.map((b, i) =>
-    "<span><i class='sw' style='background:" + COLORS[i % 2] + "'></i> <code>" + esc(b) + "</code></span>").join("");
-  [0, 1].forEach(i => {
-    document.getElementById("speed-h" + i).textContent = backends[i] ? backends[i] + ", median" : "";
-  });
-  const all = speed.flatMap(e => e.backends.map(b => b.median_s)).filter(v => v > 0);
+  const all = speed.map(e => e.median_s);
   const lo = Math.log10(Math.min(...all)) - 0.15, hi = Math.log10(Math.max(...all)) + 0.05;
   const width = v => 4 + 96 * (Math.log10(v) - lo) / (hi - lo);
   const tb = document.querySelector("#speed tbody");
   speed.forEach(e => {
-    const cells = [0, 1].map(i => {
-      const b = e.backends[i];
-      return "<td class='num'>" + (b ? ms(b.median_s) + "<div class='mut small'>" + ms(b.min_s) + "–" + ms(b.max_s) + "</div>" : "") + "</td>";
-    }).join("");
-    const bars = "<div class='speedbars'>" + e.backends.map((b, i) => "<div class='bar'><i style='width:" + width(b.median_s) +
-      "%;background:" + COLORS[i % 2] + "'></i></div>").join("") + "</div>";
+    const bar = "<div class='bar'><i style='width:" + width(e.median_s) + "%;background:" + COLORS[0] + "'></i></div>";
     tb.insertAdjacentHTML("beforeend", "<tr><td><code>" + esc(e.id) + "</code></td><td class='small'>" + workflow(e.problem) +
-      "</td><td class='num'>" + e.views + "</td><td class='num'>" + e.features + "</td>" + cells + "<td style='width:20%'>" +
-      bars + "</td><td class='num'>" + (e.backend_max_abs_z == null ? "—" : sig(e.backend_max_abs_z, 2) + " σ") + "</td></tr>");
+      "</td><td class='num'>" + e.views + "</td><td class='num'>" + e.features + "</td><td class='num'>" + ms(e.median_s) +
+      "<div class='mut small'>" + ms(e.min_s) + "–" + ms(e.max_s) + "</div></td><td style='width:20%'>" + bar + "</td></tr>");
   });
 }
 
@@ -509,7 +495,7 @@ function render(data) {
   renderReal(data.real);
   renderOverlays(data.overlays);
   renderMc(data.uncertainty);
-  renderSpeed(data.speed, m.backends);
+  renderSpeed(data.speed);
   document.getElementById("foot").innerHTML =
     "<p><b>How this was measured.</b> Every number outside the comparison with OpenCV comes from one command, run from the repository root " +
     "with a release build:</p><p><code>cargo run --release -p vision-calibration-bench --bin calib-bench -- " +

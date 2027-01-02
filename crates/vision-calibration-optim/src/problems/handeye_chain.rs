@@ -212,7 +212,7 @@ pub(crate) struct RobotSolve {
 pub(crate) struct ChainSolution {
     /// The solved blocks by name.
     pub params: HashMap<String, DVector<f64>>,
-    /// The backend's solve report.
+    /// The solve's report.
     pub report: SolveReport,
     /// The labelled covariance of the solved blocks.
     pub uncertainty: Uncertainty,

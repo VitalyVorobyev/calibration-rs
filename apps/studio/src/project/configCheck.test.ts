@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { advice, errorFieldPath, errorMessages, stageOf, tidy } from "./configCheck";
 
 const CONFIG = {
-  solver: { max_iters: 0, backend: "tiny_solver" },
+  solver: { max_iters: 0, verbosity: 0 },
   camera: { fix: { distortion: ["p9"] }, model: { distortion: "brown_conrady5" } },
   optimize: { reprojection_loss: { kind: "huber", scale: -1 } },
 };

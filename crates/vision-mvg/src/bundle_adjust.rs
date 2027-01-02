@@ -37,7 +37,7 @@ use vision_calibration_core::{
 use vision_calibration_optim::problem::{
     BlockId, Manifold, Noise, PixelNoise, Problem, Residual, SolveOptions, TargetPoint, Use, solve,
 };
-use vision_calibration_optim::{RobustLoss, SolveReport, SolverBackend};
+use vision_calibration_optim::{RobustLoss, SolveReport};
 
 /// How the reconstruction's scale is fixed. There is no default: reprojection
 /// error alone cannot tell a large scene far away from a small one near.
@@ -342,11 +342,6 @@ pub fn bundle_adjust(
 
     // `SolveOptions` is non-exhaustive: start from its default.
     let mut solve_options = SolveOptions::default();
-    if opts.calibration == Use::Prior || matches!(opts.scale, Scale::Distance { .. }) {
-        // The only backend that takes a prior on a calibration or a residual
-        // from outside its crate.
-        solve_options.backend = SolverBackend::TinySolver;
-    }
     solve_options.max_iters = opts.max_iters;
     solve_options.control = opts.control.clone();
     let solution = solve(&problem, &solve_options).map_err(builder_error)?;

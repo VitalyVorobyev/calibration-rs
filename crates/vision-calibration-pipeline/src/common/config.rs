@@ -14,7 +14,7 @@
 //! The struct's own [`Default`] documents the plain value used when a
 //! problem has no reason to deviate.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use vision_calibration_core::{
     BlurSpread, CameraFix, CameraModelSpec, CorrespondenceView, FixedParams, MIN_BLUR_SPREAD,
     ProjectionKind, RunControl, SensorKind, TargetCover,
@@ -27,8 +27,9 @@ use vision_calibration_linear::prelude::{
 };
 use vision_calibration_optim::{
     BackendSolveOptions, DistortionKind, HandeyeMode, LaserlineResidualType, RobustLoss,
-    SolverBackend,
 };
+
+use super::former_backend;
 
 /// Fixed iteration count for the inner Brown-Conrady distortion fit loop.
 ///
@@ -494,7 +495,7 @@ fn held(list: &Option<Vec<String>>, default: Option<Vec<String>>, name: &str) ->
         .is_some_and(|l| l.iter().any(|h| h == name))
 }
 
-/// The solver engine: iteration budget, verbosity and backend, shared by
+/// The solver engine: iteration budget and verbosity, shared by
 /// every problem's non-linear stages.
 ///
 /// It holds engine settings only. What a stage minimizes — its robust losses
@@ -511,7 +512,7 @@ fn held(list: &Option<Vec<String>>, default: Option<Vec<String>>, name: &str) ->
 /// rig+hand-eye+laser polish; 200 for the rig-laserline frozen-geometry
 /// stage (cheap 1-DOF-per-view problem). This struct's own [`Default`] is
 /// 50 — the plain value used by problems with no reason to deviate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
@@ -525,11 +526,29 @@ pub struct SolverConfig {
     pub max_iters: usize,
     /// Verbosity level (0 = silent, 1 = summary, 2+ = detailed).
     pub verbosity: usize,
-    /// Engine that linearizes the problem for the Levenberg–Marquardt loop.
-    /// Both reach the same minimizer; see [`SolverBackend`]. Default
-    /// `tiny_solver`; `factrs` in a WebAssembly build.
-    #[serde(default)]
-    pub backend: SolverBackend,
+}
+
+/// Reads the `backend` of 1.x too, and ignores it.
+impl<'de> Deserialize<'de> for SolverConfig {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename = "SolverConfig", deny_unknown_fields)]
+        struct Read {
+            max_iters: usize,
+            verbosity: usize,
+            #[serde(default, deserialize_with = "former_backend::read")]
+            backend: (),
+        }
+        let Read {
+            max_iters,
+            verbosity,
+            backend: (),
+        } = Read::deserialize(deserializer)?;
+        Ok(Self {
+            max_iters,
+            verbosity,
+        })
+    }
 }
 
 impl Default for SolverConfig {
@@ -537,7 +556,6 @@ impl Default for SolverConfig {
         Self {
             max_iters: 50,
             verbosity: 0,
-            backend: SolverBackend::default(),
         }
     }
 }
@@ -555,11 +573,10 @@ impl SolverConfig {
 
     /// The solver options this stage runs with, reporting to and polled
     /// through `control` (the session's). A step that adjusts them (an
-    /// iteration budget, say) overrides fields of this value, so the backend
-    /// choice always comes from the config and the control from the session.
+    /// iteration budget, say) overrides fields of this value, so the control
+    /// always comes from the session.
     pub(crate) fn backend_options(&self, control: &RunControl) -> BackendSolveOptions {
         BackendSolveOptions {
-            backend: self.backend,
             max_iters: self.max_iters,
             verbosity: self.verbosity,
             control: control.clone(),
@@ -587,7 +604,7 @@ impl SolverConfig {
 /// camera solved on its own views, before the joint stages.
 ///
 /// Shared by the single-camera hand-eye and the two rig problems. The
-/// stage's iteration budget and backend come from `solver`.
+/// stage's iteration budget comes from `solver`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]

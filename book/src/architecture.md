@@ -77,11 +77,11 @@ Closed-form initialization solvers (the two-view solvers live in `vision-geometr
 
 ### vision-calibration-optim
 
-Non-linear refinement with a backend-agnostic architecture:
+Non-linear refinement, with the problems described apart from the solver:
 
 1. **IR (Intermediate Representation)** — `ProblemIR` with `ParamBlock` and `ResidualBlock` types that describe optimization problems independently of any solver
 2. **Factors** — generic residual functions parameterized over `RealField` for automatic differentiation
-3. **Backends** — the library's own (`tiny_solver`, the default) and factrs: two linearization engines driven by one Levenberg–Marquardt loop with sparse linear solvers
+3. **Solver** — forward-mode automatic differentiation and a Levenberg–Marquardt loop with a sparse linear solver
 4. **Problem builders** — domain-specific functions that construct IR from calibration data
 
 ### vision-calibration-pipeline
@@ -162,16 +162,15 @@ pixel = K(sensor(distortion(projection(direction))))
 
 Each stage can be mixed and matched. For example, a standard camera uses `Pinhole` + `BrownConrady5` + `IdentitySensor` + `FxFyCxCy`, while a laser profiler might use `Pinhole` + `BrownConrady5` + `ScheimpflugParams` + `FxFyCxCy`.
 
-### Backend-Agnostic Optimization
+### One Problem Representation
 
-Problems are defined as an intermediate representation (IR) that is independent of any specific solver. The IR is then *compiled* to a solver-specific form:
+Every optimization problem is built as the same intermediate representation (IR), and one solver runs them all:
 
 ```text
-Problem Builder  →  ProblemIR  →  OptimBackend::solve()
-                  (generic)       (solver-specific)
+Problem Builder  →  ProblemIR  →  solve()
 ```
 
-This allows swapping the optimization backend without changing problem definitions.
+A new problem needs a builder, not a solver.
 
 ### Step Functions
 

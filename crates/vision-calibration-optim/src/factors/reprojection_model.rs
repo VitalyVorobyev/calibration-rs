@@ -1,4 +1,4 @@
-//! Backend-independent reprojection residual models.
+//! Reprojection residual models.
 
 use crate::factors::camera_blocks::{CameraBlocks, PreparedCamera};
 use crate::factors::chain::{Pose, reproj_chain_point, reproj_chain_pose};

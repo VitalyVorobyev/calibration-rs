@@ -15,8 +15,8 @@
 //! is fitted to the other folds' views. Each held-out view is then scored
 //! against that fold's camera alone: its target pose is seeded from the
 //! camera's back-projected bearings and solved by a pose-only least-squares
-//! fit with every camera parameter held fixed (the config's robust loss and
-//! solver backend), and every point's error is the Euclidean pixel distance
+//! fit with every camera parameter held fixed (with the config's robust loss),
+//! and every point's error is the Euclidean pixel distance
 //! between the observation and its projection under the solved pose.
 //! Nothing is trimmed: the robust loss shapes the pose solve, not the score.
 //! Every view is held out exactly once, so the pooled held-out RMS covers

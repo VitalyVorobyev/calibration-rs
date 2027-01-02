@@ -41,10 +41,10 @@ use vision_calibration_core::{
     CalibratedRig, Estimator, Iso3, Mat3, Pt2, RansacOptions, Real, RunControl, Uncertainty, Vec3,
     ransac_fit, ransac_fit_with_control,
 };
+use vision_calibration_optim::RobustLoss;
 use vision_calibration_optim::problem::{
     Manifold, Noise, Problem, Residual, SolveOptions, so3, solve,
 };
-use vision_calibration_optim::{RobustLoss, SolverBackend};
 
 /// The labels of the relative pose's covariance, in order.
 const POSE_LABELS: [&str; 6] = [
@@ -276,8 +276,6 @@ fn refine(
     }
     // `SolveOptions` is non-exhaustive: start from its default.
     let mut options = SolveOptions::default();
-    // The only backend that differentiates a residual from outside its crate.
-    options.backend = SolverBackend::TinySolver;
     options.control = control.clone();
     let solution = solve(&problem, &options).map_err(fail)?;
     let (Some(rotation), Some(direction)) =

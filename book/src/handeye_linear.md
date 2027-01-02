@@ -82,7 +82,7 @@ Median errors of the initial estimate over 100 trials per row (stations without 
 | ±45° | low | **0.008** / **0.09** / 0.07 | 0.009 / 0.10 / 0.07 | **0.008** / 0.10 / **0.06** |
 | ±45° | high | 0.052 / 0.50 / 0.59 | 0.053 / 0.51 / 0.56 | 0.052 / 0.50 / **0.39** |
 
-**Basin.** Every refinement, from every method's estimate in every trial, ended at the same minimum as the refinement from the truth: within 0.82 standard deviations of it at worst — the solver's stopping tolerance, the same for every method — with either solver backend and also with the robot poses refined. Even at ±2° and high noise, where the initial rotation is off by 1–2.5° and the translation by 3–4 cm, the bundle adjustment converges.
+**Basin.** Every refinement, from every method's estimate in every trial, ended at the same minimum as the refinement from the truth: within 0.82 standard deviations of it at worst — the solver's stopping tolerance, the same for every method — also with the robot poses refined. Even at ±2° and high noise, where the initial rotation is off by 1–2.5° and the translation by 3–4 cm, the bundle adjustment converges.
 
 **Reading.**
 

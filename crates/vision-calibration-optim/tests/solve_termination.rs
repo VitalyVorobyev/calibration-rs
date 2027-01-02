@@ -1,7 +1,7 @@
-//! Why a solve stopped, through the public result of `problem::solve`, on
-//! both linearization engines: convergence by a stopping rule, the same
-//! rule met on the last allowed iteration, the iteration budget, a
-//! coordinate held on its bound and nothing to solve. A cancelled solve and a residual
+//! Why a solve stopped, through the public result of `problem::solve`:
+//! convergence by a stopping rule, the same rule met on the last allowed
+//! iteration, the iteration budget, a coordinate held on its bound and nothing
+//! to solve. A cancelled solve and a residual
 //! that is not differentiable at the parameters are still errors, and a
 //! report written without the reason reads back as unknown.
 
@@ -18,9 +18,7 @@ use vision_calibration_optim::problem::{
     Manifold, Noise, PixelNoise, PoseChain, Problem, Residual, Solution, SolveOptions, TargetPoint,
     solve,
 };
-use vision_calibration_optim::{Error, RobustLoss, SolveReport, SolveTermination, SolverBackend};
-
-const BACKENDS: [SolverBackend; 2] = [SolverBackend::TinySolver, SolverBackend::Factrs];
+use vision_calibration_optim::{Error, RobustLoss, SolveReport, SolveTermination};
 
 /// A deterministic standard normal draw for `key`.
 fn gauss(key: u64) -> f64 {
@@ -84,9 +82,8 @@ fn calibration(fix: impl Fn(&CameraParams) -> CameraFix, fix_poses: bool) -> Pro
     problem
 }
 
-fn run(problem: &Problem, backend: SolverBackend, max_iters: usize) -> Solution {
+fn run(problem: &Problem, max_iters: usize) -> Solution {
     let mut options = SolveOptions::default();
-    options.backend = backend;
     options.max_iters = max_iters;
     solve(problem, &options).unwrap()
 }
@@ -101,60 +98,46 @@ fn reason(solution: &Solution) -> &UncertaintyUnavailable {
 #[test]
 fn a_converged_solve_names_its_rule_even_on_its_last_iteration() {
     let problem = calibration(|_| CameraFix::default(), false);
-    for backend in BACKENDS {
-        let free = run(&problem, backend, 100);
-        let rule = free.report.termination.expect("a solve records its reason");
-        let n = free.report.num_iters;
-        assert!(
-            rule.is_converged() && rule != SolveTermination::MaxIters,
-            "{backend:?}: {rule:?}"
-        );
-        assert!(n >= 3, "{backend:?}: {n} iterations");
-        assert!(
-            matches!(free.uncertainty, Uncertainty::Available(_)),
-            "{backend:?}: a converged solve has its covariance"
-        );
+    let free = run(&problem, 100);
+    let rule = free.report.termination.expect("a solve records its reason");
+    let n = free.report.num_iters;
+    assert!(
+        rule.is_converged() && rule != SolveTermination::MaxIters,
+        "{rule:?}"
+    );
+    assert!(n >= 3, "{n} iterations");
+    assert!(
+        matches!(free.uncertainty, Uncertainty::Available(_)),
+        "a converged solve has its covariance"
+    );
 
-        // The rule is met on iteration n: a budget of exactly n is still
-        // convergence, the same solve to the bit.
-        let exact = run(&problem, backend, n);
-        assert_eq!(exact.report.termination, Some(rule), "{backend:?}");
-        assert_eq!(exact.report.num_iters, n, "{backend:?}");
-        assert_eq!(
-            exact.report.final_cost.to_bits(),
-            free.report.final_cost.to_bits(),
-            "{backend:?}"
-        );
-        assert!(matches!(exact.uncertainty, Uncertainty::Available(_)));
+    // The rule is met on iteration n: a budget of exactly n is still
+    // convergence, the same solve to the bit.
+    let exact = run(&problem, n);
+    assert_eq!(exact.report.termination, Some(rule));
+    assert_eq!(exact.report.num_iters, n);
+    assert_eq!(
+        exact.report.final_cost.to_bits(),
+        free.report.final_cost.to_bits()
+    );
+    assert!(matches!(exact.uncertainty, Uncertainty::Available(_)));
 
-        // One iteration short, the budget ends it.
-        let short = run(&problem, backend, n - 1);
-        assert_eq!(
-            short.report.termination,
-            Some(SolveTermination::MaxIters),
-            "{backend:?}"
-        );
-        assert_eq!(short.report.num_iters, n - 1, "{backend:?}");
-        assert_eq!(
-            reason(&short),
-            &UncertaintyUnavailable::NotConverged,
-            "{backend:?}"
-        );
-    }
+    // One iteration short, the budget ends it.
+    let short = run(&problem, n - 1);
+    assert_eq!(short.report.termination, Some(SolveTermination::MaxIters));
+    assert_eq!(short.report.num_iters, n - 1);
+    assert_eq!(reason(&short), &UncertaintyUnavailable::NotConverged);
 }
 
 #[test]
 fn nothing_free_is_all_parameters_fixed() {
     let problem = calibration(|c| CameraFix::all(c.spec().unwrap()), true);
-    for backend in BACKENDS {
-        let solution = run(&problem, backend, 100);
-        assert_eq!(
-            solution.report.termination,
-            Some(SolveTermination::AllParametersFixed),
-            "{backend:?}"
-        );
-        assert_eq!(solution.report.num_iters, 0, "{backend:?}");
-    }
+    let solution = run(&problem, 100);
+    assert_eq!(
+        solution.report.termination,
+        Some(SolveTermination::AllParametersFixed)
+    );
+    assert_eq!(solution.report.num_iters, 0);
 }
 
 /// A point held on its bound, `x ≤ 0`, by a fixed camera that sees it a
@@ -193,35 +176,29 @@ fn a_coordinate_held_on_its_bound_is_at_its_minimum() {
         )
         .unwrap();
 
-    for backend in BACKENDS {
-        let solution = run(&problem, backend, 100);
-        assert_eq!(
-            solution.report.termination,
-            Some(SolveTermination::SigmaStep),
-            "{backend:?}"
-        );
-        assert_eq!(solution.report.num_iters, 1, "{backend:?}");
-        assert_eq!(solution.value(point).unwrap(), [0.0, 0.0, 0.0]);
-        assert!(
-            matches!(reason(&solution), UncertaintyUnavailable::AtBound { .. }),
-            "{backend:?}: {:?}",
-            solution.uncertainty
-        );
-    }
+    let solution = run(&problem, 100);
+    assert_eq!(
+        solution.report.termination,
+        Some(SolveTermination::SigmaStep)
+    );
+    assert_eq!(solution.report.num_iters, 1);
+    assert_eq!(solution.value(point).unwrap(), [0.0, 0.0, 0.0]);
+    assert!(
+        matches!(reason(&solution), UncertaintyUnavailable::AtBound { .. }),
+        "{:?}",
+        solution.uncertainty
+    );
 }
 
 #[test]
 fn a_cancelled_solve_is_still_an_error() {
     let problem = calibration(|_| CameraFix::default(), false);
-    for backend in BACKENDS {
-        let token = CancelToken::new();
-        token.cancel();
-        let mut options = SolveOptions::default();
-        options.backend = backend;
-        options.control = RunControl::new().with_cancel(token);
-        let err = solve(&problem, &options).unwrap_err();
-        assert!(matches!(err, Error::Cancelled), "{backend:?}: {err:?}");
-    }
+    let token = CancelToken::new();
+    token.cancel();
+    let mut options = SolveOptions::default();
+    options.control = RunControl::new().with_cancel(token);
+    let err = solve(&problem, &options).unwrap_err();
+    assert!(matches!(err, Error::Cancelled), "{err:?}");
 }
 
 #[test]
@@ -236,7 +213,7 @@ fn the_reason_round_trips_and_an_old_report_reads_as_unknown() {
     );
 
     let problem = calibration(|_| CameraFix::default(), false);
-    let report = run(&problem, SolverBackend::TinySolver, 2).report;
+    let report = run(&problem, 2).report;
     let json = serde_json::to_value(&report).unwrap();
     assert_eq!(json["termination"], "max_iters");
     let back: SolveReport = serde_json::from_value(json).unwrap();
@@ -260,15 +237,12 @@ fn the_reason_round_trips_and_an_old_report_reads_as_unknown() {
 #[test]
 fn a_cancelled_solve_with_nothing_free_is_an_error() {
     let problem = calibration(|c| CameraFix::all(c.spec().unwrap()), true);
-    for backend in BACKENDS {
-        let token = CancelToken::new();
-        token.cancel();
-        let mut options = SolveOptions::default();
-        options.backend = backend;
-        options.control = RunControl::new().with_cancel(token);
-        let err = solve(&problem, &options).unwrap_err();
-        assert!(matches!(err, Error::Cancelled), "{backend:?}: {err:?}");
-    }
+    let token = CancelToken::new();
+    token.cancel();
+    let mut options = SolveOptions::default();
+    options.control = RunControl::new().with_cancel(token);
+    let err = solve(&problem, &options).unwrap_err();
+    assert!(matches!(err, Error::Cancelled), "{err:?}");
 }
 
 /// `√x − 1`, started at `x = 0`: the residual is finite there, its
@@ -287,7 +261,6 @@ impl Residual for SqrtShift {
     }
 }
 
-/// On tiny-solver: factrs runs only the library's residuals.
 #[test]
 fn a_residual_not_differentiable_at_the_start_is_an_error() {
     let mut problem = Problem::new();

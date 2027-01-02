@@ -142,7 +142,7 @@ models natively (the camera classes).
   `vision_calibration_pipeline::common::config` and reused:
   `IntrinsicsInitConfig`, `IntrinsicsOptimizeConfig`, `SolverConfig`,
   `RobotPoseConfig`, `HandeyeInitConfig`, `RigConfig`.
-- `solver` is the solver engine only: `max_iters`, `verbosity`, `backend`.
+- `solver` is the iteration only: `max_iters`, `verbosity`.
   What a stage minimizes is the stage's own: each refinement stage carries
   the robust loss (and, in a stage that solves two families, the weight) of
   each residual family it solves, named by the family —

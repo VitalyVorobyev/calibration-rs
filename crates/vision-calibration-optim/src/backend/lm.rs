@@ -1,10 +1,10 @@
-//! The Levenberg–Marquardt loop shared by every backend.
+//! The Levenberg–Marquardt loop: Jacobi column scaling, a clamped Marquardt
+//! diagonal, the Ceres gain ratio, damping retries and the stopping rules.
 //!
-//! A backend supplies a [`LinearizationEngine`]: the robust objective, the
-//! loss-corrected residual and Jacobian, and the retraction onto its
-//! parameter manifolds. The loop itself — Jacobi column scaling, a clamped
-//! Marquardt diagonal, the Ceres gain ratio, damping retries and the stopping
-//! rules — is written once, so backends differ only in how they linearize.
+//! It drives a [`LinearizationEngine`], which supplies the robust objective,
+//! the loss-corrected residual and Jacobian, and the retraction onto the
+//! parameter manifolds: the linearizer's of an IR, or a small problem of the
+//! tests here.
 //!
 //! # When the loop stops
 //!
@@ -30,7 +30,7 @@
 //!
 //! The test measures the undamped step, so damping that still shortens the
 //! loop's own steps (it starts at `10⁻⁴` and falls threefold per good step)
-//! does not hide a weak direction. Under a robust loss the backends' `H` is
+//! does not hide a weak direction. Under a robust loss this `H` is
 //! iterative reweighting where `ρ″ < 0` (Ceres' clamped correction): larger
 //! than the objective's curvature, so the step goes only part of the way
 //! and `d` understates the distance. Along the step the gain ratio
@@ -85,7 +85,7 @@ const STALL_FRACTION: f64 = 0.1;
 /// without information factorable.
 const SIGMA_STEP_DAMPING: f64 = LM_MIN_DAMPING;
 
-/// What the loop needs from a backend.
+/// What the loop needs of a problem.
 ///
 /// The local model at `x` is `‖r̃ + J̃·dx‖²`, where `(r̃, J̃)` is what
 /// [`linearize`](Self::linearize) returns: the residual and Jacobian with the
@@ -95,8 +95,8 @@ pub(crate) trait LinearizationEngine {
     /// Parameter values.
     type State: Clone;
 
-    /// The free tangent dimension: the Jacobian's columns less any held
-    /// fixed. Zero leaves nothing to solve.
+    /// The free tangent dimension, the number of the Jacobian's columns.
+    /// Zero leaves nothing to solve.
     fn free_dim(&self) -> usize;
 
     /// The robust objective `Σᵢ ρᵢ(‖rᵢ‖²)` at `x`.

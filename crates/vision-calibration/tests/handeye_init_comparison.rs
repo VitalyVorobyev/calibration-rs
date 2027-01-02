@@ -31,7 +31,6 @@ use vision_calibration::core::{
 };
 use vision_calibration::init::HandeyeMethod;
 use vision_calibration::nalgebra::{Translation3, UnitQuaternion, Vector3};
-use vision_calibration::optim::SolverBackend;
 use vision_calibration::session::CalibrationSession;
 use vision_calibration::single_cam_handeye::{
     HandeyeManualInit, SingleCamHandeyeConfig, SingleCamHandeyeInput, SingleCamHandeyeProblem,
@@ -195,14 +194,9 @@ enum Outcome {
 }
 
 /// The session after the (fixed-intrinsics) camera stage.
-fn camera_stage(
-    scene: &Scene,
-    regime: &Regime,
-    backend: SolverBackend,
-) -> CalibrationSession<SingleCamHandeyeProblem> {
+fn camera_stage(scene: &Scene, regime: &Regime) -> CalibrationSession<SingleCamHandeyeProblem> {
     let mut config = SingleCamHandeyeConfig::default();
     config.camera.fix = CameraFix::all(config.camera.model);
-    config.solver.backend = backend;
     if !regime.refine_robot_poses {
         config.handeye_optimize.robot_poses = RobotPoseConfig::Exact;
     }
@@ -246,10 +240,10 @@ fn handeye_sigma(session: &CalibrationSession<SingleCamHandeyeProblem>) -> (Real
 }
 
 /// Every method on one trial, plus the reference minimum.
-fn trial(regime: &Regime, seed: u64, backend: SolverBackend, min_angle_deg: Real) -> [Outcome; 4] {
+fn trial(regime: &Regime, seed: u64, min_angle_deg: Real) -> [Outcome; 4] {
     let scene = scene(regime, seed);
     // Sessions are rebuilt (deterministically) rather than cloned.
-    let mut reference = camera_stage(&scene, regime, backend);
+    let mut reference = camera_stage(&scene, regime);
     let gt = HandeyeManualInit::EyeInHand {
         gripper_se3_cam: Some(scene.gripper_se3_cam),
         base_se3_target: Some(scene.base_se3_target),
@@ -262,7 +256,7 @@ fn trial(regime: &Regime, seed: u64, backend: SolverBackend, min_angle_deg: Real
     let (sigma_t, sigma_r) = handeye_sigma(&reference);
 
     METHODS.map(|method| {
-        let mut session = camera_stage(&scene, regime, backend);
+        let mut session = camera_stage(&scene, regime);
         let mut opts = HandeyeInitOptions::default();
         opts.method = Some(method);
         opts.min_motion_angle_deg = Some(min_angle_deg);
@@ -351,12 +345,7 @@ fn median(v: &[Real]) -> Real {
     }
 }
 
-fn run_cell(
-    regime: &Regime,
-    trials: u64,
-    backend: SolverBackend,
-    min_angle_deg: Real,
-) -> [Summary; 4] {
+fn run_cell(regime: &Regime, trials: u64, min_angle_deg: Real) -> [Summary; 4] {
     // Trials are independent and seeded, so they run on worker threads and
     // are folded in seed order: the summary does not depend on scheduling.
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get()) as u64;
@@ -366,7 +355,7 @@ fn run_cell(
                 scope.spawn(move || {
                     (w..trials)
                         .step_by(workers as usize)
-                        .map(|seed| (seed, trial(regime, seed, backend, min_angle_deg)))
+                        .map(|seed| (seed, trial(regime, seed, min_angle_deg)))
                         .collect::<Vec<_>>()
                 })
             })
@@ -403,20 +392,15 @@ fn handeye_methods_gate() {
         spread_deg: 5.0,
         ..rich
     };
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let rich_cell = run_cell(&rich, 3, backend, 5.0);
-        for (method, s) in METHODS.iter().zip(&rich_cell) {
-            assert_eq!(s.rejected, 0, "{method:?} rejected rich motion");
-            assert_eq!(
-                s.in_basin, s.trials,
-                "{method:?} left the basin, {backend:?}"
-            );
-            assert!(median(&s.rot_deg) < 0.5, "{method:?}: {:?}", s.rot_deg);
-        }
+    let rich_cell = run_cell(&rich, 3, 5.0);
+    for (method, s) in METHODS.iter().zip(&rich_cell) {
+        assert_eq!(s.rejected, 0, "{method:?} rejected rich motion");
+        assert_eq!(s.in_basin, s.trials, "{method:?} left the basin");
+        assert!(median(&s.rot_deg) < 0.5, "{method:?}: {:?}", s.rot_deg);
     }
     // Rotation-poor: with a 1° filter every method still answers, finite
     // (checked inside `trial`) if worse, and the refinement still converges.
-    let poor_cell = run_cell(&poor, 3, SolverBackend::TinySolver, 1.0);
+    let poor_cell = run_cell(&poor, 3, 1.0);
     for (method, s) in METHODS.iter().zip(&poor_cell) {
         assert_eq!(
             s.rejected, 0,
@@ -433,11 +417,8 @@ fn print_table(
     noises: &[(&str, Real, (Real, Real))],
     refine_robot_poses: bool,
     trials: u64,
-    backend: SolverBackend,
 ) {
-    println!(
-        "\n### {label}: backend {backend:?}, {trials} trials per cell, min_motion_angle_deg 1°\n"
-    );
+    println!("\n### {label}: {trials} trials per cell, min_motion_angle_deg 1°\n");
     println!(
         "| spread | noise | trans-only | method | rot err median (°) | trans err median (mm) | target err median (mm) | basin | worst offset (σ) | rejected |"
     );
@@ -452,7 +433,7 @@ fn print_table(
                     translation_only,
                     refine_robot_poses,
                 };
-                let cell = run_cell(&regime, trials, backend, 1.0);
+                let cell = run_cell(&regime, trials, 1.0);
                 for (method, s) in METHODS.iter().zip(&cell) {
                     println!(
                         "| ±{spread_deg}° | {noise_label} | {} | {method:?} | {:.3} | {:.2} | {:.2} | {:.0} % | {:.2} | {} |",
@@ -471,7 +452,7 @@ fn print_table(
 }
 
 /// The full comparison: four spreads × two noise levels × with/without
-/// translation-only stations on both backends, the refinement without
+/// translation-only stations, the refinement without
 /// robot-pose correction; and the rotation-poor cells with it.
 #[test]
 #[ignore = "the comparison table: run in release with --ignored --nocapture"]
@@ -482,23 +463,19 @@ fn handeye_methods_comparison_table() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(100);
     let noises = [("low", 0.1, (0.0, 0.0)), ("high", 0.5, (0.05, 3e-4))];
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        print_table(
-            "robot poses fixed",
-            &[2.0, 5.0, 15.0, 45.0],
-            &noises,
-            false,
-            trials,
-            backend,
-        );
-    }
+    print_table(
+        "robot poses fixed",
+        &[2.0, 5.0, 15.0, 45.0],
+        &noises,
+        false,
+        trials,
+    );
     print_table(
         "robot poses refined",
         &[2.0, 5.0],
         &noises[1..],
         true,
         (trials / 4).max(1),
-        SolverBackend::TinySolver,
     );
     // The default filter on the rotation-poorest cell.
     let regime = Regime {
@@ -508,7 +485,7 @@ fn handeye_methods_comparison_table() {
         translation_only: false,
         refine_robot_poses: false,
     };
-    let cell = run_cell(&regime, trials, SolverBackend::TinySolver, 5.0);
+    let cell = run_cell(&regime, trials, 5.0);
     for (method, s) in METHODS.iter().zip(&cell) {
         println!(
             "±2° at the default 5° filter: {method:?} rejected {}/{}",

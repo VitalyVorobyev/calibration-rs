@@ -340,10 +340,6 @@ fn corrected_robot_poses_are_the_chains_and_closer_to_the_truth() {
         ((rot / n).sqrt(), (trans / n).sqrt())
     };
     let (rot_measured, trans_measured) = rms(&measured);
-    // TinySolver; Factrs gives the same corrected poses to the printed
-    // digits (0.0426°, 0.788 mm) at about 15 times the time. The corrected
-    // poses are computed after the solve, from its deltas, whichever
-    // backend ran it.
     let est = optimize_handeye(
         dataset,
         scene.initial(),

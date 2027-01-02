@@ -7,6 +7,7 @@ use vision_calibration_dataset::ProblemKind;
 
 use super::CalibrationConfig;
 use crate::Error;
+use crate::common::former_backend;
 
 /// Changes to a workflow's default configuration: what the patch names
 /// replaces the default, what it leaves out keeps it.
@@ -24,6 +25,7 @@ use crate::Error;
 /// field back to none; JSON can.
 ///
 /// The patch serializes as its table, with the keys of every table sorted.
+/// The `solver.backend` of 1.x is left out when a patch is read.
 ///
 /// ```
 /// use vision_calibration_dataset::ProblemKind;
@@ -41,8 +43,15 @@ use crate::Error;
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(transparent)]
+#[serde(from = "Map<String, Value>")]
 pub struct ConfigPatch(Map<String, Value>);
+
+impl From<Map<String, Value>> for ConfigPatch {
+    fn from(mut fields: Map<String, Value>) -> Self {
+        former_backend::strip(&mut fields);
+        Self(fields)
+    }
+}
 
 impl ConfigPatch {
     /// Whether the patch changes nothing.
@@ -73,7 +82,7 @@ impl ConfigPatch {
 
     fn from_value(value: Value) -> Result<Self, Error> {
         match value {
-            Value::Object(fields) => Ok(Self(fields)),
+            Value::Object(fields) => Ok(Self::from(fields)),
             other => Err(Error::InvalidInput {
                 reason: format!(
                     "a config patch is a table of the config's fields, not {}",
@@ -319,7 +328,7 @@ mod tests {
     fn from_config_is_the_smallest_patch_and_gives_the_config_back() {
         let changes = [
             json!({}),
-            json!({"solver": {"max_iters": 9, "backend": "factrs"}}),
+            json!({"solver": {"max_iters": 9, "verbosity": 1}}),
             json!({"camera": {"fix": {"distortion": ["k3"]}}}),
             json!({"camera": {"model": {"projection": "pinhole",
                 "distortion": "none", "sensor": "identity"}}}),

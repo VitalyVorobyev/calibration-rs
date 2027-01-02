@@ -22,7 +22,7 @@ use vision_calibration_core::{
     Pt2, Pt3, SensorParams, ThinPrism, Uncertainty, View, pinhole_camera_params,
     projection_difference,
 };
-use vision_calibration_optim::{SolverBackend, projection_covariance_at};
+use vision_calibration_optim::projection_covariance_at;
 use vision_calibration_pipeline::planar_intrinsics::{
     PlanarIntrinsicsConfig, PlanarIntrinsicsExport, PlanarIntrinsicsProblem, step_init,
     step_optimize,
@@ -144,14 +144,9 @@ fn dataset<C: CameraProject>(camera: &C, poses: &[Iso3], noise: f64) -> PlanarDa
     PlanarDataset::new(views).expect("dataset")
 }
 
-fn calibrate(
-    dataset: &PlanarDataset,
-    distortion: DistortionKind,
-    backend: SolverBackend,
-) -> PlanarIntrinsicsExport {
+fn calibrate(dataset: &PlanarDataset, distortion: DistortionKind) -> PlanarIntrinsicsExport {
     let mut config = PlanarIntrinsicsConfig::default();
     config.camera.model.distortion = distortion;
-    config.solver.backend = backend;
     config.solver.max_iters = 200;
     let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
     session.set_config(config).expect("config");
@@ -245,10 +240,6 @@ fn feature_weighted_rms(diff: &ProjectionDifference, pixels: &[[f64; 2]]) -> f64
     (sum / weight).sqrt()
 }
 
-fn backends() -> [SolverBackend; 2] {
-    [SolverBackend::TinySolver, SolverBackend::Factrs]
-}
-
 /// Two adequate models of one noisy capture project alike: their difference
 /// over the observed region is below either one's error against the truth,
 /// far below the noise of a single feature.
@@ -260,49 +251,47 @@ fn two_adequate_models_project_alike() {
         &poses(),
         0.1,
     );
-    for backend in backends() {
-        let bc5 = calibrate(&data, DistortionKind::BrownConrady5, backend);
-        let rational = calibrate(&data, DistortionKind::Rational8, backend);
-        let region = covered(&bc5);
-        let models = compare(&bc5.camera, &rational.camera, &region);
-        let to_truth = compare(&truth, &bc5.camera, &region);
-        let sigma = projection_sigma_rms(&bc5, &models);
-        let raw = compare_with(&truth, &bc5.camera, &region, Compensation::None);
-        eprintln!(
-            "{backend:?}: BC5 vs truth without compensation rms {:.4} px",
-            raw.rms_fit_px
-        );
-        let residual = reprojection_rms(&bc5);
-        eprintln!(
-            "{backend:?}: BC5 vs Rational8 rms {:.4} px (max {:.4}) over {} of {} nodes, \
-             rotation {:.1e} rad; BC5 vs truth rms {:.4} px; BC5 projection σ rms {sigma:.4} px; \
-             reprojection rms BC5 {residual:.4}, Rational8 {:.4} px",
-            models.rms_fit_px,
-            models.max_fit_px,
-            models.fit_nodes,
-            models.valid_nodes,
-            models.rotation_angle(),
-            to_truth.rms_fit_px,
-            reprojection_rms(&rational),
-        );
-        // Fitted to one noise draw, the two models' errors are correlated:
-        // they differ by less than either differs from the truth.
-        assert!(models.rms_fit_px < to_truth.rms_fit_px);
-        assert!(to_truth.rms_fit_px < 0.5 * residual);
-        // The stated projection σ includes the frame-rotation direction
-        // (the principal point against the poses) that the compensation
-        // removes: it matches the uncompensated error (0.25 against 0.26 px
-        // here), which is about 7× the compensated one.
-        assert!(raw.rms_fit_px > 3.0 * to_truth.rms_fit_px);
-        assert!((0.5..=2.0).contains(&(raw.rms_fit_px / sigma)));
-    }
+    let bc5 = calibrate(&data, DistortionKind::BrownConrady5);
+    let rational = calibrate(&data, DistortionKind::Rational8);
+    let region = covered(&bc5);
+    let models = compare(&bc5.camera, &rational.camera, &region);
+    let to_truth = compare(&truth, &bc5.camera, &region);
+    let sigma = projection_sigma_rms(&bc5, &models);
+    let raw = compare_with(&truth, &bc5.camera, &region, Compensation::None);
+    eprintln!(
+        "BC5 vs truth without compensation rms {:.4} px",
+        raw.rms_fit_px
+    );
+    let residual = reprojection_rms(&bc5);
+    eprintln!(
+        "BC5 vs Rational8 rms {:.4} px (max {:.4}) over {} of {} nodes, \
+         rotation {:.1e} rad; BC5 vs truth rms {:.4} px; BC5 projection σ rms {sigma:.4} px; \
+         reprojection rms BC5 {residual:.4}, Rational8 {:.4} px",
+        models.rms_fit_px,
+        models.max_fit_px,
+        models.fit_nodes,
+        models.valid_nodes,
+        models.rotation_angle(),
+        to_truth.rms_fit_px,
+        reprojection_rms(&rational),
+    );
+    // Fitted to one noise draw, the two models' errors are correlated:
+    // they differ by less than either differs from the truth.
+    assert!(models.rms_fit_px < to_truth.rms_fit_px);
+    assert!(to_truth.rms_fit_px < 0.5 * residual);
+    // The stated projection σ includes the frame-rotation direction
+    // (the principal point against the poses) that the compensation
+    // removes: it matches the uncompensated error (0.25 against 0.26 px
+    // here), which is about 7× the compensated one.
+    assert!(raw.rms_fit_px > 3.0 * to_truth.rms_fit_px);
+    assert!((0.5..=2.0).contains(&(raw.rms_fit_px / sigma)));
 }
 
 /// A model that lacks a term of the lens, against one that has it, on
 /// noise-free data: the difference over the observed region is the lacking
 /// model's misfit at fixed rays, larger than its reprojection residual,
 /// which each view's pose shrinks (by 3.4× with the features' own weights,
-/// 3.8× per covered block, on both backends).
+/// 3.8× per covered block).
 #[test]
 fn a_missing_term_shows_above_the_fit_residual() {
     let lens = Camera::new(Pinhole, prism(), IdentitySensor, intrinsics());
@@ -313,32 +302,30 @@ fn a_missing_term_shows_above_the_fit_residual() {
         intrinsics(),
     );
     let data = dataset(&lens, &poses(), 0.0);
-    for backend in backends() {
-        let bc5 = calibrate(&data, DistortionKind::BrownConrady5, backend);
-        let full = calibrate(&data, DistortionKind::ThinPrism9, backend);
-        let region = covered(&full);
-        let models = compare(&full.camera, &bc5.camera, &region);
-        let exact = compare(&truth, &full.camera, &region);
-        let residual = reprojection_rms(&bc5);
-        let ratio = models.rms_fit_px / residual;
-        let weighted = feature_weighted_rms(&models, &region);
-        eprintln!(
-            "{backend:?}: feature-weighted ThinPrism9 vs BC5 rms {weighted:.4} px, ratio {:.2}",
-            weighted / residual
-        );
-        eprintln!(
-            "{backend:?}: ThinPrism9 vs BC5 rms {:.4} px (max {:.4}, max over the image {:.3}) \
-             over {} nodes; BC5 reprojection rms {residual:.4} px, ratio {ratio:.2}; \
-             ThinPrism9 vs truth rms {:.1e} px, ThinPrism9 reprojection rms {:.1e} px",
-            models.rms_fit_px,
-            models.max_fit_px,
-            models.max_valid_px,
-            models.fit_nodes,
-            exact.rms_fit_px,
-            reprojection_rms(&full),
-        );
-        assert!(exact.rms_fit_px < 1e-3, "{}", exact.rms_fit_px);
-        assert!(ratio > 2.0 && weighted / residual > 2.0, "{ratio}");
-        assert!(models.rms_fit_px > 1e3 * exact.rms_fit_px);
-    }
+    let bc5 = calibrate(&data, DistortionKind::BrownConrady5);
+    let full = calibrate(&data, DistortionKind::ThinPrism9);
+    let region = covered(&full);
+    let models = compare(&full.camera, &bc5.camera, &region);
+    let exact = compare(&truth, &full.camera, &region);
+    let residual = reprojection_rms(&bc5);
+    let ratio = models.rms_fit_px / residual;
+    let weighted = feature_weighted_rms(&models, &region);
+    eprintln!(
+        "feature-weighted ThinPrism9 vs BC5 rms {weighted:.4} px, ratio {:.2}",
+        weighted / residual
+    );
+    eprintln!(
+        "ThinPrism9 vs BC5 rms {:.4} px (max {:.4}, max over the image {:.3}) \
+         over {} nodes; BC5 reprojection rms {residual:.4} px, ratio {ratio:.2}; \
+         ThinPrism9 vs truth rms {:.1e} px, ThinPrism9 reprojection rms {:.1e} px",
+        models.rms_fit_px,
+        models.max_fit_px,
+        models.max_valid_px,
+        models.fit_nodes,
+        exact.rms_fit_px,
+        reprojection_rms(&full),
+    );
+    assert!(exact.rms_fit_px < 1e-3, "{}", exact.rms_fit_px);
+    assert!(ratio > 2.0 && weighted / residual > 2.0, "{ratio}");
+    assert!(models.rms_fit_px > 1e3 * exact.rms_fit_px);
 }

@@ -22,6 +22,10 @@ What to change, with every removed name: the book's
 - A project run that was made with one of these keys is listed with that
   message instead of its summary. Delete the key from its `run.json` to get it
   back. Its `export.json` still reads and can be imported again.
+- **One solver, and no setting to choose it**: `solver.backend`, the types
+  `SolverBackend` in Rust and Python and `SolveOptions::backend` are gone.
+  Results of the library, the Python package and `vcal` do not change. Files
+  that name `"tiny_solver"` or `"factrs"` still open, and the key is ignored.
 - `RunError::CovarianceUnsupported`, `PointRejection::Unlocated`, and
   `CornerQuality::noise_sigma` and `median_sigma_px` of the detection detail.
 
@@ -47,6 +51,11 @@ What to change, with every removed name: the book's
 - The replacement of Radon for ChArUco boards finds sharp boards that Radon
   missed and loses some with squares below about 25 px; the migration chapter
   of the book has the numbers.
+
+- **The JavaScript package solves with the same engine as the library.** Results
+  move within the solver's tolerance, by at most 0.005σ on 54 synthetic planar
+  calibrations, outliers included. The WebAssembly module shrinks from 6.1 to
+  1.1 MB (1.6 to 0.43 MB compressed).
 
 ### Added
 

@@ -16,12 +16,9 @@
 //! - The **alternative**: gross outliers in the larger run, which the
 //!   smaller leaves out, must be detected.
 //!
-//! The gates run on one backend: the two reach the same optimum (the
-//! regression suite checks them against each other), so the same seeds on
-//! the other would repeat the draw. A sweep over the number of views, the
-//! noise and the camera model (pinhole Brown-Conrady, a Kannala-Brandt
-//! fisheye, a Scheimpflug sensor) runs at half the trials. The trials of a
-//! cell run on their own threads. Release-only:
+//! A sweep over the number of views, the noise and the camera model (pinhole
+//! Brown-Conrady, a Kannala-Brandt fisheye, a Scheimpflug sensor) runs at half
+//! the trials. The trials of a cell run on their own threads. Release-only:
 //! `python3 scripts/uncertainty_gates.py compare_runs_gates`.
 
 #![allow(missing_docs)]
@@ -35,7 +32,7 @@ use vision_calibration_core::{
     ProjectionParams, Pt2, Pt3, RigDataset, RigView, RigViewObs, ScheimpflugParams, SensorKind,
     SensorParams, View,
 };
-use vision_calibration_optim::{RobustLoss, SolverBackend};
+use vision_calibration_optim::RobustLoss;
 use vision_calibration_pipeline::analysis::{
     CompareRunsOptions, ComparedRun, DataRelation, DifferenceTest, JointTest, ParameterComparison,
     RunDifference, RunSide, compare_runs,
@@ -46,7 +43,7 @@ use vision_calibration_pipeline::planar_intrinsics::{
     step_optimize,
 };
 use vision_calibration_pipeline::rig_extrinsics::{
-    RigExtrinsicsConfig, RigExtrinsicsExport, RigExtrinsicsProblem, run_calibration,
+    RigExtrinsicsExport, RigExtrinsicsProblem, run_calibration,
 };
 use vision_calibration_pipeline::session::CalibrationSession;
 
@@ -285,13 +282,11 @@ fn drop_features(data: &PlanarDataset, fraction: f64, seed: u64) -> PlanarDatase
 fn calibrate(
     data: &PlanarDataset,
     model: Model,
-    backend: SolverBackend,
     loss: RobustLoss,
 ) -> Option<PlanarIntrinsicsExport> {
     let truth = truth(model);
     let mut config = PlanarIntrinsicsConfig::default();
     config.camera.model = spec(model);
-    config.solver.backend = backend;
     config.solver.max_iters = 200;
     config.optimize.reprojection_loss = loss;
     let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
@@ -358,11 +353,8 @@ fn rig_capture(views: usize, noise: f64, seed: u64) -> RigDataset<NoMeta> {
     RigDataset::new(out, 2).expect("rig dataset")
 }
 
-fn calibrate_rig(data: &RigDataset<NoMeta>, backend: SolverBackend) -> Option<RigExtrinsicsExport> {
-    let mut config = RigExtrinsicsConfig::default();
-    config.solver.backend = backend;
+fn calibrate_rig(data: &RigDataset<NoMeta>) -> Option<RigExtrinsicsExport> {
     let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
-    session.set_config(config).ok()?;
     session.set_input(data.clone()).ok()?;
     run_calibration(&mut session).ok()?;
     let export = session.export().ok()?;
@@ -692,7 +684,7 @@ fn planar_pair(
     let cell = ((views as u64) << 32) ^ (noise.to_bits() >> 32) ^ ((model as u64) << 48);
     let seed = (1000 * i + 7) ^ cell;
     let full = capture(model, views, noise, seed);
-    let reference = calibrate(&full, model, BACKEND, loss)?;
+    let reference = calibrate(&full, model, loss)?;
     let nested = DataRelation::Nested {
         smaller: RunSide::Other,
     };
@@ -705,7 +697,7 @@ fn planar_pair(
         Plan::DropFeatures(p) => (drop_features(&full, p, seed), nested),
         Plan::LeaveFeatures(n) => (leave_features(&full, n, seed), nested),
     };
-    let other = calibrate(&other_data, model, BACKEND, loss)?;
+    let other = calibrate(&other_data, model, loss)?;
     Some(outcome_of(&compare(&reference, &other, relation)))
 }
 
@@ -729,11 +721,6 @@ fn planar_cell(plan: Plan, model: Model, views: usize, noise: f64, loss: RobustL
         matches!(plan, Plan::Independent),
     );
 }
-
-/// The backend of the Monte-Carlo gates: the two backends reach the same
-/// optimum (the regression suite checks them against each other), so a
-/// second run with the same seeds would repeat the draw.
-const BACKEND: SolverBackend = SolverBackend::TinySolver;
 
 /// Trials of a nested cell.
 fn nested_trials() -> usize {
@@ -859,8 +846,8 @@ fn nested_runs_detect_left_out_outliers() {
         }
         let full = PlanarDataset::new(full_views).expect("full");
         let kept = PlanarDataset::new(kept_views).expect("kept");
-        let reference = calibrate(&full, Model::Brown, BACKEND, RobustLoss::None)?;
-        let other = calibrate(&kept, Model::Brown, BACKEND, RobustLoss::None)?;
+        let reference = calibrate(&full, Model::Brown, RobustLoss::None)?;
+        let other = calibrate(&kept, Model::Brown, RobustLoss::None)?;
         let d = compare(
             &reference,
             &other,
@@ -941,8 +928,8 @@ fn rig_pose_chi2_rejects_at_the_nominal_rate() {
     // Independent captures of 20 views.
     let (results, failed) = run_trials(trials(), |i| {
         let seed = 77 * i + 3;
-        let reference = calibrate_rig(&rig_capture(20, 0.3, seed), BACKEND)?;
-        let other = calibrate_rig(&rig_capture(20, 0.3, seed + 900_000), BACKEND)?;
+        let reference = calibrate_rig(&rig_capture(20, 0.3, seed))?;
+        let other = calibrate_rig(&rig_capture(20, 0.3, seed + 900_000))?;
         Some(rig_chi2(&reference, &other, DataRelation::Independent))
     });
     assert!(
@@ -956,8 +943,8 @@ fn rig_pose_chi2_rejects_at_the_nominal_rate() {
         let full = rig_capture(8, 0.3, seed);
         let mut sub = full.clone();
         sub.views.truncate(6);
-        let reference = calibrate_rig(&full, BACKEND)?;
-        let other = calibrate_rig(&sub, BACKEND)?;
+        let reference = calibrate_rig(&full)?;
+        let other = calibrate_rig(&sub)?;
         Some(rig_chi2(
             &reference,
             &other,

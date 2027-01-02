@@ -35,8 +35,7 @@ covariate of the feature, not a function of the observed pixel.
 - **IR: an option of the reprojection factor**, as the cover (ADR 0036):
   `ReprojPoint { blur: Option<BlurCoupling { sigma_px }> }` reads one more
   2-D Euclidean block right after the camera blocks. Without it the
-  residual is unchanged bit for bit. The factrs backend fuses the shift into
-  the camera's `VectorVar` (arity stays within six variables). Covariance
+  residual is unchanged bit for bit. Covariance
   labels: `blur_shift.u|v` (planar), `cam<i>.blur_shift.u|v` (rig).
 - **Config: `TargetConfig.blur_shift: Option<BlurShiftConfig>`**, an empty
   `#[non_exhaustive]` struct (`{}` in JSON) so a stated shift or options can
@@ -114,5 +113,3 @@ covariate of the feature, not a function of the observed pixel.
   principal point**: splits a pair the data determine together; measured
   slightly worse (above).
 - **A new `FactorKind`**: the same duplication ADR 0036 rejected.
-- **A separate 2-D variable in the factrs factor**: exceeds the backend's
-  variable arity with the cover and a hand-eye chain.

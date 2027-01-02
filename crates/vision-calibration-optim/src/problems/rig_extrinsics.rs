@@ -88,7 +88,7 @@ pub struct RigExtrinsicsEstimate {
     /// Covariance of the estimated parameters at the solution.
     #[serde(default)]
     pub uncertainty: Uncertainty,
-    /// Backend solve report.
+    /// The solve's report.
     pub report: SolveReport,
     /// Mean reprojection error in pixels (computed post-optimization).
     pub mean_reproj_error: f64,
@@ -453,7 +453,7 @@ pub(crate) fn seen_in_camera(cam_se3_target: &Iso3, p: &Pt3, cover: Option<&Targ
 ///   wrong length, the parameter counts do not match the dataset, or the
 ///   cover's thickness is to be estimated without a cover or without a
 ///   view two cameras see.
-/// - Any IR construction or solver backend failure.
+/// - Any IR construction or solver failure.
 pub fn optimize_rig_extrinsics(
     dataset: RigExtrinsicsDataset,
     initial: RigExtrinsicsParams,

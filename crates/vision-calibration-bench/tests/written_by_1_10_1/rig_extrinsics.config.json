@@ -1,0 +1,33 @@
+{
+  "intrinsics_init": {
+    "iterations": 2,
+    "fix_k3": true
+  },
+  "camera": {
+    "model": {
+      "projection": "pinhole",
+      "distortion": "brown_conrady5",
+      "sensor": "identity"
+    },
+    "fix": {}
+  },
+  "camera_overrides": [],
+  "intrinsics_optimize": {
+    "reprojection_loss": {
+      "kind": "none"
+    }
+  },
+  "rig": {
+    "reference_camera_idx": 0,
+    "refine_intrinsics": true,
+    "refine_sensor": true,
+    "reprojection_loss": {
+      "kind": "none"
+    }
+  },
+  "solver": {
+    "max_iters": 50,
+    "verbosity": 0,
+    "backend": "tiny_solver"
+  }
+}

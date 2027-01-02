@@ -122,7 +122,7 @@ pub struct LaserlineDeviceConfig {
     pub camera: CameraConfig, // { model: CameraModelSpec, fix: CameraFix }
 
     // Solver engine: engine settings only; the robust losses are in `optimize`.
-    pub solver: SolverConfig, // { max_iters: usize = 50, verbosity: usize = 0, backend }
+    pub solver: SolverConfig, // { max_iters: usize = 50, verbosity: usize = 0 }
 
     // Bundle-adjustment options.
     pub optimize: DeviceOptimizeConfig,

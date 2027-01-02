@@ -1,0 +1,23 @@
+version = 2
+name = "written by 1.10.1"
+
+[dataset.manifest]
+version = 1
+topology = "planar_intrinsics"
+
+[[dataset.manifest.cameras]]
+id = "cam0"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "images/*.png"
+
+[dataset.manifest.target]
+kind = "chessboard"
+rows = 5
+cols = 7
+square_size_m = 0.02
+
+[config.solver]
+backend = "factrs"
+max_iters = 60

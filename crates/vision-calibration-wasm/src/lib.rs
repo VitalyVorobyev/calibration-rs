@@ -55,8 +55,8 @@ pub fn detect_target(
     Ok(serde_json::to_string(&features)?)
 }
 
-/// The JSON of the default `PlanarIntrinsicsConfig`, whose solver backend is
-/// this build's. A config is read whole, so change what you need in this one.
+/// The JSON of the default `PlanarIntrinsicsConfig`. A config is read whole, so
+/// change what you need in this one.
 #[wasm_bindgen(js_name = defaultPlanarIntrinsicsConfig)]
 pub fn default_planar_intrinsics_config() -> Result<String, JsError> {
     Ok(serde_json::to_string(&PlanarIntrinsicsConfig::default())?)

@@ -22,7 +22,6 @@ use vision_calibration::core::{
     BrownConrady5, CorrespondenceView, FxFyCxCy, Iso3, NoMeta, PinholeCamera, Pt3, RigDataset,
     RigView, RigViewObs, make_pinhole_camera,
 };
-use vision_calibration::optim::SolverBackend;
 use vision_calibration::rig_extrinsics::{
     RigExtrinsicsConfig, RigExtrinsicsExport, RigExtrinsicsInput, RigExtrinsicsProblem,
     run_calibration, step_intrinsics_init_all_with_seed, step_rig_init,
@@ -154,46 +153,11 @@ fn build_rig_dataset(
     RigDataset::new(views, num_cameras).expect("valid rig dataset")
 }
 
-/// Run the standard four-step rig pipeline with the given reference camera on
-/// both solver backends, check that they agree, and return the default
-/// backend's export.
+/// Run the standard four-step rig pipeline with the given reference camera.
 fn solve(input: RigExtrinsicsInput, reference_camera_idx: usize) -> RigExtrinsicsExport {
-    let tiny = solve_on(
-        input.clone(),
-        reference_camera_idx,
-        SolverBackend::TinySolver,
-    );
-    let factrs = solve_on(input, reference_camera_idx, SolverBackend::Factrs);
-    for (c, (a, b)) in tiny.cameras.iter().zip(&factrs.cameras).enumerate() {
-        for (name, x, y) in [
-            ("fx", a.intrinsics.fx, b.intrinsics.fx),
-            ("fy", a.intrinsics.fy, b.intrinsics.fy),
-            ("cx", a.intrinsics.cx, b.intrinsics.cx),
-            ("cy", a.intrinsics.cy, b.intrinsics.cy),
-        ] {
-            assert!(
-                (x - y).abs() <= 1e-2,
-                "cam {c}: backends disagree on {name}: {x} vs {y}"
-            );
-        }
-    }
-    for (c, (a, b)) in tiny.cam_se3_rig.iter().zip(&factrs.cam_se3_rig).enumerate() {
-        let dt = (a.translation.vector - b.translation.vector).norm();
-        let dr = a.rotation.angle_to(&b.rotation);
-        assert!(dt <= 1e-5 && dr <= 1e-5, "cam {c}: rig {dt} m / {dr} rad");
-    }
-    tiny
-}
-
-fn solve_on(
-    input: RigExtrinsicsInput,
-    reference_camera_idx: usize,
-    backend: SolverBackend,
-) -> RigExtrinsicsExport {
     let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
     let mut config = RigExtrinsicsConfig::default();
     config.rig.reference_camera_idx = reference_camera_idx;
-    config.solver.backend = backend;
     session.set_config(config).expect("config");
     session.set_input(input).expect("input");
     run_calibration(&mut session).expect("calibration");

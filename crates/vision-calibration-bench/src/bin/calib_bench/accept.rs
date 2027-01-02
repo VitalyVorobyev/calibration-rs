@@ -26,9 +26,6 @@ pub(super) struct AcceptArgs {
     /// to overall mean/RMS and every per-camera mean).
     #[arg(long, default_value_t = 0.05)]
     regression_tol: f64,
-    /// Solver backend for every entry: `tiny_solver` or `factrs`.
-    #[arg(long, value_parser = parse_backend)]
-    backend: Option<SolverBackend>,
 }
 
 /// Outcome of one acceptance entry, for the summary table.
@@ -138,11 +135,6 @@ pub(super) fn cmd_accept(args: &AcceptArgs) -> Result<()> {
         entries.retain(|e| args.only.iter().any(|id| id == &e.id));
     }
     anyhow::ensure!(!entries.is_empty(), "no datasets selected for acceptance");
-    if args.backend.is_some() {
-        for entry in &mut entries {
-            entry.solver_backend = args.backend;
-        }
-    }
 
     let mut outcomes: Vec<(String, AcceptOutcome)> = Vec::new();
     for entry in &entries {

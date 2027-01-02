@@ -19,7 +19,7 @@ use vision_calibration_core::{
 use vision_calibration_optim::problem::{
     PixelNoise, PoseChain, Problem, Solution, SolveOptions, TargetPoint, solve,
 };
-use vision_calibration_optim::{RobustLoss, SolveTermination, SolverBackend};
+use vision_calibration_optim::{RobustLoss, SolveTermination};
 
 const VIEWS: usize = 40;
 
@@ -68,11 +68,7 @@ const LABELS: [&str; 8] = ["fx", "fy", "cx", "cy", "k1", "k2", "p1", "p2"];
 
 /// The scene's observations (0.5 px of noise) solved from `start` and
 /// `poses`: the solution, its camera and its poses.
-fn solve_from(
-    start: &CameraParams,
-    poses: &[Iso3],
-    backend: SolverBackend,
-) -> (Solution, CameraParams, Vec<Iso3>) {
+fn solve_from(start: &CameraParams, poses: &[Iso3]) -> (Solution, CameraParams, Vec<Iso3>) {
     let truth = camera(820.0, 810.0, 640.0, 360.0, -0.12);
     let model = truth.build().unwrap();
     let board = grid_points(9, 6, 0.03);
@@ -98,9 +94,7 @@ fn solve_from(
                 .unwrap();
         }
     }
-    let mut options = SolveOptions::default();
-    options.backend = backend;
-    let solution = solve(&problem, &options).unwrap();
+    let solution = solve(&problem, &SolveOptions::default()).unwrap();
     let camera = solution.camera(cam).unwrap();
     let poses = blocks.iter().map(|&b| solution.pose(b).unwrap()).collect();
     (solution, camera, poses)
@@ -108,61 +102,47 @@ fn solve_from(
 
 #[test]
 fn a_restarted_solve_stays_within_a_hundredth_of_a_sigma() {
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let start = camera(845.0, 795.0, 646.0, 355.0, 0.0);
-        let (first, cam, poses) = solve_from(&start, &true_poses(), backend);
-        let Uncertainty::Available(cov) = &first.uncertainty else {
-            panic!("{backend:?}: no covariance");
-        };
-        let apart = |other: &CameraParams| {
-            let (a, b) = (coordinates(&cam), coordinates(other));
-            LABELS
-                .iter()
-                .enumerate()
-                .map(|(i, label)| (b[i] - a[i]).abs() / cov.std_dev(label).unwrap())
-                .fold(0.0, f64::max)
-        };
-        // Restarted from its own result: one Gauss–Newton step, a hundredth
-        // of a σ at most.
-        let (again, cam_again, _) = solve_from(&cam, &poses, backend);
-        let moved = apart(&cam_again);
-        // Five restarts in a row: no drift accumulates.
-        let (mut chain_cam, mut chain_poses) = (cam_again, poses.clone());
-        for _ in 0..4 {
-            (_, chain_cam, chain_poses) = solve_from(&chain_cam, &chain_poses, backend);
-        }
-        let drifted = apart(&chain_cam);
-        // Started at the truth instead: the same minimum.
-        let (_, from_truth, _) = solve_from(
-            &camera(820.0, 810.0, 640.0, 360.0, -0.12),
-            &true_poses(),
-            backend,
-        );
-        let other_start = apart(&from_truth);
-        println!(
-            "{backend:?}: {:?} after {} iterations; restart {:?} after {} moved {moved:.2e} σ, \
-             five {drifted:.2e} σ; from the truth {other_start:.2e} σ apart",
-            first.report.termination,
-            first.report.num_iters,
-            again.report.termination,
-            again.report.num_iters
-        );
-        assert_eq!(
-            first.report.termination,
-            Some(SolveTermination::SigmaStep),
-            "{backend:?}"
-        );
-        assert!(
-            again.report.num_iters <= 2,
-            "{backend:?}: {:?}",
-            again.report
-        );
-        for (what, z) in [
-            ("one restart", moved),
-            ("five restarts", drifted),
-            ("a start at the truth", other_start),
-        ] {
-            assert!(z <= 0.01, "{backend:?} {what}: {z:.4} σ");
-        }
+    let start = camera(845.0, 795.0, 646.0, 355.0, 0.0);
+    let (first, cam, poses) = solve_from(&start, &true_poses());
+    let Uncertainty::Available(cov) = &first.uncertainty else {
+        panic!("no covariance");
+    };
+    let apart = |other: &CameraParams| {
+        let (a, b) = (coordinates(&cam), coordinates(other));
+        LABELS
+            .iter()
+            .enumerate()
+            .map(|(i, label)| (b[i] - a[i]).abs() / cov.std_dev(label).unwrap())
+            .fold(0.0, f64::max)
+    };
+    // Restarted from its own result: one Gauss–Newton step, a hundredth
+    // of a σ at most.
+    let (again, cam_again, _) = solve_from(&cam, &poses);
+    let moved = apart(&cam_again);
+    // Five restarts in a row: no drift accumulates.
+    let (mut chain_cam, mut chain_poses) = (cam_again, poses.clone());
+    for _ in 0..4 {
+        (_, chain_cam, chain_poses) = solve_from(&chain_cam, &chain_poses);
+    }
+    let drifted = apart(&chain_cam);
+    // Started at the truth instead: the same minimum.
+    let (_, from_truth, _) = solve_from(&camera(820.0, 810.0, 640.0, 360.0, -0.12), &true_poses());
+    let other_start = apart(&from_truth);
+    println!(
+        "{:?} after {} iterations; restart {:?} after {} moved {moved:.2e} σ, \
+         five {drifted:.2e} σ; from the truth {other_start:.2e} σ apart",
+        first.report.termination,
+        first.report.num_iters,
+        again.report.termination,
+        again.report.num_iters
+    );
+    assert_eq!(first.report.termination, Some(SolveTermination::SigmaStep));
+    assert!(again.report.num_iters <= 2, "{:?}", again.report);
+    for (what, z) in [
+        ("one restart", moved),
+        ("five restarts", drifted),
+        ("a start at the truth", other_start),
+    ] {
+        assert!(z <= 0.01, "{what}: {z:.4} σ");
     }
 }

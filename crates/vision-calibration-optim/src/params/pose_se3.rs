@@ -1,4 +1,4 @@
-//! SE(3) parameter conversions for solver backends.
+//! SE(3) parameter conversions for the solver.
 //!
 //! The storage order is `[qx, qy, qz, qw, tx, ty, tz]`.
 

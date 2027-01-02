@@ -8,18 +8,17 @@ Most users want [`vision-calibration`](https://crates.io/crates/vision-calibrati
 engine, and it re-exports the vocabulary below as `vision_calibration::optim`.
 
 Each calibration problem (planar intrinsics, rig extrinsics, hand-eye, laser
-plane, joint rig + hand-eye + laser) is lowered to a backend-agnostic
+plane, joint rig + hand-eye + laser) is lowered to an
 intermediate representation: parameter blocks on their manifolds (SE(3)
 poses, the unit sphere for a plane normal), residual factors generic over
 `RealField` for automatic differentiation, and robust losses (`Huber`,
-`Cauchy`, `Arctan`). One Levenberg–Marquardt loop solves it over two
-linearization engines, its own (`TinySolver`, the default) and factrs, solving
-the damped normal equations by sparse Cholesky.
+`Cauchy`, `Arctan`). A Levenberg–Marquardt loop solves it, with Jacobians by
+forward-mode dual numbers and the damped normal equations by sparse Cholesky.
 
 ## Public surface
 
 The documented items are the vocabulary and results the sessions hand to
-callers: `RobustLoss`, `SolverBackend`, `HandeyeMode`, each problem's
+callers: `RobustLoss`, `HandeyeMode`, each problem's
 `*Estimate` and `*Params` with its `SolveReport`, the laser and hand-eye input
 types, and projection uncertainty. The laser plane they use is
 `vision_calibration_core::LaserPlane`.
@@ -39,4 +38,4 @@ functions of `vision-calibration`.
 
 - [vision-calibration](https://crates.io/crates/vision-calibration): the calibration workflows
 - [Book: Your Own Residual](https://vitalyvorobyev.github.io/calibration-rs/book/custom_residual.html)
-- [Book: Non-linear Optimization](https://vitalyvorobyev.github.io/calibration-rs/book/nlls_overview.html), [robust losses](https://vitalyvorobyev.github.io/calibration-rs/book/robust_loss.html), [solver backends](https://vitalyvorobyev.github.io/calibration-rs/book/solver_backends.html)
+- [Book: Non-linear Optimization](https://vitalyvorobyev.github.io/calibration-rs/book/nlls_overview.html), [robust losses](https://vitalyvorobyev.github.io/calibration-rs/book/robust_loss.html), [the solver](https://vitalyvorobyev.github.io/calibration-rs/book/solver.html)

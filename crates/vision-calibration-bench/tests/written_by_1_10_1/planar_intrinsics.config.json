@@ -1,0 +1,25 @@
+{
+  "intrinsics_init": {
+    "iterations": 2,
+    "fix_k3": true
+  },
+  "solver": {
+    "max_iters": 120,
+    "verbosity": 0,
+    "backend": "tiny_solver"
+  },
+  "camera": {
+    "model": {
+      "projection": "pinhole",
+      "distortion": "brown_conrady5",
+      "sensor": "identity"
+    },
+    "fix": {}
+  },
+  "optimize": {
+    "reprojection_loss": {
+      "kind": "none"
+    },
+    "fix_poses": []
+  }
+}

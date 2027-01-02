@@ -1,6 +1,6 @@
 # Stopping rules of the shared Levenberg–Marquardt loop
 
-Family: the LM loop every backend runs (`vision-calibration-optim`,
+Family: the LM loop (`vision-calibration-optim`,
 `backend/lm.rs`) and the scale its stopping rules measure against. Each
 claim is marked *measured* (with the test or command that measured it) or
 *hypothesis* (with what would decide it).
@@ -419,21 +419,18 @@ the warm start's estimate made the solve faster but moved the estimated
 robot σ considerably (*measured*). A stopping rule should be checked for that
 dependence as well.
 
-## Open questions: solver backends
+## Open questions: the solver
 
-Moved from the backlog (SE3-TRUE-EXP, O-FACTRS-PARALLEL, PERF-ANALYTIC,
-NALGEBRA-035), which keeps the tasks.
+Moved from the backlog (SE3-TRUE-EXP, PERF-ANALYTIC, NALGEBRA-035), which
+keeps the tasks.
 
-- **The default backend's SE(3) retraction**, tiny-solver's, is a "fake
-  exp": rotation and translation stepped separately, `x·(Exp(ω), v)`, no `V(ω)`. factrs 0.3
-  uses the true SE(3) exp, so the two backends agree only to first order;
-  the true exp makes them agree to second order and moves results slightly.
+- **The SE(3) retraction**, tiny-solver's, is a "fake exp": rotation and
+  translation stepped separately, `x·(Exp(ω), v)`, no `V(ω)`. The true
+  exponential agrees with it to first order and would move results slightly.
 - **Residual evaluation.** `backend/linearizer.rs` shares a camera's and a
   view's work between its points, with the bits of tiny-solver's
   block-by-block evaluation; the second-order `ResidualProbe` keeps its own
   evaluator (one step per column, no derivatives).
-- **factrs parallel linearization** (rpl-cmu/fact-rs #56): expected ~3.9×
-  over serial factrs on 12 threads, bit-identical (not measured here).
 - **The gap to Ceres.** Measured on a private capture, not published: a
   multi-camera hand-eye bundle adjustment with robot-pose corrections, a
   cover and tilted sensors, dumped from a solve and read by both. Ceres 2.2
@@ -449,7 +446,6 @@ NALGEBRA-035), which keeps the tasks.
   step, which changes the last bits of every covered solve; and a plain array
   type in place of num-dual's, whose operations are calls through an `Option`
   per derivative.
-- **nalgebra 0.35.** factrs `main` is on faer 0.24 / faer-ext 0.8 but still
-  nalgebra 0.34; the shared LM reads the Jacobian only as pattern and
-  values (`backend/normal_equations.rs`), so that side needs a zero-copy
-  faer view, not a redesign.
+- **nalgebra 0.35.** The library needs `num-dual` 0.14 or later, which is on
+  it. The tests hand nalgebra values and faer matrices to tiny-solver, which
+  is on nalgebra 0.34.

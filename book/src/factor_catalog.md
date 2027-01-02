@@ -199,8 +199,6 @@ declares, on any manifold (it reads their stored values).
 
 **Computation**: the user's own residual, written through the public
 `optim::problem` builder (see [Your Own Residual](custom_residual.md)).
-Custom residuals run on the `tiny_solver` backend only: factrs fixes each
-variable's size at compile time, so it rejects an IR that holds one.
 
 ## Summary Table
 

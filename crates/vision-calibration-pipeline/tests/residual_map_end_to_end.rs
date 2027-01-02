@@ -1,5 +1,5 @@
 //! End-to-end checks of the diagnostic maps on synthetic planar
-//! calibrations, with both solver backends.
+//! calibrations.
 //!
 //! - A lens with thin-prism terms, calibrated with Brown-Conrady: the map
 //!   finds the field the missing terms leave, and over noise draws (each
@@ -19,7 +19,7 @@ use vision_calibration_core::{
     Iso3, Pinhole, PlanarDataset, Pt2, Pt3, ThinPrism, Uncertainty, View, distortion_map,
     pinhole_camera_params,
 };
-use vision_calibration_optim::{SolverBackend, projection_covariance_at};
+use vision_calibration_optim::projection_covariance_at;
 use vision_calibration_pipeline::analysis::{
     Bandwidth, BandwidthSelection, ResidualMap, ResidualMapOptions, residual_map,
 };
@@ -158,9 +158,8 @@ fn dataset_seeded<C: CameraProject>(
     PlanarDataset::new(views).expect("dataset")
 }
 
-fn calibrate(dataset: PlanarDataset, backend: SolverBackend) -> PlanarIntrinsicsExport {
+fn calibrate(dataset: PlanarDataset) -> PlanarIntrinsicsExport {
     let mut config = PlanarIntrinsicsConfig::default();
-    config.solver.backend = backend;
     config.solver.max_iters = 200;
     let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
     session.set_config(config).expect("config");
@@ -183,10 +182,6 @@ fn map(export: &PlanarIntrinsicsExport, bandwidth: Bandwidth) -> ResidualMap {
     .expect("residual map")
 }
 
-fn backends() -> [SolverBackend; 2] {
-    [SolverBackend::TinySolver, SolverBackend::Factrs]
-}
-
 /// Quantiles `[min, 10 %, median, 90 %, max]` of `values`.
 fn quantiles(mut values: Vec<f64>) -> [f64; 5] {
     values.sort_by(f64::total_cmp);
@@ -205,10 +200,7 @@ fn refit_monte_carlo(h: f64) -> (Vec<f64>, Vec<f64>) {
     let mut options = ResidualMapOptions::new();
     options.bandwidth = Bandwidth::Pixels(h);
     let fit_map = |noise: f64, seed: u64| {
-        let export = calibrate(
-            dataset_seeded(&lens, &poses, noise, seed),
-            SolverBackend::TinySolver,
-        );
+        let export = calibrate(dataset_seeded(&lens, &poses, noise, seed));
         residual_map(
             &export.diagnostics.per_feature_residuals.target,
             0,
@@ -288,23 +280,20 @@ fn residual_map_standard_error_over_refits() {
     }
 }
 
-/// The missing prism terms are significant in the map of a noisy run,
-/// with both backends.
+/// The missing prism terms are significant in the map of a noisy run.
 #[test]
 fn residual_map_finds_the_field_a_missing_term_leaves() {
     let lens = Camera::new(Pinhole, prism(), IdentitySensor, intrinsics());
     let poses = poses();
-    for backend in backends() {
-        let noisy = calibrate(dataset(&lens, &poses, NOISE_PX), backend);
-        let observed = map(&noisy, Bandwidth::Auto);
-        let top_chi = observed
-            .significance
-            .iter()
-            .copied()
-            .filter(|v| v.is_finite())
-            .fold(0.0f64, f64::max);
-        assert!(top_chi > 5.0, "{backend:?}: largest χ {top_chi}");
-    }
+    let noisy = calibrate(dataset(&lens, &poses, NOISE_PX));
+    let observed = map(&noisy, Bandwidth::Auto);
+    let top_chi = observed
+        .significance
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0f64, f64::max);
+    assert!(top_chi > 5.0, "largest χ {top_chi}");
 }
 
 /// A Brown-Conrady lens fitted with Brown-Conrady: no node is significant
@@ -313,25 +302,23 @@ fn residual_map_finds_the_field_a_missing_term_leaves() {
 fn residual_map_of_a_right_model_has_no_field() {
     let lens = Camera::new(Pinhole, brown(), IdentitySensor, intrinsics());
     let poses = poses();
-    for backend in backends() {
-        let export = calibrate(dataset(&lens, &poses, NOISE_PX), backend);
-        let m = map(&export, Bandwidth::Auto);
-        let valid = m.significance.iter().filter(|v| v.is_finite()).count();
-        let high = m.significance.iter().filter(|&&v| v > 3.03).count();
-        let share = high as f64 / valid as f64;
-        let BandwidthSelection::CrossValidated { ladder_px, .. } = &m.bandwidth_selection else {
-            panic!("{:?}", m.bandwidth_selection)
-        };
-        eprintln!(
-            "{backend:?}: χ > 3.03 at {high} of {valid} nodes ({:.2} %); h = {:.1} px of {ladder_px:.1?}",
-            100.0 * share,
-            m.bandwidth_px
-        );
-        assert!(valid > m.grid.len() / 2);
-        assert!(share <= 0.02, "{share}");
-        let n = ladder_px.len();
-        assert!(ladder_px[n.saturating_sub(2)..].contains(&m.bandwidth_px));
-    }
+    let export = calibrate(dataset(&lens, &poses, NOISE_PX));
+    let m = map(&export, Bandwidth::Auto);
+    let valid = m.significance.iter().filter(|v| v.is_finite()).count();
+    let high = m.significance.iter().filter(|&&v| v > 3.03).count();
+    let share = high as f64 / valid as f64;
+    let BandwidthSelection::CrossValidated { ladder_px, .. } = &m.bandwidth_selection else {
+        panic!("{:?}", m.bandwidth_selection)
+    };
+    eprintln!(
+        "χ > 3.03 at {high} of {valid} nodes ({:.2} %); h = {:.1} px of {ladder_px:.1?}",
+        100.0 * share,
+        m.bandwidth_px
+    );
+    assert!(valid > m.grid.len() / 2);
+    assert!(share <= 0.02, "{share}");
+    let n = ladder_px.len();
+    assert!(ladder_px[n.saturating_sub(2)..].contains(&m.bandwidth_px));
 }
 
 /// The major-axis σ of a 2×2 covariance.
@@ -349,46 +336,44 @@ fn fitted_distortion_layer_is_within_its_projection_sigma() {
     let grid = ImageGrid::with_columns(SIZE, 32).expect("grid");
     let nodes: Vec<[f64; 2]> = grid.nodes().collect();
     let true_map = distortion_map(&pinhole_camera_params(&truth), &grid).expect("map");
-    for backend in backends() {
-        let export = calibrate(dataset(&truth, &poses, NOISE_PX), backend);
-        let Uncertainty::Available(covariance) = &export.uncertainty else {
-            panic!("no covariance")
+    let export = calibrate(dataset(&truth, &poses, NOISE_PX));
+    let Uncertainty::Available(covariance) = &export.uncertainty else {
+        panic!("no covariance")
+    };
+    let fitted = distortion_map(&export.camera, &grid).expect("map");
+    let sigma = projection_covariance_at(&export.camera, covariance, 0, &nodes)
+        .expect("projection covariance");
+    let (mut worst, mut worst_px, mut beyond, mut compared) = (0.0f64, 0.0f64, 0, 0);
+    for i in 0..grid.len() {
+        let (Some(c), true) = (sigma[i], fitted.distortion.dx[i].is_finite()) else {
+            continue;
         };
-        let fitted = distortion_map(&export.camera, &grid).expect("map");
-        let sigma = projection_covariance_at(&export.camera, covariance, 0, &nodes)
-            .expect("projection covariance");
-        let (mut worst, mut worst_px, mut beyond, mut compared) = (0.0f64, 0.0f64, 0, 0);
-        for i in 0..grid.len() {
-            let (Some(c), true) = (sigma[i], fitted.distortion.dx[i].is_finite()) else {
-                continue;
-            };
-            let d = (fitted.distortion.dx[i] - true_map.distortion.dx[i])
-                .hypot(fitted.distortion.dy[i] - true_map.distortion.dy[i]);
-            let ratio = d / major_sigma(&c);
-            compared += 1;
-            worst = worst.max(ratio);
-            worst_px = worst_px.max(d);
-            if ratio > 5.0 {
-                beyond += 1;
-            }
+        let d = (fitted.distortion.dx[i] - true_map.distortion.dx[i])
+            .hypot(fitted.distortion.dy[i] - true_map.distortion.dy[i]);
+        let ratio = d / major_sigma(&c);
+        compared += 1;
+        worst = worst.max(ratio);
+        worst_px = worst_px.max(d);
+        if ratio > 5.0 {
+            beyond += 1;
         }
-        // The projection itself, for scale: true vs fitted pixel of each node's ray.
-        let model = export.camera.build().expect("camera");
-        let projection_error = nodes
-            .iter()
-            .map(|u| {
-                let ray = truth.backproject_pixel(&Pt2::new(u[0], u[1]));
-                let q = model
-                    .project_point_c(&(ray.origin + ray.direction))
-                    .expect("projects");
-                (q.x - u[0]).hypot(q.y - u[1])
-            })
-            .fold(0.0f64, f64::max);
-        eprintln!(
-            "{backend:?}: distortion layer error up to {worst_px:.4} px, {worst:.1}× the \
-             projection σ ({beyond} of {compared} nodes beyond 5×); projection error up to \
-             {projection_error:.4} px"
-        );
-        assert_eq!(beyond, 0, "worst {worst:.1}×");
     }
+    // The projection itself, for scale: true vs fitted pixel of each node's ray.
+    let model = export.camera.build().expect("camera");
+    let projection_error = nodes
+        .iter()
+        .map(|u| {
+            let ray = truth.backproject_pixel(&Pt2::new(u[0], u[1]));
+            let q = model
+                .project_point_c(&(ray.origin + ray.direction))
+                .expect("projects");
+            (q.x - u[0]).hypot(q.y - u[1])
+        })
+        .fold(0.0f64, f64::max);
+    eprintln!(
+        "distortion layer error up to {worst_px:.4} px, {worst:.1}× the \
+         projection σ ({beyond} of {compared} nodes beyond 5×); projection error up to \
+         {projection_error:.4} px"
+    );
+    assert_eq!(beyond, 0, "worst {worst:.1}×");
 }

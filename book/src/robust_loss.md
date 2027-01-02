@@ -80,8 +80,8 @@ pub enum RobustLoss {
 }
 ```
 
-The `solver` group holds engine settings only (`max_iters`, `verbosity`,
-`backend`). Each optimize stage carries the robust loss of the residual family
+The `solver` group holds engine settings only (`max_iters`,
+`verbosity`). Each optimize stage carries the robust loss of the residual family
 it solves: `reprojection_loss` for target corners, `laser_loss` for laser
 residuals. There is one loss per stage, so a convex Huber in the per-camera
 intrinsics stage and a redescending Cauchy in the final stage is expressible:
@@ -116,13 +116,11 @@ corners:
 The laserline device's initial camera-only tilt solve (the cold start of a
 Scheimpflug sensor) is plain least squares.
 
-The backend applies the loss function during residual evaluation, modifying both the cost and the Jacobian.
-
 ## How the Solver Applies a Loss
 
-The Levenberg–Marquardt loop always measures progress with $F$ itself. To build each step's linear model, both backends scale the residual block and its Jacobian by $\sqrt{\rho'(s_i)}$, evaluated at the current residual (iterative reweighting). The correction of [Triggs et al. (2000)](references.md#triggs-2000) also has a term in $\rho''$, which can make the model's curvature indefinite where $\rho'' < 0$. Every loss above has $\rho'' \le 0$, and there the term is left out, as in Ceres.
+The Levenberg–Marquardt loop always measures progress with $F$ itself. To build each step's linear model, the solver scales the residual block and its Jacobian by $\sqrt{\rho'(s_i)}$, evaluated at the current residual (iterative reweighting). The correction of [Triggs et al. (2000)](references.md#triggs-2000) also has a term in $\rho''$, which can make the model's curvature indefinite where $\rho'' < 0$. Every loss above has $\rho'' \le 0$, and there the term is left out, as in Ceres.
 
-The model has the same first-order change as $F$, so the solve converges to its minimum; see [Solver Backends](solver_backends.md).
+The model has the same first-order change as $F$, so the solve converges to its minimum; see [The Solver](solver.md).
 
 ## Interaction with RANSAC
 

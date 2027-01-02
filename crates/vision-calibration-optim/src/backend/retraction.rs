@@ -35,10 +35,9 @@ use crate::ir::ManifoldKind;
 /// A block's value `x` moved by the tangent step `dx`.
 ///
 /// An SE(3) step `[δω, δt]` applies the two parts separately,
-/// `(R Exp(δω), t + R δt)`. factrs' exponential map agrees with it to first
-/// order (the covariance), not to the second (the curvature the covariance's
-/// second-order prediction measures), so that prediction uses this map
-/// whichever backend solved.
+/// `(R Exp(δω), t + R δt)`. The exponential map of SE(3) agrees with it to
+/// first order (the covariance), not to the second (the curvature the
+/// covariance's second-order prediction measures).
 pub(super) fn retract<T: RealField + Copy>(
     manifold: ManifoldKind,
     x: &DVector<T>,

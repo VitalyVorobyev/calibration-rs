@@ -16,7 +16,6 @@ use serde_json::Value;
 
 #[cfg(feature = "schema")]
 use vision_calibration_optim::LaserlineView;
-use vision_calibration_optim::SolverBackend;
 use vision_calibration_pipeline::Error as PipelineError;
 use vision_calibration_pipeline::laserline_device::{self, LaserlineDeviceProblem};
 use vision_calibration_pipeline::planar_intrinsics::{self, PlanarIntrinsicsProblem};
@@ -103,67 +102,52 @@ impl ProblemInput {
     /// Run the problem's full calibration and return its export as JSON.
     ///
     /// `overrides` is merged into the problem's default config, key by key
-    /// and recursively; `None` runs the default config. `backend`, when
-    /// given, then replaces the backend of every solver stage.
+    /// and recursively; `None` runs the default config.
     ///
     /// # Errors
     ///
     /// Fails when the overrides do not form a valid config, or when the
     /// input is rejected or the calibration fails.
-    pub fn calibrate(
-        &self,
-        overrides: Option<&Value>,
-        backend: Option<SolverBackend>,
-    ) -> Result<Value> {
+    pub fn calibrate(&self, overrides: Option<&Value>) -> Result<Value> {
         let name = self.problem_name();
         match self {
             Self::PlanarIntrinsics(input) => calibrate::<PlanarIntrinsicsProblem>(
                 name,
                 input,
                 overrides,
-                backend,
                 planar_intrinsics::run_calibration,
             ),
             Self::SingleCamHandeye(input) => calibrate::<SingleCamHandeyeProblem>(
                 name,
                 input,
                 overrides,
-                backend,
                 single_cam_handeye::run_calibration,
             ),
             Self::LaserlineDevice(input) => calibrate::<LaserlineDeviceProblem>(
                 name,
                 input,
                 overrides,
-                backend,
                 laserline_device::run_calibration,
             ),
             Self::RigExtrinsics(input) => calibrate::<RigExtrinsicsProblem>(
                 name,
                 input,
                 overrides,
-                backend,
                 rig_extrinsics::run_calibration,
             ),
-            Self::RigHandeye(input) => calibrate::<RigHandeyeProblem>(
-                name,
-                input,
-                overrides,
-                backend,
-                rig_handeye::run_calibration,
-            ),
+            Self::RigHandeye(input) => {
+                calibrate::<RigHandeyeProblem>(name, input, overrides, rig_handeye::run_calibration)
+            }
             Self::RigLaserlineDevice(input) => calibrate::<RigLaserlineDeviceProblem>(
                 name,
                 input,
                 overrides,
-                backend,
                 rig_laserline_device::run_calibration,
             ),
             Self::RigHandeyeLaserline(input) => calibrate::<RigHandeyeLaserlineProblem>(
                 name,
                 input,
                 overrides,
-                backend,
                 rig_handeye_laserline::run_calibration,
             ),
         }
@@ -196,14 +180,13 @@ fn calibrate<P>(
     name: &str,
     input: &P::Input,
     overrides: Option<&Value>,
-    backend: Option<SolverBackend>,
     run: impl FnOnce(&mut CalibrationSession<P>) -> Result<(), PipelineError>,
 ) -> Result<Value>
 where
     P: ProblemType,
 {
     Ok(serde_json::to_value(calibrate_typed(
-        name, input, overrides, backend, run,
+        name, input, overrides, run,
     )?)?)
 }
 
@@ -213,7 +196,6 @@ pub(crate) fn calibrate_typed<P>(
     name: &str,
     input: &P::Input,
     overrides: Option<&Value>,
-    backend: Option<SolverBackend>,
     run: impl FnOnce(&mut CalibrationSession<P>) -> Result<(), PipelineError>,
 ) -> Result<P::Export>
 where
@@ -223,9 +205,6 @@ where
     if let Some(overrides) = overrides {
         merge(&mut config, overrides);
     }
-    if let Some(backend) = backend {
-        set_backend(&mut config, &serde_json::to_value(backend)?);
-    }
     let config: P::Config = serde_json::from_value(config)
         .with_context(|| format!("invalid {name} config overrides"))?;
     let mut session = CalibrationSession::<P>::new();
@@ -233,20 +212,6 @@ where
     session.set_input(input.clone())?;
     run(&mut session).with_context(|| format!("{name} calibration failed"))?;
     Ok(session.export()?)
-}
-
-/// Set the `backend` of every `solver` table in `config`, however deep.
-fn set_backend(config: &mut Value, backend: &Value) {
-    if let Value::Object(object) = config {
-        for (key, value) in object.iter_mut() {
-            match value {
-                Value::Object(solver) if key == "solver" => {
-                    solver.insert("backend".into(), backend.clone());
-                }
-                other => set_backend(other, backend),
-            }
-        }
-    }
 }
 
 /// Merge `overrides` into `base`: objects merge key by key, recursively;
@@ -320,12 +285,11 @@ mod tests {
 
     #[test]
     fn merge_overrides_nested_keys_only() {
-        let mut base =
-            json!({"solver": {"max_iters": 50, "backend": "tiny_solver"}, "fix_k3": true});
+        let mut base = json!({"solver": {"max_iters": 50, "verbosity": 0}, "fix_k3": true});
         merge(&mut base, &json!({"solver": {"max_iters": 200}}));
         assert_eq!(
             base,
-            json!({"solver": {"max_iters": 200, "backend": "tiny_solver"}, "fix_k3": true})
+            json!({"solver": {"max_iters": 200, "verbosity": 0}, "fix_k3": true})
         );
     }
 
@@ -334,7 +298,7 @@ mod tests {
         let set = planar_set();
         let err = set
             .input
-            .calibrate(Some(&json!({"no_such_field": 1})), None)
+            .calibrate(Some(&json!({"no_such_field": 1})))
             .unwrap_err();
         assert!(format!("{err:#}").contains("invalid planar_intrinsics config"));
     }

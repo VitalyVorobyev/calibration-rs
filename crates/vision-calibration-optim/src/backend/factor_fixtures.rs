@@ -1,18 +1,11 @@
-//! Cross-backend parity at a point: for every factor kind × camera model ×
-//! chain, the default engine and factrs' must produce the same residual,
-//! Jacobian and robust cost.
-//!
-//! Both engines retract SE3 as `x·exp(δ)` with a rotation-first tangent and
-//! share the S² map, so their Jacobians agree column for column at the
-//! linearization point; a one-residual IR lays out the columns in slot order
-//! in both.
+//! Every built-in factor kind × camera model × chain, and parameter values to
+//! evaluate them at, for the tests of this module.
 
 use crate::ir::{DistortionKind, LaserSurface, SensorKind};
 use std::collections::HashMap;
 
 use nalgebra::{DVector, UnitQuaternion, Vector3};
 
-use crate::backend::{factrs_backend, linearizer};
 use crate::ir::{
     CameraModelSpec, FactorKind, FixedMask, HandeyeMode, LaserChain, ProblemIR, ReprojChain,
     ReprojSqrtInfo, ResidualBlock, RobustLoss, SheetBend, SheetFan,
@@ -32,7 +25,7 @@ const MODELS: [CameraModelSpec; 10] = [
 ];
 
 /// An SE3 block `[qx, qy, qz, qw, tx, ty, tz]` from a rotation vector and a
-/// translation (a unit quaternion, so no backend renormalizes it).
+/// translation (a unit quaternion, so nothing renormalizes it).
 fn se3(rotvec: [f64; 3], t: [f64; 3]) -> DVector<f64> {
     let q = UnitQuaternion::from_scaled_axis(Vector3::from(rotvec));
     DVector::from_row_slice(&[q.i, q.j, q.k, q.w, t[0], t[1], t[2]])
@@ -76,10 +69,7 @@ pub(super) fn fixture(role: &str, dim: usize) -> DVector<f64> {
 }
 
 /// A one-residual IR for `factor` plus its initial values.
-fn one_residual_ir(
-    factor: FactorKind,
-    loss: RobustLoss,
-) -> (ProblemIR, HashMap<String, DVector<f64>>) {
+pub(super) fn one_residual_ir(factor: FactorKind) -> (ProblemIR, HashMap<String, DVector<f64>>) {
     let mut ir = ProblemIR::new();
     let mut initial = HashMap::new();
     let params = factor
@@ -94,7 +84,7 @@ fn one_residual_ir(
         .collect();
     ir.add_residual_block(ResidualBlock {
         params,
-        loss,
+        loss: RobustLoss::None,
         residual_dim: factor.residual_dim(),
         factor,
     });
@@ -183,8 +173,7 @@ pub(super) fn all_factors() -> Vec<FactorKind> {
 }
 
 /// Every laser factor on a cover, with the line on its top surface and on
-/// the pattern under it, but the one factrs cannot take (a robot-pose
-/// correction: seven variables).
+/// the pattern under it.
 pub(super) fn covered_laser_factors() -> Vec<FactorKind> {
     let robot = [0.0, 0.0, 0.0, 1.0, 0.08, -0.04, 0.06];
     let mut out = Vec::new();
@@ -195,6 +184,10 @@ pub(super) fn covered_laser_factors() -> Vec<FactorKind> {
             LaserChain::RigHandeye {
                 base_se3_gripper: robot,
                 mode: HandeyeMode::EyeToHand,
+            },
+            LaserChain::RigHandeyeRobotDelta {
+                base_se3_gripper: robot,
+                mode: HandeyeMode::EyeInHand,
             },
         ] {
             for surface in [
@@ -270,107 +263,4 @@ pub(super) fn bent_laser_factors() -> Vec<FactorKind> {
             })
         })
         .collect()
-}
-
-#[test]
-fn covered_and_bent_laser_factors_linearize_identically_in_both_backends() {
-    let bent = bent_laser_factors();
-    assert_eq!(bent.len(), MODELS.len() * 3 * 2 * 3);
-    for factor in covered_laser_factors().into_iter().chain(bent) {
-        let (ir, init) = one_residual_ir(factor.clone(), RobustLoss::None);
-        let (rt, jt, _) = linearizer::linearize_at(&ir, &init);
-        let (rf, jf, _) = factrs_backend::linearize_at(&ir, &init);
-        assert!(
-            (&rt - &rf).amax() <= 1e-12 * rt.amax().max(1.0),
-            "{factor:?}: residual {rt} vs {rf}"
-        );
-        let j_scale = jt.amax().max(1.0);
-        assert!(
-            (&jt - &jf).amax() <= 1e-9 * j_scale,
-            "{factor:?}: Jacobians differ"
-        );
-        // The geometry is defined here, and the thickness, the bend or the
-        // shape reaches the residual (its column is the last).
-        assert!(rt[0].abs() < 1e5, "{factor:?}: residual {rt}");
-        let last = jt.ncols() - 1;
-        assert!(
-            jt[(0, last)].abs() > 0.0,
-            "{factor:?}: no column for the last block"
-        );
-    }
-}
-
-#[test]
-fn a_covered_laser_factor_with_a_robot_delta_is_refused_by_factrs_only() {
-    let factor = FactorKind::LaserPointToPlane {
-        model: MODELS[1],
-        chain: LaserChain::RigHandeyeRobotDelta {
-            base_se3_gripper: [0.0, 0.0, 0.0, 1.0, 0.08, -0.04, 0.06],
-            mode: HandeyeMode::EyeInHand,
-        },
-        laser_pixel: [702.0, 391.0],
-        w: 1.0,
-        surface: LaserSurface::CoverTop,
-        bend: None,
-    };
-    let (ir, init) = one_residual_ir(factor, RobustLoss::None);
-    let (rt, _, _) = linearizer::linearize_at(&ir, &init);
-    assert!(rt[0].is_finite());
-    let err = factrs_backend::compile_for_test(&ir, &init).unwrap_err();
-    assert!(err.to_string().contains("tiny-solver"), "{err}");
-}
-
-#[test]
-fn every_factor_linearizes_identically_in_both_backends() {
-    let factors = all_factors();
-    assert_eq!(factors.len(), 1 + MODELS.len() * (4 * 2 + 4 * 2));
-    for factor in factors {
-        let (ir, init) = one_residual_ir(factor.clone(), RobustLoss::None);
-        let (rt, jt, ct) = linearizer::linearize_at(&ir, &init);
-        let (rf, jf, cf) = factrs_backend::linearize_at(&ir, &init);
-
-        assert_eq!(rt.len(), rf.len(), "{factor:?}: residual length");
-        assert_eq!(jt.shape(), jf.shape(), "{factor:?}: Jacobian shape");
-        let r_scale = rt.amax().max(1.0);
-        assert!(
-            (&rt - &rf).amax() <= 1e-12 * r_scale,
-            "{factor:?}: residual {rt} vs {rf}"
-        );
-        assert!(rt.iter().all(|v| v.is_finite()), "{factor:?}: residual");
-        let j_scale = jt.amax().max(1.0);
-        let dj = (&jt - &jf).amax();
-        assert!(
-            dj <= 1e-9 * j_scale,
-            "{factor:?}: Jacobians differ by {dj:e} (scale {j_scale:e})"
-        );
-        assert!(
-            (ct - cf).abs() <= 1e-12 * ct.abs().max(1.0),
-            "{factor:?}: cost {ct} vs {cf}"
-        );
-    }
-}
-
-#[test]
-fn robust_costs_agree_across_backends() {
-    let factor = all_factors()[2].clone();
-    for loss in [
-        RobustLoss::Huber { scale: 3.0 },
-        RobustLoss::Cauchy { scale: 3.0 },
-        RobustLoss::Arctan { scale: 3.0 },
-    ] {
-        let (ir, init) = one_residual_ir(factor.clone(), loss);
-        let (_, _, ct) = linearizer::linearize_at(&ir, &init);
-        let (_, _, cf) = factrs_backend::linearize_at(&ir, &init);
-        let (ir_l2, init_l2) = one_residual_ir(factor.clone(), RobustLoss::None);
-        let (_, _, s) = linearizer::linearize_at(&ir_l2, &init_l2);
-        assert!(
-            (ct - cf).abs() <= 1e-12 * ct.abs(),
-            "{loss:?}: cost {ct} vs {cf}"
-        );
-        assert!(
-            (ct - loss.rho(s)).abs() <= 1e-12 * ct.abs(),
-            "{loss:?}: cost {ct} is not rho(|r|^2) = {}",
-            loss.rho(s)
-        );
-    }
 }

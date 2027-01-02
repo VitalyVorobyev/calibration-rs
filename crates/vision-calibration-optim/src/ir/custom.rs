@@ -2,7 +2,7 @@
 //!
 //! The public [`Residual`](crate::problem::Residual) trait has a generic
 //! `eval`, so it is not object-safe. [`CustomFactor`] is its object-safe
-//! form, evaluated at the two scalar types the backend linearizes with;
+//! form, evaluated at the two scalar types the solver evaluates it with;
 //! the problem builder wraps every user residual in it once.
 
 use std::fmt;
@@ -18,7 +18,7 @@ use vision_calibration_core::ResidualKind;
 /// evaluated on its own.
 pub(crate) const CUSTOM_LANES: usize = 4;
 
-/// The dual number the default backend differentiates a custom residual
+/// The dual number the solver differentiates a custom residual
 /// with.
 pub(crate) type CustomDual = DualSVec64<CUSTOM_LANES>;
 
@@ -30,8 +30,7 @@ pub(crate) trait CustomFactor: Send + Sync {
     fn block_dims(&self) -> &[usize];
     /// The residual at `f64` blocks.
     fn eval_f64(&self, blocks: &[DVector<f64>]) -> DVector<f64>;
-    /// The residual at dual-number blocks, for the Jacobian: the default
-    /// backend's, the one that solves with a custom residual.
+    /// The residual at dual-number blocks, for the Jacobian.
     fn eval_dual(&self, blocks: &[DVector<CustomDual>]) -> DVector<CustomDual>;
 }
 

@@ -4,7 +4,7 @@
 
 A user who needs a residual the library lacks (a measured distance, a CAD
 constraint, their own sensor) or a pipeline the workflows do not cover has
-to fork: the optimization IR, the factors and the backends are private, and
+to fork: the optimization IR, the factors and the solver are private, and
 `ProblemType` is sealed (ADR 0007). Opening the IR as it is would not do:
 the built-in kernels rely on invariants that only the optim crate's own
 builders establish (a block's dimension matching the camera model, an SE3
@@ -18,7 +18,7 @@ solve, and every internal type would become semver-bound.
 `vision_calibration_optim::problem` (on the facade as
 `vision_calibration::optim::problem`) holds a `Problem` builder. It owns its
 blocks and residuals and lowers to the private `ProblemIR` when solved; the
-IR, `FactorKind` and the backends stay private.
+IR, `FactorKind` and the solver stay private.
 
 - **Blocks.** `add_block(name, initial, Manifold)` returns a `BlockId`
   (`add_pose` takes an `Iso3`). `Manifold` is `Euclidean`, `Se3` (stored
@@ -52,14 +52,14 @@ pub trait Residual: Send + Sync + 'static {
 `eval` is generic so dual-number autodiff gives exact Jacobians, as for the
 built-in kernels (ADR 0008); finite differences are not offered. The trait
 is not object-safe and need not be: an internal generic adapter turns any
-`R: Residual` into the object-safe factor the backend stores, behind a
+`R: Residual` into the object-safe factor the solver stores, behind a
 private `FactorKind::Custom(CustomResidual)` that holds an
 `Arc<dyn CustomFactor>` and the noise model. `se3::<T>(&block) ->
 Isometry3<T>` reads a pose block at any scalar type, `so3::<T>(&block) ->
 UnitQuaternion<T>` a rotation block; a unit vector is its stored `[x, y,
 z]`. A residual must not panic; a non-finite value at a
 step is a rejected step, as for any factor, and so is a value of the wrong
-length (the adapter turns it into `NaN`s, since the backend sizes its rows
+length (the adapter turns it into `NaN`s, since the solver sizes its rows
 by `dim`).
 
 `add_residual(residual, &[BlockId], RobustLoss, Noise)` attaches it.
@@ -92,8 +92,7 @@ views from IR block names, which lowering does not produce, so a user
 problem's covariance treats residuals as independent. Grouping blocks into
 views can come with a need.
 
-A free block that no residual reads has no columns in the default backend's
-Jacobian and would drop out of the covariance unnoticed; `solve` reports
+A free block that no residual reads has no columns in the Jacobian and would drop out of the covariance unnoticed; `solve` reports
 it as `RankDeficient` instead.
 
 ### Built-in residuals through typed constructors
@@ -115,8 +114,7 @@ The laser residual came with the need for a robotless joint rig + laser
 solve (a seeded rig, board poses per capture, a plane per camera, no robot
 poses). `add_plane(name, &LaserPlane) -> PlaneId` adds a plane as a pair of
 blocks, a unit normal and a distance, behind one handle, so a residual can
-never read a normal with another plane's distance (factrs fuses the pair
-into one variable); `fix_plane` holds it and `Solution::plane` reads it
+never read a normal with another plane's distance; `fix_plane` holds it and `Solution::plane` reads it
 back. Its labels are `<name>.nx`, `.ny`, `.nz`, `.d`, so `cam<i>.plane`
 gives the workflows' labels and the covariance builds a `CalibratedRig`.
 `add_laser(camera, PoseChain, PlaneId, pixel, LaserlineResidualType,
@@ -140,15 +138,8 @@ id), the `SolveReport`, each family's noise level and the `Uncertainty`
 (`ParameterCovariance` over the free coordinates' labels, or the typed
 reason it is unavailable), the same types the exports carry, so
 `projection_uncertainty` and the analysis functions read a user camera's
-covariance. `SolveOptions` holds the backend and the iteration budget; the
-stopping thresholds are the workflows'.
-
-### Backends
-
-User residuals run on the default backend, which evaluates them at one
-dual-number type. factrs fixes every variable's dimension at compile time; a
-problem with a user residual and `SolverBackend::Factrs` is an `InvalidInput`
-before any work. Built-in constructors run on both.
+covariance. `SolveOptions` holds the iteration budget; the stopping
+thresholds are the workflows'.
 
 ### `ProblemType` stays sealed
 
@@ -189,7 +180,5 @@ contract stay the library's own.
   and a slower solve, against the library's autodiff rule.
 - **Unsealing `ProblemType`.** Steps, state and the export contract would
   become API to hold a pipeline the public pieces already compose.
-- **User residuals on factrs.** It needs each variable's size as a type;
-  a dynamic adapter would rebuild its variable system.
 - **Residuals in Python.** No dual numbers through a callback, and a call
   per evaluation.

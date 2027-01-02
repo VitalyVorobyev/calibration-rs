@@ -1355,7 +1355,7 @@ mod tests {
     }
 
     /// The plane solve under a held camera reaches its minimum from a start
-    /// near it, on both backends and with either laser residual: from the
+    /// near it, with either laser residual: from the
     /// true plane (within a σ of the minimum, not at it), from a plane moved
     /// 2 mm and from one also turned 1°, it ends at one point.
     ///
@@ -1365,7 +1365,6 @@ mod tests {
     /// close stopped where it began.
     #[test]
     fn a_plane_under_a_held_camera_converges_from_a_near_start() {
-        use crate::backend::SolverBackend;
         let (dataset, upstream, truth) = noisy_one_camera_scene();
         let turn = nalgebra::UnitQuaternion::from_scaled_axis(Vector3::y() * 1.0_f64.to_radians());
         let shifted =
@@ -1380,48 +1379,42 @@ mod tests {
             LaserlineResidualType::LineDistNormalized,
             LaserlineResidualType::PointToPlane,
         ] {
-            for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-                let backend_opts = BackendSolveOptions {
-                    backend,
-                    ..BackendSolveOptions::default()
-                };
-                let opts = RigLaserlineSolveOptions {
-                    laser_residual_type: residual,
-                    ..RigLaserlineSolveOptions::default()
-                };
-                let solve = |start: &LaserPlane| {
-                    optimize_rig_laserline(
-                        &dataset,
-                        &upstream,
-                        std::slice::from_ref(start),
-                        &opts,
-                        &backend_opts,
-                    )
-                    .unwrap()
-                };
-                let from_truth = solve(&truth);
-                let Uncertainty::Available(cov) = &from_truth.uncertainty else {
-                    panic!("{residual:?} {backend:?}: no covariance");
-                };
-                let sigmas = ["plane.nx", "plane.ny", "plane.nz", "plane.d"]
-                    .map(|label| cov.std_dev(label).unwrap());
-                let ends = coordinates(&from_truth.laser_planes_cam[0]);
-                // The true plane is not the noisy data's minimum: the solve
-                // from it moved.
-                let moved = (0..4)
-                    .map(|i| (ends[i] - coordinates(&truth)[i]).abs() / sigmas[i])
+            let backend_opts = BackendSolveOptions {
+                ..BackendSolveOptions::default()
+            };
+            let opts = RigLaserlineSolveOptions {
+                laser_residual_type: residual,
+                ..RigLaserlineSolveOptions::default()
+            };
+            let solve = |start: &LaserPlane| {
+                optimize_rig_laserline(
+                    &dataset,
+                    &upstream,
+                    std::slice::from_ref(start),
+                    &opts,
+                    &backend_opts,
+                )
+                .unwrap()
+            };
+            let from_truth = solve(&truth);
+            let Uncertainty::Available(cov) = &from_truth.uncertainty else {
+                panic!("{residual:?} no covariance");
+            };
+            let sigmas = ["plane.nx", "plane.ny", "plane.nz", "plane.d"]
+                .map(|label| cov.std_dev(label).unwrap());
+            let ends = coordinates(&from_truth.laser_planes_cam[0]);
+            // The true plane is not the noisy data's minimum: the solve
+            // from it moved.
+            let moved = (0..4)
+                .map(|i| (ends[i] - coordinates(&truth)[i]).abs() / sigmas[i])
+                .fold(0.0, f64::max);
+            assert!(moved > 0.1, "{residual:?} moved {moved:.3} σ");
+            for (name, start) in [("shifted", &shifted), ("turned", &turned)] {
+                let other = coordinates(&solve(start).laser_planes_cam[0]);
+                let apart = (0..4)
+                    .map(|i| (other[i] - ends[i]).abs() / sigmas[i])
                     .fold(0.0, f64::max);
-                assert!(moved > 0.1, "{residual:?} {backend:?}: moved {moved:.3} σ");
-                for (name, start) in [("shifted", &shifted), ("turned", &turned)] {
-                    let other = coordinates(&solve(start).laser_planes_cam[0]);
-                    let apart = (0..4)
-                        .map(|i| (other[i] - ends[i]).abs() / sigmas[i])
-                        .fold(0.0, f64::max);
-                    assert!(
-                        apart < 0.01,
-                        "{residual:?} {backend:?} {name}: {apart:.3} σ apart"
-                    );
-                }
+                assert!(apart < 0.01, "{residual:?} {name}: {apart:.3} σ apart");
             }
         }
     }

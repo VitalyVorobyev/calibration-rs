@@ -132,9 +132,7 @@ reprojection RMS, because each view's pose absorbs part of the field.
 `crates/vision-calibration-pipeline/tests/compare_runs_gates.rs`
 (release-only, in `scripts/uncertainty_gates.py`), synthetic captures under
 the null (one device, the model right, nothing left out by its residuals), a
-12 × 9 board, 0.3 px noise, Brown-Conrady, on one backend (the two reach the
-same optimum, so the same seeds on the other repeat the draw). Ranges over
-the eight camera parameters. Gate per parameter: rejection rate within 3.5
+12 × 9 board, 0.3 px noise, Brown-Conrady. Ranges over the eight camera parameters. Gate per parameter: rejection rate within 3.5
 Monte-Carlo errors of 5 %, z std within `3.4/√(2n)` of 1, at most 1 % of
 the tests missing; per cell, the pooled mean `z²` within 3 bootstrap errors
 of 1; the joint `χ²` likewise.
@@ -216,7 +214,7 @@ check: 1 of 25 views 8.7 %, mean χ²/dof 1.46; 1 of 8 views 16.9 %), so
   and the projection σ for a recalibration).
 - The export gains `ParameterCovariance::variance_factor`, an optional
   field: present for one residual family without priors, its numbers
-  unchanged (the regression suite on both backends).
+  unchanged (the regression suite).
 - The tests are as good as each run's stated σ; on real images the
   view-scatter factor corrects the share it measures. Errors shared by both
   captures (the target's flatness) are in neither σ.

@@ -1,17 +1,16 @@
-# Backend-Agnostic IR Architecture
+# The Problem Representation (IR)
 
-calibration-rs separates the **definition** of optimization problems from their **execution** by a specific solver. Problems are expressed as an Intermediate Representation (IR) that is compiled to a solver-specific form. This design allows swapping backends without changing problem definitions and makes it straightforward to add new problem types.
+calibration-rs separates the **definition** of an optimization problem from its **solution**. Every problem is expressed in one Intermediate Representation (IR), which one solver runs. A new problem type therefore needs a builder and no change to the solver.
 
-## Three-Stage Pipeline
+## From a Problem to a Solution
 
 ```text
-Problem Builder  →  ProblemIR  →  Backend.compile()  →  Backend.solve()
- (domain code)      (generic)     (solver-specific)     (optimization)
+Problem Builder  →  ProblemIR  →  solve()
+ (domain code)      (generic)     (optimization)
 ```
 
 1. **Problem Builder**: Domain code in `vision-calibration-optim`'s `problems/` (one builder per calibration problem) constructs a `ProblemIR` from calibration data and initial parameter estimates
-2. **Backend Compilation**: The backend the solver config selects (`tiny_solver` or `factrs`) plans the evaluation of the IR: the default one on the IR itself, factrs on its own variables and residuals
-3. **Solving**: The shared Levenberg–Marquardt loop runs on that backend's linearization and returns a `BackendSolution` (see [Solver Backends](solver_backends.md))
+2. **Solving**: The solver plans the evaluation of the residuals and their Jacobian, and a Levenberg–Marquardt loop runs on it and returns a `BackendSolution` (see [The Solver](solver.md))
 
 These types are internal to `vision-calibration-optim`. A problem of your own goes through the public builder of [Your Own Residual](custom_residual.md), which lowers to the same IR.
 
@@ -26,7 +25,7 @@ pub struct ProblemIR {
 }
 ```
 
-`ProblemIR::new()` creates an empty problem; builders add blocks with `add_param_block` and `add_residual_block`, then call `validate()` (see [Validation](#validation)). Both backends validate the IR again before compiling it.
+`ProblemIR::new()` creates an empty problem; builders add blocks with `add_param_block` and `add_residual_block`, then call `validate()` (see [Validation](#validation)). The solver validates the IR again before it plans the evaluation.
 
 ## ParamBlock
 
@@ -88,7 +87,7 @@ FixedMask::fix_indices(&[2])       // fix specific indices
 ```
 
 - **Euclidean parameters**: Individual indices can be fixed. For example, `FixedMask::fix_indices(&[2])` on intrinsics fixes $c_x$ while allowing $f_x, f_y, c_y$ to vary.
-- **Manifold parameters**: All or nothing. Both backends reject a partially fixed SE3, SO3 or S2 block with an `InvalidInput` error, since no tangent coordinate corresponds to one stored component.
+- **Manifold parameters**: All or nothing. The solver rejects a partially fixed SE3, SO3 or S2 block with an `InvalidInput` error, since no tangent coordinate corresponds to one stored component.
 
 ## ResidualBlock
 
@@ -123,7 +122,7 @@ A `FactorKind` variant names the residual family (what is measured); the camera 
 
 ## Initial Values
 
-Parameter blocks carry only their structural definition (dimension, manifold, fixing). The **initial values** are passed separately as a `HashMap<String, DVector<f64>>` (keyed by parameter block **name**) to the backend's `solve()` method.
+Parameter blocks carry only their structural definition (dimension, manifold, fixing). The **initial values** are passed separately as a `HashMap<String, DVector<f64>>` (keyed by parameter block **name**) to `solve()`.
 
 ## Example: Planar Intrinsics IR
 

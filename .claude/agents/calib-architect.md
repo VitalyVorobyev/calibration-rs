@@ -24,10 +24,10 @@ How you work:
   design that needs a break says so first, with what it buys, and waits for
   a major release (AGENTS.md §8 lists the additive forms and what counts as
   a break).
-- **Prove it.** Synthetic ground truth on both solver backends, Monte-Carlo
-  for every σ, a failing-then-passing test for a numerical bug fix, and the
-  regression suite for anything that can move a result. Results that change
-  are measured first and stay opt-in until the evidence is in.
+- **Prove it.** Synthetic ground truth, Monte-Carlo for every σ, a
+  failing-then-passing test for a numerical bug fix, and the regression suite
+  for anything that can move a result. Results that change are measured first
+  and stay opt-in until the evidence is in.
 - **Review** with the `calibration-review` skill for vision code and
   `algo-review` for general algorithmic code: correctness, conventions
   (poses named `<frame>_se3_<frame>`, ADR 0009; SE3 packed as

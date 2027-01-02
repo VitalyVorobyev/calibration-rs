@@ -1,4 +1,4 @@
-//! The unit-sphere S² retraction both backends use for laser-plane normals.
+//! The unit-sphere S² retraction of laser-plane normals.
 //!
 //! Tangent coordinates are expressed in a deterministic orthonormal basis
 //! `(b1, b2)` at the base point; `plus` is the exponential map.

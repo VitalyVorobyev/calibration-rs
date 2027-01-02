@@ -51,8 +51,7 @@ vision-calibration (facade: re-exports only)       vision-calibration-py
     two-view solvers sit at the root of `mvg`, and `linear` and `geometry`
     are used directly.
   - `nalgebra` is the one public dependency, re-exported as
-    `vision_calibration::nalgebra`; its version follows both solver
-    backends and moves only with a major release (the policy is
+    `vision_calibration::nalgebra`; its version moves only with a major release (the policy is
     AGENTS.md §7).
   - What the workspace's own crates need from each other but users do not
     (optim's `optimize_*` and their options, core's parameter masks) is
@@ -71,4 +70,4 @@ depends on C++ (OpenCV).
 - A consumer can depend on `core` or `linear` alone without the optimizer.
 - Lower crates may evolve faster than the facade; their hidden items may
   change in any release.
-- A new solver backend touches `optim` only.
+- A change of the solver touches `optim` only.

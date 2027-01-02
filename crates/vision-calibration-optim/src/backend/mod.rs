@@ -1,18 +1,16 @@
-//! Backend adapters that compile the IR into solver-specific problems.
-//!
-//! Backends are responsible for translating the IR into solver-native graphs,
-//! applying manifolds and constraints, and returning a solved parameter map.
+//! The solver of an IR: the evaluation of its residuals and Jacobians
+//! ([`linearizer`]), the Levenberg–Marquardt loop over them ([`lm`]) and the
+//! covariance at the solution ([`covariance`]).
 
 pub(crate) mod covariance;
 #[cfg(test)]
 mod covariance_tests;
-mod factrs_backend;
-mod kernels;
-mod linearizer;
-mod lm;
-mod normal_equations;
 #[cfg(test)]
-mod parity_tests;
+mod factor_fixtures;
+mod kernels;
+pub(crate) mod linearizer;
+pub(crate) mod lm;
+mod normal_equations;
 mod probe;
 mod retraction;
 mod s2;
@@ -24,53 +22,14 @@ use std::collections::HashMap;
 use vision_calibration_core::RunControl;
 
 use crate::ir::ProblemIR;
+use linearizer::Linearizer;
 
-/// Which engine linearizes the problem.
-///
-/// Both run the same Levenberg–Marquardt loop over the same residual
-/// kernels, fold a robust loss in by iterative reweighting (each residual
-/// block scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they
-/// differ in how they evaluate the Jacobian and in how a step moves a pose.
-///
-/// Every build has both. The default is [`TinySolver`](Self::TinySolver),
-/// and [`Factrs`](Self::Factrs) in a WebAssembly build. A problem that the
-/// chosen backend cannot solve is an error, never a silent change of backend.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum SolverBackend {
-    /// This library's own engine: forward-mode dual numbers on the stack, in
-    /// passes of eight directions (four for a residual of your own); what the
-    /// points of one view share is evaluated once for all of them, and views
-    /// are spread over threads. The default, except in a WebAssembly build. It
-    /// is named after the tiny-solver crate, whose conventions it follows.
-    TinySolver,
-    /// The factrs crate: static-size forward-mode dual numbers, each residual
-    /// block on its own.
-    Factrs,
-}
-
-/// `TinySolver`; `Factrs` in a WebAssembly build.
-impl Default for SolverBackend {
-    fn default() -> Self {
-        if cfg!(target_family = "wasm") {
-            Self::Factrs
-        } else {
-            Self::TinySolver
-        }
-    }
-}
-
-/// Backend-agnostic solver options.
+/// What a solve runs with.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackendSolveOptions {
-    /// Linearization engine.
-    #[serde(default)]
-    pub backend: SolverBackend,
     /// Maximum number of iterations for the optimizer.
     pub max_iters: usize,
-    /// Verbosity level (backend-specific).
+    /// Verbosity level.
     pub verbosity: usize,
     /// Stop once the Gauss–Newton step left to the minimum of the local
     /// model is at most this many of the solution's standard deviations
@@ -103,7 +62,6 @@ pub struct BackendSolveOptions {
 impl Default for BackendSolveOptions {
     fn default() -> Self {
         Self {
-            backend: SolverBackend::default(),
             max_iters: 100,
             verbosity: 0,
             sigma_tolerance: default_sigma_tolerance(),
@@ -117,12 +75,6 @@ impl Default for BackendSolveOptions {
 
 fn default_sigma_tolerance() -> f64 {
     lm::DEFAULT_SIGMA_TOLERANCE
-}
-
-/// The error for a problem only [`SolverBackend::TinySolver`] solves: `why`, and what to do
-/// about it.
-pub(crate) fn needs_tiny_solver(why: &str) -> Error {
-    Error::invalid_input(format!("{why}; use the tiny-solver backend"))
 }
 
 /// Why a Levenberg–Marquardt solve stopped.
@@ -190,7 +142,7 @@ impl SolveTermination {
     }
 }
 
-/// Summary of backend solve outcome.
+/// Summary of a solve's outcome.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
@@ -220,14 +172,14 @@ impl SolveReport {
     }
 }
 
-/// Solver output from a backend.
+/// A solved IR.
 ///
 /// The `params` map uses the IR parameter block names.
 #[derive(Debug, Clone)]
 pub(crate) struct BackendSolution {
     /// Optimized parameter vectors keyed by block name.
     pub params: HashMap<String, DVector<f64>>,
-    /// Final robustified cost if supported by the backend.
+    /// The solve's report.
     pub solve_report: SolveReport,
     /// Noise level of each residual family at the solution, whether or
     /// not the covariance is available.
@@ -240,28 +192,6 @@ pub(crate) struct BackendSolution {
     /// parameters the data separates. `None` otherwise, or when it cannot be
     /// formed.
     pub last_iterate: Option<Box<covariance::CovarianceEstimate>>,
-}
-
-/// A backend's [`lm::LinearizationEngine`], with what the shared solve
-/// ([`solve_on`]) needs beyond the LM loop.
-trait SolveEngine: lm::LinearizationEngine {
-    /// The backend's name, for the error message.
-    const NAME: &'static str;
-
-    /// The IR parameter blocks at `x`.
-    fn read_back(&self, ir: &ProblemIR, x: &Self::State) -> HashMap<String, DVector<f64>>;
-
-    /// The engine's own linearization at `x`, with each IR block's columns,
-    /// for an engine whose problem has no robust loss; `None` when every
-    /// coordinate is fixed.
-    fn raw_at(&self, ir: &ProblemIR, x: &Self::State) -> Option<covariance::RawLinearization>;
-
-    /// The loss-free linearization of `ir` at `params`, from a fresh compile
-    /// on this backend; `None` when every coordinate is fixed.
-    fn raw_linearization(
-        ir: &ProblemIR,
-        params: &HashMap<String, DVector<f64>>,
-    ) -> Result<Option<covariance::RawLinearization>, Error>;
 }
 
 /// A finished solve whose covariance is still to be computed, if at all
@@ -343,88 +273,18 @@ impl DeferredSolution {
     }
 }
 
-/// Solve `ir` on `engine` from `x0` with the shared LM and read the solution
-/// back; with `linearize`, also linearize there for a covariance, which
-/// fails when the problem is not differentiable at the solution.
-fn solve_on<E: SolveEngine>(
-    ir: &ProblemIR,
-    engine: &E,
-    x0: E::State,
-    opts: &BackendSolveOptions,
-    linearize: bool,
-) -> Result<DeferredSolution, Error> {
-    let lm::LmSolution {
-        state,
-        cost,
-        num_iters,
-        termination,
-    } = lm::levenberg_marquardt(engine, x0, opts).map_err(|failure| match failure {
-        lm::LmFailure::NonFiniteCost => Error::numerical(format!(
-            "{}: the cost at the initial parameters is not finite",
-            E::NAME
-        )),
-        lm::LmFailure::NonFiniteLinearization { iteration } => Error::numerical(format!(
-            "{}: a residual or its Jacobian is not finite at the parameters of iteration \
-             {iteration}; a residual is not differentiable there",
-            E::NAME
-        )),
-        lm::LmFailure::Failed => Error::numerical(format!(
-            "{}: the normal equations cannot be allocated",
-            E::NAME
-        )),
-        lm::LmFailure::Cancelled => Error::Cancelled,
-    })?;
-
-    let params = engine.read_back(ir, &state);
-    let linearization = if linearize {
-        // Without a robust loss the solve's own linearization is the raw one.
-        let raw = if ir.has_robust_loss() {
-            E::raw_linearization(ir, &params)?
-        } else {
-            engine.raw_at(ir, &state)
-        };
-        if let Some(raw) = &raw
-            && !raw
-                .residual
-                .col(0)
-                .iter()
-                .chain(raw.jacobian.val())
-                .all(|v| v.is_finite())
-        {
-            return Err(Error::numerical(format!(
-                "{}: a residual or its Jacobian is not finite at the solution; a residual is \
-                 not differentiable there",
-                E::NAME
-            )));
-        }
-        AtSolution::Linearized(raw)
-    } else {
-        AtSolution::Skipped
-    };
-    Ok(DeferredSolution {
-        params,
-        solve_report: SolveReport {
-            final_cost: 0.5 * cost,
-            num_iters,
-            termination: Some(termination),
-        },
-        linearization,
-    })
-}
-
 /// The loss-free residual and Jacobian of `ir` at `params`, with each IR
-/// block's columns; `None` when every coordinate is fixed. The default
-/// engine linearizes every factor kind, whichever backend solved.
+/// block's columns; `None` when every coordinate is fixed.
 pub(crate) fn raw_linearization(
     ir: &ProblemIR,
     params: &HashMap<String, DVector<f64>>,
 ) -> Result<Option<covariance::RawLinearization>, Error> {
-    linearizer::raw_linearization(ir, params)
+    let engine = Linearizer::new(ir, params)?;
+    Ok(engine.raw(&engine.values(params)))
 }
 
 /// The loss-free residuals of `ir` at `params` moved by tangent steps, a
-/// step given per [`covariance::Coordinate`]; the same whichever backend
-/// solved.
+/// step given per [`covariance::Coordinate`].
 pub(crate) fn residual_probe<'ir>(
     ir: &'ir ProblemIR,
     params: &'ir HashMap<String, DVector<f64>>,
@@ -472,13 +332,11 @@ pub(crate) fn add_second_order(
     Ok(())
 }
 
-/// Solve `ir` from `initial` with the backend `opts.backend` selects.
-///
-/// This is the backend-agnostic entry point every problem uses.
+/// Solve `ir` from `initial`: the entry point every problem uses.
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidInput`] for an IR the backend cannot compile and
+/// Returns [`Error::InvalidInput`] for an invalid IR or initial value and
 /// [`Error::Numerical`] if the solve fails.
 pub(crate) fn solve(
     ir: &ProblemIR,
@@ -500,32 +358,68 @@ pub(crate) fn solve_deferred(
     opts: &BackendSolveOptions,
     linearize: bool,
 ) -> Result<DeferredSolution, Error> {
-    match opts.backend {
-        SolverBackend::TinySolver => linearizer::solve_with(ir, initial, opts, linearize),
-        SolverBackend::Factrs => factrs_backend::solve_with(ir, initial, opts, linearize),
-    }
+    let engine = Linearizer::new(ir, initial)?;
+    let lm::LmSolution {
+        state,
+        cost,
+        num_iters,
+        termination,
+    } = lm::levenberg_marquardt(&engine, engine.values(initial), opts).map_err(|failure| {
+        match failure {
+            lm::LmFailure::NonFiniteCost => {
+                Error::numerical("the cost at the initial parameters is not finite")
+            }
+            lm::LmFailure::NonFiniteLinearization { iteration } => Error::numerical(format!(
+                "a residual or its Jacobian is not finite at the parameters of iteration \
+                 {iteration}; a residual is not differentiable there"
+            )),
+            lm::LmFailure::Failed => Error::numerical("the normal equations cannot be allocated"),
+            lm::LmFailure::Cancelled => Error::Cancelled,
+        }
+    })?;
+
+    let linearization = if linearize {
+        let raw = engine.raw(&state);
+        if let Some(raw) = &raw
+            && !raw
+                .residual
+                .col(0)
+                .iter()
+                .chain(raw.jacobian.val())
+                .all(|v| v.is_finite())
+        {
+            return Err(Error::numerical(
+                "a residual or its Jacobian is not finite at the solution; a residual is not \
+                 differentiable there",
+            ));
+        }
+        AtSolution::Linearized(raw)
+    } else {
+        AtSolution::Skipped
+    };
+    Ok(DeferredSolution {
+        params: engine.read_back(&state),
+        solve_report: SolveReport {
+            final_cost: 0.5 * cost,
+            num_iters,
+            termination: Some(termination),
+        },
+        linearization,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The WebAssembly test checks the other half: factrs there.
-    #[test]
-    fn a_native_build_defaults_to_tiny_solver() {
-        assert_eq!(SolverBackend::default(), SolverBackend::TinySolver);
-    }
-
     #[test]
     fn options_json_round_trips() {
         let opts = BackendSolveOptions {
-            backend: SolverBackend::Factrs,
             max_iters: 7,
             ..BackendSolveOptions::default()
         };
         let json = serde_json::to_string(&opts).unwrap();
         let back: BackendSolveOptions = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.backend, SolverBackend::Factrs);
         assert_eq!(back.max_iters, 7);
         assert_eq!(back.min_rel_decrease, opts.min_rel_decrease);
     }
@@ -536,6 +430,5 @@ mod tests {
             "min_abs_decrease": null, "min_rel_decrease": null, "min_error": null}"#;
         let opts: BackendSolveOptions = serde_json::from_str(json).unwrap();
         assert_eq!(opts.max_iters, 5);
-        assert_eq!(opts.backend, SolverBackend::TinySolver);
     }
 }

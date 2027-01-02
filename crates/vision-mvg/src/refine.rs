@@ -6,8 +6,8 @@
 use crate::{Error, Result};
 use nalgebra::{DVector, RealField};
 use vision_calibration_core::{Mat3, Pt2, Real};
+use vision_calibration_optim::RobustLoss;
 use vision_calibration_optim::problem::{Manifold, Noise, Problem, Residual, SolveOptions, solve};
-use vision_calibration_optim::{RobustLoss, SolverBackend};
 
 /// The symmetric transfer error of one correspondence under H: the four
 /// pixel residuals of `H·p1 − p2` and `H⁻¹·p2 − p1`.
@@ -126,8 +126,6 @@ pub fn refine_homography(h_init: &Mat3, pts1: &[Pt2], pts2: &[Pt2]) -> Result<Ma
             .map_err(numerical)?;
     }
     let mut options = SolveOptions::default();
-    // The only backend that differentiates a residual from outside its crate.
-    options.backend = SolverBackend::TinySolver;
     options.max_iters = 50;
     let solution = solve(&problem, &options).map_err(numerical)?;
     let values = solution

@@ -1,10 +1,9 @@
-//! One small scene per problem type through the real pipeline, on both solver
-//! backends: the record is `Ok`, the objective is finite, ground-truth errors
-//! are small, a second run reproduces the record bit for bit (timing aside),
-//! and the two backends end at the same final cost. Every problem runs with a
-//! pinhole and with a fisheye camera, under the same bounds.
+//! One small scene per problem type through the real pipeline: the record is
+//! `Ok`, the objective is finite, ground-truth errors are small, and a second
+//! run reproduces the record bit for bit (timing aside). Every problem runs
+//! with a pinhole and with a fisheye camera, under the same bounds.
 
-use vision_calibration::optim::{RobustLoss, SolverBackend};
+use vision_calibration::optim::RobustLoss;
 use vision_calibration_bench::solver::metrics::GtErrors;
 use vision_calibration_bench::solver::record::{RunStatus, SolverRunRecord};
 use vision_calibration_bench::solver::run_scene;
@@ -24,35 +23,11 @@ fn small(problem: Problem, camera: CameraKind) -> SceneSpec {
     }
 }
 
-/// Run twice; assert the quality bar and bit-exact reproducibility. Returns
-/// the tiny-solver record.
+/// The quality bar, then a second run that must reproduce the record bit for
+/// bit (timing aside). Returns the first run's record.
 fn check(spec: SceneSpec, bounds: impl Fn(&GtErrors)) -> SolverRunRecord {
-    let tiny = check_on(&spec, &bounds, SolverBackend::TinySolver);
-    let factrs = check_on(&spec, &bounds, SolverBackend::Factrs);
-    // Both backends reach the same minimum of the same objective.
-    let (a, b) = (
-        tiny.solve_report.as_ref().map(|r| r.final_cost),
-        factrs.solve_report.as_ref().map(|r| r.final_cost),
-    );
-    if let (Some(a), Some(b)) = (a, b) {
-        assert!(
-            (a - b).abs() <= 1e-3 * a.abs(),
-            "{}: final cost tiny-solver {a} vs factrs {b}",
-            spec.id()
-        );
-    }
-    tiny
-}
-
-/// One backend: the quality bar, then a second run that must reproduce the
-/// record bit for bit (timing aside).
-fn check_on(
-    spec: &SceneSpec,
-    bounds: &impl Fn(&GtErrors),
-    backend: SolverBackend,
-) -> SolverRunRecord {
-    let ctx = format!("{} on {backend:?}", spec.id());
-    let first = run_scene(spec, 1, backend);
+    let ctx = spec.id();
+    let first = run_scene(&spec, 1);
     assert_eq!(first.status, RunStatus::Ok, "{ctx}: {:?}", first.status);
     let m = first.metrics.as_ref().expect("metrics");
     assert!(m.objective.is_finite() && m.objective > 0.0, "{ctx}");
@@ -73,7 +48,7 @@ fn check_on(
     let t = first.timing.as_ref().expect("timing");
     assert!(t.optimize_ms > 0.0 && t.samples.len() == 1);
 
-    let second = run_scene(spec, 1, backend);
+    let second = run_scene(&spec, 1);
     let a = serde_json::to_value(first.clone().without_timing()).unwrap();
     let b = serde_json::to_value(second.without_timing()).unwrap();
     assert_eq!(a, b, "{ctx}: a second run differs");
@@ -247,7 +222,7 @@ fn contaminated_scene_is_scored_against_its_outliers() {
         loss: RobustLoss::Cauchy { scale: 1.0 },
         ..small(Problem::PlanarIntrinsics, CameraKind::Pinhole)
     };
-    let rec = run_scene(&spec, 1, SolverBackend::TinySolver);
+    let rec = run_scene(&spec, 1);
     assert_eq!(rec.status, RunStatus::Ok);
     let m = rec.metrics.unwrap();
     assert_eq!(m.num_outliers, 26); // ceil(0.05 · 8 views · 63 corners)
@@ -262,7 +237,6 @@ fn unsupported_combination_is_recorded_as_error() {
     let rec = run_scene(
         &small(Problem::SingleCamHandeye, CameraKind::Scheimpflug),
         1,
-        SolverBackend::TinySolver,
     );
     assert!(matches!(rec.status, RunStatus::Error(_)));
     assert!(rec.metrics.is_none() && rec.timing.is_none());

@@ -29,7 +29,6 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vision_calibration_core::RigDataset;
-use vision_calibration_optim::SolverBackend;
 use vision_calibration_pipeline::common::CalibratedCameras;
 use vision_calibration_pipeline::rig_extrinsics::{self, RigExtrinsicsProblem};
 
@@ -148,8 +147,7 @@ fn lengths(stats: &[Stats; MAX_SQUARES]) -> Vec<LengthStats> {
         .collect()
 }
 
-/// Calibrate the even views of `set` with the config `overrides` (on
-/// `backend`, when given) and measure the board in the odd ones.
+/// Calibrate the even views of `set` with the config `overrides` and measure the board in the odd ones.
 ///
 /// # Errors
 ///
@@ -159,7 +157,6 @@ fn lengths(stats: &[Stats; MAX_SQUARES]) -> Vec<LengthStats> {
 pub fn measure_board(
     set: &ObservationSet,
     overrides: Option<&Value>,
-    backend: Option<SolverBackend>,
     spec: &MeasureBoard,
 ) -> Result<BoardMeasurement> {
     let ProblemInput::RigExtrinsics(input) = &set.input else {
@@ -189,7 +186,6 @@ pub fn measure_board(
         "rig_extrinsics",
         &dataset,
         overrides,
-        backend,
         rig_extrinsics::run_calibration,
     )
     .context("calibrating the even views")?;

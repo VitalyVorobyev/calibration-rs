@@ -1,9 +1,8 @@
-# ADR 0008: Optimization IR and Solver Backends
+# ADR 0008: Optimization IR and the Solver
 
 ## Context
 
-Non-linear least-squares solvers have incompatible APIs, and a problem
-written against one cannot be benchmarked on another. Within a problem, a
+A calibration is a sparse non-linear least-squares problem. Within it, a
 residual depends on three independent axes: the **camera model**
 (projection × distortion × sensor), the **pose chain** that carries a target
 point into the camera (single pose, rig, hand-eye, hand-eye with robot-pose
@@ -14,9 +13,9 @@ model and makes new camera models unaffordable.
 
 ## Decision
 
-### A solver-independent IR
+### A problem is data
 
-Problems are built as a `ProblemIR`, pure data with no derivative concepts:
+Problems are built as a `ProblemIR`, with no derivative concepts:
 
 - `ParamBlock` — a named variable with dimension, `ManifoldKind`
   (Euclidean, SE3, SO3, S2), fixed mask and bounds.
@@ -46,12 +45,11 @@ stay on parameter blocks.
 `Custom` carries a residual written against the public `Residual` trait
 (ADR 0027) as an `Arc<dyn CustomFactor>`: the trait's generic `eval`,
 monomorphized in the user's crate behind an object-safe form that evaluates
-at `f64` and at the default backend's dual numbers. Its layout is the block
+at `f64` and at the solver's dual numbers. Its layout is the block
 dimensions it declares, on any manifold (it reads stored values), and it
 carries its noise model: a named family, estimated as the built-in families
 are, or whitened known information, counted as a prior. `PartialEq`
-compares the factor by pointer. Only the default backend evaluates it; the
-factrs backend rejects an IR that holds one before any work.
+compares the factor by pointer.
 
 ### Monomorphized kernels
 
@@ -68,7 +66,12 @@ Adding a camera model is: a core model with its metadata, a descriptor
 variant, and one arm in its slot's dispatch. No new factor variants,
 validation arms, per-chain code or config types.
 
-### One Levenberg–Marquardt loop, pluggable linearization engines
+### One solver, of our own
+
+There is one solver and no setting to choose another: a second one is a cost
+on every new residual and every release, and users gain nothing from a choice
+between two ways to the same minimum. Its independent check is the
+tiny-solver crate in the tests.
 
 `backend/lm.rs` holds the only LM loop (Jacobi column scaling, clamped
 Marquardt diagonal, gain ratio on the robust cost `Σρ`, damping retries,
@@ -78,25 +81,20 @@ in the Mahalanobis norm, which the decrease rules (1e-5 of the cost,
 whose reach in σ grows as `√(m − n)`) gave way to; a stall, `StalledStep`,
 for progress under 0.001σ a step; and the step, error and retry stops;
 `docs/notes/lm-stopping.md` has the evidence) and assembles the normal
-equations once per solve (`backend/normal_equations.rs`). A backend
-implements the private `LinearizationEngine` (`free_dim`, `cost`,
+equations once per solve (`backend/normal_equations.rs`). It reads the
+problem through the private `LinearizationEngine` (`free_dim`, `cost`,
 `linearize`, `retract` with bounds, `norm`, and `on_bounds`, the bounded
-coordinates on their bound, which the distance measure holds)
-and is selected by `SolverBackend` (`TinySolver` default, `Factrs`) in
-`SolverConfig.backend`. `TinySolver` is our own engine under a frozen name
-(renaming it is a break, backlog API-2-BREAKS): it keeps the conventions of
-the tiny-solver crate. A WebAssembly build has both, and factrs is its default (ADR 0040).
+coordinates on their bound, which the distance measure holds), which keeps
+the loop testable on small problems with a known answer. A solve reports
+`final_cost = ½ Σ ρ(‖r‖²)` with the loop's `SolveTermination`; the covariance
+is estimated only when that is a stopping rule, not the iteration budget.
+`free_dim` counts free coordinates only, so a problem with nothing free
+returns before the first iteration.
 
-A backend must allocate one parameter per block keyed by name, apply its
-manifold, fixed mask and bounds, evaluate every residual through the shared
-kernel set with its loss, drive the shared loop, and report `final_cost = ½
-Σ ρ(‖r‖²)` with the loop's `SolveTermination`; the covariance is estimated
-only when that is a stopping rule, not the iteration budget. `free_dim`
-counts free coordinates only, so a problem with nothing free returns before
-the first iteration on every engine. The kernel set is `backend/kernels.rs`:
+The kernel set is `backend/kernels.rs`:
 per built-in factor, generic over the scalar type, a `Frame` (what factors
 over the same parameter blocks and chain share: the camera and the pose its
-chain composes) and the factor's own arithmetic in it. The default backend
+chain composes) and the factor's own arithmetic in it. The engine
 is `backend/linearizer.rs`: consecutive residual blocks with one frame form
 a run, a run's frame is evaluated once per pass of eight derivative
 directions, each block is retracted once per linearization, and only free
@@ -110,42 +108,36 @@ retraction Jacobian. The column order, the retractions of SE(3) and SO(3)
 and the loss correction are tiny-solver's, and tiny-solver, a
 dev-dependency, is the independent reference: the tests build the same
 problem in it and compare cost, residual, Jacobian and step to the last bit
-(the columns from the chain rule to 1e-13 of the largest entry). factrs
-adapts `Kernel`, which evaluates a single factor (a corner without a cover
-goes through the chain itself, for one point cheaper than composing the
-pose), with one residual type per variable layout, since it sizes its duals
-at compile time. The solve itself is shared too: `solve_on` runs the loop on
-a backend's engine, reads the solution back and estimates its covariance. It
-is accepted when every factor kind linearizes like the existing backend
-(`backend/parity_tests.rs`) and it reproduces the optim problem tests from
-the same initial values.
+(the columns from the chain rule to 1e-13 of the largest entry). `Kernel`
+evaluates a single factor, for that reference and for the second-order probe
+(a corner without a cover goes through the chain itself, for one point
+cheaper than composing the pose). Losses come from the single
+`RobustLoss::rho` / `rho_prime` definition.
 
-The factrs backend adapts the IR to factrs' limits: a camera's
-intrinsics, projection, distortion and sensor blocks fuse into one vector
-variable, and
-a plane's normal and distance into one S²×ℝ variable, so the widest factor
-fits factrs' six-variable limit; fixed components are held by zeroed
-Jacobian columns; bounds are clamped after each step. Losses come from the
-single `RobustLoss::rho` / `rho_prime` definition on both backends.
+### Configs of 1.x name a solver
+
+1.x chose between two solvers in `solver.backend`. A config that names
+`"tiny_solver"` or `"factrs"` is read and the key ignored; any other value is
+an error, and it is never written. A run record's config digest counts the
+key at the default of 1.x, so a run recorded with that default stays
+comparable with the project it came from.
 
 ## Consequences
 
-- Both backends reach the same minimizer: factors agree to 1e-12 (residual)
-  and 1e-9 (Jacobian), solves to 1e-6.
-- The default backend changes only on a measured comparison and the
-  maintainer's decision.
-- A new factor kind needs an arm in the shared kernel, its factrs variable
-  layout and a parity case. The `FactorKind` enum grows per residual family, not per model; a
-  residual a user needs comes through `Custom` and adds no variant.
-- nalgebra and faer versions are pinned by factrs; an upgrade waits for it
-  (and, for the tests, for tiny-solver).
+- The solver changes only on a measured comparison and the maintainer's
+  decision.
+- A new factor kind needs an arm in the kernel set and a case of the
+  reference tests. The `FactorKind` enum grows per residual family, not per
+  model; a residual a user needs comes through `Custom` and adds no variant.
+- `nalgebra` follows `num-dual`, whose dual numbers go through it, and, with
+  `faer`, what the tests' tiny-solver is on.
 - About 70 residual monomorphizations make the optim crate's debug build
   large and slower to compile.
 
 ## Alternatives rejected
 
 - **Factor variants per model and chain**, hand-written or macro-generated —
-  the variants, validation and backend arms multiply with every model.
+  the variants, validation and kernel arms multiply with every model.
 - **`dyn CameraProject` in factors** — `f64`-only, so no autodiff.
 - **Matching the model enum per residual evaluation** — puts a growing
   branch inside the autodiff hot loop.
@@ -164,9 +156,10 @@ single `RobustLoss::rho` / `rho_prime` definition on both backends.
   not build for WebAssembly. What was left of the dependency, two manifolds
   and a dual-number width, did not justify pinning nalgebra and faer to a
   second crate's releases.
-- **Each backend's own optimizer** — factrs' LM panics on rank-deficient
-  systems and has no bounds, and two loops would make a backend comparison
-  measure LM flavours instead of engines.
+- **factrs as the solver, or as a second one** — slower on every benchmark
+  scene, serial, at most six variables in a residual (a covered laser
+  residual with a robot correction needs seven), no residual from outside the
+  crate, and most of a WebAssembly module's size.
 - **A solver crate of its own** — the abstraction is `LinearizationEngine`,
   private to optim, with one loop behind it. What a crate could take is that
   loop and the normal equations, about 1,000 lines. What makes a solve fast,

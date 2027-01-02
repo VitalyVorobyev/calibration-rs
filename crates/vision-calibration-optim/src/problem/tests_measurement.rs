@@ -365,12 +365,7 @@ fn stereo(scene: &Scene, sigma_c: f64) -> CalibratedRig {
 
 /// Points triangulated through a rig chain from their pixels in two
 /// cameras, as free blocks; returns the solution and the point blocks.
-fn triangulate(
-    rig: &CalibratedRig,
-    points: &[Pt3],
-    noise: PixelNoise,
-    backend: SolverBackend,
-) -> (Solution, Vec<BlockId>) {
+fn triangulate(rig: &CalibratedRig, points: &[Pt3], noise: PixelNoise) -> (Solution, Vec<BlockId>) {
     let mut problem = Problem::new();
     let blocks = problem.add_calibrated_rig(rig, Use::Consider).unwrap();
     let rig_se3_world = problem.add_pose("capture", &Iso3::identity()).unwrap();
@@ -399,7 +394,6 @@ fn triangulate(
         ids.push(id);
     }
     let options = SolveOptions {
-        backend,
         ..SolveOptions::default()
     };
     (solve(&problem, &options).unwrap(), ids)
@@ -413,8 +407,7 @@ fn stereo_points() -> Vec<Pt3> {
     ]
 }
 
-/// Free points through a rig chain come back where they are, on both
-/// backends; with stated pixel noise their covariance scales with it, and
+/// Free points through a rig chain come back where they are; with stated pixel noise their covariance scales with it, and
 /// the calibration adds its share.
 #[test]
 fn free_points_triangulate_through_a_rig_with_stated_noise() {
@@ -431,40 +424,23 @@ fn free_points_triangulate_through_a_rig_with_stated_noise() {
     };
 
     let without = stereo(&scene, 0.0);
-    let mut reference: Option<Vec<f64>> = None;
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let (solution, ids) = triangulate(&without, &points, stated(0.5), backend);
-        for (id, p) in ids.iter().zip(&points) {
-            let v = solution.value(*id).unwrap();
-            let error = (Vector3::new(v[0], v[1], v[2]) - p.coords).norm();
-            // The solve stops when the cost decreases by less than 1e-5
-            // (whitened): microns here, against a depth σ of millimetres.
-            assert!(error < 1e-5, "{backend:?}: {error} {:?}", solution.report);
-        }
-        let v = variances(&solution);
-        match &reference {
-            None => reference = Some(v),
-            Some(r) => {
-                for (a, b) in v.iter().zip(r) {
-                    assert_close(*a, *b, 1e-4, "variance across backends");
-                }
-            }
-        }
+    let (solution, ids) = triangulate(&without, &points, stated(0.5));
+    for (id, p) in ids.iter().zip(&points) {
+        let v = solution.value(*id).unwrap();
+        let error = (Vector3::new(v[0], v[1], v[2]) - p.coords).norm();
+        // The solve stops when the cost decreases by less than 1e-5
+        // (whitened): microns here, against a depth σ of millimetres.
+        assert!(error < 1e-5, "{error} {:?}", solution.report);
     }
     // Stated noise is known: σ = 1 px is four times the variance of 0.5 px,
     // although the pixels fit exactly.
-    let half = reference.unwrap();
-    let (one, _) = triangulate(&without, &points, stated(1.0), SolverBackend::TinySolver);
+    let half = variances(&solution);
+    let (one, _) = triangulate(&without, &points, stated(1.0));
     for (a, b) in variances(&one).iter().zip(&half) {
         assert_close(*a, 4.0 * b, 1e-6, "stated variance");
     }
     // The calibration's uncertainty adds to every point's.
-    let (with, _) = triangulate(
-        &stereo(&scene, 1.0),
-        &points,
-        stated(0.5),
-        SolverBackend::TinySolver,
-    );
+    let (with, _) = triangulate(&stereo(&scene, 1.0), &points, stated(0.5));
     for (a, b) in variances(&with).iter().zip(&half) {
         assert!(a > b, "{a} vs {b}");
     }

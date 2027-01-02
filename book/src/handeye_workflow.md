@@ -169,7 +169,7 @@ pub struct SingleCamHandeyeConfig {
     // JSON: {"kind": "exact"} or {"kind": "refine", "rot_sigma": …, "trans_sigma": …, "estimate_sigma": true}
 
     // Solver engine, shared by both solve stages.
-    pub solver: SolverConfig, // { max_iters, verbosity, backend }
+    pub solver: SolverConfig, // { max_iters, verbosity }
 
     // The target beyond its points: a transparent cover over the pattern,
     // of a stated thickness. Default: none.

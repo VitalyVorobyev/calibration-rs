@@ -21,9 +21,7 @@ use vision_calibration_optim::problem::{
     BlockId, CameraId, LaserNoise, PixelNoise, PlaneId, PoseChain, Problem, Solution, SolveOptions,
     TargetPoint, solve,
 };
-use vision_calibration_optim::{
-    LaserlineResidualType, RobustLoss, SolverBackend, camera_parameters,
-};
+use vision_calibration_optim::{LaserlineResidualType, RobustLoss, camera_parameters};
 
 const CAPTURES: usize = 10;
 const BOARD: (usize, usize, f64) = (13, 10, 0.02);
@@ -601,9 +599,8 @@ fn noise_of(solution: &Solution, kind: ResidualKind) -> f64 {
         .value()
 }
 
-fn options(backend: SolverBackend) -> SolveOptions {
+fn options() -> SolveOptions {
     let mut options = SolveOptions::default();
-    options.backend = backend;
     options.max_iters = 200;
     options
 }
@@ -619,11 +616,6 @@ fn assert_improved(before: &Errors, after: &Errors, extrinsic: bool) {
     assert!(after.focal < before.focal && after.tilt_x_deg < before.tilt_x_deg);
 }
 
-/// The largest difference, in σ, between two solutions of one problem.
-fn worst_difference(a: &Scene, b: &Scene, solution: &Solution) -> (String, f64) {
-    worst_z(a, b, solution)
-}
-
 /// The solve from the noisy seeds reaches the solve from the truth (the
 /// minimum the data define) to a small fraction of σ, the error against the
 /// truth is within the stated σ, and every free block improves on its seed.
@@ -633,11 +625,10 @@ fn assert_converged(
     obs: &Observations,
     fixes: &Fixes,
     residual: LaserlineResidualType,
-    backend: SolverBackend,
 ) -> (Built, Solution) {
     let built = build(seed, obs, fixes, residual);
-    let solution = solve(&built.problem, &options(backend)).unwrap();
-    assert!(solution.report.num_iters < 200, "{backend:?} converged");
+    let solution = solve(&built.problem, &options()).unwrap();
+    assert!(solution.report.num_iters < 200, "not converged");
     let scene = solved(&built, &solution);
     let reference = {
         let mut start = truth.clone();
@@ -647,16 +638,16 @@ fn assert_converged(
             start.cam_se3_rig = seed.cam_se3_rig;
         }
         let built = build(&start, obs, fixes, residual);
-        solved(&built, &solve(&built.problem, &options(backend)).unwrap())
+        solved(&built, &solve(&built.problem, &options()).unwrap())
     };
     let before = errors(truth, seed);
     let after = errors(truth, &scene);
-    let (label, difference) = worst_difference(&reference, &scene, &solution);
+    let (label, difference) = worst_z(&reference, &scene, &solution);
     let (worst, z) = worst_z(truth, &scene, &solution);
-    eprintln!("{residual:?} {backend:?}: before {before:?}");
-    eprintln!("{residual:?} {backend:?}: after  {after:?}");
+    eprintln!("{residual:?} before {before:?}");
+    eprintln!("{residual:?} after  {after:?}");
     eprintln!(
-        "{residual:?} {backend:?}: from the truth within {difference:.3} σ ({label}); worst error \
+        "{residual:?} from the truth within {difference:.3} σ ({label}); worst error \
          {z:.2} σ ({worst})"
     );
     assert!(
@@ -684,130 +675,88 @@ fn a_robotless_rig_and_its_laser_planes_converge_from_noisy_seeds() {
     let truth = truth();
     let obs = observe(&truth, 1);
     let seed = seeds(&truth);
-    let mut results = Vec::new();
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let (built, solution) = assert_converged(
-            &truth,
-            &seed,
-            &obs,
-            &fixes_a(),
-            LaserlineResidualType::PointToPlane,
-            backend,
-        );
-        let scene = solved(&built, &solution);
-
-        // Held parameters stay at their seeds, bit for bit: camera 1's
-        // tilt_y, and the default fixes (k3; p1, p2 under the tilted
-        // sensor).
-        let held = |c: &CameraParams| {
-            let DistortionParams::BrownConrady5 { params } = &c.distortion else {
-                unreachable!()
-            };
-            let tilt_y = match &c.sensor {
-                SensorParams::Scheimpflug { params } => params.tilt_y,
-                _ => 0.0,
-            };
-            let tilted = matches!(c.sensor, SensorParams::Scheimpflug { .. });
-            let p = if tilted {
-                [params.p1, params.p2]
-            } else {
-                [0.0, 0.0]
-            };
-            [params.k3, p[0], p[1], tilt_y]
-        };
-        for i in 0..2 {
-            assert_eq!(held(&scene.cameras[i]), held(&seed.cameras[i]));
-        }
-
-        // The residuals, recomputed independently, give the noise levels
-        // the solve reports, and those match the injected noise.
-        let (reprojection, laser) = independent_residuals(&scene, &obs);
-        let reprojection_sigma = mad_sigma(reprojection.clone());
-        let laser_sigma = mad_sigma(laser.clone());
-        let rms = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
-        eprintln!(
-            "{backend:?}: reprojection σ̂ {reprojection_sigma:.4} px (rms {:.4}, {} values), \
-             laser σ̂ {:.4} mm (rms {:.4} mm, {} values)",
-            rms(&reprojection),
-            reprojection.len(),
-            laser_sigma * 1e3,
-            rms(&laser) * 1e3,
-            laser.len()
-        );
-        let reported = noise_of(&solution, ResidualKind::Reprojection);
-        assert!(
-            (reported - reprojection_sigma).abs() < 1e-9 * reported,
-            "{reported} vs {reprojection_sigma}"
-        );
-        let reported = noise_of(&solution, ResidualKind::LaserPlane);
-        assert!(
-            (reported - laser_sigma).abs() < 1e-9 * reported,
-            "{reported} vs {laser_sigma}"
-        );
-        // Uniform noise in ±a has median |r| = a/2.
-        let injected = 1.482_602_218_505_602 * CORNER_NOISE / 2.0;
-        assert!((reprojection_sigma / injected - 1.0).abs() < 0.1);
-
-        // The covariance labels the planes and the extrinsic as the
-        // workflows do, so it builds a calibrated rig with laser planes.
-        let covariance = solution.uncertainty.covariance().unwrap();
-        for label in [
-            "cam1.plane.nx",
-            "cam1.plane.d",
-            "cam1.cam_se3_rig.rx",
-            "cam0.fx",
-            "cam1.tilt_x",
-        ] {
-            assert!(covariance.index(label).is_some(), "{label}");
-        }
-        assert!(covariance.index("cam1.tilt_y").is_none());
-        CalibratedRig::new(
-            scene.cameras.to_vec(),
-            scene.cam_se3_rig.to_vec(),
-            solution.uncertainty.clone(),
-        )
-        .unwrap()
-        .with_laser_planes(scene.planes.iter().cloned().map(Some).collect())
-        .unwrap();
-        results.push((scene, solution));
-    }
-    // Both backends find the same solution.
-    let (tiny, solution) = &results[0];
-    let factrs = &results[1].0;
-    let poses = tiny
-        .rig_se3_target
-        .iter()
-        .zip(&factrs.rig_se3_target)
-        .chain([(&tiny.cam_se3_rig[1], &factrs.cam_se3_rig[1])])
-        .map(|(a, b)| {
-            let (deg, mm) = pose_error(a, b);
-            deg.to_radians().max(mm * 1e-3)
-        })
-        .fold(0.0, f64::max);
-    let planes = (0..2)
-        .map(|i| {
-            let (a, b) = (&tiny.planes[i], &factrs.planes[i]);
-            (a.normal().into_inner() - b.normal().into_inner())
-                .norm()
-                .max((a.distance() - b.distance()).abs())
-        })
-        .fold(0.0, f64::max);
-    let cameras = (0..2)
-        .map(|i| {
-            let a = camera_parameters(&tiny.cameras[i]).unwrap();
-            let b = camera_parameters(&factrs.cameras[i]).unwrap();
-            a.iter()
-                .zip(&b)
-                .map(|((_, x), (_, y))| (x - y).abs() / x.abs().max(1.0))
-                .fold(0.0, f64::max)
-        })
-        .fold(0.0, f64::max);
-    let (label, sigma) = worst_difference(tiny, factrs, solution);
-    eprintln!(
-        "tiny vs factrs: poses {poses:.2e} (rad / m), planes {planes:.2e}, cameras {cameras:.2e} \
-         (relative), worst {sigma:.2e} σ ({label})"
+    let (built, solution) = assert_converged(
+        &truth,
+        &seed,
+        &obs,
+        &fixes_a(),
+        LaserlineResidualType::PointToPlane,
     );
-    assert!(sigma < 0.01, "{label}: the backends differ by {sigma} σ");
+    let scene = solved(&built, &solution);
+
+    // Held parameters stay at their seeds, bit for bit: camera 1's
+    // tilt_y, and the default fixes (k3; p1, p2 under the tilted
+    // sensor).
+    let held = |c: &CameraParams| {
+        let DistortionParams::BrownConrady5 { params } = &c.distortion else {
+            unreachable!()
+        };
+        let tilt_y = match &c.sensor {
+            SensorParams::Scheimpflug { params } => params.tilt_y,
+            _ => 0.0,
+        };
+        let tilted = matches!(c.sensor, SensorParams::Scheimpflug { .. });
+        let p = if tilted {
+            [params.p1, params.p2]
+        } else {
+            [0.0, 0.0]
+        };
+        [params.k3, p[0], p[1], tilt_y]
+    };
+    for i in 0..2 {
+        assert_eq!(held(&scene.cameras[i]), held(&seed.cameras[i]));
+    }
+
+    // The residuals, recomputed independently, give the noise levels
+    // the solve reports, and those match the injected noise.
+    let (reprojection, laser) = independent_residuals(&scene, &obs);
+    let reprojection_sigma = mad_sigma(reprojection.clone());
+    let laser_sigma = mad_sigma(laser.clone());
+    let rms = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
+    eprintln!(
+        "reprojection σ̂ {reprojection_sigma:.4} px (rms {:.4}, {} values), \
+         laser σ̂ {:.4} mm (rms {:.4} mm, {} values)",
+        rms(&reprojection),
+        reprojection.len(),
+        laser_sigma * 1e3,
+        rms(&laser) * 1e3,
+        laser.len()
+    );
+    let reported = noise_of(&solution, ResidualKind::Reprojection);
+    assert!(
+        (reported - reprojection_sigma).abs() < 1e-9 * reported,
+        "{reported} vs {reprojection_sigma}"
+    );
+    let reported = noise_of(&solution, ResidualKind::LaserPlane);
+    assert!(
+        (reported - laser_sigma).abs() < 1e-9 * reported,
+        "{reported} vs {laser_sigma}"
+    );
+    // Uniform noise in ±a has median |r| = a/2.
+    let injected = 1.482_602_218_505_602 * CORNER_NOISE / 2.0;
+    assert!((reprojection_sigma / injected - 1.0).abs() < 0.1);
+
+    // The covariance labels the planes and the extrinsic as the
+    // workflows do, so it builds a calibrated rig with laser planes.
+    let covariance = solution.uncertainty.covariance().unwrap();
+    for label in [
+        "cam1.plane.nx",
+        "cam1.plane.d",
+        "cam1.cam_se3_rig.rx",
+        "cam0.fx",
+        "cam1.tilt_x",
+    ] {
+        assert!(covariance.index(label).is_some(), "{label}");
+    }
+    assert!(covariance.index("cam1.tilt_y").is_none());
+    CalibratedRig::new(
+        scene.cameras.to_vec(),
+        scene.cam_se3_rig.to_vec(),
+        solution.uncertainty.clone(),
+    )
+    .unwrap()
+    .with_laser_planes(scene.planes.iter().cloned().map(Some).collect())
+    .unwrap();
 }
 
 #[test]
@@ -821,31 +770,28 @@ fn fixed_extrinsics_and_intrinsics_stay_fixed() {
     let mut fixes = fixes_a();
     fixes.cameras[0] = CameraFix::all(seed.cameras[0].spec().unwrap());
     fixes.cam1_extrinsic = true;
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let (built, solution) = assert_converged(
-            &truth,
-            &seed,
-            &obs,
-            &fixes,
-            LaserlineResidualType::PointToPlane,
-            backend,
-        );
-        let scene = solved(&built, &solution);
-        // The extrinsic block holds its seed's values, bit for bit.
-        let q = seed.cam_se3_rig[1].rotation.into_inner();
-        let t = seed.cam_se3_rig[1].translation.vector;
-        assert_eq!(
-            solution.value(built.cam1_extrinsic).unwrap(),
-            [q.i, q.j, q.k, q.w, t.x, t.y, t.z]
-        );
-        assert_eq!(
-            camera_parameters(&scene.cameras[0]).unwrap(),
-            camera_parameters(&seed.cameras[0]).unwrap()
-        );
-        let covariance = solution.uncertainty.covariance().unwrap();
-        assert!(covariance.index("cam1.cam_se3_rig.rx").is_none());
-        assert!(covariance.index("cam0.fx").is_none());
-    }
+    let (built, solution) = assert_converged(
+        &truth,
+        &seed,
+        &obs,
+        &fixes,
+        LaserlineResidualType::PointToPlane,
+    );
+    let scene = solved(&built, &solution);
+    // The extrinsic block holds its seed's values, bit for bit.
+    let q = seed.cam_se3_rig[1].rotation.into_inner();
+    let t = seed.cam_se3_rig[1].translation.vector;
+    assert_eq!(
+        solution.value(built.cam1_extrinsic).unwrap(),
+        [q.i, q.j, q.k, q.w, t.x, t.y, t.z]
+    );
+    assert_eq!(
+        camera_parameters(&scene.cameras[0]).unwrap(),
+        camera_parameters(&seed.cameras[0]).unwrap()
+    );
+    let covariance = solution.uncertainty.covariance().unwrap();
+    assert!(covariance.index("cam1.cam_se3_rig.rx").is_none());
+    assert!(covariance.index("cam0.fx").is_none());
 }
 
 #[test]
@@ -858,7 +804,6 @@ fn the_line_distance_residual_converges_too() {
         &obs,
         &fixes_a(),
         LaserlineResidualType::LineDistNormalized,
-        SolverBackend::TinySolver,
     );
     assert!(
         solution
@@ -894,7 +839,7 @@ fn a_camera_that_shares_no_capture_is_rank_deficient() {
         &fixes_a(),
         LaserlineResidualType::PointToPlane,
     );
-    let solution = solve(&built.problem, &options(SolverBackend::TinySolver)).unwrap();
+    let solution = solve(&built.problem, &options()).unwrap();
     assert!(
         matches!(
             solution.uncertainty,
@@ -921,7 +866,7 @@ fn monte_carlo(residual: LaserlineResidualType, runs: u64) -> (Vec<(String, f64)
     for run in 0..runs {
         let obs = observe(&truth, 1_000 + run);
         let built = build(&truth, &obs, &fixes_a(), residual);
-        let solution = solve(&built.problem, &options(SolverBackend::TinySolver)).unwrap();
+        let solution = solve(&built.problem, &options()).unwrap();
         let scene = solved(&built, &solution);
         let covariance = solution.uncertainty.covariance().unwrap();
         if labels.is_empty() {

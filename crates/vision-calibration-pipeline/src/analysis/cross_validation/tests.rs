@@ -1,6 +1,6 @@
 //! Synthetic ground truth for the held-out model comparison.
 //!
-//! The two model-selection tests fit four candidates on two backends and
+//! The two model-selection tests fit four candidates and
 //! are `#[ignore]`d; run them in release mode:
 //!
 //! ```text
@@ -15,7 +15,6 @@ use vision_calibration_core::{
     BrownConrady5, CameraModelSpec, CancelToken, CorrespondenceView, DistortionKind, FxFyCxCy,
     Iso3, PlanarDataset, PointCovariance, Pt2, RunControl, SensorKind, View, make_pinhole_camera,
 };
-use vision_calibration_optim::SolverBackend;
 
 use super::*;
 
@@ -97,13 +96,11 @@ fn radial1() -> CameraConfig {
     candidate(DistortionKind::BrownConrady5, &["k2", "k3", "p1", "p2"])
 }
 
-fn config_with(camera: CameraConfig, backend: SolverBackend) -> PlanarIntrinsicsConfig {
-    let mut config = PlanarIntrinsicsConfig {
+fn config_with(camera: CameraConfig) -> PlanarIntrinsicsConfig {
+    PlanarIntrinsicsConfig {
         camera,
         ..PlanarIntrinsicsConfig::default()
-    };
-    config.solver.backend = backend;
-    config
+    }
 }
 
 fn held_out(score: &ModelScore) -> &HeldOutScore {
@@ -151,90 +148,80 @@ fn print_comparison(label: &str, comparison: &ModelComparison) {
 /// better but do not predict held-out views better; the under-modelled one
 /// loses clearly.
 #[test]
-#[ignore = "fits 4 candidates × 6 times on two backends; run in release"]
+#[ignore = "fits 4 candidates × 6 times; run in release"]
 fn a_richer_model_does_not_win_on_held_out_views() {
     let input = scene(brown_conrady(-0.25, 0.08, 0.0, 0.0, 0.0), 12, 9, 20);
     let n_v = 12.0 * 9.0;
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let started = std::time::Instant::now();
-        let comparison = compare_camera_models(
-            &input,
-            &config_with(radial2(), backend),
-            &[brown_conrady_free(), rational_free(), radial1()],
-            &CrossValidationOptions::default(),
-            &RunControl::default(),
-        )
-        .unwrap();
-        eprintln!(
-            "{backend:?}: compare_camera_models took {:?}",
-            started.elapsed()
-        );
-        print_comparison(&format!("{backend:?}"), &comparison);
+    let started = std::time::Instant::now();
+    let comparison = compare_camera_models(
+        &input,
+        &config_with(radial2()),
+        &[brown_conrady_free(), rational_free(), radial1()],
+        &CrossValidationOptions::default(),
+        &RunControl::default(),
+    )
+    .unwrap();
+    eprintln!("compare_camera_models took {:?}", started.elapsed());
+    print_comparison("k1, k2", &comparison);
 
-        let [a, b, c, d] = [0, 1, 2, 3].map(|i| held_out(&comparison.candidates[i]));
-        assert_eq!(
-            comparison
-                .candidates
-                .iter()
-                .map(|s| s.free_parameters)
-                .collect::<Vec<_>>(),
-            vec![6, 9, 12, 5]
-        );
-        // Nested models: the richer fits its own views at least as well.
-        let tol = 1e-4;
-        assert!(c.training.rms <= b.training.rms + tol, "{backend:?}");
-        assert!(b.training.rms <= a.training.rms + tol, "{backend:?}");
-        // Nothing of a held-out view leaks into its fit: its mean squared
-        // error is at least the noise left after a 6-parameter pose fit.
-        let floor = 2.0 * SIGMA_PX * SIGMA_PX * (1.0 - 3.0 / n_v) * (1.0 - 0.1);
-        for (i, h) in [a, b, c, d].iter().enumerate() {
-            assert_eq!(h.unprojected_points, 0);
-            assert_eq!(h.held_out.count, 20 * 12 * 9);
-            let mse = h.held_out.rms * h.held_out.rms;
-            assert!(mse >= floor, "{backend:?} candidate {i}: {mse} < {floor}");
-        }
-        // The under-modelled camera loses clearly.
-        let (delta, se) = paired(d, a);
-        assert!(delta > 5.0 * se, "{backend:?}: D − A = {delta} ± {se}");
-        assert_ne!(comparison.ranking[0], 3);
-        // A richer one does not win by more than noise.
-        for (name, richer) in [("B", b), ("C", c)] {
-            let (delta, se) = paired(richer, a);
-            assert!(
-                delta > -2.0 * se,
-                "{backend:?}: {name} − A = {delta} ± {se}"
-            );
-        }
+    let [a, b, c, d] = [0, 1, 2, 3].map(|i| held_out(&comparison.candidates[i]));
+    assert_eq!(
+        comparison
+            .candidates
+            .iter()
+            .map(|s| s.free_parameters)
+            .collect::<Vec<_>>(),
+        vec![6, 9, 12, 5]
+    );
+    // Nested models: the richer fits its own views at least as well.
+    let tol = 1e-4;
+    assert!(c.training.rms <= b.training.rms + tol);
+    assert!(b.training.rms <= a.training.rms + tol);
+    // Nothing of a held-out view leaks into its fit: its mean squared
+    // error is at least the noise left after a 6-parameter pose fit.
+    let floor = 2.0 * SIGMA_PX * SIGMA_PX * (1.0 - 3.0 / n_v) * (1.0 - 0.1);
+    for (i, h) in [a, b, c, d].iter().enumerate() {
+        assert_eq!(h.unprojected_points, 0);
+        assert_eq!(h.held_out.count, 20 * 12 * 9);
+        let mse = h.held_out.rms * h.held_out.rms;
+        assert!(mse >= floor, "candidate {i}: {mse} < {floor}");
+    }
+    // The under-modelled camera loses clearly.
+    let (delta, se) = paired(d, a);
+    assert!(delta > 5.0 * se, "D − A = {delta} ± {se}");
+    assert_ne!(comparison.ranking[0], 3);
+    // A richer one does not win by more than noise.
+    for (name, richer) in [("B", b), ("C", c)] {
+        let (delta, se) = paired(richer, a);
+        assert!(delta > -2.0 * se, "{name} − A = {delta} ± {se}");
     }
 }
 
 /// Truth has `k3` and tangential terms: the camera that frees them wins by
 /// well more than its standard error.
 #[test]
-#[ignore = "fits 2 candidates × 6 times on two backends; run in release"]
+#[ignore = "fits 2 candidates × 6 times; run in release"]
 fn a_needed_term_wins_on_held_out_views() {
     let input = scene(brown_conrady(-0.25, 0.08, -0.03, 0.0015, -0.001), 12, 9, 20);
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let comparison = compare_camera_models(
-            &input,
-            &config_with(radial2(), backend),
-            &[brown_conrady_free()],
-            &CrossValidationOptions::default(),
-            &RunControl::default(),
-        )
-        .unwrap();
-        print_comparison(&format!("{backend:?}"), &comparison);
-        let (a, b) = (
-            held_out(&comparison.candidates[0]),
-            held_out(&comparison.candidates[1]),
-        );
-        let (delta, se) = paired(a, b);
-        assert!(delta > 3.0 * se, "{backend:?}: A − B = {delta} ± {se}");
-        assert_eq!(comparison.ranking, vec![1, 0]);
-        assert!((b.delta_vs_best_px).abs() < 1e-15);
-        assert!((a.delta_vs_best_px - delta).abs() < 1e-12);
-        assert!((a.delta_se_px - se).abs() < 1e-12);
-    }
+    let comparison = compare_camera_models(
+        &input,
+        &config_with(radial2()),
+        &[brown_conrady_free()],
+        &CrossValidationOptions::default(),
+        &RunControl::default(),
+    )
+    .unwrap();
+    print_comparison("k3 and tangential", &comparison);
+    let (a, b) = (
+        held_out(&comparison.candidates[0]),
+        held_out(&comparison.candidates[1]),
+    );
+    let (delta, se) = paired(a, b);
+    assert!(delta > 3.0 * se, "A − B = {delta} ± {se}");
+    assert_eq!(comparison.ranking, vec![1, 0]);
+    assert!((b.delta_vs_best_px).abs() < 1e-15);
+    assert!((a.delta_vs_best_px - delta).abs() < 1e-12);
+    assert!((a.delta_se_px - se).abs() < 1e-12);
 }
 
 /// A small scene for the behavioural tests.
@@ -249,7 +236,7 @@ fn small_opts() -> CrossValidationOptions {
 fn compare_small(input: &PlanarDataset) -> ModelComparison {
     compare_camera_models(
         input,
-        &config_with(radial2(), SolverBackend::TinySolver),
+        &config_with(radial2()),
         &[],
         &small_opts(),
         &RunControl::default(),
@@ -348,7 +335,7 @@ fn the_comparison_is_deterministic() {
 
     let other = compare_camera_models(
         &input,
-        &config_with(radial2(), SolverBackend::TinySolver),
+        &config_with(radial2()),
         &[],
         &CrossValidationOptions::new(3, 5),
         &RunControl::default(),
@@ -373,7 +360,7 @@ fn counting_control() -> (RunControl, Arc<AtomicUsize>) {
 #[test]
 fn bad_inputs_are_typed_errors_before_any_work() {
     let input = small_scene();
-    let config = config_with(radial2(), SolverBackend::TinySolver);
+    let config = config_with(radial2());
     let run = |input: &PlanarDataset,
                config: &PlanarIntrinsicsConfig,
                alternatives: &[CameraConfig],
@@ -483,7 +470,7 @@ fn cancelling_mid_run_is_an_error_not_a_failed_candidate() {
         });
     let err = compare_camera_models(
         &input,
-        &config_with(radial2(), SolverBackend::TinySolver),
+        &config_with(radial2()),
         &[radial1()],
         &small_opts(),
         &control,

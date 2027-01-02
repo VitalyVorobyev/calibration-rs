@@ -15,17 +15,10 @@ pub(super) struct RunArgs {
     /// printed to stdout stays compact.
     #[arg(long)]
     residuals_out: Option<PathBuf>,
-    /// Solver backend for every non-linear stage: `tiny_solver` or `factrs`
-    /// (default: the entry's, else tiny-solver).
-    #[arg(long, value_parser = parse_backend)]
-    backend: Option<SolverBackend>,
 }
 
 pub(super) fn cmd_run(args: &RunArgs) -> Result<()> {
-    let mut entry = args.datasets.find(&args.dataset)?;
-    if args.backend.is_some() {
-        entry.solver_backend = args.backend;
-    }
+    let entry = args.datasets.find(&args.dataset)?;
     let record = run_dataset_record(&entry)?;
 
     if let Some(path) = &args.residuals_out {

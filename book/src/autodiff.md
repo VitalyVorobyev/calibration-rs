@@ -97,17 +97,17 @@ $$r_x = l_{00}\, e_x + l_{01}\, e_y, \qquad r_y = l_{11}\, e_y$$
 
 Every arithmetic operation on `T` values propagates derivatives automatically through the dual number mechanism.
 
-## Backend Integration
+## In the Solver
 
-Both backends evaluate one kernel per factor, generic over the scalar type; each adapts it to its own residual type. The factor carries its camera model as data, and the kernel evaluates it per slot through the core camera-model kinds:
+The solver evaluates one kernel per factor, generic over the scalar type. The factor carries its camera model as data, and the kernel evaluates it per slot through the core camera-model kinds:
 
 ```text
 FactorKind::ReprojPoint { model: pinhole + Brown-Conrady, chain: SinglePose, pw, uv, sqrt_info }
-    ↓ (compile step)
+    ↓
 residual(params) = reproj_residual(model, chain, params, pw, uv, sqrt_info)
 ```
 
-Both evaluate it with dual numbers on the stack to get residuals and Jacobians. The `tiny_solver` backend's duals carry eight derivative directions, so it takes the tangent directions in passes of eight, fixed coordinates left out (four for a [residual of your own](custom_residual.md)). Points that one camera sees in one view share their camera and their pose chain, which it evaluates once per pass for all of them. factrs' duals are sized at compile time to the factor's tangent dimension (for example 15 for a Brown-Conrady camera and one SE(3) pose) and take every direction in one pass.
+It evaluates it with dual numbers on the stack to get residuals and Jacobians. The duals carry eight derivative directions, so it takes the tangent directions in passes of eight, fixed coordinates left out (four for a [residual of your own](custom_residual.md)). Points that one camera sees in one view share their camera and their pose chain, which it evaluates once per pass for all of them.
 
 ## SE(3) Exponential Map
 
@@ -127,4 +127,4 @@ Autodiff with dual numbers is typically 2-10x slower than hand-coded Jacobians, 
 - **Maintainability**: Adding a new factor only requires writing the forward evaluation
 - **Flexibility**: The same code works for any parameter configuration
 
-In a calibration (thousands of residuals, tens to hundreds of parameters) the Jacobian is most of an iteration's time and the linear solve a small part, so the backends spread it over threads or keep it free of repeated work.
+In a calibration (thousands of residuals, tens to hundreds of parameters) the Jacobian is most of an iteration's time and the linear solve a small part, so the solver spreads it over threads and evaluates shared work once.

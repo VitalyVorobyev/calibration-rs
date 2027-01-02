@@ -47,7 +47,6 @@
       }
     },
     "solver": {
-      "backend": "tiny_solver",
       "max_iters": 50,
       "verbosity": 0
     }
@@ -82,13 +81,11 @@
       "laser_residual_type": "point_to_plane"
     },
     "solver": {
-      "backend": "tiny_solver",
       "max_iters": 200,
       "verbosity": 0
     }
   },
   "solver": {
-    "backend": "tiny_solver",
     "max_iters": 30,
     "verbosity": 0
   }

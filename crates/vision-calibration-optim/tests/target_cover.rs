@@ -16,7 +16,7 @@ use vision_calibration_core::{
 use vision_calibration_optim::{
     BackendSolveOptions, HandeyeDataset, HandeyeMode, HandeyeParams, HandeyeSolution,
     HandeyeSolveOptions, RigExtrinsicsEstimate, RigExtrinsicsParams, RigExtrinsicsSolveOptions,
-    RobotPoseMeta, SolverBackend, optimize_handeye, optimize_rig_extrinsics,
+    RobotPoseMeta, optimize_handeye, optimize_rig_extrinsics,
 };
 
 const WIDTH: f64 = 720.0;
@@ -217,7 +217,6 @@ fn solve_rig(
     dataset: &RigDataset<NoMeta>,
     initial: RigExtrinsicsParams,
     estimate: bool,
-    backend: SolverBackend,
 ) -> RigExtrinsicsEstimate {
     let num_cameras = dataset.num_cameras;
     optimize_rig_extrinsics(
@@ -229,7 +228,6 @@ fn solve_rig(
             ..Default::default()
         },
         BackendSolveOptions {
-            backend,
             max_iters: 200,
             ..Default::default()
         },
@@ -301,56 +299,27 @@ fn held_out_rms(scene: &Scene, views: &[usize], solved: &RigExtrinsicsParams) ->
 }
 
 /// From data made with a 1.5 mm cover the rig recovers the thickness within
-/// its stated standard deviation, from a start at zero, on both backends
-/// alike; and leaving the cover out turns the rig's cameras by more than the
+/// its stated standard deviation, from a start at zero; and leaving the cover out turns the rig's cameras by more than the
 /// noise does.
 #[test]
-fn rig_recovers_cover_thickness_on_both_backends() {
+fn rig_recovers_cover_thickness() {
     let truth = 0.0015;
     let scene = scene(4, 12, truth, 0.1, 7);
     let start = Some(TargetCover::new(0.0, INDEX).unwrap());
-    let tiny = solve_rig(
-        &scene.dataset,
-        initial(&scene, start),
-        true,
-        SolverBackend::TinySolver,
-    );
-    let factrs = solve_rig(
-        &scene.dataset,
-        initial(&scene, start),
-        true,
-        SolverBackend::Factrs,
-    );
-    let (t, sigma) = thickness_and_sigma(&tiny);
-    let (t_factrs, sigma_factrs) = thickness_and_sigma(&factrs);
-    eprintln!(
-        "t = {:.4} ± {:.4} mm (factrs {:.4} ± {:.4})",
-        t * 1e3,
-        sigma * 1e3,
-        t_factrs * 1e3,
-        sigma_factrs * 1e3
-    );
+    let found = solve_rig(&scene.dataset, initial(&scene, start), true);
+    let (t, sigma) = thickness_and_sigma(&found);
+    eprintln!("t = {:.4} ± {:.4} mm", t * 1e3, sigma * 1e3);
     assert!((t - truth).abs() < 3.0 * sigma, "t {t} ± {sigma}");
     assert!(sigma < 0.2e-3, "σ(t) {sigma}");
-    assert!(
-        (t - t_factrs).abs() < 1e-8,
-        "backends differ: {t} vs {t_factrs}"
-    );
-    assert!((sigma - sigma_factrs).abs() < 1e-3 * sigma);
-    let (rot, trans) = extrinsics_change(&tiny.params.cam_se3_rig, &scene.cam_se3_rig);
+    let (rot, trans) = extrinsics_change(&found.params.cam_se3_rig, &scene.cam_se3_rig);
     eprintln!("extrinsics off by {rot:.2e} rad, {trans:.2e} m");
 
     // Without the term the same data bend the rig.
-    let plain = solve_rig(
-        &scene.dataset,
-        initial(&scene, None),
-        false,
-        SolverBackend::TinySolver,
-    );
+    let plain = solve_rig(&scene.dataset, initial(&scene, None), false);
     let (rot_plain, _) = extrinsics_change(&plain.params.cam_se3_rig, &scene.cam_se3_rig);
     eprintln!("extrinsic rotation error: {rot:.2e} with the cover, {rot_plain:.2e} without");
     assert!(rot_plain > 2.0 * rot, "{rot_plain} vs {rot}");
-    assert!(tiny.report.final_cost < plain.report.final_cost);
+    assert!(found.report.final_cost < plain.report.final_cost);
 }
 
 /// No cover is invented: on data made without one, the estimated thickness
@@ -373,17 +342,12 @@ fn no_cover_is_invented_on_plain_data() {
     .unwrap();
     let mut start = initial(&scene, Some(TargetCover::new(0.001, INDEX).unwrap()));
     start.rig_se3_target.truncate(12);
-    let fitted = solve_rig(&train, start.clone(), true, SolverBackend::TinySolver);
+    let fitted = solve_rig(&train, start.clone(), true);
     let (t, sigma) = thickness_and_sigma(&fitted);
     eprintln!("plain data: t = {:.4} ± {:.4} mm", t * 1e3, sigma * 1e3);
     assert!(t.abs() < 3.0 * sigma, "invented cover {t} ± {sigma}");
 
-    let plain = solve_rig(
-        &train,
-        start.with_target_cover(None),
-        false,
-        SolverBackend::TinySolver,
-    );
+    let plain = solve_rig(&train, start.with_target_cover(None), false);
     let (rot, trans) = extrinsics_change(&fitted.params.cam_se3_rig, &plain.params.cam_se3_rig);
     assert!(
         rot < 1e-4 && trans < 1e-4,
@@ -474,12 +438,7 @@ fn plane_offset_and_global_scale_are_gauges() {
     let truth = 0.0015;
     let base = scene(4, 10, truth, 0.1, 5);
     let start = Some(TargetCover::new(0.0, INDEX).unwrap());
-    let reference = solve_rig(
-        &base.dataset,
-        initial(&base, start),
-        true,
-        SolverBackend::TinySolver,
-    );
+    let reference = solve_rig(&base.dataset, initial(&base, start), true);
     let (t_ref, _) = thickness_and_sigma(&reference);
 
     let transform = |f: &dyn Fn(&Pt3) -> Pt3| {
@@ -515,7 +474,7 @@ fn plane_offset_and_global_scale_are_gauges() {
     for pose in &mut start_moved.rig_se3_target {
         *pose *= Iso3::translation(0.0, 0.0, -offset);
     }
-    let solved = solve_rig(&moved, start_moved, true, SolverBackend::TinySolver);
+    let solved = solve_rig(&moved, start_moved, true);
     let (t, _) = thickness_and_sigma(&solved);
     let rel = (solved.report.final_cost - reference.report.final_cost).abs()
         / reference.report.final_cost;
@@ -530,7 +489,7 @@ fn plane_offset_and_global_scale_are_gauges() {
     let mut start_scaled = initial(&base, Some(TargetCover::new(0.0, INDEX).unwrap()));
     start_scaled.cam_se3_rig = start_scaled.cam_se3_rig.iter().map(scale_pose).collect();
     start_scaled.rig_se3_target = start_scaled.rig_se3_target.iter().map(scale_pose).collect();
-    let solved = solve_rig(&scaled, start_scaled, true, SolverBackend::TinySolver);
+    let solved = solve_rig(&scaled, start_scaled, true);
     let (t, _) = thickness_and_sigma(&solved);
     let rel = (solved.report.final_cost - reference.report.final_cost).abs()
         / reference.report.final_cost;
@@ -561,12 +520,7 @@ fn refractive_index_is_not_identifiable() {
     let rms = |e: &RigExtrinsicsEstimate| (e.report.final_cost / n_points as f64).sqrt();
     let fit = |n: f64| {
         let start = Some(TargetCover::new(0.0, n).unwrap());
-        solve_rig(
-            &scene.dataset,
-            initial(&scene, start),
-            true,
-            SolverBackend::TinySolver,
-        )
+        solve_rig(&scene.dataset, initial(&scene, start), true)
     };
     let (a, b, c) = (fit(1.33), fit(1.5), fit(2.0));
     let (t_b, _) = thickness_and_sigma(&b);
@@ -591,12 +545,7 @@ fn refractive_index_is_not_identifiable() {
 fn given_cover_fits_noiseless_data_exactly() {
     let scene = scene(4, 8, 0.0015, 0.0, 1);
     let given = Some(TargetCover::new(0.0015, INDEX).unwrap());
-    let held = solve_rig(
-        &scene.dataset,
-        initial(&scene, given),
-        false,
-        SolverBackend::TinySolver,
-    );
+    let held = solve_rig(&scene.dataset, initial(&scene, given), false);
     assert!(held.mean_reproj_error < 1e-6, "{}", held.mean_reproj_error);
     assert_eq!(held.params.target_cover, given);
     let fixed = held
@@ -605,17 +554,12 @@ fn given_cover_fits_noiseless_data_exactly() {
         .map(|c| c.fixed.clone())
         .unwrap_or_default();
     assert!(fixed.iter().any(|l| l == COVER_LABEL), "{fixed:?}");
-    let plain = solve_rig(
-        &scene.dataset,
-        initial(&scene, None),
-        false,
-        SolverBackend::TinySolver,
-    );
+    let plain = solve_rig(&scene.dataset, initial(&scene, None), false);
     assert!(plain.mean_reproj_error > 100.0 * held.mean_reproj_error.max(1e-9));
 }
 
 /// The hand-eye solve recovers the cover's thickness as the rig solve does,
-/// eye-in-hand with exact robot poses, on both backends.
+/// eye-in-hand with exact robot poses.
 #[test]
 fn handeye_recovers_cover_thickness() {
     let truth = 0.0015;
@@ -647,37 +591,28 @@ fn handeye_recovers_cover_thickness() {
         HandeyeSolution::new(HandeyeMode::EyeInHand, gripper_se3_rig, base_se3_target),
     )
     .with_target_cover(start.target_cover);
-    let solve = |backend| {
-        optimize_handeye(
-            dataset.clone(),
-            params.clone(),
-            HandeyeSolveOptions {
-                fix_extrinsics: (0..4).map(|i| i == 0).collect(),
-                estimate_cover_thickness: true,
-                ..Default::default()
-            },
-            BackendSolveOptions {
-                backend,
-                max_iters: 200,
-                ..Default::default()
-            },
-        )
-        .expect("hand-eye solve")
-    };
-    let (tiny, factrs) = (
-        solve(SolverBackend::TinySolver),
-        solve(SolverBackend::Factrs),
-    );
-    let t = tiny.params.target_cover.unwrap().thickness_m();
-    let sigma = tiny
+    let found = optimize_handeye(
+        dataset.clone(),
+        params.clone(),
+        HandeyeSolveOptions {
+            fix_extrinsics: (0..4).map(|i| i == 0).collect(),
+            estimate_cover_thickness: true,
+            ..Default::default()
+        },
+        BackendSolveOptions {
+            max_iters: 200,
+            ..Default::default()
+        },
+    )
+    .expect("hand-eye solve");
+    let t = found.params.target_cover.unwrap().thickness_m();
+    let sigma = found
         .uncertainty
         .covariance()
         .and_then(|c| c.std_dev(COVER_LABEL))
         .unwrap();
     eprintln!("hand-eye: t = {:.4} ± {:.4} mm", t * 1e3, sigma * 1e3);
     assert!((t - truth).abs() < 3.0 * sigma, "t {t} ± {sigma}");
-    let t_factrs = factrs.params.target_cover.unwrap().thickness_m();
-    assert!((t - t_factrs).abs() < 1e-8, "{t} vs {t_factrs}");
 }
 
 /// Monte-Carlo agreement of the stated σ(t): over seeded noise draws the
@@ -694,12 +629,7 @@ fn cover_thickness_sigma_matches_monte_carlo() {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let trial = |seed: u64| {
         let scene = scene(4, 12, truth, 0.1, 1000 + seed);
-        let estimate = solve_rig(
-            &scene.dataset,
-            initial(&scene, start_cover),
-            true,
-            SolverBackend::TinySolver,
-        );
+        let estimate = solve_rig(&scene.dataset, initial(&scene, start_cover), true);
         thickness_and_sigma(&estimate)
     };
     let results: Vec<(f64, f64)> = std::thread::scope(|scope| {

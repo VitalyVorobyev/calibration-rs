@@ -1,4 +1,4 @@
-//! Planar intrinsics optimization using the backend-agnostic IR.
+//! Planar intrinsics optimization on the IR.
 //!
 //! One builder serves every camera model: the camera's spec
 //! ([`CameraParams::spec`]) selects the parameter blocks, and a
@@ -142,7 +142,7 @@ impl PlanarIntrinsicsParams {
 pub struct PlanarIntrinsicsEstimate {
     /// Refined camera and poses.
     pub params: PlanarIntrinsicsParams,
-    /// Backend solve report.
+    /// The solve's report.
     pub report: SolveReport,
     /// Mean reprojection error in pixels.
     pub mean_reproj_error: f64,
@@ -210,7 +210,7 @@ pub(crate) struct PlanarIrOptions<'a> {
     pub blur_shift: Option<(&'a BlurShift, bool)>,
 }
 
-/// Build the backend-agnostic IR and initial values for a planar solve of
+/// Build the IR and initial values for a planar solve of
 /// `camera` (any camera model) and one pose per view.
 ///
 /// Blocks are the camera's (`cam`, then `proj`, `dist` and `sensor` for the
@@ -345,8 +345,7 @@ pub(crate) fn build_planar_intrinsics_ir(
     )
 }
 
-/// Optimize planar intrinsics, distortion, sensor and per-view poses with
-/// the backend `backend_opts` selects.
+/// Optimize planar intrinsics, distortion, sensor and per-view poses.
 ///
 /// The camera model is the one `initial.camera` holds: any distortion, and
 /// an identity or Scheimpflug sensor. `opts.fix` is resolved against it.
@@ -357,7 +356,7 @@ pub(crate) fn build_planar_intrinsics_ir(
 ///   sensor, a fix list names a parameter the model does not have, tilt
 ///   bounds are given for a non-Scheimpflug sensor, or poses and views do
 ///   not match.
-/// - Any IR construction or solver backend failure.
+/// - Any IR construction or solver failure.
 pub fn optimize_planar_intrinsics(
     dataset: &PlanarDataset,
     initial: &PlanarIntrinsicsParams,

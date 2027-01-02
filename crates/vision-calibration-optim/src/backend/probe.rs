@@ -26,10 +26,6 @@ const PROBE_CHUNK: usize = 256;
 /// chunk's share in chunk order, so a result does not depend on the thread
 /// count. Losses and bounds do not apply: the residuals are raw, and a step
 /// is not clamped.
-///
-/// It needs no solver backend, only the kernels and the [`retract`] both
-/// backends' tangent coordinates are defined by, so the prediction is the
-/// same function whichever backend solved.
 pub(crate) struct ResidualProbe<'ir> {
     ir: &'ir ProblemIR,
     /// Per IR block, its values at the solution.

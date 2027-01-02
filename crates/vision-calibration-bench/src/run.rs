@@ -82,7 +82,7 @@ pub mod tier_b {
     use vision_calibration_optim::{
         BackendSolveOptions, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
         PlanarIntrinsicsSolveOptions, RigHandeyeLaserlinePerCamStats, RobustLoss, SolveReport,
-        SolveTermination, SolverBackend, optimize_planar_intrinsics,
+        SolveTermination, optimize_planar_intrinsics,
     };
     #[cfg(feature = "laser")]
     use vision_calibration_pipeline::dataset_runner::{
@@ -252,7 +252,7 @@ pub mod tier_b {
         pub solver_mean_reproj_error: f64,
         /// Absolute difference between solver-reported and direct raw means.
         pub mean_crosscheck_abs_diff: f64,
-        /// Backend solve summary from the final polish stage.
+        /// Solve summary from the final polish stage.
         pub solve_report: SolveReport,
         /// Optional note for non-gating diagnostics.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -421,43 +421,32 @@ pub mod tier_b {
     }
 
     /// The planar-intrinsics configuration `entry` runs with: the defaults
-    /// with the entry's overrides, on its solver backend.
+    /// with the entry's overrides.
     pub fn planar_intrinsics_config(entry: &BenchEntry) -> PlanarIntrinsicsConfig {
         let mut config = PlanarIntrinsicsConfig::default();
         if let Some(overrides) = &entry.planar_intrinsics {
             overrides.apply_to(&mut config);
         }
-        config.solver.backend = entry.solver_backend();
-        config
-    }
-
-    /// The rig-extrinsics configuration `entry` runs with: the defaults on
-    /// the entry's solver backend.
-    pub fn rig_extrinsics_config(entry: &BenchEntry) -> RigExtrinsicsConfig {
-        let mut config = RigExtrinsicsConfig::default();
-        config.solver.backend = entry.solver_backend();
         config
     }
 
     /// The single-camera hand-eye configuration `entry` runs with: the
-    /// defaults with the entry's overrides, on its solver backend.
+    /// defaults with the entry's overrides.
     pub fn single_cam_handeye_config(entry: &BenchEntry) -> SingleCamHandeyeConfig {
         let mut config = SingleCamHandeyeConfig::default();
         if let Some(overrides) = &entry.single_cam_handeye {
             overrides.apply_to(&mut config);
         }
-        config.solver.backend = entry.solver_backend();
         config
     }
 
     /// The rig hand-eye configuration `entry` runs with: the defaults with
-    /// the entry's overrides, on its solver backend.
+    /// the entry's overrides.
     pub fn rig_handeye_config(entry: &BenchEntry) -> RigHandeyeConfig {
         let mut config = RigHandeyeConfig::default();
         if let Some(overrides) = &entry.rig_handeye {
             overrides.apply_to(&mut config);
         }
-        config.solver.backend = entry.solver_backend();
         config
     }
 
@@ -745,7 +734,6 @@ pub mod tier_b {
         dataset: PlanarDataset,
         seed: IntrinsicsManualInit,
         label: &str,
-        backend: SolverBackend,
         target: TargetConfig,
     ) -> Result<ScheimpflugSeededSolve> {
         let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
@@ -753,7 +741,6 @@ pub mod tier_b {
         let mut config = PlanarIntrinsicsConfig::default();
         config.camera.model = tilted_bc5_model();
         config.solver.max_iters = 120;
-        config.solver.backend = backend;
         config.optimize.reprojection_loss = RobustLoss::Huber { scale: 1.0 };
         config.target = target;
         session.set_config(config).context("set_config failed")?;
@@ -806,7 +793,6 @@ pub mod tier_b {
             detected.dataset,
             detected.seed,
             &entry.id,
-            entry.solver_backend(),
             entry
                 .planar_intrinsics
                 .as_ref()
@@ -953,7 +939,7 @@ pub mod tier_b {
         let dataset_for_report = detected.input.clone();
         let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
         session
-            .set_config(rig_extrinsics_config(entry))
+            .set_config(RigExtrinsicsConfig::default())
             .context("set_config failed")?;
         session
             .set_input(detected.input)
@@ -2455,7 +2441,7 @@ pub mod tier_b {
     /// The shipped joint rig hand-eye laserline calibration of `data`,
     /// warm-started from the rig hand-eye result `rig_export` of the same
     /// views under `handeye` (its stage is not run again). Every other
-    /// setting is the problem's default, on the entry's solver backend.
+    /// setting is the problem's default.
     fn run_joint_laserline(
         entry: &BenchEntry,
         handeye: RigHandeyeConfig,
@@ -2472,11 +2458,8 @@ pub mod tier_b {
                 data.input.num_views()
             ),
         );
-        let backend = entry.solver_backend();
         let mut config = RigHandeyeLaserlineConfig::default();
         config.handeye = handeye;
-        config.laserline.solver.backend = backend;
-        config.solver.backend = backend;
 
         let mut session = CalibrationSession::<RigHandeyeLaserlineProblem>::new();
         session

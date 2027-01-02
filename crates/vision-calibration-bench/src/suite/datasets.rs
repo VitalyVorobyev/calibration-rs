@@ -120,7 +120,6 @@ fn bench_entry(id: &str, spec: DatasetSpec, data_root: PathBuf) -> BenchEntry {
         planar_intrinsics: None,
         single_cam_handeye: None,
         rig_handeye: None,
-        solver_backend: None,
         stability: StabilityCfg::default(),
         crossval: CrossvalCfg::default(),
         notes: Some("a regression-suite image entry".to_owned()),
