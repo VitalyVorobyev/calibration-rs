@@ -57,11 +57,9 @@ pub(super) struct DiagnoseLocalizerArgs {
     /// Where the datasets come from.
     #[command(flatten)]
     datasets: DatasetSources,
-    /// Localizers (comma-separated): chess, default, radon, saddle,
-    /// saddle:rN, locator, locator:keep (`default`: the manifest's own
-    /// settings). The first is the summaries' reference.
-    /// Default: chess, radon, saddle:r2, saddle:r3, saddle:r4, locator,
-    /// locator:keep.
+    /// Localizers (comma-separated): chess, default, saddle, saddle:rN
+    /// (`default`: the manifest's own settings). The first is the summaries'
+    /// reference. Default: chess, saddle:r2, saddle:r3, saddle:r4.
     #[arg(long, value_delimiter = ',')]
     variants: Vec<String>,
     /// Folds of the held-out test.

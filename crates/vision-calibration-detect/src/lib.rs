@@ -52,8 +52,6 @@ mod chess_options;
 mod chessboard;
 #[cfg(any(feature = "chessboard", feature = "puzzleboard"))]
 mod corner_blur;
-#[cfg(any(feature = "charuco", feature = "chessboard", feature = "puzzleboard"))]
-mod corner_pass;
 #[cfg(feature = "puzzleboard")]
 mod puzzleboard;
 #[cfg(feature = "ringgrid")]
@@ -75,8 +73,7 @@ pub use pixel_mapper::PixelMapper;
 pub use charuco::{CharucoConfig, validate_charuco_layout, validate_dictionary};
 #[cfg(any(feature = "charuco", feature = "chessboard", feature = "puzzleboard"))]
 pub use chess_options::{
-    CenterOfMassRefiner, ChessCornersConfig, CornerCovariance, CornerRefiner, CornerStrategy,
-    ImageNoise, RadonLocator, SaddlePointRefiner, UnmatchedCorner,
+    CenterOfMassRefiner, ChessCornersConfig, CornerRefiner, SaddlePointRefiner,
 };
 #[cfg(feature = "chessboard")]
 pub use chessboard::ChessboardConfig;
@@ -100,7 +97,7 @@ pub use image_view::GrayImageView;
 /// alone does not move them.
 pub(crate) mod backend {
     #[cfg(any(feature = "chessboard", feature = "charuco", feature = "puzzleboard"))]
-    pub const CALIB_TARGETS: &str = "calib-targets 0.19.1 / chess-corners 2.4.0";
+    pub const CALIB_TARGETS: &str = "calib-targets 0.20.0 / chess-corners 3.0.0";
     #[cfg(feature = "ringgrid")]
     pub const RINGGRID: &str = "ringgrid 0.20.4";
 }
@@ -243,17 +240,10 @@ impl DetectorConfig {
         }
     }
 
-    /// Whether the config asks for each feature's pixel covariance: a
-    /// corner's (chessboard and ChArUco, `ChessCornersConfig::covariance`)
-    /// or a ring centre's (`RinggridConfig::covariance`). The PuzzleBoard
-    /// detector provides none (it refuses a config that asks).
-    #[allow(deprecated, reason = "a deprecated corner option still runs")]
+    /// Whether the config asks for each feature's pixel covariance
+    /// (`RinggridConfig::covariance`). Only the ring-grid detector has one.
     pub fn requests_covariance(&self) -> bool {
         match self {
-            #[cfg(feature = "chessboard")]
-            Self::Chessboard(cfg) => cfg.chess_corners.is_some_and(|c| c.covariance.is_some()),
-            #[cfg(feature = "charuco")]
-            Self::Charuco(cfg) => cfg.chess_corners.is_some_and(|c| c.covariance.is_some()),
             #[cfg(feature = "ringgrid")]
             Self::Ringgrid(cfg) => cfg.covariance.is_some(),
             // Reached by the variants of the other detector features;

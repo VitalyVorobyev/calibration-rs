@@ -10,7 +10,7 @@ import type {
   ProjectView,
 } from "../../api/generated/types";
 import { withManifest } from "../../project/projectModel";
-import { cornerStrategy, detectorFields, detectorGroups } from "../dataset/detectorUi";
+import { detectorFields, detectorGroups } from "../dataset/detectorUi";
 
 /** The detector settings the project saves (`{}`: every detector's own defaults). */
 export function savedDetector(project: ProjectView): DetectorSpec {
@@ -60,7 +60,7 @@ export function detectorUi(
   return {
     labelPlacement: "side",
     groups: detectorGroups(targetKind, detector),
-    fields: detectorFields(targetKind, cornerStrategy(detector), defaults, detector),
+    fields: detectorFields(targetKind, defaults, detector),
   };
 }
 

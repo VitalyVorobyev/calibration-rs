@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use calib_targets::blur::puzzleboard_blur;
 use calib_targets::core::{Coord, GridAlignment};
-use calib_targets::detect;
+use calib_targets::detect::{self, SearchScale};
 use calib_targets::puzzleboard::code_maps::{
     EdgeOrientation, horizontal_edge_bit, vertical_edge_bit,
 };
@@ -27,15 +27,15 @@ use calib_targets::puzzleboard::{
     PuzzleBoardSpec,
 };
 
-use chess_corners::DetectionStrategy;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "schemars")]
 use schemars::JsonSchema;
 
-use crate::chess_options::{ChessCornersConfig, apply_board_override, refuse_upscale};
+use crate::chess_options::{
+    ChessCornersConfig, apply_board_override, corner_config, refuse_upscale, with_default_refiner,
+};
 use crate::corner_blur::feature_blurs;
-use crate::corner_pass::CornerPass;
 use crate::detail::{
     CornerDetail, CornerQuality, DetectionDetail, EdgeBitDetail, PointRejection, PuzzleboardDecode,
     PuzzleboardDetail, RejectedPoint, TargetDetail,
@@ -99,14 +99,10 @@ pub struct PuzzleboardConfig {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub origin_col: u32,
     /// Optional corner-stage overrides, as for the chessboard and ChArUco
-    /// detectors, except `upscale_2x`, which this detector always does under
-    /// the ChESS strategy, and `covariance`: the PuzzleBoard detector
-    /// reports no corner covariance (under the ChESS strategy it finds its corners on
-    /// the image upscaled 2×, whose neighbouring pixels share their noise),
-    /// so a config that asks for either is refused. Pixel quantities (the
-    /// saddle-point refiner's radius and largest offset, the Radon
-    /// locator's distance) are the input image's; the response thresholds
-    /// act on the response of the image the corner finder runs on.
+    /// detectors, except `upscale_2x`: this detector always finds its corners
+    /// on the image upscaled 2×, so a config that sets it is refused. The
+    /// response thresholds act on the response of that copy; the saddle point
+    /// is fitted to the image as given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chess_corners: Option<ChessCornersConfig>,
 }
@@ -154,7 +150,6 @@ pub(crate) fn detect(
 }
 
 /// [`detect`], with the detection's detail.
-#[allow(deprecated, reason = "a deprecated corner option still runs")]
 pub(crate) fn detect_detailed(
     cfg: &PuzzleboardConfig,
     luma: &image::GrayImage,
@@ -173,17 +168,9 @@ pub(crate) fn detect_detailed(
             cfg.cell_size_m
         )));
     }
-    if cfg.chess_corners.is_some_and(|c| c.covariance.is_some()) {
-        return Err(DetectError::InvalidConfig(
-            "chess_corners.covariance is not available for a puzzleboard: the PuzzleBoard \
-             detector reports no corner covariance"
-                .to_string(),
-        ));
-    }
     refuse_upscale(
         cfg.chess_corners,
-        "a puzzleboard: its detector already finds the chess strategy's corners on the image \
-         upscaled 2x",
+        "a puzzleboard: its detector already finds the corners on the image upscaled 2x",
     )?;
     // The detector decodes saddles in millimetres; build the spec in
     // mm, the unit its tolerances are tuned in, and convert metric
@@ -201,27 +188,19 @@ pub(crate) fn detect_detailed(
     params.decode.search_all_components = false;
     params.decode.search_mode = PuzzleBoardSearchMode::FixedBoard;
     apply_board_override(cfg.chess_corners, &mut params.chessboard)?;
-    let pass = corner_pass(cfg)?;
-    params.chess = pass.finder;
+    // Saddle detection degrades on small or blurred tiles at native resolution.
+    params.chess =
+        corner_config(with_default_refiner(cfg.chess_corners))?.with_scale(SearchScale::Double);
 
     // `detect::detect_puzzleboard` through the detector's diagnosing path:
     // the same detection (both run one decode, which records its evidence
-    // either way), with the edge bits it read. The corner pass is ours, as
-    // `PuzzleBoardDetector::diagnose` runs it, so that a Radon locator can
-    // place its corners.
+    // either way), with the edge bits it read.
     let backend = |message: String| DetectError::Backend {
         detector: "puzzleboard",
         message,
     };
     let detector = PuzzleBoardDetector::new(params).map_err(|e| backend(e.to_string()))?;
-    let gray = detect::gray_view(luma);
-    let corners_found = pass.detect(&gray);
-    let (mut result, diagnostics) = detector.diagnose_with_corners(&gray, &corners_found.corners);
-    if let Ok(detection) = &mut result {
-        detection.quality = detection
-            .quality
-            .with_noise_sigma(corners_found.noise_sigma);
-    }
+    let (result, diagnostics) = detector.diagnose(&detect::gray_view(luma));
     let target = |corners, edge_bits, decode, quality| {
         TargetDetail::Puzzleboard(PuzzleboardDetail {
             corners,
@@ -238,7 +217,7 @@ pub(crate) fn detect_detailed(
             return Ok(DetectionDetail::finish(
                 Vec::new(),
                 Vec::<CornerDetail>::new(),
-                corners_found.unlocated_rejections(),
+                Vec::new(),
                 Some(err.to_string()),
                 |corners| target(corners, Vec::new(), None, CornerQuality::default()),
             ));
@@ -270,7 +249,7 @@ pub(crate) fn detect_detailed(
 
     let mut features = Vec::with_capacity(detection.corners.len());
     let mut corners = Vec::with_capacity(detection.corners.len());
-    let mut rejected = corners_found.unlocated_rejections();
+    let mut rejected = Vec::new();
     // Master corner → image position of the kept corners, for the edge bits.
     let mut kept: HashMap<[i32; 2], [f64; 2]> = HashMap::new();
     for (corner, blur) in detection.corners.iter().zip(blurs) {
@@ -318,22 +297,6 @@ pub(crate) fn detect_detailed(
         None,
         |corners| target(corners, edge_bits, Some(decode), quality),
     ))
-}
-
-/// The corner pass of `cfg`: under ChESS, its finder runs on the image
-/// upscaled 2×, with the override's pixel quantities rescaled so that they
-/// stay the input image's; an absent refiner is the saddle point at its
-/// default tuning, rescaled the same way. Saddle detection degrades on small
-/// or blurred tiles at native resolution. The Radon strategy, which
-/// supersamples the image 2× itself, runs on the image as given.
-fn corner_pass(cfg: &PuzzleboardConfig) -> Result<CornerPass, DetectError> {
-    let pass = CornerPass::new(crate::chess_options::with_default_refiner(
-        cfg.chess_corners,
-    ))?;
-    Ok(match pass.finder.strategy {
-        DetectionStrategy::Chess(_) => pass.upscaled(),
-        _ => pass,
-    })
 }
 
 /// A board coordinate in mm: master corner index `index` (`I` or `J`) on a
@@ -404,8 +367,6 @@ fn edge_bits(
 
 #[cfg(test)]
 mod tests {
-    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
-
     use super::*;
     use serde_json::Value;
 
@@ -734,64 +695,6 @@ mod tests {
         assert!(board_mm(2, 5, 4.0) < 0.0);
     }
 
-    /// Under ChESS the saddle-point refiner's pixels are the input image's:
-    /// on the upscaled image the finder runs on, its radius and largest
-    /// offset double and its determinant thresholds shrink 16×. Under
-    /// Radon, without the upscale, they are as given.
-    #[test]
-    fn the_saddle_point_is_rescaled_for_the_upscaled_finder() {
-        use crate::{CornerRefiner, CornerStrategy, SaddlePointRefiner};
-        use calib_targets::detect::ImageRefiner;
-        let mut cfg: PuzzleboardConfig = serde_json::from_value(board_config()).unwrap();
-        let mut saddle = SaddlePointRefiner::new();
-        saddle.radius = Some(3);
-        saddle.max_offset = Some(1.25);
-        saddle.det_margin = Some(0.5);
-        saddle.min_abs_det = Some(0.25);
-        for (strategy, scale) in [(None, 2), (Some(CornerStrategy::Radon), 1)] {
-            cfg.chess_corners = Some(ChessCornersConfig {
-                strategy,
-                refiner: Some(CornerRefiner::SaddlePoint(saddle)),
-                ..ChessCornersConfig::default()
-            });
-            let pass = corner_pass(&cfg).unwrap();
-            let Some(ImageRefiner::SaddlePoint(sp)) = pass.finder.refiner else {
-                panic!("{:?}", pass.finder.refiner);
-            };
-            let f4 = (scale * scale * scale * scale) as f32;
-            assert_eq!(sp.radius, 3 * scale);
-            assert_eq!(sp.max_offset, 1.25 * scale as f32);
-            assert_eq!(sp.det_margin, 0.5 / f4);
-            assert_eq!(sp.min_abs_det, 0.25 / f4);
-            assert_eq!(pass.upscale_2x, scale == 2);
-        }
-        // Without a refiner the finder runs the saddle point at its default
-        // tuning, rescaled the same way.
-        cfg.chess_corners = None;
-        let pass = corner_pass(&cfg).unwrap();
-        let Some(ImageRefiner::SaddlePoint(sp)) = pass.finder.refiner else {
-            panic!("{:?}", pass.finder.refiner);
-        };
-        assert_eq!(sp.radius, 2 * SaddlePointRefiner::DEFAULT_RADIUS as i32);
-        assert_eq!(sp.max_offset, 2.0 * SaddlePointRefiner::DEFAULT_MAX_OFFSET);
-        assert_eq!(sp.det_margin, SaddlePointRefiner::DEFAULT_DET_MARGIN / 16.0);
-        assert_eq!(
-            sp.min_abs_det,
-            SaddlePointRefiner::DEFAULT_MIN_ABS_DET / 16.0
-        );
-        assert!(pass.upscale_2x);
-        // ChESS's centre of mass is the plain upscaled ChESS.
-        cfg.chess_corners = Some(ChessCornersConfig {
-            refiner: Some(CornerRefiner::CenterOfMass(
-                crate::CenterOfMassRefiner::new(),
-            )),
-            ..ChessCornersConfig::default()
-        });
-        let pass = corner_pass(&cfg).unwrap();
-        assert_eq!(pass.finder.refiner, None);
-        assert!(pass.upscale_2x);
-    }
-
     #[test]
     fn origin_round_trips_and_defaults_to_the_master_origin() {
         let cfg: PuzzleboardConfig = serde_json::from_value(board_config()).unwrap();
@@ -809,68 +712,32 @@ mod tests {
         );
     }
 
-    /// The corner options reach the PuzzleBoard detector: each refiner
-    /// decodes the clean board, and a covariance is refused.
+    /// The refiner reaches the PuzzleBoard detector, and the default is the
+    /// saddle point at its default radius.
     #[test]
-    fn corner_options_are_honoured_and_covariance_is_refused() {
-        use crate::{CornerRefiner, CornerStrategy, RadonLocator, SaddlePointRefiner};
+    fn corner_options_are_honoured() {
         let img = rendered();
         let base: PuzzleboardConfig = serde_json::from_value(board_config()).unwrap();
-        let mut center_of_mass = base;
-        center_of_mass.chess_corners = Some(ChessCornersConfig {
-            refiner: Some(CornerRefiner::CenterOfMass(
-                crate::CenterOfMassRefiner::new(),
-            )),
-            ..ChessCornersConfig::default()
-        });
-        let plain = detect(&center_of_mass, &img).unwrap();
-        // The default is the saddle point at its default tuning.
-        let mut saddle = base;
-        saddle.chess_corners = Some(ChessCornersConfig {
-            refiner: Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())),
-            ..ChessCornersConfig::default()
-        });
-        assert_eq!(detect(&base, &img).unwrap(), detect(&saddle, &img).unwrap());
-        let options = [
-            ChessCornersConfig {
-                refiner: Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())),
-                ..ChessCornersConfig::default()
-            },
-            ChessCornersConfig {
-                refiner: Some(CornerRefiner::RadonLocator(RadonLocator::new())),
-                ..ChessCornersConfig::default()
-            },
-            ChessCornersConfig {
-                strategy: Some(CornerStrategy::Radon),
-                ..ChessCornersConfig::default()
-            },
-        ];
-        for corners in options {
+        let with = |corners: Value| {
             let mut cfg = base;
-            cfg.chess_corners = Some(corners);
-            let features = detect(&cfg, &img).unwrap();
-            assert_eq!(features.len(), plain.len(), "{corners:?}");
-            let mut moved = 0;
-            for f in &features {
-                let p = plain
-                    .iter()
-                    .find(|p| p.world_xyz == f.world_xyz)
-                    .expect("the same corners");
-                let d = (f.image_xy[0] - p.image_xy[0]).hypot(f.image_xy[1] - p.image_xy[1]);
-                assert!(d < 0.5, "{corners:?}: {d} px");
-                moved += usize::from(d > 0.0);
-            }
-            assert!(moved > 0, "{corners:?} moves the corners");
+            cfg.chess_corners = Some(serde_json::from_value(corners).unwrap());
+            detect(&cfg, &img).unwrap()
+        };
+        let plain = with(json!({ "refiner": { "center_of_mass": {} } }));
+        let saddle = with(json!({ "refiner": { "saddle_point": {} } }));
+        assert_eq!(detect(&base, &img).unwrap(), saddle);
+        assert_eq!(saddle.len(), plain.len());
+        let mut moved = 0;
+        for f in &saddle {
+            let p = plain
+                .iter()
+                .find(|p| p.world_xyz == f.world_xyz)
+                .expect("the same corners");
+            let d = (f.image_xy[0] - p.image_xy[0]).hypot(f.image_xy[1] - p.image_xy[1]);
+            assert!(d < 0.5, "{d} px");
+            moved += usize::from(d > 0.0);
         }
-        let mut cfg = base;
-        cfg.chess_corners = Some(ChessCornersConfig {
-            covariance: Some(crate::CornerCovariance::new(crate::ImageNoise::Estimate)),
-            ..ChessCornersConfig::default()
-        });
-        assert!(matches!(
-            detect(&cfg, &img),
-            Err(DetectError::InvalidConfig(_))
-        ));
+        assert!(moved > 0, "the saddle point moves the corners");
     }
 
     #[test]

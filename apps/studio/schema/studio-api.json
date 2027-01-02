@@ -1950,20 +1950,8 @@
       "additionalProperties": false,
       "description": "ChESS corner extractor overrides. The manifest's copy of the detector's\nChESS options (see [`DetectorSpec`]).",
       "properties": {
-        "covariance": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/CornerCovarianceSpec"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "deprecated": true,
-          "description": "Deprecated: removed in the next major release, as the corner detector\nunderneath removes its corner covariance. Leave it out: every corner\nthen counts alike, and the calibration estimates the noise from its\nresiduals. [`RinggridDetectorSpec::covariance`] and the covariances\nobservations carry (`cov_px`) stay.\n\nAttach the detector's per-corner position covariance to every\nobservation. Absent (the default) = off.\n\nThe covariance is the image noise propagated through the corner\nlocalizer, plus the localizer's systematic-error model. When present,\na calibration weights each corner by it (whitened residuals) and its\nreport gives the unit-weight scale factor σ̂₀ instead of an RMS in\npixels.\n\nOff by default, and not recommended for calibration. On real\nchessboard and ChArUco images, weighting by it did not improve the\naccuracy on held-out views and made it slightly worse on some\ncameras; its stated uncertainty was no closer to the real scatter.\nIt even ranks corners in the wrong order: corners with a larger\nreported covariance agree better with the calibrated geometry. Use it\nas a report, not as a weight.\n\nSupported by the `chessboard` and `charuco` targets only: the\nPuzzleBoard detector reports no corner covariance (under the ChESS\nstrategy it finds its corners on an upscaled image, for which none\nis reported), and a ring grid states its markers' through\n[`RinggridDetectorSpec::covariance`]. A manifest that sets it for\nanother target is an error."
-        },
         "min_corner_strength": {
-          "description": "Minimum corner strength for a detected corner to enter the grid\nbuilder. `None` keeps the detector default (`33.0`). The floor is on\nthe strategy's response scale, of the image the corner finder runs on\n(for a PuzzleBoard under ChESS, and with `upscale_2x`, the image\nupscaled 2×); under Radon the default never binds.\n\nThe default drops weakly-firing corners, which is the right trade\nwhenever corners are plentiful. Set `0.0` to disable it on small or\nsoft image tiles, where the floor can remove a third of the board and\nthe resulting sparse view conditions worse than the weak corners did.",
+          "description": "Minimum corner strength for a detected corner to enter the grid\nbuilder. `None` keeps the detector default (`33.0`). The floor is on\nthe response of the image the corner finder runs on (for a\nPuzzleBoard, and with `upscale_2x`, the image upscaled 2×).\n\nThe default drops weakly-firing corners, which is the right trade\nwhenever corners are plentiful. Set `0.0` to disable it on small or\nsoft image tiles, where the floor can remove a third of the board and\nthe resulting sparse view conditions worse than the weak corners did.",
           "format": "float",
           "type": [
             "number",
@@ -1979,21 +1967,10 @@
               "type": "null"
             }
           ],
-          "description": "How each corner the strategy finds is placed to sub-pixel accuracy.\n`None` (the default) is, for a chessboard or a PuzzleBoard under the\nChESS strategy, the saddle point at its default tuning; otherwise the strategy's own\nlocalizer (ChESS's centre of mass, Radon's peak fit).\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner (with either strategy); `{ center_of_mass = {} }` is\nChESS's own centre of mass, with no refiner (with the ChESS strategy\nonly); `{ radon_locator = {} }` (deprecated) is ChESS located by\nRadon: ChESS finds the corners and each moves to the nearest corner\nof a whole-image Radon detection (with the ChESS strategy only). See\n[`CornerRefinerSpec`]."
-        },
-        "strategy": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/CornerStrategySpec"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Corner detector. `None` keeps ChESS."
+          "description": "How each corner is placed to sub-pixel accuracy. `None` (the default)\nis the saddle point with radius 2 for a chessboard or a PuzzleBoard,\nand ChESS's own centre of mass for a ChArUco board.\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with\nno refiner. See [`CornerRefinerSpec`]."
         },
         "threshold_value": {
-          "description": "Acceptance threshold on the corner response. `None` keeps the\nstrategy's default.\n\nUnder ChESS it is an absolute floor on the raw response: a corner is\nkept when its response exceeds it. Under Radon it is a fraction in\n`(0, 1]` of the frame's maximum response. The response is that of the\nimage the corner finder runs on: for a PuzzleBoard under ChESS, and\nwith `upscale_2x`, the image upscaled 2×.\n\nA sibling `threshold_mode` key is rejected by `deny_unknown_fields`:\nthe corner detector has no threshold mode.",
+          "description": "Acceptance threshold on the corner response: an absolute floor on the\nraw ChESS response; a corner is kept when its response exceeds it.\n`None` keeps the detector default (`15.0`). The response is that of\nthe image the corner finder runs on: for a PuzzleBoard, and with\n`upscale_2x`, the image upscaled 2×.\n\nA sibling `threshold_mode` key is rejected by `deny_unknown_fields`:\nthe corner detector has no threshold mode.",
           "format": "float",
           "type": [
             "number",
@@ -2001,7 +1978,7 @@
           ]
         },
         "upscale_2x": {
-          "description": "Find a ChArUco board's corners on a copy of the image upscaled 2×\n(bilinear). Absent or `false` (the default) finds them on the image\nas given.\n\nSet it for boards with small squares (about 35 px and less), where\nthe detector can otherwise lose part of the board or all of it. On\nlarger or softer squares it can lose corners instead, and it costs\ntime.\n\nPositions and the refiner's pixel quantities stay in pixels of the\nimage as given; `threshold_value` and `min_corner_strength` act on\nthe copy's responses.\n\nFor the `charuco` target under the ChESS strategy only. An error for\na chessboard, for a PuzzleBoard (whose ChESS corner finder always\nruns on such a copy, so `false` is an error there too), under the\nRadon strategy (which supersamples the image 2× itself), and\ntogether with `covariance` (neighbouring pixels of the copy share\ntheir noise, which the covariance does not model).",
+          "description": "Find a ChArUco board's corners on a copy of the image upscaled 2×\n(bilinear). Absent or `false` (the default) finds them on the image\nas given.\n\nSet it for boards with small squares (about 35 px and less), where\nthe detector can otherwise lose part of the board or all of it. On\nlarger or softer squares it can lose corners instead, and it costs\ntime.\n\nPositions stay in pixels of the image as given, and the saddle point\nis fitted there; `threshold_value` and `min_corner_strength` act on\nthe copy's responses.\n\nFor the `charuco` target only. An error for a chessboard, and for a\nPuzzleBoard (whose corner finder always runs on such a copy, so\n`false` is an error there too).",
           "type": [
             "boolean",
             "null"
@@ -2263,33 +2240,16 @@
         }
       ]
     },
-    "CornerCovarianceSpec": {
-      "additionalProperties": false,
-      "deprecated": true,
-      "description": "Per-corner covariance options; see [`ChessCornersDetectorSpec::covariance`],\nwith which they are deprecated.\nThe manifest's copy of the detector's covariance options (see\n[`DetectorSpec`]).",
-      "properties": {
-        "image_noise": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/ImageNoiseSpec"
-            }
-          ],
-          "default": "estimate",
-          "description": "The image noise that the propagated covariance is expressed in.\nDefaults to `estimate`: the noise is estimated from each image, which\nis unreliable on JPEG or demosaiced images; give `stated` for those."
-        }
-      },
-      "type": "object"
-    },
     "CornerDefaults": {
-      "description": "The corner stage's defaults under one strategy\n(`detector.chess_corners`).",
+      "description": "The corner stage's defaults (`detector.chess_corners`).",
       "properties": {
         "min_corner_strength": {
-          "description": "`chess_corners.min_corner_strength`: the grid builder's floor on a\ncorner's strength, on the strategy's response scale. Radon's scores\nare orders of magnitude above ChESS's, so it never binds under Radon.",
+          "description": "`chess_corners.min_corner_strength`: the grid builder's floor on a\ncorner's strength.",
           "format": "float",
           "type": "number"
         },
         "threshold_value": {
-          "description": "`chess_corners.threshold_value`: the corner detector's acceptance\nthreshold. Under ChESS an absolute floor on the raw response; under\nRadon a fraction in `(0, 1]` of the frame's maximum response.",
+          "description": "`chess_corners.threshold_value`: the corner detector's acceptance\nthreshold, an absolute floor on the response.",
           "format": "float",
           "type": "number"
         }
@@ -2363,22 +2323,6 @@
             "number",
             "null"
           ]
-        },
-        "median_sigma_px": {
-          "description": "Median over the corners of their 1σ position uncertainty along the\nleast certain direction, px; `None` when no corner carries a\ncovariance. Goes with the deprecated corner covariance in the next\nmajor release.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "noise_sigma": {
-          "description": "The image noise level, gray levels (1σ), the corner covariances were\ncomputed with; `None` when no covariance was computed. Goes with the\ndeprecated corner covariance in the next major release.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
         }
       },
       "required": [
@@ -2387,11 +2331,11 @@
       "type": "object"
     },
     "CornerRefinerSpec": {
-      "description": "How a corner is placed to sub-pixel accuracy. The manifest's copy of the\ndetector's corner refiner (see [`DetectorSpec`]).\n\nIn JSON: `{\"saddle_point\": {}}`, `{\"radon_locator\": {}}` or\n`{\"center_of_mass\": {}}`, each with its optional parameters inside; in\nTOML, `refiner = { saddle_point = {} }`. A\nbare `refiner = \"saddle_point\"` is refused with an error that names that\nspelling.\n\nPixel quantities are in pixels of the input image for every target,\nalso where ChESS runs on the image upscaled 2× (a PuzzleBoard, and a\nChArUco board with `upscale_2x`): the detector scales them itself.\n\nMeasured on rendered boards with exact ground truth, both place corners\ncloser to the truth than ChESS's own localizer, the saddle point most of\nall on a plain chessboard; rendered images do not show which is better\non a real camera's.",
+      "description": "How a corner is placed to sub-pixel accuracy. The manifest's copy of the\ndetector's corner refiner (see [`DetectorSpec`]).\n\nIn JSON: `{\"saddle_point\": {}}` or `{\"center_of_mass\": {}}`, each with its\noptional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A\nbare `refiner = \"saddle_point\"` is refused with an error that names that\nspelling.\n\nMeasured on rendered boards with exact ground truth, the saddle point\nplaces corners closer to the truth than the centre of mass, most of all on\na plain chessboard; rendered images do not show which is better on a real\ncamera's.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "The saddle-point image refiner of the corner detector: a quadratic\nsurface fitted to the image patch around each corner, re-centred\nuntil the fitted saddle sits at the patch centre. Works with either\nstrategy, and never removes a corner: under ChESS a corner it rejects\nor does not converge on keeps its centre-of-mass position (and that\nlocalizer's covariance); under Radon it keeps its peak-fit position.\nChArUco re-detection runs it too. Marker edges and dots next to a\ncorner can disturb the fit.",
+          "description": "The saddle-point image refiner of the corner detector: a quadratic\nsurface fitted to the image patch around each corner, re-centred\nuntil the fitted saddle sits at the patch centre. It fits the image as\ngiven, also where the corner finder runs on an upscaled copy, and it\nnever removes a corner: one that it rejects or does not converge on\nkeeps its centre-of-mass position. ChArUco re-detection runs it too.\nMarker edges and dots next to a corner can disturb the fit.",
           "properties": {
             "saddle_point": {
               "$ref": "#/definitions/SaddlePointRefinerSpec"
@@ -2404,21 +2348,7 @@
         },
         {
           "additionalProperties": false,
-          "deprecated": true,
-          "description": "Deprecated: removed in the next major release with\n[`CornerStrategySpec::Radon`], which says what to use instead.\n\nChESS located by Radon: ChESS finds the corners (its absolute\nresponse floor and strengths, on which `min_corner_strength` is\ntuned, decide which), and each is moved to the nearest corner of a\nwhole-image Radon detection within `max_distance_px`; a Radon corner\nplaces one corner only (the nearest). A corner left without one is\ndropped and reported in the detection detail, unless `on_unmatched =\n\"keep_chess\"`. Radon's sub-pixel positions without Radon's\nframe-relative floor, which lets marker edges and dots of ChArUco and\nPuzzleBoard targets into the corners. Needs the ChESS strategy; costs\na Radon detection of the whole image besides the ChESS one.",
-          "properties": {
-            "radon_locator": {
-              "$ref": "#/definitions/RadonLocatorSpec"
-            }
-          },
-          "required": [
-            "radon_locator"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "ChESS's own localizer, the centre of mass of its response, with no\nimage refiner: a ChArUco detector's default, and the chessboard's and\nPuzzleBoard's before the saddle point became theirs. Needs the ChESS\nstrategy.",
+          "description": "ChESS's own localizer, the centre of mass of its response, with no\nimage refiner: a ChArUco detector's default.",
           "properties": {
             "center_of_mass": {
               "$ref": "#/definitions/CenterOfMassRefinerSpec"
@@ -2428,22 +2358,6 @@
             "center_of_mass"
           ],
           "type": "object"
-        }
-      ]
-    },
-    "CornerStrategySpec": {
-      "description": "The corner detector a chessboard-like detector runs. The manifest's copy\nof the detector's corner strategy (see [`DetectorSpec`]).",
-      "oneOf": [
-        {
-          "const": "chess",
-          "description": "The ChESS response. Fast; the default.",
-          "type": "string"
-        },
-        {
-          "const": "radon",
-          "deprecated": true,
-          "description": "Deprecated: removed in the next major release, as the corner detector\nunderneath removes its Radon detector. The whole-image Radon response.\nSeveral times slower than ChESS. On sharp, finely sampled boards (e.g.\nrendered ones) it is less biased at a corner's sub-pixel position than\nChESS's centre of mass, but more than the saddle point.\n\nUse the ChESS strategy with the saddle point instead. That is the\ndefault for a chessboard and a PuzzleBoard; for a ChArUco board set\n`refiner = { saddle_point = {} }`, and `upscale_2x = true` when its\nsquares are about 35 px or smaller. One case has no equal\nreplacement: on plain ChArUco boards with squares of about 10 to\n16 px in slightly blurred images, Radon finds more corners. There,\ntake images with more pixels per square or with better focus.",
-          "type": "string"
         }
       ]
     },
@@ -3307,7 +3221,7 @@
               "$ref": "#/definitions/CornerDefaults"
             }
           ],
-          "description": "The corner stage under the ChESS strategy (`chess_corners.strategy`\nleft out or `\"chess\"`)."
+          "description": "The corner stage (`detector.chess_corners`)."
         },
         "measure_blur": {
           "description": "`measure_blur`, for a `chessboard` or `puzzleboard` target: off, as\nthe detectors start.",
@@ -3319,21 +3233,13 @@
           "minimum": 0,
           "type": "integer"
         },
-        "radon": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/CornerDefaults"
-            }
-          ],
-          "description": "The corner stage under the Radon strategy."
-        },
         "refiner": {
           "allOf": [
             {
               "$ref": "#/definitions/RefinerDefaults"
             }
           ],
-          "description": "The corner refiners (`chess_corners.refiner`), under either\nstrategy."
+          "description": "The corner refiners (`chess_corners.refiner`)."
         },
         "ringgrid": {
           "allOf": [
@@ -3346,7 +3252,6 @@
       },
       "required": [
         "chess",
-        "radon",
         "refiner",
         "ringgrid",
         "measure_blur",
@@ -3356,7 +3261,7 @@
     },
     "DetectorSpec": {
       "additionalProperties": false,
-      "description": "Target-detector settings: how the target's features are found, where\n[`TargetSpec`] is what the target is. These options affect feature\ndetection only; the runner hashes the detector they make into the\ndetection-cache key, so a setting keeps its cached detections wherever\nthe manifest spells it.\n\nA setting for another target family than the manifest's is an error when\nit would change anything (an all-default group is accepted for any\ntarget).\n\nThe manifest declares its own detector types (this one,\n[`ChessCornersDetectorSpec`], [`CornerStrategySpec`],\n[`CornerRefinerSpec`], [`SaddlePointRefinerSpec`], [`RadonLocatorSpec`],\n[`UnmatchedCornerSpec`], [`CornerCovarianceSpec`], [`ImageNoiseSpec`],\n[`RinggridDetectorSpec`], [`RinggridCenterSpec`],\n[`RinggridCovarianceSpec`]) instead of reusing the\ndetector crate's: the manifest crate and the detector crate do not depend\non each other, so a manifest is read and validated without the detectors.\nThe runner maps each to its detector counterpart, which has the same JSON\nspelling.",
+      "description": "Target-detector settings: how the target's features are found, where\n[`TargetSpec`] is what the target is. These options affect feature\ndetection only; the runner hashes the detector they make into the\ndetection-cache key, so a setting keeps its cached detections wherever\nthe manifest spells it.\n\nA setting for another target family than the manifest's is an error when\nit would change anything (an all-default group is accepted for any\ntarget).\n\nThe manifest declares its own detector types (this one,\n[`ChessCornersDetectorSpec`], [`CornerRefinerSpec`],\n[`SaddlePointRefinerSpec`], [`RinggridDetectorSpec`], [`RinggridCenterSpec`],\n[`RinggridCovarianceSpec`]) instead of reusing the\ndetector crate's: the manifest crate and the detector crate do not depend\non each other, so a manifest is read and validated without the detectors.\nThe runner maps each to its detector counterpart, which has the same JSON\nspelling.",
       "properties": {
         "chess_corners": {
           "anyOf": [
@@ -3367,7 +3272,7 @@
               "type": "null"
             }
           ],
-          "description": "ChESS corner extractor options shared by the chessboard-like\ndetectors (plain chessboard, ChArUco and PuzzleBoard; a PuzzleBoard\nrefuses `covariance`, and `upscale_2x` is for ChArUco only)."
+          "description": "ChESS corner extractor options shared by the chessboard-like\ndetectors (plain chessboard, ChArUco and PuzzleBoard; `upscale_2x` is\nfor ChArUco only)."
         },
         "measure_blur": {
           "description": "Measure the blur at each corner, for the `chessboard` and\n`puzzleboard` targets: the covariance `Σ` (px², image axes,\nincluding the pixel aperture) of the Gaussian kernel that best blurs\nthe printed pattern around the corner into the image, with the\ncovariance of that estimate, carried into each observation. A corner\nthe estimate declines has none. Corner positions are the same with or\nwithout it.\n\n`None` (the default) is off: the measurement costs a few\nmilliseconds per corner, single-threaded (a 476-corner board adds\nabout 1–2 s per image), and a calibration does not need it. `true`\nfor another target is an error: the ChArUco detector does not\nmeasure blur, and a ring grid with photometric centres\n(`ringgrid.center_method = \"photometric\"`) reports each marker's blur\nwithout it.",
@@ -5157,7 +5062,7 @@
           "description": "The blur the detector measured at this feature, with its covariance\n([`FeatureBlur`]). Present when the detector was asked to measure one\n(`measure_blur` on the chessboard and PuzzleBoard configs) and the\nestimate at this corner was not declined, and on every photometric\nring centre (`RinggridCenterMethod::Photometric`), whose fit measures\nit; `None` otherwise.\n\nA measurement only: no calibration reads it."
         },
         "cov_px": {
-          "description": "Covariance of `image_xy` as `[xx, xy, yy]` in px², in the image\nframe of `image_xy`. Present only when the detector was asked for it\n(`ChessCornersConfig::covariance` for a corner,\n`RinggridConfig::covariance` for a photometric ring centre) and\nmeasured one; `None` otherwise.",
+          "description": "Covariance of `image_xy` as `[xx, xy, yy]` in px², in the image\nframe of `image_xy`. Present only when the detector was asked for it\n(`RinggridConfig::covariance`, for a photometric ring centre) and\nmeasured one; `None` otherwise.",
           "items": {
             "format": "double",
             "type": "number"
@@ -5883,31 +5788,6 @@
         "frames"
       ],
       "type": "object"
-    },
-    "ImageNoiseSpec": {
-      "deprecated": true,
-      "description": "The pixel-noise level behind a corner covariance: estimated from the\nimage, or stated by the user. The manifest's copy of the detector's\nimage-noise option (see [`DetectorSpec`]). Deprecated with\n[`ChessCornersDetectorSpec::covariance`].\n\nIn JSON / TOML: `\"estimate\"` or `{ stated = 2.0 }`.",
-      "oneOf": [
-        {
-          "const": "estimate",
-          "description": "Estimate the noise from each image. Unreliable on JPEG or demosaiced\nimages, where a corner then reports no covariance and the run fails.",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The standard deviation of the image's pixel noise, in gray levels of\nthe 8-bit image (finite and `>= 0`), e.g. the standard deviation of\nthe difference of two frames of a static scene divided by `√2`.",
-          "properties": {
-            "stated": {
-              "format": "float",
-              "type": "number"
-            }
-          },
-          "required": [
-            "stated"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "ImagePattern": {
       "description": "How image paths for a camera are listed.",
@@ -8572,25 +8452,6 @@
             "confidence"
           ],
           "type": "object"
-        },
-        {
-          "description": "A corner the Radon locator left without a Radon corner, dropped\n(the locator's `on_unmatched = \"drop\"`), at its ChESS position. Every\nsuch corner is listed. The ChArUco detector's own re-detection of\nmissing corners can still place a corner there, at ChESS's position.",
-          "properties": {
-            "kind": {
-              "const": "unlocated",
-              "type": "string"
-            },
-            "strength": {
-              "description": "The ChESS response.",
-              "format": "double",
-              "type": "number"
-            }
-          },
-          "required": [
-            "kind",
-            "strength"
-          ],
-          "type": "object"
         }
       ]
     },
@@ -10165,74 +10026,6 @@
       },
       "type": "object"
     },
-    "RadonLocatorDefaults": {
-      "description": "The Radon locator's defaults.",
-      "properties": {
-        "max_distance_px": {
-          "description": "`max_distance_px`: how far a Radon corner may lie from the ChESS\ncorner it locates, px.",
-          "format": "double",
-          "type": "number"
-        },
-        "on_unmatched": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/UnmatchedCornerSpec"
-            }
-          ],
-          "description": "`on_unmatched`: what happens to a corner without a Radon corner."
-        },
-        "threshold_value": {
-          "description": "`threshold_value`: the Radon detection's floor, a fraction of the\nframe's strongest response.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "max_distance_px",
-        "threshold_value",
-        "on_unmatched"
-      ],
-      "type": "object"
-    },
-    "RadonLocatorSpec": {
-      "additionalProperties": false,
-      "deprecated": true,
-      "description": "The Radon locator's settings: see [`CornerRefinerSpec::RadonLocator`],\nwith which they are deprecated.",
-      "properties": {
-        "max_distance_px": {
-          "description": "How far the Radon corner may lie from the ChESS corner it locates,\nin pixels of the input image, in `[0.05, 4.0]`. `None` keeps 1.0.",
-          "format": "float",
-          "maximum": 4.0,
-          "minimum": 0.05,
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "on_unmatched": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/UnmatchedCornerSpec"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "What happens to a ChESS corner left without a Radon corner: `\"drop\"`\n(the default) or `\"keep_chess\"`."
-        },
-        "threshold_value": {
-          "description": "The Radon detection's response floor, a fraction in `(0, 1]` of the\nframe's strongest Radon response. `None` keeps 0.05, low enough to\nkeep the corners of a dimly lit part of the board.",
-          "format": "float",
-          "maximum": 1.0,
-          "minimum": 0.0,
-          "type": [
-            "number",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
     "ReadManifestArgs": {
       "additionalProperties": false,
       "description": "Read the dataset manifest at `path`: TOML for a `.toml` extension, JSON\notherwise.",
@@ -10254,14 +10047,6 @@
     "RefinerDefaults": {
       "description": "The corner refiners' defaults (`chess_corners.refiner`): what a field\nleft out of a refiner's table means.",
       "properties": {
-        "radon_locator": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/RadonLocatorDefaults"
-            }
-          ],
-          "description": "`refiner.radon_locator`."
-        },
         "saddle_point": {
           "allOf": [
             {
@@ -10272,8 +10057,7 @@
         }
       },
       "required": [
-        "saddle_point",
-        "radon_locator"
+        "saddle_point"
       ],
       "type": "object"
     },
@@ -13350,21 +13134,6 @@
     "SaddlePointDefaults": {
       "description": "The saddle-point refiner's defaults, in pixels of the input image.",
       "properties": {
-        "det_margin": {
-          "description": "`det_margin`: the margin on the fitted Hessian's determinant.",
-          "format": "double",
-          "type": "number"
-        },
-        "max_offset": {
-          "description": "`max_offset`: the largest move to the fitted saddle, px.",
-          "format": "double",
-          "type": "number"
-        },
-        "min_abs_det": {
-          "description": "`min_abs_det`: the smallest accepted `|det(H)|`.",
-          "format": "double",
-          "type": "number"
-        },
         "radius": {
           "description": "`radius`: the fitted patch's half-size, px.",
           "format": "uint32",
@@ -13373,48 +13142,14 @@
         }
       },
       "required": [
-        "radius",
-        "max_offset",
-        "det_margin",
-        "min_abs_det"
+        "radius"
       ],
       "type": "object"
     },
     "SaddlePointRefinerSpec": {
       "additionalProperties": false,
-      "description": "The saddle-point refiner's tuning: see [`CornerRefinerSpec::SaddlePoint`].\nEach field left out keeps the detector's default (stated on each field).\nThe determinant thresholds are on the quadratic fitted to the 8-bit gray\nlevels, whose Hessian is in gray levels per pixel².",
+      "description": "The saddle-point refiner's settings: see [`CornerRefinerSpec::SaddlePoint`].",
       "properties": {
-        "det_margin": {
-          "deprecated": true,
-          "description": "Deprecated: a constant, `1e-3`, from the next major release on. Leave\nit out.\n\nMargin on the fitted Hessian's determinant (finite, `>= 0`): a saddle\nneeds `det(H) < −det_margin`. `None` keeps `1e-3`.",
-          "format": "float",
-          "minimum": 0.0,
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "max_offset": {
-          "deprecated": true,
-          "description": "Deprecated: a constant, 1.5, from the next major release on. Leave it\nout.\n\nLargest move from the detector's position to the fitted saddle, in\npixels, in `[0, 16.5]` (and in effect at most `radius + 0.5`). `None`\nkeeps 1.5.",
-          "format": "float",
-          "maximum": 16.5,
-          "minimum": 0.0,
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "min_abs_det": {
-          "deprecated": true,
-          "description": "Deprecated: a constant, `1e-4`, from the next major release on. Leave\nit out.\n\nSmallest `|det(H)|` of an accepted fit (finite, `>= 0`). `None`\nkeeps `1e-4`.",
-          "format": "float",
-          "minimum": 0.0,
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "radius": {
           "description": "Half-size of the fitted patch in pixels, in `1..=16` (the patch is\n`(2·radius + 1)²`). `None` keeps 2.",
           "format": "uint32",
@@ -15696,22 +15431,6 @@
         {
           "const": "metre",
           "description": "Metres.",
-          "type": "string"
-        }
-      ]
-    },
-    "UnmatchedCornerSpec": {
-      "deprecated": true,
-      "description": "What the Radon locator does with a ChESS corner no Radon corner is left\nfor: see [`RadonLocatorSpec::on_unmatched`]. Deprecated with\n[`CornerRefinerSpec::RadonLocator`].",
-      "oneOf": [
-        {
-          "const": "drop",
-          "description": "Drop it, and report it in the detection detail. The default, and it\nstays the default: every corner is then placed by one localizer, so\nthe corners share one bias model.",
-          "type": "string"
-        },
-        {
-          "const": "keep_chess",
-          "description": "Keep it at its ChESS position (and ChESS's covariance): no corner is\nlost, at the cost of two localizers' biases in one corner cloud.",
           "type": "string"
         }
       ]

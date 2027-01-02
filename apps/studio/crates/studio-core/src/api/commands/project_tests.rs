@@ -685,3 +685,46 @@ pattern = "*.png"
         );
     }
 }
+
+/// A project whose inline manifest sets a removed corner setting does not
+/// open: the error names the key and says what to write instead.
+#[test]
+fn a_project_with_a_removed_key_says_what_to_write_instead() {
+    let lib = library();
+    let text = r#"version = 2
+
+[dataset]
+root = "."
+
+[dataset.manifest]
+version = 1
+topology = "planar_intrinsics"
+
+[dataset.manifest.target]
+kind = "chessboard"
+rows = 6
+cols = 8
+square_size_m = 0.03
+
+[dataset.manifest.detector.chess_corners.refiner.saddle_point]
+max_offset = 1.0
+
+[[dataset.manifest.cameras]]
+id = "cam0"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "*.png"
+"#;
+    std::fs::write(lib.project.join("calibration-project.toml"), text).unwrap();
+    let err = lib
+        .api
+        .invoke("open_project", json!({ "dir": slash(&lib.project) }))
+        .unwrap_err();
+    assert!(
+        err.message.contains(
+            "`detector.chess_corners.refiner.saddle_point.max_offset` was removed: leave it out"
+        ),
+        "{err:?}"
+    );
+}

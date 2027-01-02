@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **Three groups of corner settings, deprecated since 1.10.** A manifest,
+  project or `detect_target` call that still sets one fails with an error that
+  names the key and says what to write instead.
+
+  | Under `[detector.chess_corners]` | Instead |
+  |---|---|
+  | `strategy = "chess"` | Leave it out. |
+  | `strategy = "radon"` | Leave it out, together with its `threshold_value`. For ChArUco set `refiner = { saddle_point = {} }`, and `upscale_2x = true` for squares of about 35 px or smaller. |
+  | `refiner = { radon_locator = … }` | `refiner = { saddle_point = {} }`, and for ChArUco as above. |
+  | `max_offset`, `det_margin`, `min_abs_det` of the saddle point | Leave them out: they are constants. |
+  | `covariance` | Leave it out. Every corner counts alike, and the calibration estimates the noise from its residuals. |
+
+  The covariances of observations (`cov_px`) and the ring grid's
+  `covariance` stay.
+- In Rust, in the manifest types: `CornerStrategySpec`, `RadonLocatorSpec`,
+  `UnmatchedCornerSpec`, `CornerCovarianceSpec`, `ImageNoiseSpec`,
+  `CornerRefinerSpec::RadonLocator`, and the fields `strategy`, `covariance`,
+  `max_offset`, `det_margin` and `min_abs_det`. In the detectors:
+  `CornerStrategy`, `RadonLocator`, `UnmatchedCorner`, `CornerCovariance`,
+  `ImageNoise`, `CornerRefiner::RadonLocator`, the same fields, and the
+  constants of the saddle point's limits. Also
+  `RunError::CovarianceUnsupported`, `PointRejection::Unlocated`, and
+  `CornerQuality::noise_sigma` and `median_sigma_px` of the detection detail.
+  The Python types of the same names are gone too.
+
+### Changed
+
+- **The corner detectors are `chess-corners` 3.0 and `calib-targets` 0.20.**
+  Cached detections are computed again once.
+  The default detections of chessboards and ChArUco boards are the same: on
+  the public images every corner has the same position and label.
+- **A PuzzleBoard's corners, and a ChArUco board's with `upscale_2x`, are
+  fitted on the image as given.** The corners are still searched on the image
+  at twice its size, but the saddle point no longer fits that larger copy.
+  Positions move by a few hundredths of a pixel. Corners closer than 3 px are
+  now merged into one (before, 1.5 px), so a board with squares of about 12 px
+  or less can be lost. Apart from that, the positions with
+  `refiner = { center_of_mass = {} }` are the same as before.
+  - *PuzzleBoard.* Every public image that decoded still decodes, with the
+    same labels. A photograph can gain or lose corners at the far end of an
+    oblique board (+2 % and −5 % on two of them). On sharp rendered boards the
+    error is the same or lower for squares of 18 px and more, and 14 to 18 %
+    higher for squares of 8 to 14 px (0.063 to 0.075 px at 12 px).
+  - *ChArUco with `upscale_2x` and the saddle point.* On rendered boards the
+    error is 2 to 3 % lower for squares of 35 px and more, and up to twice as
+    high for squares of 15 to 18 px (0.034 to 0.063 px at 15 px).
+
+### Added
+
+- `ManifestError::RemovedKey`: the manifest sets a removed key, with what to
+  write instead.
+
 ## [1.10.0] - 2027-01-01
 
 A result now says which group of parameters scatters across views, and the

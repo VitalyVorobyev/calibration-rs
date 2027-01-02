@@ -56,7 +56,7 @@ export function scoreData(detail: DetectionDetail): ScoreData | null {
       kept.push({ value: corner.score, index });
   });
   (detail.rejected ?? []).forEach((point, index) => {
-    if (point.reason.kind === "unlabelled" || point.reason.kind === "unlocated")
+    if (point.reason.kind === "unlabelled")
       rejected.push({ value: point.reason.strength, index });
   });
   return kept.length + rejected.length === 0
@@ -65,18 +65,14 @@ export function scoreData(detail: DetectionDetail): ScoreData | null {
 }
 
 /** What the rule on the histogram is: none (the target has no floor on the
- * score), a floor the user drags, or a floor that cannot bind. */
-export type Rule =
-  | { kind: "none" }
-  | { kind: "editable"; value: number }
-  | { kind: "locked"; value: number; reason: string };
+ * score), or a floor the user drags. */
+export type Rule = { kind: "none" } | { kind: "editable"; value: number };
 
 type TargetKind = DetectionDetail["target"]["kind"];
 
 /** The rule of a detection of `kind` under the detector settings `spec`.
  * The strength floor gates the grid builder of the chessboard and ChArUco
- * detectors only, on the strategy's own response scale; under Radon it
- * never binds. A ring grid's floor is on the centre's confidence, its
+ * detectors only. A ring grid's floor is on the centre's confidence, its
  * default the detector's (`defaults`, none while they load). */
 export function ruleOf(
   kind: TargetKind,
@@ -91,12 +87,6 @@ export function ruleOf(
   if (kind !== "chessboard" && kind !== "charuco") return { kind: "none" };
   const chess = spec.chess_corners ?? null;
   const value = chess?.min_corner_strength ?? DEFAULT_MIN_STRENGTH;
-  if (chess?.strategy === "radon")
-    return {
-      kind: "locked",
-      value,
-      reason: "The Radon corner detector has no strength floor that binds",
-    };
   return { kind: "editable", value };
 }
 

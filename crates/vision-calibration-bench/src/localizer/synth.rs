@@ -209,7 +209,7 @@ fn score(
         "detector": { "min_features_per_view": 4 }
     }))
     .context("synthetic manifest")?;
-    variant.apply(&mut spec)?;
+    variant.apply(&mut spec);
     let built = build_planar_input(&spec, dir, Detection::Uncached, &RunControl::default());
     let (mut errs, mut mean_all, mut found) = (Vec::new(), [0.0f64; 2], 0usize);
     if let Ok(built) = built {

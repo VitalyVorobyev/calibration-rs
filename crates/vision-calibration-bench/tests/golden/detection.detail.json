@@ -115,9 +115,7 @@
       "kind": "chessboard",
       "quality": {
         "local_residual_count": 12,
-        "local_residual_rms_px": 0.04,
-        "median_sigma_px": 0.03,
-        "noise_sigma": 1.5
+        "local_residual_rms_px": 0.04
       }
     }
   },
@@ -266,9 +264,7 @@
       ],
       "quality": {
         "local_residual_count": 12,
-        "local_residual_rms_px": 0.04,
-        "median_sigma_px": 0.03,
-        "noise_sigma": 1.5
+        "local_residual_rms_px": 0.04
       },
       "rejected_markers": [
         {
@@ -440,9 +436,7 @@
       "kind": "puzzleboard",
       "quality": {
         "local_residual_count": 12,
-        "local_residual_rms_px": 0.04,
-        "median_sigma_px": 0.03,
-        "noise_sigma": 1.5
+        "local_residual_rms_px": 0.04
       }
     }
   },

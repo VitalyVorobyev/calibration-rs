@@ -58,8 +58,8 @@ export function FeatureScores({
       : {
           threshold: rule.value,
           thresholdLabel: data.kind === "score" ? "Strength floor" : "Confidence floor",
-          onThresholdChange: rule.kind === "editable" ? onRule : () => {},
-          thresholdDisabled: rule.kind === "locked" ? rule.reason : disabled,
+          onThresholdChange: onRule,
+          thresholdDisabled: disabled,
         };
   const drawn = rule.kind === "none" ? {} : { threshold: rule.value };
   const shared = {

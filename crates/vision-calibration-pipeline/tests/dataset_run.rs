@@ -1,10 +1,9 @@
-//! End to end: a manifest asking for corner covariance reaches the
-//! calibration through the dataset runner, on rendered chessboard images.
+//! `DatasetRun`, end to end on rendered chessboard images: it gives what the
+//! converter and a session give, reports its progress, and stops when
+//! cancelled.
 //!
 //! The scene is a printed board rendered by `calib-targets`, warped into six
-//! views of an ideal pinhole camera. The test checks the plumbing (the
-//! observations carry covariances; the residual noise is reported as σ̂₀),
-//! not the statistical quality of the covariances.
+//! views of an ideal pinhole camera.
 
 #![allow(missing_docs)]
 
@@ -12,13 +11,13 @@ use std::path::Path;
 
 use nalgebra::{Matrix3, Rotation3, Vector3};
 use serde_json::json;
-use vision_calibration_core::{NoiseLevel, ResidualKind, RunControl, Uncertainty};
+use vision_calibration_core::RunControl;
 use vision_calibration_dataset::DatasetSpec;
 use vision_calibration_detect::FsDetectionCache;
 use vision_calibration_pipeline::dataset_runner::Detection;
 use vision_calibration_pipeline::{
-    dataset_runner::{RunError, build_planar_input},
-    planar_intrinsics::{PlanarIntrinsicsConfig, PlanarIntrinsicsProblem, run_calibration},
+    dataset_runner::build_planar_input,
+    planar_intrinsics::{PlanarIntrinsicsProblem, run_calibration},
     session::CalibrationSession,
 };
 
@@ -108,142 +107,14 @@ fn write_views(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-fn spec(files: &[String], detector: serde_json::Value) -> DatasetSpec {
+fn spec(files: &[String]) -> DatasetSpec {
     serde_json::from_value(json!({
         "version": 1,
         "topology": "planar_intrinsics",
         "cameras": [{ "id": "cam0", "images": { "kind": "list", "paths": files } }],
         "target": { "kind": "chessboard", "rows": 6, "cols": 8, "square_size_m": 0.02 },
-        "detector": detector,
     }))
     .expect("manifest")
-}
-
-fn reprojection_noise(uncertainty: &Uncertainty) -> NoiseLevel {
-    let Uncertainty::Available(cov) = uncertainty else {
-        panic!("no parameter covariance: {uncertainty:?}");
-    };
-    cov.noise
-        .iter()
-        .find(|n| n.kind == ResidualKind::Reprojection)
-        .expect("a reprojection noise level")
-        .level
-}
-
-#[test]
-fn covariance_in_the_manifest_whitens_the_calibration() {
-    let dir = tempfile::tempdir().unwrap();
-    let files = write_views(dir.path());
-    let cache = FsDetectionCache::new(dir.path().join("cache"));
-
-    // Off (the default): no covariances, residual noise in pixels.
-    let off = build_planar_input(
-        &spec(&files, json!({})),
-        dir.path(),
-        Detection::Cached(&cache),
-        &RunControl::default(),
-    )
-    .unwrap();
-    assert!(off.usable_views >= 4, "{} usable views", off.usable_views);
-    assert!(
-        off.input
-            .views
-            .iter()
-            .all(|v| v.obs.covariances().is_none())
-    );
-    let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
-    session.set_input(off.input.clone()).unwrap();
-    session
-        .set_config(PlanarIntrinsicsConfig::default())
-        .unwrap();
-    run_calibration(&mut session).unwrap();
-    let export = session.export().unwrap();
-    assert!(matches!(
-        reprojection_noise(&export.uncertainty),
-        NoiseLevel::Sigma(_)
-    ));
-
-    // On: every view carries covariances; the noise is σ̂₀.
-    let detector =
-        json!({ "chess_corners": { "covariance": { "image_noise": { "stated": 2.0 } } } });
-    let on = build_planar_input(
-        &spec(&files, detector),
-        dir.path(),
-        Detection::Cached(&cache),
-        &RunControl::default(),
-    )
-    .unwrap();
-    assert_eq!(on.usable_views, off.usable_views);
-    assert!(on.input.views.iter().all(|v| v.obs.covariances().is_some()));
-    // The same corners, with the same positions.
-    for (a, b) in on.input.views.iter().zip(&off.input.views) {
-        assert_eq!(a.obs.points_2d, b.obs.points_2d);
-    }
-    let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
-    session.set_input(on.input).unwrap();
-    session
-        .set_config(PlanarIntrinsicsConfig::default())
-        .unwrap();
-    run_calibration(&mut session).unwrap();
-    let export = session.export().unwrap();
-    assert!(matches!(
-        reprojection_noise(&export.uncertainty),
-        NoiseLevel::Sigma0(_)
-    ));
-}
-
-#[test]
-fn covariance_on_a_target_without_one_fails_before_detection() {
-    let dir = tempfile::tempdir().unwrap();
-    let cache = FsDetectionCache::new(dir.path().join("cache"));
-    let spec: DatasetSpec = serde_json::from_value(json!({
-        "version": 1,
-        "topology": "planar_intrinsics",
-        "cameras": [{ "id": "cam0", "images": { "kind": "list", "paths": ["missing.png"] } }],
-        "target": { "kind": "puzzleboard", "layout": "puzzle_10x12", "cell_size_m": 0.01 },
-        "detector": { "chess_corners": { "covariance": {} } },
-    }))
-    .unwrap();
-    // The image does not exist: only a check made before any I/O gets here.
-    let err = build_planar_input(
-        &spec,
-        dir.path(),
-        Detection::Cached(&cache),
-        &RunControl::default(),
-    )
-    .unwrap_err();
-    assert!(
-        matches!(
-            err,
-            RunError::CovarianceUnsupported {
-                target: "puzzleboard"
-            }
-        ),
-        "{err:?}"
-    );
-}
-
-#[test]
-fn a_view_without_corners_is_not_a_covariance_fault() {
-    // A flat gray image has no board. A view with no corners has no corner
-    // missing a covariance, so the run fails for lack of usable views.
-    let dir = tempfile::tempdir().unwrap();
-    image::GrayImage::from_pixel(64, 64, image::Luma([128]))
-        .save(dir.path().join("blank.png"))
-        .unwrap();
-    let cache = FsDetectionCache::new(dir.path().join("cache"));
-    let detector = json!({ "chess_corners": { "covariance": {} } });
-    let err = build_planar_input(
-        &spec(&["blank.png".to_string()], detector),
-        dir.path(),
-        Detection::Cached(&cache),
-        &RunControl::default(),
-    )
-    .unwrap_err();
-    assert!(
-        matches!(err, RunError::InsufficientUsableViews { .. }),
-        "{err:?}"
-    );
 }
 
 #[test]
@@ -253,7 +124,7 @@ fn a_dataset_run_matches_the_session_route() {
     let dir = tempfile::tempdir().unwrap();
     let files = write_views(dir.path());
     let cache = FsDetectionCache::new(dir.path().join("cache"));
-    let spec = spec(&files, json!({}));
+    let spec = spec(&files);
 
     let run = build_planar_input(
         &spec,
@@ -338,7 +209,7 @@ fn a_dataset_run_reports_progress_and_stops_when_cancelled() {
 
     let dir = tempfile::tempdir().unwrap();
     let files = write_views(dir.path());
-    let spec = spec(&files, json!({}));
+    let spec = spec(&files);
     let run = |control: &RunControl| {
         DatasetRun::new(spec.clone(), dir.path())
             .control(control)

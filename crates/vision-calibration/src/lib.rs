@@ -614,15 +614,15 @@ pub mod core {
 /// feature, downloads them.
 pub mod dataset {
     pub use vision_calibration_dataset::{
-        CameraSource, CenterOfMassRefinerSpec, ChessCornersDetectorSpec, CornerCovarianceSpec,
-        CornerRefinerSpec, CornerStrategySpec, CoverThickness, DATASET_SPEC_VERSION, DatasetSpec,
-        DetectorSpec, ImageNoiseSpec, ImagePattern, LaserExtractionSpec, LaserScanAxis,
-        LaserScatter, ManifestError, PoseColumnMap, PoseConvention, PosePairing, ProblemKind,
-        RadonLocatorSpec, RinggridCenterSpec, RinggridCodingSpec, RinggridCovarianceSpec,
-        RinggridDetectorSpec, RinggridDistortionAwareSpec, RinggridLatticeSpec, RobotPoseFormat,
-        RobotPoseSource, RotationFormat, SaddlePointRefinerSpec, SniffAlternative, SniffError,
-        SniffReport, TargetCoverSpec, TargetSpec, TransformConvention, TranslationUnits,
-        UnmatchedCornerSpec, ValidationError, sniff_folder, sniff_folder_report, validate,
+        CameraSource, CenterOfMassRefinerSpec, ChessCornersDetectorSpec, CornerRefinerSpec,
+        CoverThickness, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec, ImagePattern,
+        LaserExtractionSpec, LaserScanAxis, LaserScatter, ManifestError, PoseColumnMap,
+        PoseConvention, PosePairing, ProblemKind, RinggridCenterSpec, RinggridCodingSpec,
+        RinggridCovarianceSpec, RinggridDetectorSpec, RinggridDistortionAwareSpec,
+        RinggridLatticeSpec, RobotPoseFormat, RobotPoseSource, RotationFormat,
+        SaddlePointRefinerSpec, SniffAlternative, SniffError, SniffReport, TargetCoverSpec,
+        TargetSpec, TransformConvention, TranslationUnits, ValidationError, sniff_folder,
+        sniff_folder_report, validate,
     };
 
     /// Sample datasets: real calibration images with a ready manifest.
@@ -709,14 +709,13 @@ pub mod project {
 pub mod detect {
     pub use vision_calibration_detect::{
         CacheError, CacheKey, CachedFeatures, CenterOfMassRefiner, CharucoConfig, CharucoDetail,
-        ChessCornersConfig, ChessboardConfig, ChessboardDetail, CornerCovariance, CornerDetail,
-        CornerQuality, CornerRefiner, CornerStrategy, DetectError, DetectionCache, DetectionDetail,
-        DetectionOutcome, DetectorConfig, EdgeBitDetail, EllipseDetail, Feature, FeatureBlur,
-        FsDetectionCache, GrayImageView, ImageNoise, MarkerDetail, PointRejection,
-        PuzzleboardConfig, PuzzleboardDecode, PuzzleboardDetail, RadonLocator, RejectedMarker,
-        RejectedPoint, RingCenter, RingDetail, RinggridCenterMethod, RinggridCoding,
-        RinggridConfig, RinggridCovariance, RinggridDetail, RinggridLattice, SaddlePointRefiner,
-        TargetDetail, UnmatchedCorner, reject_ambiguous_detection,
+        ChessCornersConfig, ChessboardConfig, ChessboardDetail, CornerDetail, CornerQuality,
+        CornerRefiner, DetectError, DetectionCache, DetectionDetail, DetectionOutcome,
+        DetectorConfig, EdgeBitDetail, EllipseDetail, Feature, FeatureBlur, FsDetectionCache,
+        GrayImageView, MarkerDetail, PointRejection, PuzzleboardConfig, PuzzleboardDecode,
+        PuzzleboardDetail, RejectedMarker, RejectedPoint, RingCenter, RingDetail,
+        RinggridCenterMethod, RinggridCoding, RinggridConfig, RinggridCovariance, RinggridDetail,
+        RinggridLattice, SaddlePointRefiner, TargetDetail, reject_ambiguous_detection,
     };
 }
 

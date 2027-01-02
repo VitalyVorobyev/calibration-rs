@@ -118,7 +118,7 @@ pub fn study_entry(entry: &BenchEntry, opts: &StudyOptions) -> Result<EntryStudy
     for &variant in &opts.variants {
         progress_label(&entry.id, format!("detecting with {variant}"));
         let mut s = spec.clone();
-        variant.apply(&mut s)?;
+        variant.apply(&mut s);
         match detect(&s, &entry.data_root, entry.problem, &cache) {
             Ok(d) => {
                 names.push(variant.to_string());
@@ -134,7 +134,7 @@ pub fn study_entry(entry: &BenchEntry, opts: &StudyOptions) -> Result<EntryStudy
     if with_blur {
         progress_label(&entry.id, "measuring blur (chess)");
         let mut s = spec.clone();
-        Variant::Chess.apply(&mut s)?;
+        Variant::Chess.apply(&mut s);
         if let Some(d) = s.detector.as_mut() {
             d.measure_blur = Some(true);
         }

@@ -32,7 +32,11 @@ three detection keys it held through 1.0.0-rc.1 (`center_method`,
 (`dataset/src/moved.rs`) rather than ignored; the manifest version stayed 1
 for that move, a one-off exception the maintainer took (2026-11-30) because
 only optional keys moved and an old manifest fails loudly instead of being
-misread. The detector crate's runtime configs keep geometry and tuning
+misread. The corner settings that went with chess-corners 3.0 (`strategy`,
+`covariance`, `refiner.radon_locator` and the saddle point's three limits)
+are refused the same way, from one list with what to write instead
+(`REMOVED_KEYS`), and the version stays 1 on the same grounds. The detector
+crate's runtime configs keep geometry and tuning
 together (one `DetectorConfig` per detection, the cache key's input), so
 the move left every detection-cache key unchanged.
 

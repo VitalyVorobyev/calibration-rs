@@ -2,10 +2,9 @@
 //! otherwise surface as a fail-fast `AskUser` event downstream.
 
 use crate::spec::{
-    ChessCornersDetectorSpec, CornerRefinerSpec, CornerStrategySpec, DATASET_SPEC_VERSION,
-    DatasetSpec, DetectorSpec, ImageNoiseSpec, ImagePattern, ProblemKind, RinggridCenterSpec,
-    RinggridCodingSpec, RinggridDetectorSpec, RobotPoseFormat, RobotPoseSource, RotationFormat,
-    TargetSpec,
+    ChessCornersDetectorSpec, CornerRefinerSpec, DATASET_SPEC_VERSION, DatasetSpec, DetectorSpec,
+    ImagePattern, ProblemKind, RinggridCenterSpec, RinggridCodingSpec, RinggridDetectorSpec,
+    RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
 };
 use std::ops::RangeInclusive;
 
@@ -489,35 +488,17 @@ fn validate_target(target: &TargetSpec) -> Result<(), ValidationError> {
     Ok(())
 }
 
-#[allow(deprecated, reason = "a deprecated corner option is still validated")]
 fn validate_detector_override(spec: &DatasetSpec) -> Result<(), ValidationError> {
     let Some(detector) = &spec.detector else {
         return Ok(());
     };
     if let Some(chess) = &detector.chess_corners
-        && let Some(cov) = &chess.covariance
-        && let ImageNoiseSpec::Stated(sigma) = cov.image_noise
-        && !(sigma.is_finite() && sigma >= 0.0)
+        && let Some(value) = chess.threshold_value
+        && !(value.is_finite() && value > 0.0)
     {
         return Err(ValidationError::BadDetectorOverride(format!(
-            "chess_corners.covariance.image_noise.stated must be finite and >= 0 \
-             (gray levels), got {sigma}"
+            "chess_corners.threshold_value must be finite and positive, got {value}"
         )));
-    }
-    if let Some(chess) = &detector.chess_corners
-        && let Some(value) = chess.threshold_value
-    {
-        if !(value.is_finite() && value > 0.0) {
-            return Err(ValidationError::BadDetectorOverride(format!(
-                "chess_corners.threshold_value must be finite and positive, got {value}"
-            )));
-        }
-        if chess.strategy == Some(CornerStrategySpec::Radon) && value > 1.0 {
-            return Err(ValidationError::BadDetectorOverride(format!(
-                "chess_corners.threshold_value is a fraction of the maximum response \
-                 under the radon strategy and must be at most 1, got {value}"
-            )));
-        }
     }
     if let Some(chess) = &detector.chess_corners
         && let Some(strength) = chess.min_corner_strength
@@ -528,9 +509,15 @@ fn validate_detector_override(spec: &DatasetSpec) -> Result<(), ValidationError>
         )));
     }
     if let Some(chess) = &detector.chess_corners
-        && let Some(refiner) = &chess.refiner
+        && let Some(CornerRefinerSpec::SaddlePoint(saddle)) = chess.refiner
+        && let Some(radius) = saddle.radius
+        && !SADDLE_POINT_RADIUS.contains(&radius)
     {
-        validate_refiner(refiner, chess.strategy)?;
+        return Err(ValidationError::BadDetectorOverride(format!(
+            "chess_corners.refiner.saddle_point.radius must be in {}..={} (pixels), got {radius}",
+            SADDLE_POINT_RADIUS.start(),
+            SADDLE_POINT_RADIUS.end()
+        )));
     }
     if let Some(chess) = &detector.chess_corners {
         validate_upscale(chess, &spec.target)?;
@@ -538,93 +525,8 @@ fn validate_detector_override(spec: &DatasetSpec) -> Result<(), ValidationError>
     validate_family_settings(&spec.target, detector)
 }
 
-/// The corner refiner's ranges, and the strategy it needs.
-#[allow(deprecated, reason = "a deprecated corner option is still validated")]
-fn validate_refiner(
-    refiner: &CornerRefinerSpec,
-    strategy: Option<CornerStrategySpec>,
-) -> Result<(), ValidationError> {
-    let bad = |message: String| Err(ValidationError::BadDetectorOverride(message));
-    match refiner {
-        CornerRefinerSpec::SaddlePoint(saddle) => {
-            if let Some(radius) = saddle.radius
-                && !SADDLE_POINT_RADIUS.contains(&radius)
-            {
-                return bad(format!(
-                    "chess_corners.refiner.saddle_point.radius must be in {}..={} (pixels), \
-                     got {radius}",
-                    SADDLE_POINT_RADIUS.start(),
-                    SADDLE_POINT_RADIUS.end()
-                ));
-            }
-            if let Some(v) = saddle.max_offset
-                && !SADDLE_POINT_MAX_OFFSET.contains(&v)
-            {
-                return bad(format!(
-                    "chess_corners.refiner.saddle_point.max_offset must be in [{}, {}] \
-                     (pixels), got {v}",
-                    SADDLE_POINT_MAX_OFFSET.start(),
-                    SADDLE_POINT_MAX_OFFSET.end()
-                ));
-            }
-            for (name, value) in [
-                ("det_margin", saddle.det_margin),
-                ("min_abs_det", saddle.min_abs_det),
-            ] {
-                if let Some(v) = value
-                    && !(v.is_finite() && v >= 0.0)
-                {
-                    return bad(format!(
-                        "chess_corners.refiner.saddle_point.{name} must be finite and >= 0, \
-                         got {v}"
-                    ));
-                }
-            }
-        }
-        CornerRefinerSpec::CenterOfMass(_) => {
-            if strategy == Some(CornerStrategySpec::Radon) {
-                return bad(
-                    "chess_corners.refiner.center_of_mass is the chess strategy's localizer; \
-                     under strategy = \"radon\" leave the refiner out"
-                        .to_string(),
-                );
-            }
-        }
-        CornerRefinerSpec::RadonLocator(radon) => {
-            if strategy == Some(CornerStrategySpec::Radon) {
-                return bad(
-                    "chess_corners.refiner.radon_locator locates the corners the chess strategy \
-                     finds; under strategy = \"radon\" the corners are Radon's already"
-                        .to_string(),
-                );
-            }
-            if let Some(d) = radon.max_distance_px
-                && !RADON_LOCATOR_MAX_DISTANCE_PX.contains(&d)
-            {
-                return bad(format!(
-                    "chess_corners.refiner.radon_locator.max_distance_px must be in [{}, {}] \
-                     (pixels), got {d}",
-                    RADON_LOCATOR_MAX_DISTANCE_PX.start(),
-                    RADON_LOCATOR_MAX_DISTANCE_PX.end()
-                ));
-            }
-            if let Some(t) = radon.threshold_value
-                && !(t.is_finite() && t > 0.0 && t <= 1.0)
-            {
-                return bad(format!(
-                    "chess_corners.refiner.radon_locator.threshold_value must be in (0, 1], \
-                     got {t}"
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// `chess_corners.upscale_2x`: a ChArUco setting, under the ChESS strategy
-/// and without a corner covariance. `false` changes nothing and is accepted,
-/// except for a PuzzleBoard, whose detector upscales in any case.
-#[allow(deprecated, reason = "a deprecated corner option is still validated")]
+/// `chess_corners.upscale_2x`: a ChArUco setting. `false` changes nothing and
+/// is accepted, except for a PuzzleBoard, whose detector upscales in any case.
 fn validate_upscale(
     chess: &ChessCornersDetectorSpec,
     target: &TargetSpec,
@@ -637,30 +539,15 @@ fn validate_upscale(
     match (chess.upscale_2x, target) {
         (Some(_), TargetSpec::Puzzleboard { .. }) => bad(
             "applies to the charuco target, not puzzleboard: its detector already finds the \
-             chess strategy's corners on the image upscaled 2x",
+             corners on the image upscaled 2x",
         ),
-        (None | Some(false), _) => Ok(()),
+        (None | Some(false), _) | (Some(true), TargetSpec::Charuco { .. }) => Ok(()),
         (Some(true), TargetSpec::Chessboard { .. }) => bad(
             "applies to the charuco target, not chessboard: its detector finds the corners on \
              the image as given",
         ),
         (Some(true), TargetSpec::Ringgrid { .. }) => {
             bad("applies to the charuco target, not ringgrid")
-        }
-        (Some(true), TargetSpec::Charuco { .. }) => {
-            if chess.strategy == Some(CornerStrategySpec::Radon) {
-                return bad(
-                    "needs the chess strategy: the radon strategy supersamples the image 2x \
-                     itself",
-                );
-            }
-            if chess.covariance.is_some() {
-                return bad(
-                    "cannot be combined with chess_corners.covariance: neighbouring pixels of \
-                     the upscaled image share their noise, which the covariance does not model",
-                );
-            }
-            Ok(())
         }
     }
 }
@@ -669,10 +556,6 @@ fn validate_upscale(
 /// (`SaddlePointRefiner::RADIUS_RANGE`; the two crates do not depend on each
 /// other, and the runner's tests pin the copy).
 pub(crate) const SADDLE_POINT_RADIUS: RangeInclusive<u32> = 1..=16;
-/// The saddle-point refiner's `max_offset` range, pixels.
-pub(crate) const SADDLE_POINT_MAX_OFFSET: RangeInclusive<f32> = 0.0..=16.5;
-/// The Radon locator's `max_distance_px` range, pixels.
-pub(crate) const RADON_LOCATOR_MAX_DISTANCE_PX: RangeInclusive<f32> = 0.05..=4.0;
 
 /// The per-family detector settings: each within its range, and none that
 /// would change anything set for a target family that does not read it (an
@@ -963,14 +846,11 @@ fn expected_rotation_columns(format: RotationFormat) -> usize {
 
 #[cfg(test)]
 mod tests {
-    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
-
     use super::*;
     use crate::spec::{
-        CameraSource, ChessCornersDetectorSpec, CornerCovarianceSpec, DatasetSpec, DetectorSpec,
-        ImageNoiseSpec, ImagePattern, PoseColumnMap, PoseConvention, ProblemKind,
-        RinggridCovarianceSpec, RobotPoseFormat, RobotPoseSource, RotationFormat, TargetSpec,
-        TransformConvention, TranslationUnits,
+        CameraSource, ChessCornersDetectorSpec, DatasetSpec, DetectorSpec, ImagePattern,
+        PoseColumnMap, PoseConvention, ProblemKind, RinggridCovarianceSpec, RobotPoseFormat,
+        RobotPoseSource, RotationFormat, TargetSpec, TransformConvention, TranslationUnits,
     };
 
     fn planar_chessboard_minimal() -> DatasetSpec {
@@ -1281,70 +1161,6 @@ mod tests {
     }
 
     #[test]
-    fn detector_covariance_roundtrips_in_json_and_toml() {
-        let json = r#"{"covariance":{"image_noise":{"stated":2.0}}}"#;
-        let spec: ChessCornersDetectorSpec = serde_json::from_str(json).unwrap();
-        assert_eq!(
-            spec.covariance,
-            Some(CornerCovarianceSpec {
-                image_noise: ImageNoiseSpec::Stated(2.0)
-            })
-        );
-        assert_eq!(serde_json::to_string(&spec).unwrap(), json);
-
-        // `image_noise` defaults to `estimate`; an absent section is off.
-        let est: ChessCornersDetectorSpec = serde_json::from_str(r#"{"covariance":{}}"#).unwrap();
-        assert_eq!(
-            est.covariance.unwrap().image_noise,
-            ImageNoiseSpec::Estimate
-        );
-        let est2: ChessCornersDetectorSpec =
-            serde_json::from_str(r#"{"covariance":{"image_noise":"estimate"}}"#).unwrap();
-        assert_eq!(est2, est);
-        assert_eq!(
-            serde_json::from_str::<ChessCornersDetectorSpec>("{}")
-                .unwrap()
-                .covariance,
-            None
-        );
-        assert_eq!(
-            serde_json::to_string(&ChessCornersDetectorSpec::default()).unwrap(),
-            "{}"
-        );
-
-        let toml_spec: ChessCornersDetectorSpec =
-            toml::from_str("[covariance]\nimage_noise = { stated = 2.0 }\n").unwrap();
-        assert_eq!(toml_spec.covariance, spec.covariance);
-    }
-
-    #[test]
-    fn detector_covariance_rejects_unknown_keys_and_bad_sigma() {
-        assert!(
-            serde_json::from_str::<ChessCornersDetectorSpec>(
-                r#"{"covariance":{"image_noise":"estimate","sigma":1.0}}"#
-            )
-            .is_err()
-        );
-        let with = |noise: ImageNoiseSpec| {
-            let mut spec = planar_chessboard_minimal();
-            spec.detector = Some(DetectorSpec {
-                chess_corners: Some(ChessCornersDetectorSpec {
-                    covariance: Some(CornerCovarianceSpec { image_noise: noise }),
-                    ..ChessCornersDetectorSpec::default()
-                }),
-                ..DetectorSpec::default()
-            });
-            spec
-        };
-        validate(&with(ImageNoiseSpec::Stated(0.0))).unwrap();
-        validate(&with(ImageNoiseSpec::Estimate)).unwrap();
-        for bad in [-1.0, f32::NAN, f32::INFINITY] {
-            let err = validate(&with(ImageNoiseSpec::Stated(bad))).unwrap_err();
-            assert!(matches!(err, ValidationError::BadDetectorOverride(_)));
-        }
-    }
-
-    #[test]
     fn detector_chess_threshold_must_be_positive() {
         let mut spec = planar_chessboard_minimal();
         spec.detector = Some(DetectorSpec {
@@ -1355,25 +1171,6 @@ mod tests {
             ..DetectorSpec::default()
         });
         let err = validate(&spec).unwrap_err();
-        assert!(matches!(err, ValidationError::BadDetectorOverride(_)));
-    }
-
-    #[test]
-    fn detector_radon_threshold_is_a_fraction() {
-        let with = |threshold: f32| {
-            let mut spec = planar_chessboard_minimal();
-            spec.detector = Some(DetectorSpec {
-                chess_corners: Some(ChessCornersDetectorSpec {
-                    strategy: Some(CornerStrategySpec::Radon),
-                    threshold_value: Some(threshold),
-                    ..ChessCornersDetectorSpec::default()
-                }),
-                ..DetectorSpec::default()
-            });
-            spec
-        };
-        validate(&with(0.2)).unwrap();
-        let err = validate(&with(15.0)).unwrap_err();
         assert!(matches!(err, ValidationError::BadDetectorOverride(_)));
     }
 
@@ -1808,8 +1605,6 @@ mod tests {
             chess_corners: Some(ChessCornersDetectorSpec {
                 threshold_value: Some(f32::NAN),
                 min_corner_strength: None,
-                strategy: None,
-                covariance: None,
                 refiner: None,
                 upscale_2x: None,
             }),
@@ -2049,8 +1844,7 @@ mod tests {
         ));
     }
 
-    /// The upscaled corner finder is a ChArUco setting under the ChESS
-    /// strategy, without a covariance; it round-trips, and is left out of
+    /// The upscaled corner finder is a ChArUco setting; it round-trips, and is left out of
     /// the JSON when absent.
     #[test]
     fn the_upscaled_corner_finder_is_validated_and_round_trips() {
@@ -2068,26 +1862,11 @@ mod tests {
         with(charuco(), on).unwrap();
         with(charuco(), off).unwrap();
         with(chessboard(), off).unwrap();
-        with(
-            charuco(),
-            r#"{"chess_corners":{"upscale_2x":true,"refiner":{"radon_locator":{}}}}"#,
-        )
-        .unwrap();
         for (target, json, why) in [
             (chessboard(), on, "not chessboard"),
             (puzzleboard(), on, "not puzzleboard"),
             // The detector upscales in any case: `false` cannot be honoured.
             (puzzleboard(), off, "not puzzleboard"),
-            (
-                charuco(),
-                r#"{"chess_corners":{"upscale_2x":true,"strategy":"radon"}}"#,
-                "needs the chess strategy",
-            ),
-            (
-                charuco(),
-                r#"{"chess_corners":{"upscale_2x":true,"covariance":{}}}"#,
-                "chess_corners.covariance",
-            ),
         ] {
             let err = with(target, json).unwrap_err();
             assert!(
@@ -2107,70 +1886,22 @@ mod tests {
         );
     }
 
-    /// Each refiner's ranges are checked, and the Radon locator needs the
-    /// ChESS strategy.
     #[test]
-    fn corner_refiners_are_validated() {
-        use crate::spec::{
-            CornerRefinerSpec, RadonLocatorSpec, SaddlePointRefinerSpec, UnmatchedCornerSpec,
-        };
-        let with = |json: &str| {
+    fn the_saddle_point_radius_is_validated() {
+        for (radius, ok) in [(0, false), (1, true), (16, true), (17, false)] {
             let mut spec = planar_chessboard_minimal();
-            spec.detector = Some(serde_json::from_str(json).unwrap());
-            validate(&spec)
-        };
-        for ok in [
-            r#"{"chess_corners":{"refiner":{"saddle_point":{}}}}"#,
-            r#"{"chess_corners":{"strategy":"radon","refiner":{"saddle_point":{"radius":3}}}}"#,
-            r#"{"chess_corners":{"refiner":{"saddle_point":{"radius":1,"max_offset":0.0}}}}"#,
-            r#"{"chess_corners":{"refiner":{"saddle_point":{"radius":16,"max_offset":16.5}}}}"#,
-            r#"{"chess_corners":{"refiner":{"saddle_point":{"det_margin":0.0,"min_abs_det":0.0}}}}"#,
-            r#"{"chess_corners":{"refiner":{"radon_locator":{"max_distance_px":0.05}}}}"#,
-            r#"{"chess_corners":{"refiner":{"radon_locator":{"max_distance_px":4.0,"threshold_value":1.0}}}}"#,
-            r#"{"chess_corners":{"refiner":{"radon_locator":{"on_unmatched":"keep_chess"}}}}"#,
-        ] {
-            with(ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
-        }
-        for bad in [
-            r#"{"chess_corners":{"refiner":{"saddle_point":{"radius":0}}}}"#,
-            r#"{"chess_corners":{"refiner":{"saddle_point":{"radius":17}}}}"#,
-            r#"{"chess_corners":{"refiner":{"saddle_point":{"max_offset":-1.0}}}}"#,
-            r#"{"chess_corners":{"refiner":{"saddle_point":{"max_offset":16.6}}}}"#,
-            r#"{"chess_corners":{"refiner":{"saddle_point":{"det_margin":-1.0}}}}"#,
-            r#"{"chess_corners":{"refiner":{"radon_locator":{"max_distance_px":0.04}}}}"#,
-            r#"{"chess_corners":{"refiner":{"radon_locator":{"max_distance_px":4.5}}}}"#,
-            r#"{"chess_corners":{"refiner":{"radon_locator":{"threshold_value":0.0}}}}"#,
-            r#"{"chess_corners":{"refiner":{"radon_locator":{"threshold_value":2.0}}}}"#,
-            r#"{"chess_corners":{"strategy":"radon","refiner":{"radon_locator":{}}}}"#,
-        ] {
-            assert!(
-                matches!(with(bad), Err(ValidationError::BadDetectorOverride(_))),
-                "{bad}"
+            let json = format!(
+                r#"{{"chess_corners":{{"refiner":{{"saddle_point":{{"radius":{radius}}}}}}}}}"#
             );
-        }
-        let spec: ChessCornersDetectorSpec =
-            serde_json::from_str(r#"{"refiner":{"radon_locator":{"on_unmatched":"drop"}}}"#)
-                .unwrap();
-        let mut drop = RadonLocatorSpec::new();
-        drop.on_unmatched = Some(UnmatchedCornerSpec::Drop);
-        assert_eq!(spec.refiner, Some(CornerRefinerSpec::RadonLocator(drop)));
-        assert_eq!(
-            serde_json::to_string(&ChessCornersDetectorSpec {
-                refiner: Some(CornerRefinerSpec::SaddlePoint(SaddlePointRefinerSpec::new())),
-                ..ChessCornersDetectorSpec::default()
-            })
-            .unwrap(),
-            r#"{"refiner":{"saddle_point":{}}}"#
-        );
-        // The old spellings are refused.
-        for old in [
-            r#"{"refiner":{"radon":{}}}"#,
-            r#"{"refiner":{"radon_locator":{"threshold":0.1}}}"#,
-        ] {
-            assert!(
-                serde_json::from_str::<ChessCornersDetectorSpec>(old).is_err(),
-                "{old}"
-            );
+            spec.detector = Some(serde_json::from_str(&json).unwrap());
+            assert_eq!(serde_json::to_string(&spec.detector).unwrap(), json);
+            match validate(&spec) {
+                Ok(()) => assert!(ok, "{radius}"),
+                Err(err) => assert!(
+                    !ok && matches!(err, ValidationError::BadDetectorOverride(_)),
+                    "{radius}: {err}"
+                ),
+            }
         }
     }
 
@@ -2180,7 +1911,7 @@ mod tests {
     #[test]
     fn a_bare_refiner_names_the_table_spelling() {
         use crate::spec::SaddlePointRefinerSpec;
-        for name in ["saddle_point", "radon_locator"] {
+        for name in ["saddle_point", "center_of_mass"] {
             let json = format!(r#"{{"refiner":"{name}"}}"#);
             let err = serde_json::from_str::<ChessCornersDetectorSpec>(&json)
                 .unwrap_err()
@@ -2212,7 +1943,6 @@ mod tests {
             ok.refiner,
             Some(CornerRefinerSpec::SaddlePoint(SaddlePointRefinerSpec {
                 radius: Some(3),
-                ..
             }))
         ));
     }

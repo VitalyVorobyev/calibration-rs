@@ -172,8 +172,6 @@ pub struct PlanarRunResult {
 
 #[cfg(test)]
 mod tests {
-    #![allow(deprecated, reason = "the deprecated corner options stay tested")]
-
     use super::*;
     use vision_calibration_dataset::{CameraSource, ImagePattern, TargetSpec};
     use vision_calibration_detect::DetectionCache;
@@ -405,28 +403,25 @@ mod tests {
         }
     }
 
-    /// A planar manifest over a chessboard with covariance requested, plus a
+    /// A planar manifest over a ring grid with covariance requested, plus a
     /// detection cache primed with `features` for one image.
     fn covariance_run(
         features: Vec<vision_calibration_detect::Feature>,
     ) -> Result<PlanarRunResult, RunError> {
         use vision_calibration_dataset::{
-            ChessCornersDetectorSpec, CornerCovarianceSpec, DetectorSpec,
+            DetectorSpec, RinggridCenterSpec, RinggridCovarianceSpec, RinggridDetectorSpec,
         };
         use vision_calibration_detect::{CacheKey, CachedFeatures};
         let tmp = tempfile::tempdir().unwrap();
         let cache = FsDetectionCache::new(tmp.path().join("cache"));
         let mut spec = planar_spec_for_globless_test();
-        spec.detector = Some({
-            let mut value = DetectorSpec::default();
-            value.chess_corners = Some({
-                let mut value = ChessCornersDetectorSpec::default();
-                value.covariance = Some(CornerCovarianceSpec::default());
-                value
-            });
-            value.min_features_per_view = None;
-            value
-        });
+        spec.target = TargetSpec::ringgrid(0.02, 5, 5, 0.006, 0.003, 0.001);
+        let mut ringgrid = RinggridDetectorSpec::new();
+        ringgrid.center_method = Some(RinggridCenterSpec::Photometric);
+        ringgrid.covariance = Some(RinggridCovarianceSpec::new());
+        let mut detector = DetectorSpec::new();
+        detector.ringgrid = Some(ringgrid);
+        spec.detector = Some(detector);
         spec.cameras[0].images = ImagePattern::List {
             paths: vec![PathBuf::from("a.png")],
         };
@@ -503,7 +498,7 @@ mod tests {
             RunError::Detection {
                 detector, source, ..
             } => {
-                assert_eq!(detector, "chessboard");
+                assert_eq!(detector, "ringgrid");
                 let message = source.to_string();
                 assert!(message.contains("feature 2"), "{message}");
                 assert!(message.contains("positive definite"), "{message}");
@@ -513,8 +508,8 @@ mod tests {
     }
 
     #[test]
-    fn requested_covariance_missing_on_a_corner_is_a_typed_error() {
-        // Cached features are checked too, and no corner is dropped.
+    fn requested_covariance_missing_on_a_feature_is_a_typed_error() {
+        // Cached features are checked too, and no feature is dropped.
         let features = (0..6)
             .map(|i| feature(i, (i != 3).then_some([0.04, 0.0, 0.09])))
             .collect();
@@ -524,7 +519,7 @@ mod tests {
                 path,
                 fault,
             } => {
-                assert_eq!(detector, "chessboard");
+                assert_eq!(detector, "ringgrid");
                 assert!(path.ends_with("a.png"));
                 assert_eq!(
                     fault,
@@ -533,7 +528,6 @@ mod tests {
                         total: 6
                     }
                 );
-                assert!(fault.to_string().contains("stated"), "{fault}");
             }
             other => panic!("expected CornerCovariance, got {other:?}"),
         }

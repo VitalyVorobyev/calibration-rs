@@ -42,13 +42,8 @@ class Features:
     matching target points in metres, on the target's ``z = 0`` plane.
     ``cov_px`` holds each feature's position covariance ``(xx, xy, yy)`` in
     px² when the detector was asked for it (the manifest's
-    ``detector.chess_corners.covariance`` for corners,
-    ``detector.ringgrid.covariance`` for photometric ring centres), else it
-    is ``None``. The corner covariance is deprecated and removed in the next
-    major release: on real images it does not tell accurate corners from
-    inaccurate ones. Leave it out: every corner then counts alike, and the
-    calibration estimates the noise from its residuals. ``cov_px`` and the
-    ring-centre covariance stay.
+    ``detector.ringgrid.covariance``, for photometric ring centres), else it
+    is ``None``.
 
     ``blur_psf_px`` and ``blur_cov`` hold the blur the detector measured at
     each feature (chessboard and PuzzleBoard corners, when the manifest's
@@ -111,7 +106,7 @@ class Features:
 
     def to_observation(self) -> Observation:
         """The features as one view's 2D-3D correspondences, for a session's
-        input, with their corner covariances when ``cov_px`` is set and their
+        input, with their position covariances when ``cov_px`` is set and their
         measured blur when the blur arrays are."""
         cov_px = (
             None

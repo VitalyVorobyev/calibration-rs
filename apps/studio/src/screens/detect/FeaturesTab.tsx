@@ -125,9 +125,6 @@ export function FeaturesTab({
             target.kind === "chessboard" && target.cell_size_px != null
               ? { label: "cell", value: `${target.cell_size_px.toFixed(1)} px` }
               : { value: null },
-            quality?.noise_sigma != null
-              ? { label: "noise σ", value: quality.noise_sigma.toFixed(2) }
-              : { value: null },
             quality?.local_residual_rms_px != null
               ? {
                   label: "leave-one-out",

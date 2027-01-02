@@ -10,8 +10,6 @@ import type {
 const QUALITY = {
   local_residual_count: 2,
   local_residual_rms_px: 0.04,
-  median_sigma_px: 0.03,
-  noise_sigma: 1.5,
 };
 
 function feature(i: number, j: number, cov = false): Feature {

@@ -187,7 +187,7 @@ in two units (`mean_laser_error_m`, `mean_laser_error_px`). The manifest's
 `topology` and an export's `kind` are one enum,
 `vision_calibration_dataset::ProblemKind`, in the manifest crate because it
 is a leaf the pipeline depends on. A stated noise level is `Stated` wherever
-it appears (`Noise::Stated`, `ImageNoiseSpec::Stated`).
+it appears (`Noise::Stated`).
 
 ### Poses in results
 

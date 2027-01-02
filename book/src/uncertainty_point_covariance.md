@@ -14,13 +14,8 @@ covariance (`covariance = {}` under `[detector.ringgrid]`), see
 [Calibration Targets and Detection](detection.md#ring-centre-covariance).
 Otherwise state them yourself.
 
-The chessboard and ChArUco corner covariance
-(`[detector.chess_corners.covariance]`) is deprecated: on real images it does
-not tell accurate corners from inaccurate ones. Leave it out, so that every
-corner counts alike
-([Corner covariance from the detector](detection.md#corner-covariance-from-the-detector)).
-Covariances you state yourself and the ring-centre covariance are not
-affected.
+The chessboard, ChArUco and PuzzleBoard detectors state none: every corner
+counts alike.
 
 A covariance is the symmetric 2 × 2 matrix `[[xx, xy], [xy, yy]]` in px²,
 one per point of a view. It must be finite and positive definite (`xx > 0`,
