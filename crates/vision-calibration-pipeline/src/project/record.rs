@@ -9,7 +9,7 @@ use vision_calibration_dataset::{DatasetSpec, ProblemKind};
 
 use super::{EXPORT_FILE, Exclusions, FeatureExclusion, QUALITY_FILE, REPORT_FILE, RunSeed};
 use crate::analysis::{QualityThresholds, Verdict};
-use crate::dataset_runner::{CalibrationConfig, ConfigPatch, FirstPass, RejectReason};
+use crate::dataset_runner::{CalibrationConfig, ConfigPatch, FirstPass, RejectReason, comparable};
 
 /// The record of one run, `run.json`: what went in, a digest of it, and a
 /// summary of what came out. Written once with the run and never changed.
@@ -106,6 +106,7 @@ pub struct RunInputs {
     /// The configuration changes: the project's, then the run's own.
     pub config_patch: ConfigPatch,
     /// The configuration they made.
+    #[serde(deserialize_with = "comparable::read_recorded")]
     pub config: CalibrationConfig,
     /// The thresholds the quality report was judged by.
     pub quality: QualityThresholds,

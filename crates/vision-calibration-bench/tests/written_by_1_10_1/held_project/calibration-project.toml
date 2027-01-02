@@ -1,0 +1,22 @@
+version = 2
+name = "k1 and k2 held, written by 1.10.1"
+
+[dataset.manifest]
+version = 1
+topology = "planar_intrinsics"
+
+[[dataset.manifest.cameras]]
+id = "cam0"
+
+[dataset.manifest.cameras.images]
+kind = "glob"
+pattern = "images/*.png"
+
+[dataset.manifest.target]
+kind = "chessboard"
+rows = 4
+cols = 5
+square_size_m = 0.02
+
+[config.camera.fix]
+distortion = ["k1", "k2", "k3"]

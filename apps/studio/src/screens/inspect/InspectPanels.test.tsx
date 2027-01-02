@@ -60,9 +60,9 @@ describe("Parameters", () => {
     expect(screen.getByRole("region", { name: "Intrinsics" })).toBeTruthy();
     const distortion = screen.getByRole("region", { name: "Distortion" });
     expect(within(distortion).getByTestId("value-k3").title).toBe(
-      "held fixed, not estimated",
+      "held at zero, not estimated",
     );
-    expect(within(distortion).getByText("held fixed, not estimated")).toBeTruthy();
+    expect(within(distortion).getByText("held at zero, not estimated")).toBeTruthy();
     expect(within(distortion).getByText("on a bound")).toBeTruthy();
     expect(within(distortion).getByText(/ended on a bound: k2/)).toBeTruthy();
     // The run's export carries no uncertainty at all, and says so.

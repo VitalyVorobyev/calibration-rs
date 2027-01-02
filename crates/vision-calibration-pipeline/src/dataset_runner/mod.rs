@@ -84,6 +84,7 @@ use vision_calibration_detect::{
 
 mod board_turn;
 mod calibrate;
+pub(crate) mod comparable;
 mod config_patch;
 mod convert_options;
 mod distortion_aware;

@@ -25,6 +25,16 @@ pub(crate) fn read<'de, D: Deserializer<'de>>(deserializer: D) -> Result<(), D::
     )))
 }
 
+/// Whether a `solver` table of `config` names `backend`, which every
+/// configuration that 1.x wrote does.
+pub(crate) fn is_in(config: &Value) -> bool {
+    config.as_object().is_some_and(|fields| {
+        fields.iter().any(|(key, value)| {
+            (key == "solver" && value.get("backend").is_some_and(is_former)) || is_in(value)
+        })
+    })
+}
+
 /// Takes the `backend` of 1.x out of every `solver` table of a partial
 /// configuration, and the table with it when it held nothing else. Another
 /// value stays, for the configuration to refuse.

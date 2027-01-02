@@ -1,0 +1,85 @@
+{
+  "verdict": "warn",
+  "checks": [
+    {
+      "kind": "observability",
+      "status": "pass",
+      "message": "the data determines every estimated parameter (6 shared), with 130 residual degrees of freedom"
+    },
+    {
+      "kind": "convergence",
+      "status": "pass",
+      "message": "the final solve converged"
+    },
+    {
+      "kind": "variance_factor",
+      "status": "not_applicable",
+      "message": "no expected feature noise was stated (expected_feature_noise_px)"
+    },
+    {
+      "kind": "covariance_linearity",
+      "status": "pass",
+      "measurement": {
+        "value": 1.016289531143795,
+        "threshold": 1.2,
+        "unit": "ratio"
+      },
+      "message": "at second order the worst combination of the shared parameters is predicted to scatter 1.02× its stated σ (NEES per parameter 1.01), within 1.2: the covariance describes the joint error"
+    },
+    {
+      "kind": "projection_sigma",
+      "camera": 0,
+      "status": "warn",
+      "measurement": {
+        "value": 6.336000274097072,
+        "threshold": 1.0,
+        "unit": "pixel"
+      },
+      "message": "projection σ up to 6.336 px over the 320×240 image (centre 4.044 px, corners 6.336 px)"
+    },
+    {
+      "kind": "feature_coverage",
+      "camera": 0,
+      "status": "pass",
+      "measurement": {
+        "value": 0.5,
+        "threshold": 0.5,
+        "unit": "fraction"
+      },
+      "message": "features reached 24 of 48 cells (8 × 6) of the image, 50 %"
+    },
+    {
+      "kind": "view_outliers",
+      "camera": 0,
+      "status": "pass",
+      "measurement": {
+        "value": 1.4331655107961603,
+        "threshold": 3.0,
+        "unit": "sigma"
+      },
+      "message": "every view's mean residual is within 3 σ̂ (worst 1.43 σ̂, σ̂ = 0.235 px)"
+    },
+    {
+      "kind": "parameter_correlation",
+      "camera": 0,
+      "status": "pass",
+      "measurement": {
+        "value": 0.9376478755618387,
+        "threshold": 0.99,
+        "unit": "correlation"
+      },
+      "message": "no two parameters correlate above 0.99 (largest |ρ| = 0.938)"
+    },
+    {
+      "kind": "parameter_conditioning",
+      "camera": 0,
+      "status": "pass",
+      "measurement": {
+        "value": 3.0896840069300016,
+        "threshold": 7.0,
+        "unit": "ratio"
+      },
+      "message": "no parameter's σ is inflated above 7× (largest: cx ×3.1)"
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "timestamp": 1798908201,
+  "tool": "vcal 1.10.1",
+  "library_version": "1.10.1",
+  "source": {
+    "kind": "calibrated",
+    "inputs": {
+      "dataset": {
+        "version": 1,
+        "cameras": [
+          {
+            "id": "cam0",
+            "images": {
+              "kind": "glob",
+              "pattern": "images/*.png"
+            }
+          }
+        ],
+        "target": {
+          "kind": "chessboard",
+          "rows": 4,
+          "cols": 5,
+          "square_size_m": 0.02
+        },
+        "topology": "planar_intrinsics"
+      },
+      "data_root": ".",
+      "exclusions": {},
+      "config_patch": {
+        "camera": {
+          "fix": {
+            "distortion": [
+              "k1",
+              "k2",
+              "k3"
+            ]
+          }
+        }
+      },
+      "config": {
+        "topology": "planar_intrinsics",
+        "config": {
+          "camera": {
+            "model": {
+              "projection": "pinhole",
+              "distortion": "brown_conrady5",
+              "sensor": "identity"
+            },
+            "fix": {
+              "distortion": [
+                "k1",
+                "k2",
+                "k3"
+              ]
+            }
+          },
+          "intrinsics_init": {
+            "iterations": 2,
+            "fix_k3": true
+          },
+          "optimize": {
+            "reprojection_loss": {
+              "kind": "none"
+            },
+            "fix_poses": []
+          },
+          "solver": {
+            "max_iters": 120,
+            "verbosity": 0,
+            "backend": "tiny_solver"
+          }
+        }
+      },
+      "quality": {
+        "expected_feature_noise_px": null,
+        "variance_test_alpha": 0.01,
+        "max_projection_sigma_px": 1.0,
+        "coverage_warn_below": 0.5,
+        "coverage_fail_below": 0.3,
+        "max_view_residual": 3.0,
+        "max_parameter_correlation": 0.99,
+        "max_second_order_scatter": 1.2,
+        "max_sigma_inflation": 7.0
+      }
+    },
+    "digest": {
+      "inputs": "sha256:d370f288a7f697df03920578af6905a3f031bfedf7915d65737e25ad2af39cf4",
+      "dataset": "sha256:8b043157fd0593848b3bb61953decf0fb984fbbc04f2e7c20bb56df5601b9603",
+      "exclusions": "sha256:08ce780760f6a85f2298e6f45520b4c2f69585be843b51a8027329bd05b718e7",
+      "config": "sha256:93ebb8a938b6a2157bc56bb58abcfcf52e8147f331fc5242f6a9c23ff748def3",
+      "quality": "sha256:1e426ba79481778a0c14f6fc4a607d403ebfe193464f3a97be83bf976d997938",
+      "detections": "sha256:91d159d18baee33e2cc8f9af93776eb00e168af7f9741bfaa4791a273087df01"
+    },
+    "usable_views": 4,
+    "total_views": 4,
+    "left_out": [],
+    "images": [
+      {
+        "camera": "cam0",
+        "image": "images/view1.png",
+        "content": "7c41bf3b9bc6b5a7"
+      },
+      {
+        "camera": "cam0",
+        "image": "images/view2.png",
+        "content": "2524bafd20864675"
+      },
+      {
+        "camera": "cam0",
+        "image": "images/view3.png",
+        "content": "2dcdaba89dd8e2f4"
+      },
+      {
+        "camera": "cam0",
+        "image": "images/view4.png",
+        "content": "1e041407d1554585"
+      }
+    ],
+    "redetected": false,
+    "duration_ms": 42
+  },
+  "summary": {
+    "kind": "planar_intrinsics",
+    "verdict": "warn",
+    "cameras": [
+      {
+        "id": "cam0",
+        "rms_px": 0.1921627348370524,
+        "features": 80,
+        "views": 4,
+        "image_size": [
+          320,
+          240
+        ]
+      }
+    ]
+  }
+}

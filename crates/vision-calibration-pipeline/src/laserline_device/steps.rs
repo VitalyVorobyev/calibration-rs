@@ -238,7 +238,7 @@ pub fn step_init_with_seed(
         session.log_failure("init", e.to_string());
         return Err(e);
     }
-    let mut provenance = Provenance::of_camera_seed(model, &seed);
+    let mut provenance = Provenance::of_camera_seed(model, &seed, &init_opts);
     provenance.note("cam_se3_target", manual.cam_se3_target.is_some());
     provenance.note("laser_plane", manual.laser_plane.is_some());
 

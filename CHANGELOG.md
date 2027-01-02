@@ -33,6 +33,13 @@ What to change, with every removed name: the book's
   `refiner = { center_of_mass = {} }`. With `upscale_2x` the default stays the
   centre of mass, because on small squares the saddle point's patch can reach
   the markers.
+- **A held `k1` or `k2` keeps the value you give, and is zero without one**:
+  `intrinsics_init.hold_fixed_k1_k2` is `true` by default, also for a saved
+  config without the key. Before, a term held in `camera.fix.distortion`
+  without a distortion seed stayed at a linear estimate that could be far off.
+  For a lens that has the distortion the error can grow: give the value, or
+  leave the term free. Calibrations that hold neither term do not change. `false` brings the old
+  behaviour back.
 - `RunError::CovarianceUnsupported`, `PointRejection::Unlocated`, and
   `CornerQuality::noise_sigma` and `median_sigma_px` of the detection detail.
 
@@ -71,6 +78,8 @@ What to change, with every removed name: the book's
 
 - `ManifestError::RemovedKey`: the manifest sets a removed key, with what to
   write instead.
+- The log of the initialization names a held `k1` or `k2` that is zero because no
+  seed gives its value.
 
 ### Fixed
 

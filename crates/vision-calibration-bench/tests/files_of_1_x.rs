@@ -5,18 +5,25 @@
 //! package's default config (`planar_intrinsics.config.wasm.json`), and a
 //! project whose run is from `vcal` and whose config change from Python. Each
 //! names the solver that 1.x let a config choose, `solver.backend`.
+//! `held_project` holds `k1` and `k2` without a seed, on rendered views of a
+//! lens with `k1 = -0.2` and `k2 = 0.05`: `run-001` with the default of 1.x for
+//! `intrinsics_init.hold_fixed_k1_k2`, `false`, and `run-002` with `true`.
 
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use vision_calibration::dataset_runner::CalibrationConfig;
+use vision_calibration::analysis::{CompareRunsOptions, DataRelation};
+use vision_calibration::control::RunControl;
+use vision_calibration::dataset_runner::{CalibrationConfig, ConfigPatch};
 use vision_calibration::laserline_device::LaserlineDeviceConfig;
 use vision_calibration::planar_intrinsics::{
     PlanarIntrinsicsConfig, PlanarIntrinsicsProblem, run_calibration,
 };
-use vision_calibration::project::{Project, RunSource, RunState};
+use vision_calibration::project::{
+    ImageExclusion, Project, ProjectRunOptions, RunInfo, RunSource, RunState,
+};
 use vision_calibration::rig_extrinsics::RigExtrinsicsConfig;
 use vision_calibration::rig_handeye::RigHandeyeConfig;
 use vision_calibration::rig_handeye_laserline::RigHandeyeLaserlineConfig;
@@ -28,6 +35,23 @@ fn file(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/written_by_1_10_1")
         .join(name)
+}
+
+/// Copies `written_by_1_10_1/<name>` into `to`.
+fn copy(name: &str, to: &Path) {
+    for entry in std::fs::read_dir(file(name)).unwrap() {
+        let entry = entry.unwrap();
+        let (name, to) = (
+            format!("{name}/{}", entry.file_name().to_str().unwrap()),
+            to.join(entry.file_name()),
+        );
+        if entry.file_type().unwrap().is_dir() {
+            std::fs::create_dir(&to).unwrap();
+            copy(&name, &to);
+        } else {
+            std::fs::copy(file(&name), to).unwrap();
+        }
+    }
 }
 
 fn text(name: &str) -> String {
@@ -91,16 +115,7 @@ fn a_session_opens() {
 #[test]
 fn a_project_and_its_run_open() {
     let dir = tempfile::tempdir().unwrap();
-    for name in [
-        "calibration-project.toml",
-        "runs/run-001/run.json",
-        "runs/run-001/export.json",
-        "runs/run-001/quality.json",
-    ] {
-        let to = dir.path().join(name);
-        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::copy(file("project").join(name), to).unwrap();
-    }
+    copy("project", dir.path());
     let mut project = Project::open(dir.path()).unwrap();
     assert!(text("project/calibration-project.toml").contains("backend = \"factrs\""));
     let CalibrationConfig::PlanarIntrinsics(config) = project.config().unwrap() else {
@@ -114,14 +129,99 @@ fn a_project_and_its_run_open() {
         "{saved}"
     );
 
-    let run = project.runs().unwrap().remove(0);
-    let RunState::Recorded(record) = run.state else {
+    let recorded = config_digest(&project.runs().unwrap()[0]);
+    assert_ne!(project.input_digest().unwrap().config, recorded);
+    project.spec_mut().config = Default::default();
+    assert_eq!(project.input_digest().unwrap().config, recorded);
+}
+
+/// The digest of the configuration that the run recorded, by which the run
+/// list tells whether the project has changed since.
+fn config_digest(run: &RunInfo) -> String {
+    let RunState::Recorded(record) = &run.state else {
         panic!("{:?}", run.state);
     };
     let RunSource::Calibrated(source) = &record.source else {
         panic!("a calibrated run");
     };
-    assert_ne!(project.input_digest().unwrap().config, source.digest.config);
-    project.spec_mut().config = Default::default();
-    assert_eq!(project.input_digest().unwrap().config, source.digest.config);
+    source.digest.config.clone()
+}
+
+/// Two configurations are the same when they hold `k1` and `k2` alike, whatever
+/// the default was and whether the key is written: in the run list, in the
+/// comparison's relation and in its configuration changes.
+#[test]
+fn held_radial_terms_compare_by_what_the_runs_did() {
+    let dir = tempfile::tempdir().unwrap();
+    copy("held_project", dir.path());
+    let project = Project::open(dir.path()).unwrap();
+    let calibrate = |patch: &str| {
+        let mut options = ProjectRunOptions::new("test");
+        options.config_patch = ConfigPatch::from_toml_str(patch).unwrap();
+        project
+            .calibrate(&options, None, &RunControl::default())
+            .unwrap()
+    };
+    let (old_fit, old_held) = (
+        project.run("run-001").unwrap(),
+        project.run("run-002").unwrap(),
+    );
+    let held = calibrate("");
+    let named = calibrate("intrinsics_init.hold_fixed_k1_k2 = true");
+    let fit = calibrate("intrinsics_init.hold_fixed_k1_k2 = false");
+
+    // The run list: the project, which names no value, now holds the terms.
+    let now = project.input_digest().unwrap().config;
+    for (run, same) in [
+        (&old_fit, false),
+        (&old_held, true),
+        (&held, true),
+        (&named, true),
+        (&fit, false),
+    ] {
+        assert_eq!(config_digest(run) == now, same, "{}", run.id);
+    }
+
+    let compare = |a: &RunInfo, b: &RunInfo| {
+        project
+            .compare_runs(&[&a.id, &b.id], &CompareRunsOptions::new())
+            .unwrap()
+            .differences
+            .remove(0)
+    };
+    for (old, new) in [(&old_fit, &fit), (&old_held, &held), (&old_held, &named)] {
+        let d = compare(old, new);
+        assert_eq!(d.config_changes, Some(Vec::new()), "{} {}", old.id, new.id);
+        // The corners are the same to the bit only on the machine that made
+        // the old runs.
+        let data = d.data.unwrap();
+        if data.reference_only_features + data.other_only_features == 0 {
+            assert_eq!(d.relation, DataRelation::Identical);
+        }
+    }
+    for (old, new) in [(&old_fit, &held), (&old_held, &fit)] {
+        let d = compare(old, new);
+        assert_ne!(d.relation, DataRelation::Identical, "{} {}", old.id, new.id);
+        let changes = d.config_changes.unwrap();
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert!(
+            changes[0]
+                .path
+                .ends_with("intrinsics_init.hold_fixed_k1_k2")
+        );
+    }
+
+    // Nor is a run on fewer views then a smaller version of the old one.
+    let mut fewer = Project::open(dir.path()).unwrap();
+    let image = ImageExclusion::new("cam0", "images/view4.png");
+    fewer.spec_mut().exclude.images.push(image);
+    let fewer = fewer
+        .calibrate(
+            &ProjectRunOptions::new("test"),
+            None,
+            &RunControl::default(),
+        )
+        .unwrap();
+    let relation = compare(&old_fit, &fewer).relation;
+    assert_eq!(relation, DataRelation::Overlapping);
 }

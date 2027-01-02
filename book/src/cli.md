@@ -86,7 +86,7 @@ camera 0 (left), 640 × 480 px:
   cy = 233.769 ± 1.089 px
   k1 = -0.290874 ± 0.004717
   k2 = 0.104967 ± 0.016391
-  k3 = 0.000000 (held fixed)
+  k3 = 0.000000 (held at zero)
   p1 = 0.001175 ± 0.000238
   p2 = -0.000022 ± 0.000299
 verdict: warn
@@ -99,7 +99,8 @@ Each parameter comes with its σ (the intrinsics in pixels, the distortion
 coefficients unitless, a tilted sensor's `tilt_x` and `tilt_y` in degrees),
 and the verdict with the checks that did not pass
 ([Judging a Result](quality.md)). A parameter the configuration holds is
-marked `(held fixed)`. For a rig, each camera's heading also gives the
+marked `(held fixed)`, and a distortion coefficient that it holds and no seed
+gives a value is marked `(held at zero)`. For a rig, each camera's heading also gives the
 views it saw the target in (`camera 1 (right), 640 × 480 px, 12 views:`):
 the first line counts the views any camera saw. Here the 13 views leave the image
 corners uncertain by 5 px; [Capturing Calibration Images](capture.md) says
@@ -246,7 +247,7 @@ camera 0 (cam0), 1928 × 1208 px:
   cy = 610.066 ± 0.331 px
   k1 = -0.113765 ± 0.000352
   k2 = 0.143391 ± 0.001486
-  k3 = 0.000000 (held fixed)
+  k3 = 0.000000 (held at zero)
   p1 = 0.000282 ± 0.000032
   p2 = 0.000261 ± 0.000041
 verdict: pass

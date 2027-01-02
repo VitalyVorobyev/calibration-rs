@@ -62,7 +62,9 @@ pub struct CameraConfig {
     /// Brown-Conrady, and everything but the low-order radial terms (`k1`,
     /// `k2`; the division model's `lambda`) under a Scheimpflug sensor,
     /// because tangential and higher-order terms trade off against the tilt.
-    /// An unknown name is a configuration error.
+    /// A distortion coefficient held here keeps its value from the
+    /// distortion seed; without a seed it is zero. An unknown name is a
+    /// configuration error.
     #[serde(default)]
     pub fix: CameraFix,
 }
@@ -322,32 +324,30 @@ pub struct IntrinsicsInitConfig {
     /// at zero, and so do the tangential terms of a camera whose tilt is
     /// estimated; `k1` and `k2` follow `hold_fixed_k1_k2`.
     pub fix_k3: bool,
-    /// Hold `k1` and `k2` in the linear stage wherever the camera does not
-    /// estimate them (held by `camera.fix.distortion`, or absent from its
-    /// distortion model): each at the value of that name in the distortion
-    /// seed when a seed gives one, else at zero. Zhang's method, or for a
-    /// fisheye camera the bearing-based initializer, then estimates the
-    /// intrinsics under the distortion the non-linear solves start from and
-    /// keep.
+    /// Hold in the linear stage each `k1`, `k2` that `camera.fix.distortion`
+    /// holds: at the value of that name in the distortion seed when a seed
+    /// gives one, else at zero. A camera without a distortion model has both
+    /// at zero; one whose model has other terms instead (the division model)
+    /// is not affected. Zhang's method, or for a fisheye camera the
+    /// bearing-based initializer, then estimates the intrinsics under the
+    /// distortion the non-linear solves start from and keep.
     ///
-    /// Default `false`: for a pinhole camera those terms are fitted linearly
-    /// like free ones, and a held one stays at that fit; a fisheye
-    /// (Kannala-Brandt) camera's initializer holds them at zero, seed or
-    /// not. Turn it on when `k1` or `k2` is held at a known value (a lens
-    /// spec, an earlier calibration), so the intrinsics start consistent
-    /// with it.
+    /// Default `true`, also for a config without the key. With `false`, a
+    /// pinhole camera's terms are fitted linearly like free ones, and one
+    /// held without a seed stays at that fit, which can be far from the
+    /// lens; a fisheye (Kannala-Brandt) camera's initializer holds them at
+    /// zero, seed or not.
     ///
     /// The planar Scheimpflug warm start from a seeded tilt and focal
     /// length chooses its own leading radial start and is not affected.
     /// `k3` and `k4` of a fisheye seed do not reach the linear stage.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub hold_fixed_k1_k2: bool,
 }
 
-/// Serde predicate: skip a `false` flag, so a config that leaves an opt-in
-/// flag off writes what it did before the flag existed.
-fn is_false(value: &bool) -> bool {
-    !*value
+/// Serde predicate: skip a flag at its default, `true`.
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 impl Default for IntrinsicsInitConfig {
@@ -355,7 +355,7 @@ impl Default for IntrinsicsInitConfig {
         Self {
             iterations: 2,
             fix_k3: true,
-            hold_fixed_k1_k2: false,
+            hold_fixed_k1_k2: true,
         }
     }
 }
@@ -412,12 +412,15 @@ impl IntrinsicsInitConfig {
     ///   the camera frees it;
     /// - the pair is fitted only when both terms are free, since the linear
     ///   fit has no single-term option;
-    /// - under [`Self::hold_fixed_k1_k2`], `k1` and `k2` are held at zero
-    ///   where the camera does not fit them (the bootstrap replaces the zero
-    ///   with a distortion seed's value of that name).
+    /// - under [`Self::hold_fixed_k1_k2`], a `k1` or `k2` the camera holds is
+    ///   held at zero (the bootstrap replaces the zero with a distortion
+    ///   seed's value of that name). So are both for a camera without
+    ///   distortion, but not for a model with other terms, such as the
+    ///   division model: there the linear `k1`, `k2` absorb distortion that
+    ///   the model's own term takes up in the solves.
     pub(crate) fn distortion_fit_opts(&self, camera: &CameraConfig) -> DistortionFitOptions {
         let free = |n: &str| camera.fits_distortion_term(n);
-        let held_at_zero = |n: &str| (self.hold_fixed_k1_k2 && !free(n)).then_some(0.0);
+        let held_at_zero = |n: &str| self.holds_radial_term(camera, n).then_some(0.0);
         let mut opts = DistortionFitOptions::default();
         opts.fix_k3 = self.fix_k3 || !free("k3");
         opts.fix_tangential = camera.estimates_tilt() || !(free("p1") && free("p2"));
@@ -425,6 +428,22 @@ impl IntrinsicsInitConfig {
         opts.fixed_k2 = held_at_zero("k2");
         opts.iters = DISTORTION_FIT_ITERS;
         opts
+    }
+
+    /// Whether [`Self::hold_fixed_k1_k2`] keeps the linear stage from fitting
+    /// `name`, `k1` or `k2`, for `camera`.
+    fn holds_radial_term(&self, camera: &CameraConfig, name: &str) -> bool {
+        let model = camera.model.distortion;
+        self.hold_fixed_k1_k2
+            && !camera.fits_distortion_term(name)
+            && (model == DistortionKind::None || model.param_names().contains(&name))
+    }
+
+    /// Whether [`Self::hold_fixed_k1_k2`] changes anything for `camera`.
+    pub(crate) fn holds_radial_terms(&self, camera: &CameraConfig) -> bool {
+        ["k1", "k2"]
+            .iter()
+            .any(|name| self.holds_radial_term(camera, name))
     }
 
     /// The per-camera linear-init options for `camera`: Zhang's method with
@@ -461,6 +480,26 @@ pub(crate) struct CameraInitOptions {
     /// at the distortion seed's values rather than at zero
     /// ([`IntrinsicsInitConfig::hold_fixed_k1_k2`]).
     pub fisheye_holds_seed: bool,
+}
+
+impl CameraInitOptions {
+    /// The `k1`, `k2` of `model` that the linear stage holds, not fits. They
+    /// stay at the distortion seed's values, or at zero without one.
+    pub(crate) fn held_radial(&self, model: CameraModelSpec) -> Vec<&'static str> {
+        let (k1, k2) = match model.projection {
+            ProjectionKind::Equidistant => (!self.fisheye.fit_k1, !self.fisheye.fit_k2),
+            _ => {
+                let fit = &self.pinhole.distortion_opts;
+                (fit.fixed_k1.is_some(), fit.fixed_k2.is_some())
+            }
+        };
+        let terms = model.distortion.param_names();
+        [("k1", k1), ("k2", k2)]
+            .into_iter()
+            .filter(|(name, held)| *held && terms.contains(name))
+            .map(|(name, _)| name)
+            .collect()
+    }
 }
 
 impl CameraConfig {
@@ -1316,14 +1355,14 @@ mod tests {
     }
 
     #[test]
-    fn the_linear_stage_holds_k1_k2_only_under_the_flag() {
+    fn the_linear_stage_holds_k1_k2_unless_the_flag_is_off() {
         let fixed = |cfg: &IntrinsicsInitConfig, c: &CameraConfig| {
             let o = cfg.distortion_fit_opts(c);
             (o.fixed_k1, o.fixed_k2)
         };
-        let off = IntrinsicsInitConfig::default();
-        let on = IntrinsicsInitConfig {
-            hold_fixed_k1_k2: true,
+        let on = IntrinsicsInitConfig::default();
+        let off = IntrinsicsInitConfig {
+            hold_fixed_k1_k2: false,
             ..IntrinsicsInitConfig::default()
         };
         let kinds = [
@@ -1342,15 +1381,17 @@ mod tests {
                 held_all.fix.distortion =
                     Some(kind.param_names().iter().map(|n| n.to_string()).collect());
                 let ctx = format!("{kind:?} {sensor:?}");
-                // Off: the 1.0 behaviour, nothing held, whatever the camera.
+                // Off: nothing held, whatever the camera.
                 for c in [&free, &held_k1, &held_all] {
                     assert_eq!(fixed(&off, c), (None, None), "{ctx}");
                 }
-                // On: zero where the model lacks the term or holds it.
-                let lacks = |n: &str| (!kind.param_names().contains(&n)).then_some(0.0);
-                assert_eq!(fixed(&on, &free), (lacks("k1"), lacks("k2")), "{ctx}");
-                assert_eq!(fixed(&on, &held_k1), (Some(0.0), lacks("k2")), "{ctx}");
-                assert_eq!(fixed(&on, &held_all), (Some(0.0), Some(0.0)), "{ctx}");
+                // On: zero where the camera holds the term or has no
+                // distortion; the division model has neither term.
+                let plain = (kind == DistortionKind::None).then_some(0.0);
+                let has = |n: &str| kind.param_names().contains(&n).then_some(0.0).or(plain);
+                assert_eq!(fixed(&on, &free), (plain, plain), "{ctx}");
+                assert_eq!(fixed(&on, &held_k1), (has("k1"), plain), "{ctx}");
+                assert_eq!(fixed(&on, &held_all), (has("k1"), has("k2")), "{ctx}");
             }
         }
         // The flag moves nothing else.
@@ -1366,22 +1407,21 @@ mod tests {
     }
 
     #[test]
-    fn hold_fixed_k1_k2_is_opt_in_on_the_wire() {
-        // A config without the key (every 1.0 config) reads the flag off.
-        let old: IntrinsicsInitConfig =
-            serde_json::from_str(r#"{"iterations": 2, "fix_k3": true}"#).unwrap();
-        assert!(!old.hold_fixed_k1_k2);
-        // The default does not write the key; the flag on does, and reads back.
+    fn hold_fixed_k1_k2_is_on_unless_a_config_says_false() {
+        let without = serde_json::json!({"iterations": 2, "fix_k3": true});
+        let read: IntrinsicsInitConfig = serde_json::from_value(without.clone()).unwrap();
+        assert!(read.hold_fixed_k1_k2);
+        // The default does not write the key; off does, and reads back.
         let json = serde_json::to_value(IntrinsicsInitConfig::default()).unwrap();
-        assert_eq!(json, serde_json::json!({"iterations": 2, "fix_k3": true}));
-        let on = IntrinsicsInitConfig {
-            hold_fixed_k1_k2: true,
+        assert_eq!(json, without);
+        let off = IntrinsicsInitConfig {
+            hold_fixed_k1_k2: false,
             ..IntrinsicsInitConfig::default()
         };
-        let json = serde_json::to_value(&on).unwrap();
-        assert_eq!(json["hold_fixed_k1_k2"], serde_json::json!(true));
+        let json = serde_json::to_value(&off).unwrap();
+        assert_eq!(json["hold_fixed_k1_k2"], serde_json::json!(false));
         let back: IntrinsicsInitConfig = serde_json::from_value(json).unwrap();
-        assert!(back.hold_fixed_k1_k2);
+        assert!(!back.hold_fixed_k1_k2);
     }
 
     #[test]
@@ -1479,13 +1519,13 @@ mod tests {
         camera.model.distortion = DistortionKind::None;
         let opts = init.camera_init_opts(None, &camera).fisheye;
         assert_eq!((opts.fit_k1, opts.fit_k2), (false, false));
-        // The held terms take the seed's values only under the flag.
-        assert!(!init.camera_init_opts(None, &camera).fisheye_holds_seed);
-        let hold = IntrinsicsInitConfig {
-            hold_fixed_k1_k2: true,
+        // The held terms take the seed's values unless the flag is off.
+        assert!(init.camera_init_opts(None, &camera).fisheye_holds_seed);
+        let off = IntrinsicsInitConfig {
+            hold_fixed_k1_k2: false,
             ..IntrinsicsInitConfig::default()
         };
-        assert!(hold.camera_init_opts(None, &camera).fisheye_holds_seed);
+        assert!(!off.camera_init_opts(None, &camera).fisheye_holds_seed);
     }
 
     #[test]

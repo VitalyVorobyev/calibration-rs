@@ -228,7 +228,9 @@ class CameraConfig(_CameraConfigRequired, total=False):
     Brown-Conrady, and everything but the low-order radial terms (`k1`,
     `k2`; the division model's `lambda`) under a Scheimpflug sensor,
     because tangential and higher-order terms trade off against the tilt.
-    An unknown name is a configuration error.
+    A distortion coefficient held here keeps its value from the
+    distortion seed; without a seed it is zero. An unknown name is a
+    configuration error.
     """
 
 
@@ -489,7 +491,9 @@ class CandidateCameraConfig(TypedDict):
     Brown-Conrady, and everything but the low-order radial terms (`k1`,
     `k2`; the division model's `lambda`) under a Scheimpflug sensor,
     because tangential and higher-order terms trade off against the tilt.
-    An unknown name is a configuration error.
+    A distortion coefficient held here keeps its value from the
+    distortion seed; without a seed it is zero. An unknown name is a
+    configuration error.
     """
 
     model: CameraModelSpec
@@ -3209,20 +3213,19 @@ class IntrinsicsInitConfig(_IntrinsicsInitConfigRequired, total=False):
     """
 
     hold_fixed_k1_k2: bool
-    """Hold `k1` and `k2` in the linear stage wherever the camera does not
-    estimate them (held by `camera.fix.distortion`, or absent from its
-    distortion model): each at the value of that name in the distortion
-    seed when a seed gives one, else at zero. Zhang's method, or for a
-    fisheye camera the bearing-based initializer, then estimates the
-    intrinsics under the distortion the non-linear solves start from and
-    keep.
+    """Hold in the linear stage each `k1`, `k2` that `camera.fix.distortion`
+    holds: at the value of that name in the distortion seed when a seed
+    gives one, else at zero. A camera without a distortion model has both
+    at zero; one whose model has other terms instead (the division model)
+    is not affected. Zhang's method, or for a fisheye camera the
+    bearing-based initializer, then estimates the intrinsics under the
+    distortion the non-linear solves start from and keep.
 
-    Default `false`: for a pinhole camera those terms are fitted linearly
-    like free ones, and a held one stays at that fit; a fisheye
-    (Kannala-Brandt) camera's initializer holds them at zero, seed or
-    not. Turn it on when `k1` or `k2` is held at a known value (a lens
-    spec, an earlier calibration), so the intrinsics start consistent
-    with it.
+    Default `true`, also for a config without the key. With `false`, a
+    pinhole camera's terms are fitted linearly like free ones, and one
+    held without a seed stays at that fit, which can be far from the
+    lens; a fisheye (Kannala-Brandt) camera's initializer holds them at
+    zero, seed or not.
 
     The planar Scheimpflug warm start from a seeded tilt and focal
     length chooses its own leading radial start and is not affected.
