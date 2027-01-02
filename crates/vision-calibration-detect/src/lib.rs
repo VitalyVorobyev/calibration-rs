@@ -274,9 +274,10 @@ impl DetectorConfig {
             // refiner places corners with the saddle point.
             #[cfg(feature = "chessboard")]
             Self::Chessboard(_) => Some(3),
-            // Corner re-detection runs with the `chess_corners` override.
+            // Corner re-detection runs with the `chess_corners` override; an
+            // absent refiner places corners with the saddle point.
             #[cfg(feature = "charuco")]
-            Self::Charuco(_) => Some(1),
+            Self::Charuco(_) => Some(2),
             // Corners come from the corner detector's upscale stage, in the
             // image's own pixels (they were a quarter pixel right and down);
             // an absent refiner places them with the saddle point.

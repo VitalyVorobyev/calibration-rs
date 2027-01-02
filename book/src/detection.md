@@ -269,13 +269,13 @@ In Python, `Features.blur_psf_px` `(N, 3)` and `Features.blur_cov` `(N, 3, 3)` h
 
 ## Corner Detector Overrides
 
-The chessboard, ChArUco and PuzzleBoard detectors all start from a ChESS-family corner detector. Four optional overrides live in the manifest's `[detector.chess_corners]` table (and in each detector's `chess_corners` field). Each applies to the three targets alike, except `upscale_2x`, which is for ChArUco only. Left out, each keeps the detector's own behaviour, so a manifest without them detects exactly what it did before they existed. They are hashed into the detection-cache key, so changing any of them re-runs detection.
+The chessboard, ChArUco and PuzzleBoard detectors all start from a ChESS-family corner detector. Four optional overrides live in the manifest's `[detector.chess_corners]` table (and in each detector's `chess_corners` field). Each applies to the three targets alike, except `upscale_2x`, which is for ChArUco only. Left out, each takes its default. They are hashed into the detection-cache key, so changing any of them re-runs detection.
 
 | Field | Meaning |
 |---|---|
 | `threshold_value` | Absolute floor on the corner response, gating which response peaks become corners at all. The response is that of the image the corners are searched on (for a PuzzleBoard, and with `upscale_2x`, the image at twice its size). |
 | `min_corner_strength` | Floor on corner strength for entering the grid builder, gating which corners are trusted as lattice nodes. Defaults to `33.0`, which drops weak, defocused corners. |
-| `refiner` | How each corner is placed to sub-pixel accuracy; see [below](#corner-refiners). Left out, the saddle point for a chessboard or a PuzzleBoard, the centre of mass for ChArUco. |
+| `refiner` | How each corner is placed to sub-pixel accuracy; see [below](#corner-refiners). Left out, the saddle point. |
 | `upscale_2x` | Search a ChArUco board's corners on the image at twice its size; see [below](#charuco-boards-with-small-squares). Off by default. |
 
 **Set `min_corner_strength = 0.0` on small or soft image tiles.** There the floor can remove a third of the board, and the resulting sparse, unevenly covered view conditions worse than the weak corners did; the loss shows up as a diverged camera, not as a slightly worse residual.
@@ -292,8 +292,8 @@ upscale_2x = true
 - **When to use it.** When views with small squares are lost or keep only a part of the visible corners. On sharp images with squares of about 35 px or less it found boards that were lost without it, and no image lost corners. It takes a little longer.
 - **When not to.** On larger or softer squares it can lose many corners. Count the corners of your own images with and without it.
 - **What it does not guarantee.** With squares below about 25 px a view can still give no board, depending on where the corners fall within their pixels. Take images with more pixels per square or with better focus.
-- **What stays the same.** Corner positions are in pixels of the image you give, and so is the saddle point's `radius`: it fits the image as given. A corner found both ways therefore has almost the same position with the saddle point. The centre of mass, the default for ChArUco, depends more on the resolution: there a corner can move by a noticeable fraction of a pixel, with no common shift. Markers are read from the image as given.
-- **Sharp squares below about 18 px.** With the saddle point, also set its `radius` to 1, `refiner = { saddle_point = { radius = 1 } }`. On sharp rendered boards with squares of 15 px the RMS error is 0.075 px with radius 2 and 0.015 px with radius 1. From about 19 px radius 2 is the better one.
+- **What stays the same.** Corner positions are in pixels of the image you give, and so is the saddle point's `radius`: it fits the image as given. A corner found both ways therefore has almost the same position with the saddle point. The centre of mass depends more on the resolution: there a corner can move by a noticeable fraction of a pixel, with no common shift. Markers are read from the image as given.
+- **Sharp squares below about 18 px.** Also set the saddle point's `radius` to 1, `refiner = { saddle_point = { radius = 1 } }`. On sharp rendered boards with squares of 15 px the RMS error is 0.075 px with radius 2 and 0.015 px with radius 1. From about 19 px radius 2 is the better one.
 - **What changes.** `threshold_value` and `min_corner_strength` act on the responses of the larger image, so check them again if you set them.
 - **Where it is refused.** The setting is an error for a chessboard, whose detector uses the image as given, and for a PuzzleBoard, whose detector always searches at twice the size.
 
@@ -301,10 +301,10 @@ In Rust it is `ChessCornersConfig::upscale_2x`, in the manifest types `ChessCorn
 
 ### Corner refiners
 
-The corner detector finds each corner as a peak of its response, and places it at the centre of mass of that peak. `refiner` replaces that placement. **Chessboards and PuzzleBoards use the saddle point by default** (`refiner` left out is `{ saddle_point = {} }`; see [the default corner localizer](#the-default-corner-localizer-changed-in-14)); ChArUco targets keep the centre of mass unless `refiner` is set.
+The corner detector finds each corner as a peak of its response, and places it at the centre of mass of that peak. `refiner` replaces that placement. **The saddle point is the default**: `refiner` left out is `{ saddle_point = {} }`. See [the default corner localizer](#the-default-corner-localizer).
 
 - **`{ saddle_point = {} }`**: fits a quadratic surface to the image patch around each corner and moves the corner to the fitted saddle. It never removes a corner: one that the fit rejects or does not converge on keeps its centre of mass. Its optional parameter is `radius` (half-size of the fitted patch, 1 to 16 px of the image as given; default 2). Set it to 1 on sharp images with small squares, below about 18 px on a ChArUco board and about 10 px on a PuzzleBoard, where it is more accurate. ChArUco uses it in its re-detection pass too.
-- **`{ center_of_mass = {} }`**: the centre of mass of the response peak, with no refiner: what ChArUco targets use when `refiner` is left out. Set it for a chessboard or a PuzzleBoard to get the results of releases before 1.4 back.
+- **`{ center_of_mass = {} }`**: the centre of mass of the response peak, with no refiner. Set it to get the results of earlier releases back: before 1.4 for a chessboard or a PuzzleBoard, before 2.0 for a ChArUco board.
 
 ```toml
 [target]
@@ -321,15 +321,16 @@ A refiner takes its parameters in a table, empty for the defaults: `refiner = "s
 
 In Rust the detector's option is `ChessCornersConfig::refiner` (`CornerRefiner::SaddlePoint(SaddlePointRefiner::new())` or `CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())`; their defaults are the associated constants such as `SaddlePointRefiner::DEFAULT_RADIUS`), the manifest's `ChessCornersDetectorSpec::refiner` (`CornerRefinerSpec`). A parameter out of its range is an error before any detection.
 
-On rendered chessboards with exact ground truth, the saddle point placed the corners at 0.012 px RMS from the truth, against 0.135 px for the centre of mass. On real captures, where there is no ground truth, the reprojection error is what can be compared, and it measures how well the calibration model fits the corners, not how close they are to the truth: a lower one is not by itself a reason to change localizer. Why the chessboard's and PuzzleBoard's default changed is [below](#the-default-corner-localizer-changed-in-14).
+On rendered chessboards with exact ground truth, the saddle point placed the corners at 0.012 px RMS from the truth, against 0.135 px for the centre of mass. On real captures, where there is no ground truth, the reprojection error is what can be compared, and it measures how well the calibration model fits the corners, not how close they are to the truth: a lower one is not by itself a reason to change localizer. Why the saddle point is the default is [below](#the-default-corner-localizer).
 
-#### The default corner localizer (changed in 1.4)
+#### The default corner localizer
 
-From 1.4, a chessboard or a PuzzleBoard places its corners with the saddle point when `refiner` is left out. Earlier releases used the centre of mass.
+With `refiner` left out, corners are placed with the saddle point: on chessboards and PuzzleBoards since 1.4, on ChArUco boards since 2.0. Earlier releases used the centre of mass.
 
 - **Why.** The centre of mass pulls each corner toward the pixel grid by an amount that depends on where the corner falls within its pixel. That is a systematic error, and it shows on real captures without a ground truth: the sub-pixel parts of the detected positions gather at whole pixels instead of spreading evenly. The saddle fit removes it. It also scatters the corners less about the fitted model, costs about the same time, and kept every board the centre of mass found.
+- **ChArUco boards.** On rendered boards with squares of 20 px or more the saddle point was closer to the truth at every size and blur, with and without `upscale_2x`, and found slightly more boards. Below about 15 px it is worse with its default radius, so set `radius = 1` there. [The table](migrating_to_2_0.md#charuco-corners) has the numbers.
 - **What it does not show.** That the calibrated parameters are more accurate: none of the captures it was compared on has a ground truth, and a lower reprojection error is a closer fit, not a closer estimate. The one external check, a robot's prediction of views left out of the calibration, was unchanged on one robot chessboard, 4 % worse on another and unchanged on PuzzleBoards, and on chessboards calibrations from two halves of the views did not agree more closely on the focal length.
-- **What moves.** Corner positions move by about 0.1 px. Reprojection errors fall (by 8–42 % on the regression suite's chessboards) and the intrinsics move within their stated uncertainty (at most 1.4 standard deviations there). A view can gain a board it had none for, because the board is assembled from the refined positions: on one suite dataset a view whose corners the centre of mass labelled one cell off now gives its whole board of 54 corners. A PuzzleBoard can instead lose a few corners at the edge of the visible board, where the saddle fit's patch reaches past the decoded squares.
+- **What moves.** On chessboards and PuzzleBoards, corner positions move by about 0.1 px. Reprojection errors fall (by 8–42 % on the regression suite's chessboards) and the intrinsics move within their stated uncertainty (at most 1.4 standard deviations there). A view can gain a board it had none for, because the board is assembled from the refined positions: on one suite dataset a view whose corners the centre of mass labelled one cell off now gives its whole board of 54 corners. A PuzzleBoard can instead lose a few corners at the edge of the visible board, where the saddle fit's patch reaches past the decoded squares.
 - **Getting the old numbers back.** Set `refiner = { center_of_mass = {} }` under `[detector.chess_corners]` (JSON `{"center_of_mass": {}}`, Rust `CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())`).
 - **Caches.** A detection cache keys every entry by the detector's output revision, which changed with the default: detections cached by an earlier release are not reused, and are computed again.
 

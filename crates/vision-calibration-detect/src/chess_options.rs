@@ -63,9 +63,7 @@ pub struct ChessCornersConfig {
 
     /// How each corner is placed to sub-pixel accuracy. `None` (the default)
     /// is the saddle point at its default radius
-    /// ([`CornerRefiner::SaddlePoint`]) for a chessboard or a PuzzleBoard, and
-    /// ChESS's own localizer, the centre of mass of its response
-    /// ([`CornerRefiner::CenterOfMass`]), for a ChArUco board.
+    /// ([`CornerRefiner::SaddlePoint`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refiner: Option<CornerRefiner>,
 
@@ -129,7 +127,7 @@ pub enum CornerRefiner {
     /// ChArUco board.
     SaddlePoint(SaddlePointRefiner),
     /// ChESS's own localizer, the centre of mass of its response, with no
-    /// image refiner: what a ChArUco detector does by default.
+    /// image refiner.
     CenterOfMass(CenterOfMassRefiner),
 }
 
@@ -239,20 +237,8 @@ impl SaddlePointRefiner {
     }
 }
 
-/// The override with the saddle point in place of an absent refiner (for the
-/// chessboard and PuzzleBoard detectors).
-pub(crate) fn with_default_refiner(
-    override_cfg: Option<ChessCornersConfig>,
-) -> Option<ChessCornersConfig> {
-    let mut cfg = override_cfg.unwrap_or_default();
-    cfg.refiner = cfg
-        .refiner
-        .or(Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())));
-    Some(cfg)
-}
-
-/// Lower the corner-detector half of the override. Without a refiner each
-/// corner is at the centre of mass of its response.
+/// Lower the corner-detector half of the override, with the saddle point
+/// where no refiner is named.
 ///
 /// # Errors
 ///
@@ -262,8 +248,6 @@ pub(crate) fn corner_config(
     override_cfg: Option<ChessCornersConfig>,
 ) -> Result<DetectorConfig, DetectError> {
     let cfg = override_cfg.unwrap_or_default();
-    // The localizer is stated here: a `calib-targets` release that changes its
-    // default must not move a ChArUco board's corners.
     let mut config = default_chess_config().without_refiner();
     if let Some(threshold) = cfg.threshold_value {
         if !(threshold.is_finite() && threshold > 0.0) {
@@ -273,7 +257,10 @@ pub(crate) fn corner_config(
         }
         config = config.with_threshold(threshold);
     }
-    if let Some(CornerRefiner::SaddlePoint(saddle)) = cfg.refiner {
+    let refiner = cfg
+        .refiner
+        .unwrap_or(CornerRefiner::SaddlePoint(SaddlePointRefiner::new()));
+    if let CornerRefiner::SaddlePoint(saddle) = refiner {
         let radius = saddle.radius.unwrap_or(SaddlePointRefiner::DEFAULT_RADIUS);
         if !SaddlePointRefiner::RADIUS_RANGE.contains(&radius) {
             return Err(DetectError::InvalidConfig(format!(
@@ -401,21 +388,19 @@ mod tests {
         }
     }
 
-    /// Without a refiner the corners are at the centre of mass, and a corner
-    /// that the saddle point rejects stays there: stated on the lowered
-    /// config, so an upstream default cannot change either.
+    /// The saddle point is the default, and a corner that it rejects stays at
+    /// the centre of mass: stated on the lowered config, so an upstream
+    /// default cannot change either.
     #[test]
-    fn corners_are_kept_at_the_centre_of_mass() {
-        let default = corner_config(None).unwrap();
-        assert_eq!(default, default_chess_config().without_refiner());
-        let com = CornerRefiner::CenterOfMass(CenterOfMassRefiner::new());
-        assert_eq!(
-            default,
-            lower(ChessCornersConfig {
-                refiner: Some(com),
-                ..ChessCornersConfig::default()
-            })
-        );
+    fn the_refiner_is_lowered_and_checked() {
+        let com = lower(ChessCornersConfig {
+            refiner: Some(CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())),
+            ..ChessCornersConfig::default()
+        });
+        assert_eq!(com, default_chess_config().without_refiner());
+        for default in [None, Some(ChessCornersConfig::default())] {
+            assert_eq!(corner_config(default).unwrap(), lower(saddle(Some(2))));
+        }
         for (radius, lowered) in [(None, 2), (Some(1), 1), (Some(16), 16)] {
             let Some(ImageRefiner::SaddlePoint(saddle)) = lower(saddle(radius)).refiner else {
                 panic!("a saddle point");

@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use schemars::JsonSchema;
 
 use crate::chess_options::{
-    ChessCornersConfig, apply_board_override, corner_config, refuse_upscale, with_default_refiner,
+    ChessCornersConfig, apply_board_override, corner_config, refuse_upscale,
 };
 use crate::corner_blur::feature_blurs;
 use crate::detail::{
@@ -189,8 +189,7 @@ pub(crate) fn detect_detailed(
     params.decode.search_mode = PuzzleBoardSearchMode::FixedBoard;
     apply_board_override(cfg.chess_corners, &mut params.chessboard)?;
     // Saddle detection degrades on small or blurred tiles at native resolution.
-    params.chess =
-        corner_config(with_default_refiner(cfg.chess_corners))?.with_scale(SearchScale::Double);
+    params.chess = corner_config(cfg.chess_corners)?.with_scale(SearchScale::Double);
 
     // `detect::detect_puzzleboard` through the detector's diagnosing path:
     // the same detection (both run one decode, which records its evidence

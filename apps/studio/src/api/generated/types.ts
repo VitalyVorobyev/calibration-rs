@@ -3805,8 +3805,7 @@ export interface ChessCornersDetectorSpec {
   min_corner_strength?: number | null;
   /**
    * How each corner is placed to sub-pixel accuracy. `None` (the default)
-   * is the saddle point with radius 2 for a chessboard or a PuzzleBoard,
-   * and ChESS's own centre of mass for a ChArUco board.
+   * is the saddle point with radius 2.
    *
    * `{ saddle_point = {} }` fits a quadratic surface to the image around
    * each corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with

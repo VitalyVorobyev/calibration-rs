@@ -99,7 +99,7 @@ export function detectorFields(
     },
     "detector.chess_corners.refiner": {
       label: "Refiner",
-      hint: "How each corner is placed. Left out, the saddle point for a chessboard or a PuzzleBoard and the detector's own fit for ChArUco. The saddle point fits the image around each corner and never removes one. Pixels are the image's.",
+      hint: "How each corner is placed. Left out, the saddle point, which fits the image around each corner and never removes one. Pixels are the image's.",
       enumLabels: { saddle_point: "Saddle point" },
     },
     // The implied values are the back end's (`detector_defaults.refiner`).

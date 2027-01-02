@@ -7,9 +7,10 @@ does to the corners' noise from what it does to their bias, and lists the
 one judge with an external reference (a robot's prediction of held-out
 views) on its own. The numbers here are those of the four public chessboard
 datasets and of rendered boards. ChArUco and PuzzleBoard were measured on
-private captures only; those results are not published and are stated in
-words. Measured 2026-12-13 on calibration-rs 1.3.0, with the study tooling
-at the commit that last changes this note.
+private captures only; those results are not published and are stated in words.
+From 2.0 ChArUco takes the saddle point too; the rendered-board table behind
+that is in the book's migration chapter. Measured 2026-12-13 on calibration-rs
+1.3.0, with the study tooling at the commit that last changes this note.
 
 ## Answer
 

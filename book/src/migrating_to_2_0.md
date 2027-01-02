@@ -1,6 +1,6 @@
 # Moving from 1.x to 2.0
 
-Version 2.0 removes the corner settings that 1.10 deprecated, takes the corners from `chess-corners` 3.0 and `calib-targets` 0.20, and has one solver instead of a choice of two. Most projects need no change.
+Version 2.0 removes the corner settings that 1.10 deprecated, takes the corners from `chess-corners` 3.0 and `calib-targets` 0.20, places the corners of ChArUco boards with the saddle point, and has one solver instead of a choice of two. Most projects need no change.
 
 ## Who has to do something
 
@@ -12,9 +12,10 @@ Version 2.0 removes the corner settings that 1.10 deprecated, takes the corners 
 | have `solver.backend` in a saved config, session, project or run | Nothing. The files open as before and the key is ignored. |
 | check configurations against the JSON Schemas, or type them with the TypeScript package | Delete `solver.backend`: the schemas and types no longer have it. |
 | use PuzzleBoards | Nothing. Corners move by a few hundredths of a pixel, single ones by more, and corners 4 to 5 px from the image border are now found. With sharp squares of about 10 px or less, set the [fit radius](#corners-searched-at-twice-the-size) to 1. |
-| use ChArUco boards with `upscale_2x` and the saddle point | The same, with sharp squares below about 18 px. With squares up to about 24 px, some views lose the board and more gain it. |
-| use ChArUco boards with `upscale_2x` and the centre of mass | Nothing. A corner that both versions find has the same position, but with small squares some views gain or lose the board. |
-| use chessboards, or ChArUco boards without `upscale_2x` | Nothing. The corners are the same as in 1.10.1. |
+| use ChArUco boards and leave `refiner` out | Nothing to edit, but the corners move and with them the calibration. They are now placed by the saddle point, see [ChArUco corners](#charuco-corners), which also has the line that brings the old default back. |
+| use ChArUco boards with `upscale_2x` and the saddle point, set or by default | With sharp squares below about 18 px, set the [fit radius](#corners-searched-at-twice-the-size) to 1. With squares up to about 24 px, some views lose the board and more gain it. |
+| use ChArUco boards with `upscale_2x` and set the centre of mass | Nothing. A corner that both versions find has the same position, but with small squares some views gain or lose the board. |
+| use chessboards, or ChArUco boards without `upscale_2x` and with `refiner` set | Nothing. The corners are the same as in 1.10.1. |
 | use ring grids, or pass observations of your own | Nothing. |
 | name one of the removed types in Rust, or match on the detection detail in Python | See [Rust](#rust) and [Python](#python). |
 | use the `vcal` command or the JavaScript package | No command, flag or function changed. In JavaScript, results move within the solver's tolerance, [at most 0.005σ](#one-solver) in our tests. The manifests and configurations you pass follow the first row. |
@@ -28,8 +29,8 @@ These keys are refused in a dataset manifest, a saved project and a detector con
 | Under `[detector.chess_corners]` | Instead |
 |---|---|
 | `strategy = "chess"` | Leave it out. |
-| `strategy = "radon"` | Leave it out, together with its `threshold_value`, which was a fraction of the largest response. For a ChArUco board set `refiner = { saddle_point = {} }`, and `upscale_2x = true` for squares of about 35 px or smaller. This is [not equal everywhere](#where-radon-found-more-boards). |
-| `refiner = { radon_locator = … }` | `refiner = { saddle_point = {} }`, and for a ChArUco board `upscale_2x` as above. |
+| `strategy = "radon"` | Leave it out, together with its `threshold_value`, which was a fraction of the largest response. For a ChArUco board set `upscale_2x = true` for squares of about 35 px or smaller. This is [not equal everywhere](#where-radon-found-more-boards). |
+| `refiner = { radon_locator = … }` | Leave it out, which is the saddle point, and for a ChArUco board set `upscale_2x` as above. |
 | `max_offset`, `det_margin`, `min_abs_det` in `saddle_point` | Leave them out. They are constants. |
 | `covariance` | Leave it out. Every corner counts alike, and the calibration estimates the noise from its residuals. |
 
@@ -46,7 +47,6 @@ becomes
 
 ```toml
 [detector.chess_corners]
-refiner = { saddle_point = {} }
 upscale_2x = true
 ```
 
@@ -64,6 +64,39 @@ For ChArUco boards the replacement does not find the same boards. Of 16 rendered
 | 1.5 px | 0 → 0 | 16 → 0 | 16 → 0 | 16 → 5 | 16 → 4 | 16 → 13 | 16 → 16 | 16 → 14 | 16 → 16 |
 
 So it finds sharp boards with squares of 12 to 16 px that Radon missed, and loses some with squares below about 25 px. Replacing `radon_locator` can lose views in the same range. There, take images with more pixels per square or with better focus. With squares of about 22 px or more, also try without `upscale_2x`: at a blur of 0.7 and 1 px that found every board of 22 and 24 px squares.
+
+## ChArUco corners
+
+With `refiner` left out, the corners of a ChArUco board are now placed by the saddle point with radius 2, as on chessboards and PuzzleBoards. In 1.x they were at the centre of mass of the detector's response, which is pulled toward the pixel grid. To keep the old default, write
+
+```toml
+[detector.chess_corners]
+refiner = { center_of_mass = {} }
+```
+
+A project or manifest of 1.x without the key takes the new default when it is run again. Results that are already saved do not change.
+
+RMS corner error in pixels on rendered boards, centre of mass → saddle point, over the corners that both found. Each value is from up to 32 views, half of them frontal and half rotated and tilted:
+
+| Blur σ | 22 px squares | 24 px | 28 px | 32 px | 40 px |
+|---|---|---|---|---|---|
+| 0.4 px | 0.341 → 0.017 | 0.242 → 0.015 | 0.170 → 0.015 | 0.133 → 0.015 | 0.110 → 0.015 |
+| 0.7 px | 0.259 → 0.033 | 0.260 → 0.027 | 0.168 → 0.016 | 0.127 → 0.028 | 0.095 → 0.017 |
+| 1.0 px | 0.228 → 0.140 | 0.209 → 0.089 | 0.172 → 0.030 | 0.135 → 0.068 | 0.083 → 0.019 |
+| 1.5 px | 0.402 → 0.363 | 0.278 → 0.242 | 0.142 → 0.090 | 0.148 → 0.102 | 0.074 → 0.038 |
+
+With `upscale_2x`:
+
+| Blur σ | 12 px squares | 14 px | 16 px | 18 px | 20 px | 24 px | 32 px | 40 px |
+|---|---|---|---|---|---|---|---|---|
+| 0.4 px | 0.139 → 0.162 | 0.070 → 0.095 | 0.067 → 0.055 | 0.049 → 0.037 | 0.039 → 0.020 | 0.036 → 0.016 | 0.036 → 0.015 | 0.035 → 0.015 |
+| 0.7 px | 0.158 → 0.183 | 0.067 → 0.060 | 0.068 → 0.044 | 0.063 → 0.037 | 0.044 → 0.022 | 0.028 → 0.018 | 0.027 → 0.017 | 0.026 → 0.017 |
+| 1.0 px | no boards | 0.073 → 0.060 | 0.041 → 0.035 | 0.052 → 0.039 | 0.039 → 0.031 | 0.027 → 0.021 | 0.024 → 0.019 | 0.023 → 0.019 |
+| 1.5 px | no boards | no boards | 0.074 → 0.059 | 0.065 → 0.044 | 0.051 → 0.035 | 0.040 → 0.031 | 0.033 → 0.025 | 0.032 → 0.025 |
+
+- **Squares of 20 px or more.** The saddle point is closer to the truth in every case. Without `upscale_2x`, tilted and blurred views keep a few corners that are off by half a pixel or more with either method, which dominate the RMS in the last rows.
+- **Sharp squares below about 15 px.** There the default radius reaches into the neighbouring squares and is worse than the centre of mass. Set the [radius to 1](#corners-searched-at-twice-the-size), which is better than both.
+- **Boards found.** Of 1536 views with squares of 12 to 40 px, 797 → 808 gave a board without `upscale_2x` and 1346 → 1364 with it. Single views can lose the board, most of them with squares below about 25 px.
 
 ## Corners searched at twice the size
 

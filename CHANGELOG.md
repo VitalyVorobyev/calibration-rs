@@ -26,14 +26,22 @@ What to change, with every removed name: the book's
   `SolverBackend` in Rust and Python and `SolveOptions::backend` are gone.
   Results of the library, the Python package and `vcal` do not change. Files
   that name `"tiny_solver"` or `"factrs"` still open, and the key is ignored.
+- **ChArUco corners are placed by the saddle point** when `refiner` is left
+  out, as on chessboards and PuzzleBoards. On rendered boards with squares of
+  20 px or more the RMS corner error falls at every size and blur, for example
+  from 0.135 to 0.068 px (32 px squares, blur 1 px) and from 0.024 to 0.019 px
+  with `upscale_2x`. With `upscale_2x` and sharp squares below about 15 px it
+  grows: set `refiner = { saddle_point = { radius = 1 } }` there. The old
+  default is `refiner = { center_of_mass = {} }`.
 - `RunError::CovarianceUnsupported`, `PointRejection::Unlocated`, and
   `CornerQuality::noise_sigma` and `median_sigma_px` of the detection detail.
 
 ### Changed
 
 - **The corner detectors are `chess-corners` 3.0 and `calib-targets` 0.20.**
-  Cached detections are computed again once. The corners of chessboards and of
-  ChArUco boards without `upscale_2x` are the same as in 1.10.1.
+  Cached detections are computed again once. The corners of chessboards, and of
+  ChArUco boards without `upscale_2x` for the same `refiner`, are the same as
+  in 1.10.1.
 - **A PuzzleBoard's corners, and a ChArUco board's with `upscale_2x`, are
   fitted on the image as given**, no longer on the image at twice its size.
   Positions move by a few hundredths of a pixel. On sharp images with small

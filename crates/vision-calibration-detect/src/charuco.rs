@@ -493,14 +493,15 @@ mod tests {
     }
 
     /// The saddle point identifies the clean board's corners, each within a
-    /// fraction of a pixel of the default corner stage's position.
+    /// fraction of a pixel of its centre of mass.
     #[test]
     fn the_saddle_point_identifies_the_board() {
         // Corners between pixels, where the localizers differ.
         let img =
             crate::chess_options::subpixel_shifted(&synthetic_board_image().to_luma8(), [0.3, 0.6]);
         let base: CharucoConfig = serde_json::from_value(board_config()).unwrap();
-        let plain = detect(&base, &img).unwrap();
+        let com = with_corners(&base, json!({ "refiner": { "center_of_mass": {} } }));
+        let plain = detect(&com, &img).unwrap();
         assert!(plain.len() >= 40, "{} corners", plain.len());
         let cfg = with_corners(&base, json!({ "refiner": { "saddle_point": {} } }));
         let features = detect(&cfg, &img).unwrap();
@@ -520,51 +521,70 @@ mod tests {
     }
 
     /// Without `chess_corners`, and with any override that names no refiner,
-    /// a ChArUco board's corners are placed by ChESS's centre of mass: in the
+    /// a ChArUco board's corners are placed by the saddle point: in the
     /// corner finder, on the image or its upscaled copy, and in the
     /// detector's own re-detection, which share one config.
     #[test]
-    fn the_default_corner_stage_has_no_refiner() {
+    fn the_default_corner_stage_is_the_saddle_point() {
         let base: CharucoConfig = serde_json::from_value(board_config()).unwrap();
-        assert_eq!(params_for(&base).unwrap().chess.refiner, None);
+        let refiner = |corners| {
+            params_for(&with_corners(&base, corners))
+                .unwrap()
+                .chess
+                .refiner
+        };
+        let saddle = refiner(json!({ "refiner": { "saddle_point": {} } }));
+        assert!(saddle.is_some());
+        assert_eq!(params_for(&base).unwrap().chess.refiner, saddle);
         for corners in [
             json!({}),
             json!({ "threshold_value": 30.0, "min_corner_strength": 0.0 }),
             json!({ "upscale_2x": true }),
-            json!({ "refiner": { "center_of_mass": {} } }),
         ] {
-            let chess = params_for(&with_corners(&base, corners)).unwrap().chess;
-            assert_eq!(chess.refiner, None, "{chess:?}");
+            assert_eq!(refiner(corners), saddle);
         }
+        assert_eq!(
+            refiner(json!({ "refiner": { "center_of_mass": {} } })),
+            None
+        );
     }
 
-    /// The default's positions themselves, px: a change of the corner
-    /// detector underneath that moves a ChArUco board's corners by a
-    /// hundredth of a pixel shows here. The saddle point places them
-    /// elsewhere, so the test tells the two apart.
+    /// The positions themselves, px: a change of the corner detector
+    /// underneath that moves a ChArUco board's corners by a hundredth of a
+    /// pixel shows here. The default is the saddle point, and the centre of
+    /// mass places them elsewhere, so the test tells the two apart.
     #[test]
-    fn the_default_corner_positions_are_pinned() {
+    fn the_corner_positions_are_pinned() {
         let img =
             crate::chess_options::subpixel_shifted(&synthetic_board_image().to_luma8(), [0.3, 0.6]);
         let cfg: CharucoConfig = serde_json::from_value(board_config()).unwrap();
-        let saddle = with_corners(&cfg, json!({ "refiner": { "saddle_point": {} } }));
+        let com = with_corners(&cfg, json!({ "refiner": { "center_of_mass": {} } }));
         let first_row = |cfg: &CharucoConfig| -> Vec<[f64; 2]> {
             let features = detect(cfg, &img).unwrap();
             assert_eq!(features.len(), 49);
             features[..4].iter().map(|f| f.image_xy).collect()
         };
-        let pinned = [
+        let default_pinned = [
+            [530.2021, 1043.9000],
+            [767.2021, 1043.9000],
+            [1003.2021, 1043.9000],
+            [1239.1981, 1043.9000],
+        ];
+        let com_pinned = [
             [530.1445, 1043.9200],
             [767.1444, 1043.9200],
             [1003.1445, 1043.9200],
             [1239.1405, 1043.9208],
         ];
         let distance = |a: &[f64; 2], b: &[f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
-        for ((default, saddle), pinned) in
-            first_row(&cfg).iter().zip(&first_row(&saddle)).zip(&pinned)
-        {
-            assert!(distance(default, pinned) < 0.01, "{default:?}");
-            assert!(distance(saddle, pinned) > 0.03, "{saddle:?}");
+        for (cfg, pinned) in [(&cfg, default_pinned), (&com, com_pinned)] {
+            let found = first_row(cfg);
+            for (corner, pinned) in found.iter().zip(&pinned) {
+                assert!(distance(corner, pinned) < 0.01, "{found:?}");
+            }
+        }
+        for (default, com) in default_pinned.iter().zip(&com_pinned) {
+            assert!(distance(default, com) > 0.03);
         }
     }
 
@@ -625,7 +645,10 @@ mod tests {
     fn the_upscaled_finder_finds_a_board_with_small_squares() {
         for (cell_px, shift) in [(18, [0.0, 0.0]), (18, [0.3, 0.6]), (21, [0.3, 0.6])] {
             let (img, cfg) = small_board(cell_px, shift);
-            for refiner in [json!(null), json!({ "saddle_point": {} })] {
+            for refiner in [
+                json!({ "center_of_mass": {} }),
+                json!({ "saddle_point": {} }),
+            ] {
                 let native = with_corners(&cfg, json!({ "refiner": refiner }));
                 assert_eq!(detect(&native, &img).unwrap(), Vec::new(), "{cell_px} px");
                 let cfg = with_corners(&cfg, json!({ "refiner": refiner, "upscale_2x": true }));

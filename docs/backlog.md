@@ -409,19 +409,16 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   entries. **Done when:** dropped (a result change) or kept with
   the measured reason in its rustdoc.
 - [ ] DETECT-CORNER-DEFAULT - Whether the saddle point is the right default
-  corner localizer for a plain chessboard, and whether ChArUco takes it at the
-  next major. Held-out views of private captures, whose cameras were
-  calibrated on ring grids, were scored against that calibration: the saddle
-  point predicts held-out corners better than the centre of mass on
-  PuzzleBoards, sharp and blurred, and much better on sharp ChArUco boards; on
-  strongly blurred ChArUco boards it is slightly worse. Chessboards were not
-  measured. There the saddle point is the default since 1.4.0 by the owner's
-  decision, without evidence that it is more accurate
-  (`notes/corner-localizer-study.md`). ChArUco's default is the centre of mass,
-  set in `chess_options::corner_config` whatever `calib-targets`' own default
-  is. **Done when:** held-out chessboard views are scored against a reference
-  calibration and the default is kept or changed (AGENTS.md §8), and ChArUco's
-  default for the next major is decided, both with the reason in the book.
+  corner localizer for a plain chessboard. Held-out views of private captures,
+  whose cameras were calibrated on ring grids, were scored against that
+  calibration: the saddle point predicts held-out corners better than the
+  centre of mass on PuzzleBoards, sharp and blurred, and much better on sharp
+  ChArUco boards; on strongly blurred ChArUco boards it is slightly worse.
+  Chessboards were not measured. There the saddle point is the default since
+  1.4.0 by the owner's decision, without evidence that it is more accurate
+  (`notes/corner-localizer-study.md`). **Done when:** held-out chessboard
+  views are scored against a reference calibration and the default is kept or
+  changed (AGENTS.md §8), with the reason in the book.
 - [ ] DETECT-PB-ORIGIN-HINT - A PuzzleBoard declared at the wrong origin
   decodes nothing (the fixed-board search admits only the declared
   board's origins) and says only that the decode failed. On a decode

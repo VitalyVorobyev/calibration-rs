@@ -388,7 +388,7 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    #[cfg(all(feature = "chessboard", feature = "puzzleboard"))]
+    #[cfg(all(feature = "chessboard", feature = "charuco", feature = "puzzleboard"))]
     fn detector_keys_carry_the_release_and_output_revision() {
         let chessboard = DetectorConfig::Chessboard(crate::ChessboardConfig::new(17, 28, 0.02));
         let release = env!("CARGO_PKG_VERSION");
@@ -405,6 +405,8 @@ mod tests {
                 })
             )
         );
+        let charuco = crate::CharucoConfig::new(9, 7, 0.02, 0.015, "DICT_4X4_50");
+        assert_eq!(DetectorConfig::Charuco(charuco).output_revision(), Some(2));
         // A crop is part of the key.
         let puzzle = DetectorConfig::Puzzleboard(crate::PuzzleboardConfig::new(10, 10, 0.01));
         assert_eq!(

@@ -615,8 +615,7 @@ class ChessCornersDetectorSpec(TypedDict, total=False):
 
     refiner: CornerRefinerSpec | None
     """How each corner is placed to sub-pixel accuracy. `None` (the default)
-    is the saddle point with radius 2 for a chessboard or a PuzzleBoard,
-    and ChESS's own centre of mass for a ChArUco board.
+    is the saddle point with radius 2.
 
     `{ saddle_point = {} }` fits a quadratic surface to the image around
     each corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with
@@ -827,7 +826,7 @@ class CornerQuality(_CornerQualityRequired, total=False):
 
 class CornerRefinerSpec_CenterOfMass(TypedDict):
     """ChESS's own localizer, the centre of mass of its response, with no
-    image refiner: a ChArUco detector's default.
+    image refiner.
     """
 
     center_of_mass: CenterOfMassRefinerSpec

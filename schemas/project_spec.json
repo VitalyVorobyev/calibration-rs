@@ -70,7 +70,7 @@
               "type": "null"
             }
           ],
-          "description": "How each corner is placed to sub-pixel accuracy. `None` (the default)\nis the saddle point with radius 2 for a chessboard or a PuzzleBoard,\nand ChESS's own centre of mass for a ChArUco board.\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with\nno refiner. See [`CornerRefinerSpec`]."
+          "description": "How each corner is placed to sub-pixel accuracy. `None` (the default)\nis the saddle point with radius 2.\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with\nno refiner. See [`CornerRefinerSpec`]."
         },
         "threshold_value": {
           "description": "Acceptance threshold on the corner response: an absolute floor on the\nraw ChESS response; a corner is kept when its response exceeds it.\n`None` keeps the detector default (`15.0`). The response is that of\nthe image the corner finder runs on: for a PuzzleBoard, and with\n`upscale_2x`, the image upscaled 2×.\n\nA sibling `threshold_mode` key is rejected by `deny_unknown_fields`:\nthe corner detector has no threshold mode.",
@@ -113,7 +113,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "ChESS's own localizer, the centre of mass of its response, with no\nimage refiner: a ChArUco detector's default.",
+          "description": "ChESS's own localizer, the centre of mass of its response, with no\nimage refiner.",
           "properties": {
             "center_of_mass": {
               "$ref": "#/$defs/CenterOfMassRefinerSpec"

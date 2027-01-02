@@ -1042,8 +1042,7 @@ pub struct ChessCornersDetectorSpec {
     pub min_corner_strength: Option<f32>,
 
     /// How each corner is placed to sub-pixel accuracy. `None` (the default)
-    /// is the saddle point with radius 2 for a chessboard or a PuzzleBoard,
-    /// and ChESS's own centre of mass for a ChArUco board.
+    /// is the saddle point with radius 2.
     ///
     /// `{ saddle_point = {} }` fits a quadratic surface to the image around
     /// each corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with
@@ -1098,7 +1097,7 @@ pub enum CornerRefinerSpec {
     /// Marker edges and dots next to a corner can disturb the fit.
     SaddlePoint(SaddlePointRefinerSpec),
     /// ChESS's own localizer, the centre of mass of its response, with no
-    /// image refiner: a ChArUco detector's default.
+    /// image refiner.
     CenterOfMass(CenterOfMassRefinerSpec),
 }
 
