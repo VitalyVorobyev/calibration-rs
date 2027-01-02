@@ -371,18 +371,13 @@ fn pinhole_upstream_converges_rig_laserline() {
 // ─── The upstream calibration's covariance in the planes' ─────────────────────
 
 use vision_calibration_core::{ParameterCovariance, Uncertainty, UncertaintyUnavailable};
-use vision_calibration_optim::SolverBackend;
 use vision_calibration_pipeline::rig_laserline_device::RigLaserlineDeviceConfig;
 
 fn calibrate(
     dataset: &RigLaserlineDataset,
     upstream: RigUpstreamCalibration,
-    backend: SolverBackend,
 ) -> RigLaserlineDeviceExport {
-    let mut config = RigLaserlineDeviceConfig::default();
-    config.solver.backend = backend;
     let mut session = CalibrationSession::<RigLaserlineDeviceProblem>::new();
-    session.set_config(config).unwrap();
     session
         .set_input(RigLaserlineDeviceInput::new(dataset.clone(), upstream))
         .unwrap();
@@ -398,8 +393,8 @@ fn plane_labels() -> Vec<String> {
 
 /// An upstream covariance over cameras, extrinsics and target poses (one
 /// view's in its own block): the export lists the cameras' parameters and
-/// extrinsics in the upstream's order in front of the planes, holds the rest,
-/// and is the same on both backends.
+/// extrinsics in the upstream's order in front of the planes, and holds the
+/// rest.
 #[test]
 fn the_upstream_covariance_reaches_the_export() {
     let (dataset, mut upstream, planes_rig_gt) = make_dataset();
@@ -457,7 +452,7 @@ fn the_upstream_covariance_reaches_the_export() {
         value
     });
 
-    let export = calibrate(&dataset, upstream.clone(), SolverBackend::TinySolver);
+    let export = calibrate(&dataset, upstream.clone());
     let cov = export.uncertainty.covariance().expect("covariance");
     let reported: Vec<&String> = labels.iter().filter(|l| !l.starts_with("view")).collect();
     let mut expected: Vec<String> = reported.iter().map(|l| l.to_string()).collect();
@@ -500,16 +495,6 @@ fn the_upstream_covariance_reaches_the_export() {
     let min = m.symmetric_eigenvalues().min();
     assert!(min > -1e-12 * m.amax(), "min eigenvalue {min:e}");
 
-    // The factrs backend reaches the same covariance.
-    let factrs = calibrate(&dataset, upstream, SolverBackend::Factrs);
-    let other = factrs.uncertainty.covariance().unwrap();
-    assert_eq!(other.labels, cov.labels);
-    for (row, other_row) in cov.covariance.iter().zip(&other.covariance) {
-        for (a, b) in row.iter().zip(other_row) {
-            assert!((a - b).abs() <= 1e-6 * m.amax(), "{a:e} vs {b:e}");
-        }
-    }
-
     // The calibration a measurement reads carries it whole.
     let rig = export.calibrated_rig().unwrap();
     assert_eq!(rig.uncertainty(), &export.uncertainty);
@@ -535,7 +520,7 @@ fn an_upstream_without_covariance_is_held_exact() {
             reason: UncertaintyUnavailable::NotComputed
         }
     );
-    let export = calibrate(&parsed.dataset, parsed.upstream, SolverBackend::TinySolver);
+    let export = calibrate(&parsed.dataset, parsed.upstream);
     let cov = export.uncertainty.covariance().expect("the planes' own");
     assert_eq!(cov.labels, plane_labels());
     for label in ["cam0.fx", "cam1.cam_se3_rig", "view3.rig_se3_target"] {
@@ -571,7 +556,7 @@ fn an_unseeded_camera_without_laser_pixels_is_an_error() {
 
 /// The plane stage's `optimize.laser_loss` is read: with a few gross laser
 /// outliers, the default Huber loss recovers camera 0's plane closer to the
-/// truth than plain least squares does, on both backends.
+/// truth than plain least squares does.
 #[test]
 fn the_laser_loss_robustifies_the_plane_fit() {
     use vision_calibration_optim::RobustLoss;
@@ -586,10 +571,9 @@ fn the_laser_loss_robustifies_the_plane_fit() {
             }
         }
     }
-    let plane_error = |loss: RobustLoss, backend: SolverBackend| {
+    let plane_error = |loss: RobustLoss| {
         let mut config = RigLaserlineDeviceConfig::default();
         config.optimize.laser_loss = loss;
-        config.solver.backend = backend;
         let mut session = CalibrationSession::<RigLaserlineDeviceProblem>::new();
         session.set_config(config).unwrap();
         session
@@ -603,12 +587,10 @@ fn the_laser_loss_robustifies_the_plane_fit() {
         let gt = &planes_rig_gt[0];
         gt.normal().dot(&got.normal()).abs().min(1.0).acos()
     };
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let robust = plane_error(RobustLoss::Huber { scale: 1.0 }, backend);
-        let plain = plane_error(RobustLoss::None, backend);
-        assert!(
-            robust < 0.5 * plain,
-            "{backend:?}: Huber {robust:.2e} rad, plain {plain:.2e} rad"
-        );
-    }
+    let robust = plane_error(RobustLoss::Huber { scale: 1.0 });
+    let plain = plane_error(RobustLoss::None);
+    assert!(
+        robust < 0.5 * plain,
+        "Huber {robust:.2e} rad, plain {plain:.2e} rad"
+    );
 }

@@ -2,10 +2,10 @@
 //!
 //! Each test builds a synthetic ground-truth camera, generates planar observations,
 //! constructs a `ProblemIR` by hand using the new `CameraModelSpec` constants,
-//! perturbs the initial values, solves with each backend, and asserts
+//! perturbs the initial values, solves, and asserts
 //! convergence to ground truth within tight tolerances.
 
-use crate::backend::{self, BackendSolveOptions, SolverBackend};
+use crate::backend::{self, BackendSolveOptions};
 use crate::ir::{
     CameraModelSpec, FactorKind, FixedMask, ManifoldKind, ProblemIR, ReprojChain, ResidualBlock,
     RobustLoss,
@@ -70,9 +70,8 @@ fn perturbed_intrinsics() -> FxFyCxCy<Real> {
     }
 }
 
-fn backend_opts(backend: SolverBackend) -> BackendSolveOptions {
+fn backend_opts() -> BackendSolveOptions {
     BackendSolveOptions {
-        backend,
         max_iters: 200,
         verbosity: 0,
         min_abs_decrease: Some(1e-14),
@@ -89,15 +88,6 @@ fn backend_opts(backend: SolverBackend) -> BackendSolveOptions {
 
 #[test]
 fn rational_optimization_synthetic() {
-    rational_case(SolverBackend::TinySolver);
-}
-
-#[test]
-fn rational_optimization_synthetic_factrs() {
-    rational_case(SolverBackend::Factrs);
-}
-
-fn rational_case(engine: SolverBackend) {
     let intrinsics_gt = gt_intrinsics();
 
     let dist_gt = RationalPolynomial {
@@ -190,7 +180,7 @@ fn rational_case(engine: SolverBackend) {
 
     ir.validate().expect("rational IR must be valid");
 
-    let solution = backend::solve(&ir, &initial_map, &backend_opts(engine))
+    let solution = backend::solve(&ir, &initial_map, &backend_opts())
         .expect("rational optimization must succeed");
 
     let cam_final = solution.params.get("cam").unwrap();
@@ -232,15 +222,6 @@ fn rational_case(engine: SolverBackend) {
 
 #[test]
 fn division_optimization_synthetic() {
-    division_case(SolverBackend::TinySolver);
-}
-
-#[test]
-fn division_optimization_synthetic_factrs() {
-    division_case(SolverBackend::Factrs);
-}
-
-fn division_case(engine: SolverBackend) {
     let intrinsics_gt = gt_intrinsics();
     let lambda_gt: Real = -0.3;
     let dist_gt = Division { lambda: lambda_gt };
@@ -325,7 +306,7 @@ fn division_case(engine: SolverBackend) {
 
     ir.validate().expect("division IR must be valid");
 
-    let solution = backend::solve(&ir, &initial_map, &backend_opts(engine))
+    let solution = backend::solve(&ir, &initial_map, &backend_opts())
         .expect("division optimization must succeed");
 
     let cam_final = solution.params.get("cam").unwrap();

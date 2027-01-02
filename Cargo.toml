@@ -48,13 +48,10 @@ vision-mvg = { path = "./crates/vision-mvg", version = "1.10.1" }
 
 anyhow = "1"
 thiserror = "2"
-# nalgebra / faer / faer-ext are pinned by the solver backend `factrs`
-# (below), not by taste: `vision-calibration-optim` hands nalgebra and faer
-# types straight across its boundary (factrs variables,
-# `faer::sparse::SparseColMat`), so they must match what it was built
-# against. For factrs 0.3 that is nalgebra 0.34 / faer 0.23 / faer-ext 0.7.
-# Bumping one of them ahead of it does not compile. The tests also hand both
-# to `tiny-solver`, which must be on the same versions.
+# nalgebra is public (`vision_calibration::nalgebra`), so a new minor of it is
+# a major release of ours. `num-dual` (below), whose dual numbers go through
+# nalgebra, and `tiny-solver`, which the tests hand nalgebra and faer types,
+# must be on the same versions.
 nalgebra = { version = "0.34", features = ["serde-serialize"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -87,23 +84,17 @@ getrandom = { version = "0.4", default-features = false }
 web-time = "1.1"
 tracing = { version = "0.1" }
 # A dev-dependency of `vision-calibration-optim` alone: the independent
-# reference its default backend is compared with, bit for bit. No published
+# reference the solver is compared with, bit for bit. No published
 # crate depends on it.
 tiny-solver = "0.19.0"
-# The dual numbers our default backend and the projection Jacobian
-# differentiate with. The tests give the same kernels to tiny-solver's; they
-# are generic, so the two need not be one version. factrs brings its own
-# (newer) num-dual; no num-dual type crosses that boundary, so the second
-# copy is harmless.
+# The dual numbers the solver and the projection Jacobian differentiate with.
+# The tests give the same kernels to tiny-solver's; they are generic, so the
+# two need not be one version.
 num-dual = "0.12.1"
-# No optional features: `serde` (typetag), `rerun` and `left` (the left
-# retraction convention) stay off, and `f32` would break the f64 kernels.
-factrs = { version = "0.3", default-features = false }
 # Default features off for WebAssembly alone: `rayon` pulls `atomic-wait`, which
 # has no wasm implementation, and `rand` pulls `getrandom`. Natively
 # `vision-calibration-optim` turns `rayon` on.
 faer = { version = "0.23", default-features = false }
-faer-ext = "0.7"
 # The thread pool `vision-calibration-optim` evaluates residuals on, faer's
 # too, so a caller's pool (`ThreadPool::install`, `RAYON_NUM_THREADS`) bounds
 # both. Keep it at the version faer resolves.
@@ -132,9 +123,8 @@ opt-level = 2
 opt-level = 1
 
 # The JavaScript module that a page downloads (`crates/vision-calibration-wasm`),
-# built for size: 2.1 MB gzipped against 4.6 MB in `release`. Most of it is
-# the solver's residuals, compiled for each number of derivatives. A planar
-# calibration takes 2.3 times as long as in `release`.
+# built for size: 0.94 MB gzipped against 1.6 MB in `release`. A planar
+# calibration takes five times as long as in `release`.
 [profile.wasm]
 inherits = "release"
 opt-level = "z"

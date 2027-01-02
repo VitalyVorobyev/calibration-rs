@@ -69,7 +69,7 @@ Everything except the version, the format, the name and the size is a string of 
   },
   "intrinsics_init": { "iterations": 2, "fix_k3": true },
   "optimize": { "reprojection_loss": { "kind": "none" }, "fix_poses": [] },
-  "solver": { "backend": "factrs", "max_iters": 120, "verbosity": 0 }
+  "solver": { "max_iters": 120, "verbosity": 0 }
 }
 ```
 

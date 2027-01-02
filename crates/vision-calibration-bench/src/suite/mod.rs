@@ -17,7 +17,7 @@
 //!   the stored results.
 //! - [`pages`] — the data of the project's performance page: accuracy,
 //!   real-data fit and metrology, a Monte-Carlo check of the stated σ, and
-//!   calibration time per backend.
+//!   calibration time.
 //! - `fetch` (feature `tier-b`) — an image entry's files, downloaded from
 //!   their publisher into a local cache and checksum-verified.
 //! - `freeze` (feature `tier-b`) — dataset manifest + images, or fetched
@@ -58,7 +58,6 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use vision_calibration_optim::SolverBackend;
 
 pub use manifest::{FetchSource, Suite, SuiteEntry, Tolerance};
 pub use observations::{OBSERVATION_SET_VERSION, ObservationSet, ObservedCamera, ProblemInput};
@@ -96,33 +95,16 @@ pub struct EntryReport {
 }
 
 /// What a check compares against the reference.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Gate {
     /// Every value of the export within the entry's tolerance.
+    #[default]
     Exact,
     /// Every parameter the reference's covariance reports within this many
     /// of its standard deviations; nothing else is compared. For results
     /// that may legitimately differ in their last digits, such as those of
-    /// another solver backend.
+    /// a changed solver.
     Sigma(f64),
-}
-
-/// How an entry is checked.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CheckOptions {
-    /// What is compared.
-    pub gate: Gate,
-    /// The solver backend for every stage; `None` keeps the entry's config.
-    pub backend: Option<SolverBackend>,
-}
-
-impl Default for CheckOptions {
-    fn default() -> Self {
-        Self {
-            gate: Gate::Exact,
-            backend: None,
-        }
-    }
 }
 
 impl EntryReport {
@@ -162,13 +144,9 @@ pub fn load_observations(suite: &Suite, id: &str) -> Result<ObservationSet> {
 /// # Errors
 ///
 /// See [`load_observations`] and [`ProblemInput::calibrate`].
-pub fn calibrate_entry(
-    suite: &Suite,
-    entry: &SuiteEntry,
-    backend: Option<SolverBackend>,
-) -> Result<Value> {
+pub fn calibrate_entry(suite: &Suite, entry: &SuiteEntry) -> Result<Value> {
     let set = load_observations(suite, &entry.id)?;
-    let mut export = set.input.calibrate(entry.config.as_ref(), backend)?;
+    let mut export = set.input.calibrate(entry.config.as_ref())?;
     if let Some(Value::Object(residuals)) = export.pointer_mut("/diagnostics/per_feature_residuals")
     {
         residuals.remove("target");
@@ -180,9 +158,9 @@ pub fn calibrate_entry(
 
 /// Check one entry against its reference result. Every failure — checksum,
 /// calibration, missing reference, drift — is reported, never raised.
-pub fn check_entry(suite: &Suite, entry: &SuiteEntry, options: CheckOptions) -> EntryReport {
+pub fn check_entry(suite: &Suite, entry: &SuiteEntry, gate: Gate) -> EntryReport {
     let start = Instant::now();
-    let outcome = check_failures(suite, entry, options).unwrap_or_else(|err| Outcome {
+    let outcome = check_failures(suite, entry, gate).unwrap_or_else(|err| Outcome {
         failures: vec![format!("{err:#}")],
         ..Outcome::default()
     });
@@ -221,8 +199,8 @@ fn beyond(changes: &[ParameterChange], k: f64, what: &str) -> Vec<String> {
         .collect()
 }
 
-fn check_failures(suite: &Suite, entry: &SuiteEntry, options: CheckOptions) -> Result<Outcome> {
-    let export = calibrate_entry(suite, entry, options.backend)?;
+fn check_failures(suite: &Suite, entry: &SuiteEntry, gate: Gate) -> Result<Outcome> {
+    let export = calibrate_entry(suite, entry)?;
     let path = suite.reference_path(&entry.id);
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("read reference {}", path.display()))?;
@@ -237,7 +215,7 @@ fn check_failures(suite: &Suite, entry: &SuiteEntry, options: CheckOptions) -> R
         ));
     }
     let changes = parameter_changes(&reference.export, &export)?;
-    let mut listed: Vec<String> = match options.gate {
+    let mut listed: Vec<String> = match gate {
         Gate::Exact => drifts(&reference.export, &export, entry.tolerance)
             .into_iter()
             .map(|d| format!("{}: {} → {}", d.path, d.expected, d.actual))
@@ -267,7 +245,7 @@ fn check_failures(suite: &Suite, entry: &SuiteEntry, options: CheckOptions) -> R
         None => Vec::new(),
     };
     listed.extend(beyond(&truth_errors, TRUTH_SIGMA, "off the truth by"));
-    let measurement = check_measurement(suite, entry, options, &reference)?;
+    let measurement = check_measurement(suite, entry, gate, &reference)?;
     listed.extend(measurement.listed);
     failures.extend(listed.iter().take(MAX_LISTED_DRIFTS).cloned());
     if listed.len() > MAX_LISTED_DRIFTS {
@@ -307,7 +285,7 @@ impl MeasurementCheck {
 fn check_measurement(
     suite: &Suite,
     entry: &SuiteEntry,
-    options: CheckOptions,
+    gate: Gate,
     reference: &ReferenceResult,
 ) -> Result<MeasurementCheck> {
     let (spec, expected) = match (&entry.measure_board, &reference.measure_board) {
@@ -325,10 +303,10 @@ fn check_measurement(
         (Some(spec), Some(expected)) => (spec, expected),
     };
     let set = load_observations(suite, &entry.id)?;
-    let actual = measure::measure_board(&set, entry.config.as_ref(), options.backend, spec)
-        .context("measure_board")?;
+    let actual =
+        measure::measure_board(&set, entry.config.as_ref(), spec).context("measure_board")?;
     let changes = measure::measurement_changes(expected, &actual);
-    let listed = match options.gate {
+    let listed = match gate {
         Gate::Exact => drifts(
             &serde_json::to_value(expected)?,
             &serde_json::to_value(&actual)?,
@@ -399,7 +377,6 @@ pub fn bless_entry(suite: &Suite, entry: &SuiteEntry) -> Result<()> {
             measure::measure_board(
                 &load_observations(suite, &entry.id)?,
                 entry.config.as_ref(),
-                None,
                 spec,
             )
             .context("measure_board")?,
@@ -409,7 +386,7 @@ pub fn bless_entry(suite: &Suite, entry: &SuiteEntry) -> Result<()> {
     let reference = ReferenceResult {
         suite_version: suite.manifest.suite_version.clone(),
         producer: format!("calibration-rs {}", env!("CARGO_PKG_VERSION")),
-        export: calibrate_entry(suite, entry, None)?,
+        export: calibrate_entry(suite, entry)?,
         measure_board,
     };
     let path = suite.reference_path(&entry.id);

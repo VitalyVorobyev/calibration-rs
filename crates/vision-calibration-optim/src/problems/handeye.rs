@@ -344,7 +344,7 @@ pub struct HandeyeEstimate {
     /// Covariance of the estimated parameters at the solution.
     #[serde(default)]
     pub uncertainty: Uncertainty,
-    /// Backend solve report.
+    /// The solve's report.
     pub report: SolveReport,
     /// The per-view robot-pose corrections and the pose error they were
     /// weighed with (the configured one, or the estimate with
@@ -446,7 +446,7 @@ pub fn handeye_observer_se3_target(
 ///   `opts.fix` names a parameter a camera's model does not have or has the
 ///   wrong length, the parameter counts do not match the dataset, or the
 ///   initial hand-eye is not in the dataset's mode.
-/// - Any IR construction or solver backend failure.
+/// - Any IR construction or solver failure.
 pub fn optimize_handeye(
     dataset: HandeyeDataset,
     initial: HandeyeParams,

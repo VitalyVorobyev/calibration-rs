@@ -28,8 +28,8 @@ the extrinsics have no part: farther than 5 σ of that camera's features and 0.1
 px, repeated until the set stays. A camera that has moved keeps all its features.
 
 **No new solver.** Both fits are `optimize_rig_extrinsics` on one view with every
-camera and extrinsic fixed, so the cover, the blur shifts, stated covariances and
-both backends work as in a calibration.
+camera and extrinsic fixed, so the cover, the blur shifts and stated covariances
+work as in a calibration.
 
 **σ is the noise of the features only.** The features of a camera's own pose are
 among those of the shared one, so the variance of the difference is the difference

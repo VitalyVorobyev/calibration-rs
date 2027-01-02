@@ -288,7 +288,7 @@ impl LaserlineDeviceConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct LaserlineDeviceEstimate {
-    /// Optimized camera/laser parameters and backend report.
+    /// Optimized camera/laser parameters and solve report.
     pub estimate: LaserlineEstimate,
     /// Aggregated reprojection and laser residual statistics.
     pub stats: LaserlineStats,

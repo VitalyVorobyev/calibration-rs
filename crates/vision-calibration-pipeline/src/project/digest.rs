@@ -15,6 +15,7 @@ use vision_calibration_detect::{
 use super::fs::{canonical_json, digest_of, read, sha256};
 use super::{Exclusions, InputDigest, ProjectDigest, ProjectError};
 use crate::analysis::QualityThresholds;
+use crate::common::former_backend;
 use crate::dataset_runner::CalibrationConfig;
 use crate::device_seed::DeviceSeed;
 
@@ -177,10 +178,18 @@ pub(crate) fn project_digest(
             files,
         }),
         exclusions: digest_of(&normalized(exclusions)),
-        config: digest_of(config),
+        config: config_digest(config),
         quality: digest_of(quality),
         seed: seed.map(digest_of),
     })
+}
+
+/// The digest of a configuration, which a run of 1.x with the same one has
+/// too: its solver tables still held `backend`.
+fn config_digest(config: &CalibrationConfig) -> String {
+    let mut value = serde_json::to_value(config).expect("a configuration serializes to JSON");
+    former_backend::insert_default(&mut value);
+    digest_of(&value)
 }
 
 /// The exclusions as a set: notes left out, each list's entries as their

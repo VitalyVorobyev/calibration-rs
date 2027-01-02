@@ -1,9 +1,8 @@
 //! The covariance of a solve's free parameters at its optimum.
 //!
-//! A backend supplies a [`RawLinearization`]: the residual and Jacobian of the
-//! IR with every robust loss removed, at the solution, and the Jacobian
-//! column of each IR block coordinate. From there [`estimate`] works on IR
-//! terms alone, so both backends report the same covariance.
+//! [`estimate`] works from a [`RawLinearization`]: the residual and Jacobian
+//! of the IR with every robust loss removed, at the solution, and the Jacobian
+//! column of each IR block coordinate.
 //!
 //! The estimate is Huber's asymptotic covariance of an M-estimator, pooled
 //! per residual family `f` (reprojection, laser plane, laser line, or a
@@ -87,7 +86,7 @@ const BOUND_TOLERANCE: f64 = 1e-10;
 pub(crate) struct RawLinearization {
     /// Residuals, IR residual blocks in order, each block's rows consecutive.
     pub residual: Mat<f64>,
-    /// Jacobian over the backend's columns.
+    /// Jacobian, one column per free coordinate that a residual reads.
     pub jacobian: SparseColMat<usize, f64>,
     /// Per IR parameter block (by id), the Jacobian column of each tangent
     /// coordinate; `None` where the coordinate is fixed.
@@ -290,8 +289,8 @@ pub(crate) fn estimate(
         }));
     };
 
-    // Unreferenced free IR parameter blocks have zero information regardless of
-    // whether a backend keeps zero columns for them.
+    // A free parameter block that no residual reads has zero information, and
+    // no column.
     let mut referenced = vec![false; ir.params.len()];
     for res in &ir.residuals {
         for pid in &res.params {
@@ -323,7 +322,7 @@ pub(crate) fn estimate(
         });
     }
 
-    // Free tangent coordinates in IR order, and the backend column of each.
+    // Free tangent coordinates in IR order, and the Jacobian column of each.
     let free: Vec<(Coordinate, usize)> = raw
         .columns
         .iter()
@@ -347,30 +346,16 @@ pub(crate) fn estimate(
         return ParamUncertainty::Unavailable(UnavailableReason::NoRedundancy);
     }
 
-    // Work in the backend's columns; columns that are not free coordinates
-    // (fixed components a backend keeps, with zero Jacobian) are decoupled
-    // and get a unit diagonal. `κ` depends only on the residuals and loss, not
-    // on `dof_scale`, so form and invert `H` before sizing the effective DoF
-    // of the estimated-noise residuals.
+    // Work in the Jacobian's columns. `κ` depends only on the residuals and
+    // loss, not on `dof_scale`, so form and invert `H` before sizing the
+    // effective DoF of the estimated-noise residuals.
     let mut normal = NormalEquations::new(raw.jacobian.symbolic())
         .expect("the solve planned a normal matrix of this pattern");
     let kappa_moments = family_moments(&blocks, 1.0);
     let mut h = weighted_normal(&mut normal, &raw.jacobian, &blocks, |b| {
         kappa_moments.kappa(b)
     });
-    let ncols = raw.jacobian.ncols();
-    let mut is_free = vec![false; ncols];
-    for &(_, c) in &free {
-        is_free[c] = true;
-    }
-    {
-        let pattern = normal.pattern();
-        for (c, _) in is_free.iter().enumerate().filter(|(_, free)| !**free) {
-            h[pattern.col_range(c).start] = 1.0;
-        }
-    }
-
-    let h_inverse = match covariance(&normal, &mut h, ncols) {
+    let h_inverse = match covariance(&normal, &mut h, n) {
         Ok(inverse) => inverse,
         Err(null) => {
             let by_column: HashMap<usize, Coordinate> =
@@ -402,14 +387,8 @@ pub(crate) fn estimate(
         });
         let pattern = normal.pattern();
         let mut tr_h_obs = 0.0;
-        for j in 0..ncols {
-            if !is_free[j] {
-                continue;
-            }
+        for j in 0..n {
             for (pos, &i) in pattern.col_range(j).zip(pattern.row_idx_of_col_raw(j)) {
-                if !is_free[i] {
-                    continue;
-                }
                 let weight = if i == j { 1.0 } else { 2.0 };
                 tr_h_obs += weight * h_inverse[(i, j)] * h_obs[pos];
             }
@@ -437,7 +416,7 @@ pub(crate) fn estimate(
     let sigma = match g {
         None => &h_inverse * ratios[0],
         Some(g) => {
-            let g = dense_symmetric(&normal, &g, ncols);
+            let g = dense_symmetric(&normal, &g, n);
             &h_inverse * g * &h_inverse
         }
     };

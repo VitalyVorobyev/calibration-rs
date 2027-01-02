@@ -29,7 +29,7 @@ use vision_calibration_dataset::DatasetSpec;
 /// Re-exported so callers naming [`DetectorOverride::chess_corners`] do not
 /// need a direct `vision-calibration-dataset` dependency.
 pub use vision_calibration_dataset::ChessCornersDetectorSpec;
-use vision_calibration_optim::{HandeyeMode, RobustLoss, SolverBackend};
+use vision_calibration_optim::{HandeyeMode, RobustLoss};
 use vision_calibration_pipeline::analysis::QualityThresholds;
 use vision_calibration_pipeline::common::config::{
     CameraConfig, CameraOverride, RobotPoseConfig, TargetConfig,
@@ -134,10 +134,6 @@ pub struct BenchEntry {
     /// Rig hand-eye configuration overrides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rig_handeye: Option<RigHandeyeOverride>,
-    /// Solver backend for every non-linear stage of `run` / `accept`
-    /// (`calib-bench run --backend` sets it); `None` = the default backend.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub solver_backend: Option<SolverBackend>,
     /// Stability-sampling configuration.
     #[serde(default)]
     pub stability: StabilityCfg,
@@ -150,11 +146,6 @@ pub struct BenchEntry {
 }
 
 impl BenchEntry {
-    /// The solver backend this entry runs on.
-    pub fn solver_backend(&self) -> SolverBackend {
-        self.solver_backend.unwrap_or_default()
-    }
-
     /// Whether this is a planar-intrinsics entry for a tilted (Scheimpflug)
     /// camera, run through the seeded Scheimpflug route.
     pub fn is_scheimpflug_planar(&self) -> bool {
@@ -742,7 +733,6 @@ mod tests {
                 }),
                 target: None,
             }),
-            solver_backend: Some(SolverBackend::Factrs),
             stability: StabilityCfg::default(),
             crossval: CrossvalCfg::default(),
             notes: Some("real-data acceptance".into()),

@@ -272,7 +272,7 @@ the table above, exact ray-traced scatter on the pattern, 1.5 mm, `n` 1.5):
 | laserline device (one camera), stated cover, noise-free | `pattern` 0.003 µm RMS; `cover_top` −246 µm |
 | joint, noise-free, `t` estimated from 0 | 1.500000 mm; planes 0.009–0.012 µm |
 | joint, 0.1 px | `t` 1.4922 ± 0.0126 mm; plane means −166, 21, −4 µm against σ 70, 81, 58; cameras within 2.03 σ |
-| backend parity, `CoverPattern` | tiny-solver and factrs residuals and Jacobians agree (`backend/parity_tests.rs`) |
+| independent reference, `CoverPattern` | residuals and Jacobians equal the tiny-solver crate's (`backend/linearizer.rs` tests) |
 | Monte-Carlo, joint, `pattern`, 300 trials (`pattern_sigma_matches_noise_redraws`, registered in `scripts/uncertainty_gates.py`) | RMS z: thickness 0.979, plane normal 0.994, plane d 1.000, plane at the stripe 0.987 |
 
 **Real data** (private captures, not published; rig laserline device outside

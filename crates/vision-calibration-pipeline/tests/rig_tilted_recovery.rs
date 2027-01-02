@@ -12,8 +12,7 @@
 //!   few nearly fronto-parallel views (no robot): one camera's own staged
 //!   solve settles in a wrong tilt / principal-point basin at twice the
 //!   noise floor; the wide tilt multi-start must bring every camera's own
-//!   solve below that, and the rig solve to the noise floor and the truth,
-//!   on both solver backends.
+//!   solve below that, and the rig solve to the noise floor and the truth.
 //! - The three-camera rig with `cx`, `cy` and `k1` held: every candidate of
 //!   the multi-start and of the nominal recovery keeps a held parameter at
 //!   its initial value.
@@ -25,7 +24,7 @@ use vision_calibration_core::{
     FxFyCxCy, Iso3, NoMeta, Pinhole, Pt3, Real, RigDataset, RigView, RigViewObs, ScheimpflugParams,
     SensorKind, SensorParams,
 };
-use vision_calibration_optim::{RobotPoseMeta, SolverBackend};
+use vision_calibration_optim::RobotPoseMeta;
 use vision_calibration_pipeline::common::config::CameraConfig;
 use vision_calibration_pipeline::rig_extrinsics::{
     self, RigExtrinsicsConfig, RigExtrinsicsProblem, step_intrinsics_init_all,
@@ -346,34 +345,31 @@ fn assert_at_truth(label: &str, cameras: &[CameraParams]) {
 
 #[test]
 fn rig_extrinsics_recovers_a_tilted_camera_in_a_wrong_basin() {
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let mut config = RigExtrinsicsConfig::default();
-        config.camera = CameraConfig::new(CameraModelSpec::pinhole(
-            DistortionKind::BrownConrady5,
-            SensorKind::Scheimpflug,
-        ));
-        config.solver.backend = backend;
-        let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
-        session.set_config(config).unwrap();
-        session.set_input(tilted_rig_dataset()).unwrap();
+    let mut config = RigExtrinsicsConfig::default();
+    config.camera = CameraConfig::new(CameraModelSpec::pinhole(
+        DistortionKind::BrownConrady5,
+        SensorKind::Scheimpflug,
+    ));
+    let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
+    session.set_config(config).unwrap();
+    session.set_input(tilted_rig_dataset()).unwrap();
 
-        step_intrinsics_init_all(&mut session, None).unwrap();
-        let stage = step_intrinsics_optimize_all(&mut session, None).unwrap();
-        for (i, err) in stage.per_cam_reproj_errors.iter().enumerate() {
-            assert!(
-                *err < RIG_STAGE_MEAN_PX,
-                "{backend:?}: camera {i} own solve at {err:.3} px"
-            );
-        }
-
-        step_rig_init(&mut session, None).unwrap();
-        step_rig_optimize(&mut session, None).unwrap();
-        let export: rig_extrinsics::RigExtrinsicsExport = session.export().unwrap();
+    step_intrinsics_init_all(&mut session, None).unwrap();
+    let stage = step_intrinsics_optimize_all(&mut session, None).unwrap();
+    for (i, err) in stage.per_cam_reproj_errors.iter().enumerate() {
         assert!(
-            export.mean_reproj_error < RIG_FLOOR_MEAN_PX,
-            "{backend:?}: rig mean reprojection error {:.3} px",
-            export.mean_reproj_error
+            *err < RIG_STAGE_MEAN_PX,
+            "camera {i} own solve at {err:.3} px"
         );
-        assert_at_truth(&format!("{backend:?}"), &export.cameras);
     }
+
+    step_rig_init(&mut session, None).unwrap();
+    step_rig_optimize(&mut session, None).unwrap();
+    let export: rig_extrinsics::RigExtrinsicsExport = session.export().unwrap();
+    assert!(
+        export.mean_reproj_error < RIG_FLOOR_MEAN_PX,
+        "rig mean reprojection error {:.3} px",
+        export.mean_reproj_error
+    );
+    assert_at_truth("rig", &export.cameras);
 }

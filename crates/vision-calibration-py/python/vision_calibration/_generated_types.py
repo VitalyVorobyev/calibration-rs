@@ -752,6 +752,7 @@ TOML has no `null`, so a patch read from TOML cannot set an optional
 field back to none; JSON can.
 
 The patch serializes as its table, with the keys of every table sorted.
+The `solver.backend` of 1.x is left out when a patch is read.
 
 ```
 use vision_calibration_dataset::ProblemKind;
@@ -3232,7 +3233,7 @@ class IntrinsicsOptimizeConfig(TypedDict):
     camera solved on its own views, before the joint stages.
 
     Shared by the single-camera hand-eye and the two rig problems. The
-    stage's iteration budget and backend come from `solver`.
+    stage's iteration budget comes from `solver`.
     """
 
     reprojection_loss: RobustLoss
@@ -8318,46 +8319,8 @@ objective `Σᵢ ρᵢ(‖rᵢ‖²)`, twice the report's
 """
 
 
-SolverBackend: TypeAlias = Literal["tiny_solver", "factrs"]
-"""Which engine linearizes the problem.
-
-Both run the same Levenberg–Marquardt loop over the same residual
-kernels, fold a robust loss in by iterative reweighting (each residual
-block scaled by `√ρ′`, as in Ceres) and reach the same minimizer; they
-differ in how they evaluate the Jacobian and in how a step moves a pose.
-
-Every build has both. The default is `TinySolver`,
-and `Factrs` in a WebAssembly build. A problem that the
-chosen backend cannot solve is an error, never a silent change of backend.
-
-- ``"tiny_solver"``: This library's own engine: forward-mode dual numbers on the stack, in
-  passes of eight directions (four for a residual of your own); what the
-  points of one view share is evaluated once for all of them, and views
-  are spread over threads. The default, except in a WebAssembly build. It
-  is named after the tiny-solver crate, whose conventions it follows.
-- ``"factrs"``: The factrs crate: static-size forward-mode dual numbers, each residual
-  block on its own.
-"""
-
-
-class _SolverConfigRequired(TypedDict):
-    """The keys of `SolverConfig` that every payload has."""
-
-    max_iters: int
-    """Iteration cap of the Levenberg–Marquardt solve. Valid range: 1 or
-    more (0 is a configuration error). The solver stops at convergence,
-    so the cap only bounds a solve that does not converge; each problem
-    sizes its default to its stage's cost (50 for most solves, 120 for
-    planar intrinsics, 30 for the warm-started joint laser stage, 200
-    for the rig-laserline plane stage — see the type's documentation).
-    """
-
-    verbosity: int
-    """Verbosity level (0 = silent, 1 = summary, 2+ = detailed)."""
-
-
-class SolverConfig(_SolverConfigRequired, total=False):
-    """The solver engine: iteration budget, verbosity and backend, shared by
+class SolverConfig(TypedDict):
+    """The solver engine: iteration budget and verbosity, shared by
     every problem's non-linear stages.
 
     It holds engine settings only. What a stage minimizes — its robust losses
@@ -8376,11 +8339,17 @@ class SolverConfig(_SolverConfigRequired, total=False):
     50 — the plain value used by problems with no reason to deviate.
     """
 
-    backend: SolverBackend
-    """Engine that linearizes the problem for the Levenberg–Marquardt loop.
-    Both reach the same minimizer; see `SolverBackend`. Default
-    `tiny_solver`; `factrs` in a WebAssembly build.
+    max_iters: int
+    """Iteration cap of the Levenberg–Marquardt solve. Valid range: 1 or
+    more (0 is a configuration error). The solver stops at convergence,
+    so the cap only bounds a solve that does not converge; each problem
+    sizes its default to its stage's cost (50 for most solves, 120 for
+    planar intrinsics, 30 for the warm-started joint laser stage, 200
+    for the rig-laserline plane stage — see the type's documentation).
     """
+
+    verbosity: int
+    """Verbosity level (0 = silent, 1 = summary, 2+ = detailed)."""
 
 
 class TargetConfig(TypedDict, total=False):
@@ -9422,7 +9391,6 @@ __all__ = [
     "SniffAlternative",
     "SniffReport",
     "SolveTermination",
-    "SolverBackend",
     "SolverConfig",
     "TargetConfig",
     "TargetCover",

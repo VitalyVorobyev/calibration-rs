@@ -1,6 +1,5 @@
-//! The default backend ([`SolverBackend::TinySolver`]): residuals and
-//! Jacobians of an IR by forward-mode automatic differentiation, what its
-//! solves spend their time in.
+//! Residuals and Jacobians of an IR by forward-mode automatic
+//! differentiation, what a solve spends its time in.
 //!
 //! A calibration's residual blocks come in runs that read the same parameter
 //! blocks through the same chain (the corners one camera sees in one view),
@@ -21,10 +20,8 @@
 //! operations whatever the other directions are, so but for the chain rule's
 //! rounding the result is, bit for bit, that of evaluating each block on its
 //! own. The conventions (column order, retractions, fixed coordinates, loss
-//! correction) are tiny-solver's, whose own evaluation is the independent
-//! reference in `tests`.
-//!
-//! [`SolverBackend::TinySolver`]: crate::SolverBackend::TinySolver
+//! correction) are the tiny-solver crate's, whose own evaluation is the
+//! independent reference in `tests`.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -41,7 +38,6 @@ use crate::backend::covariance::{RawLinearization, tangent_dim};
 use crate::backend::kernels::{Frame, cam_se3_target};
 use crate::backend::lm::LinearizationEngine;
 use crate::backend::retraction::retract;
-use crate::backend::{BackendSolveOptions, DeferredSolution, SolveEngine, solve_on};
 use crate::factors::chain::Pose;
 use crate::ir::{
     CUSTOM_LANES, CustomDual, FactorKind, ManifoldKind, ParamBlock, ProblemIR, ResidualBlock,
@@ -59,46 +55,6 @@ const MAX_RUN: usize = 64;
 /// Coordinates of a chain's composed pose: a small rotation and a small
 /// translation in the camera frame, `Exp(ω)·R` and `t + τ`.
 const POSE_DIM: usize = 6;
-
-/// Solve `ir` from `initial`, linearizing at the solution for a covariance
-/// when `linearize` says so.
-pub(super) fn solve_with(
-    ir: &ProblemIR,
-    initial: &HashMap<String, DVector<f64>>,
-    opts: &BackendSolveOptions,
-    linearize: bool,
-) -> Result<DeferredSolution, Error> {
-    let engine = Linearizer::new(ir, initial)?;
-    solve_on(ir, &engine, engine.values(initial), opts, linearize)
-}
-
-/// The loss-free residual and Jacobian of `ir` at `params`, with each IR
-/// block's columns; `None` when every coordinate is fixed.
-pub(super) fn raw_linearization(
-    ir: &ProblemIR,
-    params: &HashMap<String, DVector<f64>>,
-) -> Result<Option<RawLinearization>, Error> {
-    let engine = Linearizer::new(ir, params)?;
-    Ok(engine.raw(&engine.values(params)))
-}
-
-/// Residual, dense Jacobian and robust cost `Σρ` of `ir` at `initial`, as
-/// the shared LM sees them.
-#[cfg(test)]
-pub(super) fn linearize_at(
-    ir: &ProblemIR,
-    initial: &HashMap<String, DVector<f64>>,
-) -> (DVector<f64>, DMatrix<f64>, f64) {
-    use faer_ext::IntoNalgebra;
-    let engine = Linearizer::new(ir, initial).expect("compile IR");
-    let x = engine.values(initial);
-    let (r, j) = engine.linearize(&x);
-    (
-        r.as_ref().into_nalgebra().column(0).clone_owned(),
-        j.to_dense().as_ref().into_nalgebra().clone_owned(),
-        engine.cost(&x),
-    )
-}
 
 /// Consecutive residual blocks that read the same parameter blocks through
 /// the same [`Frame`].
@@ -139,7 +95,7 @@ struct Lifted {
 
 /// An IR compiled for repeated evaluation. The state of a solve holds each
 /// block's value, by index in the IR.
-pub(super) struct Linearizer<'ir> {
+pub(crate) struct Linearizer<'ir> {
     ir: &'ir ProblemIR,
     runs: Vec<Run>,
     rows: usize,
@@ -167,7 +123,7 @@ impl<'ir> Linearizer<'ir> {
     ///
     /// [`Error::InvalidInput`] for an invalid IR or initial value, or a
     /// partly fixed manifold block.
-    pub(super) fn new(
+    pub(crate) fn new(
         ir: &'ir ProblemIR,
         initial: &HashMap<String, DVector<f64>>,
     ) -> Result<Self, Error> {
@@ -179,7 +135,7 @@ impl<'ir> Linearizer<'ir> {
                 && !param.fixed.is_all_fixed(param.dim)
             {
                 return Err(Error::invalid_input(format!(
-                    "tiny-solver cannot partially fix {:?} manifold {}",
+                    "cannot partially fix {:?} manifold {}",
                     param.manifold, param.name
                 )));
             }
@@ -297,11 +253,21 @@ impl<'ir> Linearizer<'ir> {
     }
 
     /// The block values of `params`, by index in the IR.
-    pub(super) fn values(&self, params: &HashMap<String, DVector<f64>>) -> Vec<DVector<f64>> {
+    pub(crate) fn values(&self, params: &HashMap<String, DVector<f64>>) -> Vec<DVector<f64>> {
         self.ir
             .params
             .iter()
             .map(|block| params[&block.name].clone())
+            .collect()
+    }
+
+    /// The value of each block at `x`, by name.
+    pub(super) fn read_back(&self, x: &[DVector<f64>]) -> HashMap<String, DVector<f64>> {
+        self.ir
+            .params
+            .iter()
+            .zip(x)
+            .map(|(block, value)| (block.name.clone(), value.clone()))
             .collect()
     }
 
@@ -537,7 +503,7 @@ impl<'ir> Linearizer<'ir> {
 
     /// The loss-free linearization at `x` with each block's columns; `None`
     /// when every coordinate is fixed.
-    fn raw(&self, x: &[DVector<f64>]) -> Option<RawLinearization> {
+    pub(super) fn raw(&self, x: &[DVector<f64>]) -> Option<RawLinearization> {
         if self.free == 0 {
             return None;
         }
@@ -747,29 +713,6 @@ impl LinearizationEngine for Linearizer<'_> {
     }
 }
 
-impl SolveEngine for Linearizer<'_> {
-    const NAME: &'static str = "tiny-solver";
-
-    fn read_back(&self, ir: &ProblemIR, x: &Self::State) -> HashMap<String, DVector<f64>> {
-        ir.params
-            .iter()
-            .zip(x)
-            .map(|(block, value)| (block.name.clone(), value.clone()))
-            .collect()
-    }
-
-    fn raw_at(&self, _ir: &ProblemIR, x: &Self::State) -> Option<RawLinearization> {
-        self.raw(x)
-    }
-
-    fn raw_linearization(
-        ir: &ProblemIR,
-        params: &HashMap<String, DVector<f64>>,
-    ) -> Result<Option<RawLinearization>, Error> {
-        raw_linearization(ir, params)
-    }
-}
-
 /// Whether two factors over the same parameter blocks have the same
 /// [`Frame`].
 fn share_frame(a: &FactorKind, b: &FactorKind) -> bool {
@@ -919,11 +862,11 @@ mod tests {
     use tiny_solver::{GaussNewtonOptimizer, Optimizer};
 
     use super::*;
-    use crate::backend::kernels::Kernel;
-    use crate::backend::parity_tests::{
-        all_factors, bent_laser_factors, covered_laser_factors, fixture,
+    use crate::backend::factor_fixtures::{
+        all_factors, bent_laser_factors, covered_laser_factors, fixture, one_residual_ir,
     };
-    use crate::backend::{lm, s2};
+    use crate::backend::kernels::Kernel;
+    use crate::backend::{BackendSolveOptions, lm, s2};
     use crate::ir::{
         BlurCoupling, Bound, CoverRefraction, CustomFactor, CustomNoise, CustomResidual, FixedMask,
         HandeyeMode, LaserChain, LaserSurface, ParamId, ReprojChain, ResidualBlock, SheetBend,
@@ -934,9 +877,9 @@ mod tests {
     /// The kernel in a frame of its own, as the linearizer evaluates it.
     impl<T: RealField> Factor<T> for Kernel {
         fn residual_func(&self, params: &[DVector<T>]) -> DVector<T> {
-            let pose = cam_se3_target(self.factor(), params);
+            let pose = cam_se3_target(&self.0, params);
             let mut residual = Vec::new();
-            Frame::new(self.factor(), params, pose).eval(self.factor(), &mut residual);
+            Frame::new(&self.0, params, pose).eval(&self.0, &mut residual);
             DVector::from_vec(residual)
         }
     }
@@ -1420,6 +1363,26 @@ mod tests {
             .len();
         assert_eq!(runs, 4, "three runs of corners and the custom residual");
         assert_as_tiny_solver(&ir, &initial, "a long run and a custom residual");
+    }
+
+    /// The laser geometry is defined at the fixture's values, and the
+    /// thickness, the bend or the shape, the last block, moves the residual.
+    #[test]
+    fn a_cover_and_a_bent_sheet_reach_the_residual() {
+        for factor in covered_laser_factors()
+            .into_iter()
+            .chain(bent_laser_factors())
+        {
+            let (ir, initial) = one_residual_ir(factor.clone());
+            let engine = Linearizer::new(&ir, &initial).expect("compile the IR");
+            let (r, j) = engine.linearize(&engine.values(&initial));
+            assert!(r[(0, 0)].abs() < 1e5, "{factor:?}: residual {}", r[(0, 0)]);
+            let last = j.val_of_col(j.ncols() - 1);
+            assert!(
+                last[0].abs() > 0.0,
+                "{factor:?}: no column for the last block"
+            );
+        }
     }
 
     #[test]

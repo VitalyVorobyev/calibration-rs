@@ -1,7 +1,6 @@
 //! Progress reports and cancellation through the Levenberg–Marquardt loop:
 //! an observer sees every iteration and changes nothing, and a cancelled
-//! token stops the solve at its next iteration with `Error::Cancelled`, on
-//! both backends.
+//! token stops the solve at its next iteration with `Error::Cancelled`.
 
 #![allow(missing_docs)]
 
@@ -16,7 +15,7 @@ use vision_calibration_core::{
 use vision_calibration_optim::problem::{Manifold, Noise, Problem, Residual, SolveOptions, solve};
 use vision_calibration_optim::{
     BackendSolveOptions, Error, PlanarIntrinsicsEstimate, PlanarIntrinsicsParams,
-    PlanarIntrinsicsSolveOptions, RobustLoss, SolverBackend, optimize_planar_intrinsics,
+    PlanarIntrinsicsSolveOptions, RobustLoss, optimize_planar_intrinsics,
 };
 
 /// Each iteration reported, with its cost.
@@ -145,10 +144,9 @@ fn planar_scene() -> (PlanarDataset, PlanarIntrinsicsParams) {
     )
 }
 
-fn planar(backend: SolverBackend, control: RunControl) -> Result<PlanarIntrinsicsEstimate, Error> {
+fn planar(control: RunControl) -> Result<PlanarIntrinsicsEstimate, Error> {
     let (dataset, initial) = planar_scene();
     let backend_opts = BackendSolveOptions {
-        backend,
         max_iters: 100,
         min_abs_decrease: Some(1e-14),
         sigma_tolerance: 0.0,
@@ -166,28 +164,26 @@ fn planar(backend: SolverBackend, control: RunControl) -> Result<PlanarIntrinsic
 }
 
 #[test]
-fn both_backends_report_and_cancel_alike() {
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let plain = planar(backend, RunControl::default()).unwrap();
-        let (control, seen) = recording(None);
-        let observed = planar(backend, control).unwrap();
-        assert_eq!(
-            serde_json::to_string(&plain.params).unwrap(),
-            serde_json::to_string(&observed.params).unwrap(),
-            "{backend:?}: an observer changed the result"
-        );
-        assert_eq!(
-            plain.report.final_cost.to_bits(),
-            observed.report.final_cost.to_bits()
-        );
-        let iters = observed.report.num_iters;
-        assert!(iters >= 4, "{backend:?}: {iters} iterations");
-        let counted: Vec<usize> = seen.lock().unwrap().iter().map(|&(i, _)| i).collect();
-        assert_eq!(counted, (1..=iters).collect::<Vec<_>>(), "{backend:?}");
+fn a_solve_reports_and_cancels() {
+    let plain = planar(RunControl::default()).unwrap();
+    let (control, seen) = recording(None);
+    let observed = planar(control).unwrap();
+    assert_eq!(
+        serde_json::to_string(&plain.params).unwrap(),
+        serde_json::to_string(&observed.params).unwrap(),
+        "an observer changed the result"
+    );
+    assert_eq!(
+        plain.report.final_cost.to_bits(),
+        observed.report.final_cost.to_bits()
+    );
+    let iters = observed.report.num_iters;
+    assert!(iters >= 4, "{iters} iterations");
+    let counted: Vec<usize> = seen.lock().unwrap().iter().map(|&(i, _)| i).collect();
+    assert_eq!(counted, (1..=iters).collect::<Vec<_>>());
 
-        let (control, seen) = recording(Some(2));
-        let err = planar(backend, control).unwrap_err();
-        assert!(matches!(err, Error::Cancelled), "{backend:?}: {err:?}");
-        assert_eq!(seen.lock().unwrap().len(), 2, "{backend:?}");
-    }
+    let (control, seen) = recording(Some(2));
+    let err = planar(control).unwrap_err();
+    assert!(matches!(err, Error::Cancelled), "{err:?}");
+    assert_eq!(seen.lock().unwrap().len(), 2);
 }

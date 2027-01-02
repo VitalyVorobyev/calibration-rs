@@ -59,7 +59,7 @@ Every problem's `*Config` embeds the same small structs by stage:
 | Type | Fields | Purpose |
 |------|--------|---------|
 | `IntrinsicsInitConfig` | `iterations, fix_k3, hold_fixed_k1_k2` | Per-camera linear initialization; fits only the distortion terms the camera's solves estimate |
-| `SolverConfig` | `max_iters, verbosity, backend` | Solver engine |
+| `SolverConfig` | `max_iters, verbosity` | Solver engine |
 | `IntrinsicsOptimizeConfig` | `reprojection_loss` | Per-camera intrinsics refinement in the single-camera hand-eye and rig configs |
 | `RobotPoseConfig` | `Exact` or `Refine(RobotPosePrior { rot_sigma, trans_sigma, estimate_sigma, discount_view_scatter })` | Robot-pose refinement in hand-eye bundle adjustment |
 | `HandeyeInitConfig` | `handeye_mode, min_motion_angle_deg` | Hand-eye linear initialization |
@@ -76,9 +76,9 @@ Every problem's `*Config` embeds the same small structs by stage:
 | `ExportRecord<E>` | Timestamped export |
 | `InvalidationPolicy` | What to clear on input/config change |
 
-## Optimization Backend Types
+## Optimization Types
 
-`vision-calibration-optim` keeps the IR (`ProblemIR`, `ParamBlock`, `ResidualBlock`, `FactorKind`, `ManifoldKind`, ...), the backend dispatch and the `optimize_*` entry points internal; see [Backend-Agnostic IR Architecture](ir_architecture.md). Each estimate carries a `SolveReport` (`final_cost`, `num_iters`, and the `SolveTermination` that ended the solve); a config's `SolverConfig` (`backend`, `max_iters`, `verbosity`) sets how each stage solves.
+`vision-calibration-optim` keeps the IR (`ProblemIR`, `ParamBlock`, `ResidualBlock`, `FactorKind`, `ManifoldKind`, ...), the solver and the `optimize_*` entry points internal; see [The Problem Representation (IR)](ir_architecture.md). Each estimate carries a `SolveReport` (`final_cost`, `num_iters`, and the `SolveTermination` that ended the solve); a config's `SolverConfig` (`max_iters`, `verbosity`) sets how each stage solves.
 
 ## Hand-Eye Types
 

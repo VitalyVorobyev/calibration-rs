@@ -13,7 +13,7 @@ algorithm assumes, what it cannot observe, and how it degrades":
    levels, every cell built with `vision_calibration::synthetic`
    (deterministic noise via `UniformPixelNoise`,
    `planar::project_views_noisy`) and pushed through the *standard*
-   pipeline on both solver backends. Assert parameter recovery within
+   pipeline. Assert parameter recovery within
    stated tolerances and a residual consistent with the injected noise
    floor. Template: `crates/vision-calibration/tests/planar_intrinsics_matrix.rs`.
 3. **Property tests** where a real invariant exists (round-trips, gauge
@@ -44,9 +44,7 @@ evidence behind ADR 0011.
   `calib-bench solver --help` and the `vision_calibration_bench::solver`
   module docs): every problem type on deterministic synthetic scenes,
   recording timing, a solver-independent objective and ground-truth
-  errors. Compare timings only between runs on one machine. The reference
-  backend comparison is
-  `crates/vision-calibration-bench/results/solver-backends/compare.md`.
+  errors. Compare timings only between runs on one machine.
 
 ## Notes
 

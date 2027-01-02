@@ -1,0 +1,41 @@
+{
+  "camera": {
+    "model": {
+      "projection": "pinhole",
+      "distortion": "brown_conrady5",
+      "sensor": "identity"
+    },
+    "fix": {}
+  },
+  "intrinsics_init": {
+    "iterations": 2,
+    "fix_k3": true
+  },
+  "intrinsics_optimize": {
+    "reprojection_loss": {
+      "kind": "none"
+    }
+  },
+  "handeye_init": {
+    "handeye_mode": "eye_in_hand",
+    "method": "tsai_lenz",
+    "min_motion_angle_deg": 5.0
+  },
+  "handeye_optimize": {
+    "reprojection_loss": {
+      "kind": "none"
+    },
+    "robot_poses": {
+      "kind": "refine",
+      "rot_sigma": 0.008726646259971648,
+      "trans_sigma": 0.001,
+      "estimate_sigma": true,
+      "discount_view_scatter": false
+    }
+  },
+  "solver": {
+    "max_iters": 50,
+    "verbosity": 0,
+    "backend": "tiny_solver"
+  }
+}

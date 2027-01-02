@@ -24,43 +24,16 @@ use nalgebra::{Rotation3, Translation3, Vector3};
 use vision_calibration::core::LaserPlane;
 use vision_calibration::core::{FxFyCxCy, Iso3, Pt3};
 use vision_calibration::laserline_device::{
-    LaserlineDeviceConfig, LaserlineDeviceExport, LaserlineDeviceInput, LaserlineDeviceProblem,
-    run_calibration,
+    LaserlineDeviceExport, LaserlineDeviceInput, LaserlineDeviceProblem, run_calibration,
 };
-use vision_calibration::optim::SolverBackend;
 use vision_calibration::session::CalibrationSession;
 use vision_calibration::synthetic::noise::UniformPixelNoise;
 
-/// Run the pipeline on both solver backends, check that they agree, and
-/// return the default backend's export.
 fn solve(dataset: LaserlineDeviceInput) -> LaserlineDeviceExport {
-    let run = |backend| {
-        let mut session = CalibrationSession::<LaserlineDeviceProblem>::new();
-        session.set_input(dataset.clone()).expect("input");
-        let mut config = LaserlineDeviceConfig::default();
-        config.solver.backend = backend;
-        session.set_config(config).expect("config");
-        run_calibration(&mut session).expect("calibration");
-        session.export().expect("export")
-    };
-    let tiny = run(SolverBackend::TinySolver);
-    let factrs = run(SolverBackend::Factrs);
-    let (a, b) = (&tiny, &factrs);
-    for (name, x, y) in [
-        ("fx", a.camera.intrinsics.fx, b.camera.intrinsics.fx),
-        ("fy", a.camera.intrinsics.fy, b.camera.intrinsics.fy),
-        ("cx", a.camera.intrinsics.cx, b.camera.intrinsics.cx),
-        ("cy", a.camera.intrinsics.cy, b.camera.intrinsics.cy),
-    ] {
-        assert!(
-            (x - y).abs() <= 1e-2,
-            "backends disagree on {name}: {x} vs {y}"
-        );
-    }
-    let dn = a.laser_plane.normal().angle(&b.laser_plane.normal());
-    let dd = (a.laser_plane.distance() - b.laser_plane.distance()).abs();
-    assert!(dn <= 1e-5 && dd <= 1e-5, "plane {dn} rad / {dd} m");
-    tiny
+    let mut session = CalibrationSession::<LaserlineDeviceProblem>::new();
+    session.set_input(dataset).expect("input");
+    run_calibration(&mut session).expect("calibration");
+    session.export().expect("export")
 }
 
 #[test]

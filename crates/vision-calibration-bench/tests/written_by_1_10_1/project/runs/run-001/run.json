@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "timestamp": 1798894821,
+  "tool": "vcal 1.10.1",
+  "library_version": "1.10.1",
+  "source": {
+    "kind": "calibrated",
+    "inputs": {
+      "dataset": {
+        "version": 1,
+        "cameras": [
+          {
+            "id": "cam0",
+            "images": {
+              "kind": "glob",
+              "pattern": "images/*.png"
+            }
+          }
+        ],
+        "target": {
+          "kind": "chessboard",
+          "rows": 5,
+          "cols": 7,
+          "square_size_m": 0.02
+        },
+        "topology": "planar_intrinsics"
+      },
+      "data_root": ".",
+      "exclusions": {},
+      "config_patch": {},
+      "config": {
+        "topology": "planar_intrinsics",
+        "config": {
+          "camera": {
+            "model": {
+              "projection": "pinhole",
+              "distortion": "brown_conrady5",
+              "sensor": "identity"
+            },
+            "fix": {}
+          },
+          "intrinsics_init": {
+            "iterations": 2,
+            "fix_k3": true
+          },
+          "optimize": {
+            "reprojection_loss": {
+              "kind": "none"
+            },
+            "fix_poses": []
+          },
+          "solver": {
+            "max_iters": 120,
+            "verbosity": 0,
+            "backend": "tiny_solver"
+          }
+        }
+      },
+      "quality": {
+        "expected_feature_noise_px": null,
+        "variance_test_alpha": 0.01,
+        "max_projection_sigma_px": 1.0,
+        "coverage_warn_below": 0.5,
+        "coverage_fail_below": 0.3,
+        "max_view_residual": 3.0,
+        "max_parameter_correlation": 0.99,
+        "max_second_order_scatter": 1.2,
+        "max_sigma_inflation": 7.0
+      }
+    },
+    "digest": {
+      "inputs": "sha256:45210d7410907701eea320939fb191ac819c734f6f69ff2f8c681d8d4424584f",
+      "dataset": "sha256:2bd6bffd2f519cce64d245eec5737430ef8e4722dcd4ec4f06fa72ec90ab287f",
+      "exclusions": "sha256:08ce780760f6a85f2298e6f45520b4c2f69585be843b51a8027329bd05b718e7",
+      "config": "sha256:1600a7636c607a10e0fe5b15f99f3ca717fac53741d04cf857cf17870cb01638",
+      "quality": "sha256:1e426ba79481778a0c14f6fc4a607d403ebfe193464f3a97be83bf976d997938",
+      "detections": "sha256:79d28b19441fb773531932675050a9a533bc2909e6b4d18525ddc7dfb90fd5a4"
+    },
+    "usable_views": 4,
+    "total_views": 4,
+    "left_out": [],
+    "images": [
+      {
+        "camera": "cam0",
+        "image": "images/view1.png",
+        "content": "10b9de1c2701af9a"
+      },
+      {
+        "camera": "cam0",
+        "image": "images/view2.png",
+        "content": "e353b46eceac19e1"
+      },
+      {
+        "camera": "cam0",
+        "image": "images/view3.png",
+        "content": "9beeab2bcd14f076"
+      },
+      {
+        "camera": "cam0",
+        "image": "images/view4.png",
+        "content": "efbe96b7dce2d3bf"
+      }
+    ],
+    "redetected": false,
+    "duration_ms": 100
+  },
+  "summary": {
+    "kind": "planar_intrinsics",
+    "verdict": "fail",
+    "cameras": [
+      {
+        "id": "cam0",
+        "rms_px": 0.04171337381725808,
+        "features": 140,
+        "views": 4,
+        "image_size": [
+          320,
+          240
+        ]
+      }
+    ]
+  }
+}

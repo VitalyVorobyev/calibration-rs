@@ -26,7 +26,6 @@ use vision_calibration::core::{
     FxFyCxCy, Iso3, NoMeta, ParameterCovariance, Pinhole, RigDataset, RigView, RigViewObs,
     ScheimpflugParams, SensorKind, SensorParams, Uncertainty,
 };
-use vision_calibration::optim::SolverBackend;
 use vision_calibration::rig_extrinsics::{
     RigExtrinsicsConfig, RigExtrinsicsInput, RigExtrinsicsProblem,
     step_intrinsics_init_all_with_seed, step_intrinsics_optimize_all, step_rig_init,
@@ -127,12 +126,8 @@ fn dataset(seed: u64) -> RigExtrinsicsInput {
 /// The session after the per-camera stage on the noise of `noise_seed`, each
 /// camera seeded with its nominal mount tilt (about 0.6° off, as a device
 /// spec gives it).
-fn per_camera_stage(
-    noise_seed: u64,
-    backend: SolverBackend,
-) -> CalibrationSession<RigExtrinsicsProblem> {
+fn per_camera_stage(noise_seed: u64) -> CalibrationSession<RigExtrinsicsProblem> {
     let mut config = RigExtrinsicsConfig::default();
-    config.solver.backend = backend;
     config.camera.model =
         CameraModelSpec::pinhole(DistortionKind::BrownConrady5, SensorKind::Scheimpflug);
     let mut seed = RigIntrinsicsManualInit::default();
@@ -179,7 +174,7 @@ fn assert_near_truth(stage: &str, cameras: &[CameraParams]) {
 
 #[test]
 fn per_camera_stage_reaches_the_minimum() {
-    let mut session = per_camera_stage(11, SolverBackend::TinySolver);
+    let mut session = per_camera_stage(11);
     let result = step_intrinsics_optimize_all(&mut session, None).expect("intrinsics optimize");
     for (i, err) in result.per_cam_reproj_errors.iter().enumerate() {
         assert!(
@@ -192,7 +187,7 @@ fn per_camera_stage_reaches_the_minimum() {
 
 #[test]
 fn rig_solve_keeps_the_cameras_at_the_truth() {
-    let mut session = per_camera_stage(11, SolverBackend::TinySolver);
+    let mut session = per_camera_stage(11);
     step_intrinsics_optimize_all(&mut session, None).expect("intrinsics optimize");
     step_rig_init(&mut session, None).expect("rig init");
     let result = step_rig_optimize(&mut session, None).expect("rig optimize");
@@ -218,7 +213,7 @@ fn rig_solve_keeps_the_cameras_at_the_truth() {
 /// a relative standard error of `1/√(2·TRIALS)`, 3.5 % at 400.
 const TRIALS: u64 = 400;
 /// Each scatter within this fraction of its stated σ: about 3.4 standard
-/// errors. Measured: 0.94 to 1.02 on either backend; with the tilts held at
+/// errors. Measured: 0.94 to 1.02; with the tilts held at
 /// the per-camera estimates the principal points scatter about 20× their
 /// stated σ.
 const SIGMA_TOLERANCE: f64 = 0.12;
@@ -248,41 +243,38 @@ fn camera_error(camera: &CameraParams, truth: &TruthCamera, parameter: &str) -> 
 }
 
 /// The rig solve's stated σ of every camera's focal length, principal point
-/// and tilt matches their scatter over noise realizations, on both solver
-/// backends.
+/// and tilt matches their scatter over noise realizations.
 #[test]
 #[ignore = "Monte-Carlo gate; run in release with --ignored"]
 fn rig_covariance_with_tilts_matches_monte_carlo() {
     const PARAMETERS: [&str; 6] = ["fx", "fy", "cx", "cy", "tilt_x", "tilt_y"];
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        // [camera][parameter] → (errors, stated variances)
-        let mut trials = vec![vec![(Vec::new(), Vec::new()); PARAMETERS.len()]; 2];
-        for trial in 0..TRIALS {
-            let mut session = per_camera_stage(1000 + 2 * trial, backend);
-            step_intrinsics_optimize_all(&mut session, None).expect("intrinsics optimize");
-            step_rig_init(&mut session, None).expect("rig init");
-            step_rig_optimize(&mut session, None).expect("rig optimize");
-            let export = session.export().expect("export");
-            let Uncertainty::Available(cov) = &export.uncertainty else {
-                panic!("trial {trial}: no covariance: {:?}", export.uncertainty);
-            };
-            for (c, (camera, truth)) in export.cameras.iter().zip(truth()).enumerate() {
-                for (p, parameter) in PARAMETERS.iter().enumerate() {
-                    let (errors, variances) = &mut trials[c][p];
-                    errors.push(camera_error(camera, &truth, parameter));
-                    variances.push(sigma(cov, &format!("cam{c}.{parameter}")));
-                }
+    // [camera][parameter] → (errors, stated variances)
+    let mut trials = vec![vec![(Vec::new(), Vec::new()); PARAMETERS.len()]; 2];
+    for trial in 0..TRIALS {
+        let mut session = per_camera_stage(1000 + 2 * trial);
+        step_intrinsics_optimize_all(&mut session, None).expect("intrinsics optimize");
+        step_rig_init(&mut session, None).expect("rig init");
+        step_rig_optimize(&mut session, None).expect("rig optimize");
+        let export = session.export().expect("export");
+        let Uncertainty::Available(cov) = &export.uncertainty else {
+            panic!("trial {trial}: no covariance: {:?}", export.uncertainty);
+        };
+        for (c, (camera, truth)) in export.cameras.iter().zip(truth()).enumerate() {
+            for (p, parameter) in PARAMETERS.iter().enumerate() {
+                let (errors, variances) = &mut trials[c][p];
+                errors.push(camera_error(camera, &truth, parameter));
+                variances.push(sigma(cov, &format!("cam{c}.{parameter}")));
             }
         }
-        for (c, camera) in trials.iter().enumerate() {
-            for (parameter, (errors, variances)) in PARAMETERS.iter().zip(camera) {
-                let ratio = scatter_over_stated(errors, variances);
-                eprintln!("{backend:?} cam{c}.{parameter}: scatter / stated σ {ratio:.3}");
-                assert!(
-                    (ratio - 1.0).abs() < SIGMA_TOLERANCE,
-                    "{backend:?} cam{c}.{parameter}: scatter / stated σ {ratio:.3}"
-                );
-            }
+    }
+    for (c, camera) in trials.iter().enumerate() {
+        for (parameter, (errors, variances)) in PARAMETERS.iter().zip(camera) {
+            let ratio = scatter_over_stated(errors, variances);
+            eprintln!("cam{c}.{parameter}: scatter / stated σ {ratio:.3}");
+            assert!(
+                (ratio - 1.0).abs() < SIGMA_TOLERANCE,
+                "cam{c}.{parameter}: scatter / stated σ {ratio:.3}"
+            );
         }
     }
 }

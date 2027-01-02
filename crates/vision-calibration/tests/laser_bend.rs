@@ -17,7 +17,7 @@ use vision_calibration::core::{LaserBend, LaserPlane, PointCovariance, Pt3};
 use vision_calibration::laserline_device::LaserlineDeviceProblem;
 use vision_calibration::mvg::laser::{LaserObservation, triangulate_laser};
 use vision_calibration::mvg::types::Captures;
-use vision_calibration::optim::{LaserlineResidualType, RobustLoss, SolverBackend};
+use vision_calibration::optim::{LaserlineResidualType, RobustLoss};
 use vision_calibration::rig_handeye_laserline::{
     RigHandeyeLaserlineConfig, RigHandeyeLaserlineProblem,
 };
@@ -28,8 +28,8 @@ use vision_calibration::session::CalibrationSession;
 
 /// On noise-free data the fit finds the bent sheet to within 50 nanometres, for
 /// both signs, a small and a large bend, the line on the target, on its
-/// cover and on the pattern under it, both laser residuals and both solver
-/// backends; a plane leaves tens of micrometres.
+/// cover and on the pattern under it, and both laser residuals; a plane
+/// leaves tens of micrometres.
 #[test]
 fn the_fit_recovers_a_bent_sheet() {
     for surface in SURFACES {
@@ -47,41 +47,37 @@ fn the_fit_recovers_a_bent_sheet() {
                 LaserlineResidualType::LineDistNormalized,
                 LaserlineResidualType::PointToPlane,
             ] {
-                for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-                    let case = format!("{surface:?} {coning} {residual:?} {backend:?}");
-                    let mut config = rig_config(true);
-                    config.optimize.laser_residual_type = residual;
-                    config.solver.backend = backend;
-                    let export =
-                        calibrate_rig(dataset.clone(), upstream(surface, 0..VIEWS), config)
-                            .unwrap();
-                    let covariance = export.uncertainty.covariance().expect("covariance");
-                    for (c, fan) in fans.iter().enumerate() {
-                        let plane = &export.laser_planes_cam[c];
-                        let points = sheet_points(fan, c, surface);
-                        let off = distance_rms(plane, &points);
-                        let plane_off = distance_rms(&flat.laser_planes_cam[c], &points);
-                        assert!(off < 5e-8, "{case} cam{c}: {off} m off the sheet");
-                        assert!(
-                            plane_off > 2e-3 * coning.abs() * 0.15 && plane_off > 1e3 * off,
-                            "{case} cam{c}: a plane is {plane_off} m off"
-                        );
-                        let bend = plane.bend().expect("a bend");
-                        let truth = fan.bend_of(plane);
-                        assert!(
-                            (bend.bend_rad() - truth).abs() < 2e-4 * truth.abs(),
-                            "{case} cam{c}: {} for {truth}",
-                            bend.bend_rad()
-                        );
-                        assert_eq!(bend.apex(), fan.apex);
-                        let label = format!("cam{c}.plane.bend");
-                        assert!(covariance.std_dev(&label).is_some(), "{label}");
-                        // The rig-frame plane is the same sheet.
-                        let rig_se3_cam = export.cam_se3_rig[c].inverse();
-                        let in_rig: Vec<Pt3> = points.iter().map(|p| rig_se3_cam * p).collect();
-                        let off = distance_rms(&export.laser_planes_rig[c], &in_rig);
-                        assert!(off < 5e-8, "{case} cam{c}: {off} m off in the rig frame");
-                    }
+                let case = format!("{surface:?} {coning} {residual:?}");
+                let mut config = rig_config(true);
+                config.optimize.laser_residual_type = residual;
+                let export =
+                    calibrate_rig(dataset.clone(), upstream(surface, 0..VIEWS), config).unwrap();
+                let covariance = export.uncertainty.covariance().expect("covariance");
+                for (c, fan) in fans.iter().enumerate() {
+                    let plane = &export.laser_planes_cam[c];
+                    let points = sheet_points(fan, c, surface);
+                    let off = distance_rms(plane, &points);
+                    let plane_off = distance_rms(&flat.laser_planes_cam[c], &points);
+                    assert!(off < 5e-8, "{case} cam{c}: {off} m off the sheet");
+                    assert!(
+                        plane_off > 2e-3 * coning.abs() * 0.15 && plane_off > 1e3 * off,
+                        "{case} cam{c}: a plane is {plane_off} m off"
+                    );
+                    let bend = plane.bend().expect("a bend");
+                    let truth = fan.bend_of(plane);
+                    assert!(
+                        (bend.bend_rad() - truth).abs() < 2e-4 * truth.abs(),
+                        "{case} cam{c}: {} for {truth}",
+                        bend.bend_rad()
+                    );
+                    assert_eq!(bend.apex(), fan.apex);
+                    let label = format!("cam{c}.plane.bend");
+                    assert!(covariance.std_dev(&label).is_some(), "{label}");
+                    // The rig-frame plane is the same sheet.
+                    let rig_se3_cam = export.cam_se3_rig[c].inverse();
+                    let in_rig: Vec<Pt3> = points.iter().map(|p| rig_se3_cam * p).collect();
+                    let off = distance_rms(&export.laser_planes_rig[c], &in_rig);
+                    assert!(off < 5e-8, "{case} cam{c}: {off} m off in the rig frame");
                 }
             }
         }
@@ -153,23 +149,19 @@ fn triangulation_measures_on_the_bent_sheet() {
 }
 
 /// The camera, the poses and the bent sheet of a single camera's
-/// calibration, on both backends.
+/// calibration.
 #[test]
 fn a_laserline_device_estimates_the_bend_with_its_camera() {
     let surface = Surface::Target;
     let fan = Fan::new(APEXES[0], 0.01);
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let mut config = device_config(true);
-        config.solver.backend = backend;
-        let export = calibrate_device(device_dataset(&fan, surface, 0.0, 0), config);
-        let points = sheet_points(&fan, 0, surface);
-        let off = distance_rms(&export.laser_plane, &points);
-        assert!(off < 1e-7, "{backend:?}: {off} m off the sheet");
-        assert!((export.camera.intrinsics.fx - 1050.0).abs() < 1e-2);
-        let covariance = export.uncertainty.covariance().unwrap();
-        assert!(covariance.std_dev("plane.bend").unwrap() > 0.0);
-        assert!(export.calibrated_rig().is_ok());
-    }
+    let export = calibrate_device(device_dataset(&fan, surface, 0.0, 0), device_config(true));
+    let points = sheet_points(&fan, 0, surface);
+    let off = distance_rms(&export.laser_plane, &points);
+    assert!(off < 1e-7, "{off} m off the sheet");
+    assert!((export.camera.intrinsics.fx - 1050.0).abs() < 1e-2);
+    let covariance = export.uncertainty.covariance().unwrap();
+    assert!(covariance.std_dev("plane.bend").unwrap() > 0.0);
+    assert!(export.calibrated_rig().is_ok());
 }
 
 /// On data of a true plane the bend is zero within its σ, the plane stays

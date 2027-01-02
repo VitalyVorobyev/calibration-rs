@@ -99,7 +99,7 @@ it (`pattern`). See the book's
 | `interchange` | A calibration as OpenCV, ROS `camera_info` or Kalibr files, and such files as a seed |
 | `dataset`, `detect` | Dataset manifests and target detection |
 | `analysis` | Quality verdict, reprojection reports and per-feature residuals |
-| `core`, `optim` | Math types and camera models; the optimization vocabulary (robust losses, solver backends, projection uncertainty) and `optim::problem` for a problem of your own |
+| `core`, `optim` | Math types and camera models; the optimization vocabulary (robust losses, projection uncertainty) and `optim::problem` for a problem of your own |
 | `init` | Closed-form initial values (Zhang, fisheye, PnP, hand-eye, planes) |
 | `mvg` | Two-view solvers and N-view MVG (triangulation, bundle adjustment, rectification, dense stereo) |
 | `synthetic` | Deterministic synthetic data generation (feature `synthetic`) |

@@ -13,7 +13,7 @@ below cover the rarer case of a genuinely **new residual family**:
 1. Define the generic residual function in `factors/`
 2. Add a `FactorKind` variant in `ir/types.rs`
 3. Create a problem builder in `problems/`
-4. Add its arm to the shared kernel set (`backend/kernels.rs`), its variable layout to the factrs backend (`backend/factrs_backend/residuals.rs`) and its arm to the covariance family map (`backend/covariance.rs`)
+4. Add its arm to the kernel set (`backend/kernels.rs`) and its arm to the covariance family map (`backend/covariance.rs`)
 5. Write tests with synthetic ground truth
 
 (Adding a new **camera model** is a different, smaller recipe: a variant of
@@ -137,9 +137,9 @@ pub fn build_my_problem_ir(
 }
 ```
 
-## Step 4: Backend Integration
+## Step 4: The Kernel
 
-Both backends evaluate the same kernel set, in
+The solver evaluates one kernel set, in
 `crates/vision-calibration-optim/src/backend/kernels.rs`. A `Frame` holds
 what the residuals over the same parameter blocks share, and `Frame::eval`
 appends one factor's residual, generic over the scalar type. A kind with
@@ -158,29 +158,22 @@ add it to that arm of `Frame::new`, and its own arm to `Frame::eval`:
 }
 ```
 
-and, if it reads a camera, to `Kernel::camera`. If the new family is
-camera-model-aware, carry a `CameraModelSpec` in the factor and evaluate the
+If the new family is camera-model-aware, carry a `CameraModelSpec` in the factor and evaluate the
 camera through `CameraBlocks`, the way the reprojection kernels do.
 
-The `tiny_solver` backend needs nothing more: it evaluates every kind through
-the same kernels. If the residuals of one view share work (a pose chain),
+The solver needs nothing more. If the residuals of one view share work (a pose chain),
 give the kind a `Frame` variant that holds it, evaluated once for all of
-them, and an arm in `share_frame`, which says when two factors share one. factrs fixes each variable's size and
-each residual's tangent dimension at compile time, so its adapter in
-`backend/factrs_backend/residuals.rs` has one residual type per variable
-layout. Declare the new layout with the `camera_residual!` macro (or by hand,
-as `TangentPrior` is, for a factor without a camera), whose `residualN`
-unpacks the factrs variables into the IR's parameter blocks and calls
-`Kernel::eval`, and add its arm to `build_factor()`. Then add the new kind to
-the cross-backend parity cases in `backend/parity_tests.rs`, which check that
-both backends produce the same residual and Jacobian.
+them, and an arm in `share_frame`, which says when two factors share one. Then add the new kind to the cases in
+`backend/factor_fixtures.rs`: the tests compare each one's residual and
+Jacobian, bit for bit, with those of the tiny-solver crate, an independent
+implementation.
 
 ## Step 5: Tests
 
 The IR, the builder and `backend::solve` are crate-private, so the test is a
 unit test inside the crate: add a module under
 `crates/vision-calibration-optim/src/tests/` (next to `ir_scheimpflug.rs` and
-`ir_distortion_models.rs`) and run it on both backends:
+`ir_distortion_models.rs`):
 
 ```rust,ignore
 #[test]
@@ -210,6 +203,6 @@ fn my_problem_converges() {
 - [ ] Generic residual function with `T: RealField`
 - [ ] `FactorKind` variant with its `param_layout()`, `residual_dim()` and `name()` arms
 - [ ] Problem builder producing `ProblemIR` + initial values
-- [ ] The `Frame::new` and `Frame::eval` arms, the factrs variable layout, the cross-backend parity case and the covariance family arm
+- [ ] The `Frame::new` and `Frame::eval` arms, the case in `factor_fixtures.rs` and the covariance family arm
 - [ ] Synthetic ground truth test verifying convergence
 - [ ] (Optional) Pipeline integration with session framework

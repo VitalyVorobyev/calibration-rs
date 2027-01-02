@@ -139,9 +139,9 @@
 
 - [Non-Linear Least Squares Overview](nlls_overview.md)
 - [Manifold Optimization](manifolds.md)
-- [Backend-Agnostic IR Architecture](ir_architecture.md)
+- [The Problem Representation (IR)](ir_architecture.md)
 - [Autodiff and Generic Residual Functions](autodiff.md)
-- [Solver Backends](solver_backends.md)
+- [The Solver](solver.md)
 - [Factor Catalog Reference](factor_catalog.md)
 
 ---

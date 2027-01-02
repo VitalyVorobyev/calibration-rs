@@ -16,7 +16,7 @@ use crate::backend::covariance::{
     Coordinate, CovarianceEstimate, NullStepMoments, ParamUncertainty, UnavailableReason,
     null_quantile,
 };
-use crate::backend::{BackendSolveOptions, SolverBackend, solve};
+use crate::backend::{BackendSolveOptions, solve};
 use crate::ir::{
     Bound, CameraModelSpec, FactorKind, FixedMask, ManifoldKind, ProblemIR, ReprojChain,
     ResidualBlock, RobustLoss,
@@ -111,9 +111,8 @@ fn planar_ir(
     build_planar_intrinsics_ir(&dataset, &initial, &opts).unwrap()
 }
 
-fn options(backend: SolverBackend) -> BackendSolveOptions {
+fn options() -> BackendSolveOptions {
     BackendSolveOptions {
-        backend,
         max_iters: 50,
         ..BackendSolveOptions::default()
     }
@@ -151,7 +150,7 @@ fn monte_carlo(loss: RobustLoss, outliers: f64, runs: u64) -> (Vec<f64>, f64, us
         };
         let (mut ir, initial) = planar_ir(&scene, noise, loss);
         add_outliers(&mut ir, outliers, seed);
-        let solution = solve(&ir, &initial, &options(SolverBackend::TinySolver)).unwrap();
+        let solution = solve(&ir, &initial, &options()).unwrap();
         let est = available(solution.uncertainty);
         let idx = coordinate_indices(&ir, &est, &["cam", "dist"]);
         let error = DVector::from_iterator(
@@ -228,37 +227,6 @@ fn planar_covariance_holds_under_outliers() {
     }
 }
 
-/// Both backends report the same covariance and noise level, with and
-/// without a robust loss. Solved to tight tolerances, so both stop at the
-/// same minimum: their steps on a pose differ to second order, and the
-/// default rule leaves each within 0.01σ of it, not at one point.
-#[test]
-fn covariance_agrees_across_backends() {
-    let scene = planar_scene();
-    let noise = UniformPixelNoise {
-        seed: 5,
-        max_abs_px: 0.5,
-    };
-    let tight = |backend| BackendSolveOptions {
-        sigma_tolerance: 0.0,
-        min_abs_decrease: Some(0.0),
-        min_rel_decrease: Some(1e-14),
-        max_iters: 200,
-        ..options(backend)
-    };
-    for loss in [RobustLoss::None, RobustLoss::Huber { scale: 0.3 }] {
-        let (ir, initial) = planar_ir(&scene, noise, loss);
-        let tiny = solve(&ir, &initial, &tight(SolverBackend::TinySolver)).unwrap();
-        let factrs = solve(&ir, &initial, &tight(SolverBackend::Factrs)).unwrap();
-        let (st, sf) = (tiny.noise[0].sigma, factrs.noise[0].sigma);
-        let (tiny, factrs) = (available(tiny.uncertainty), available(factrs.uncertainty));
-        assert_eq!(tiny.coordinates, factrs.coordinates, "{loss:?}");
-        let diff = (&tiny.matrix - &factrs.matrix).norm() / tiny.matrix.norm();
-        assert!(diff < 1e-6, "{loss:?}: relative difference {diff:.2e}");
-        assert!((st / sf - 1.0).abs() < 1e-6, "{loss:?}: σ̂ {st} vs {sf}");
-    }
-}
-
 /// `σ̂` of the reprojection family estimates Gaussian pixel noise, and
 /// outliers do not inflate it.
 #[test]
@@ -282,7 +250,7 @@ fn reprojection_sigma_estimates_the_pixel_noise() {
             block.loss = loss;
         }
         add_outliers(&mut ir, outliers, 7);
-        let solution = solve(&ir, &initial, &options(SolverBackend::TinySolver)).unwrap();
+        let solution = solve(&ir, &initial, &options()).unwrap();
         let est = available(solution.uncertainty);
         assert_eq!(solution.noise.len(), 1);
         let family = &solution.noise[0];
@@ -362,17 +330,15 @@ fn free_gauge_is_reported_rank_deficient() {
             });
         }
     }
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let solution = solve(&ir, &initial, &options(backend)).unwrap();
-        match solution.uncertainty {
-            ParamUncertainty::Unavailable(UnavailableReason::RankDeficient { unobservable }) => {
-                assert!(
-                    unobservable.iter().any(|c| c.block == extrinsics.0),
-                    "{backend:?}: the gauge involves the extrinsics: {unobservable:?}"
-                );
-            }
-            other => panic!("{backend:?}: expected RankDeficient, got {other:?}"),
+    let solution = solve(&ir, &initial, &options()).unwrap();
+    match solution.uncertainty {
+        ParamUncertainty::Unavailable(UnavailableReason::RankDeficient { unobservable }) => {
+            assert!(
+                unobservable.iter().any(|c| c.block == extrinsics.0),
+                "the gauge involves the extrinsics: {unobservable:?}"
+            );
         }
+        other => panic!("expected RankDeficient, got {other:?}"),
     }
 }
 
@@ -397,20 +363,18 @@ fn coordinate_on_a_bound_is_reported() {
     }]);
     let mut initial = initial;
     initial.get_mut("cam").unwrap()[0] = 810.0;
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let solution = solve(&ir, &initial, &options(backend)).unwrap();
-        match solution.uncertainty {
-            ParamUncertainty::Unavailable(UnavailableReason::AtBound { coordinates }) => {
-                assert_eq!(
-                    coordinates,
-                    [Coordinate {
-                        block: cam,
-                        index: 0
-                    }]
-                );
-            }
-            other => panic!("{backend:?}: expected AtBound, got {other:?}"),
+    let solution = solve(&ir, &initial, &options()).unwrap();
+    match solution.uncertainty {
+        ParamUncertainty::Unavailable(UnavailableReason::AtBound { coordinates }) => {
+            assert_eq!(
+                coordinates,
+                [Coordinate {
+                    block: cam,
+                    index: 0
+                }]
+            );
         }
+        other => panic!("expected AtBound, got {other:?}"),
     }
 }
 
@@ -429,7 +393,7 @@ fn iteration_budget_is_not_convergence() {
     initial.get_mut("cam").unwrap()[0] = 900.0;
     let opts = BackendSolveOptions {
         max_iters: 1,
-        ..options(SolverBackend::TinySolver)
+        ..options()
     };
     let solution = solve(&ir, &initial, &opts).unwrap();
     assert!(matches!(
@@ -465,18 +429,16 @@ fn prior_information_is_known() {
             "robot_delta".to_string(),
             DVector::from_row_slice(&[0.01, -0.02, 0.03, 0.001, 0.002, -0.003]),
         )]);
-        for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-            let solution = solve(&ir, &initial, &options(backend)).unwrap();
-            assert!(solution.noise.is_empty());
-            let est = available(solution.uncertainty);
-            for (i, s) in sqrt_info.iter().enumerate() {
-                let expected = (residual_sigma / s).powi(2);
-                assert!(
-                    (est.matrix[(i, i)] / expected - 1.0).abs() < 1e-9,
-                    "{backend:?} [{i}]: {} vs {expected}",
-                    est.matrix[(i, i)]
-                );
-            }
+        let solution = solve(&ir, &initial, &options()).unwrap();
+        assert!(solution.noise.is_empty());
+        let est = available(solution.uncertainty);
+        for (i, s) in sqrt_info.iter().enumerate() {
+            let expected = (residual_sigma / s).powi(2);
+            assert!(
+                (est.matrix[(i, i)] / expected - 1.0).abs() < 1e-9,
+                "[{i}]: {} vs {expected}",
+                est.matrix[(i, i)]
+            );
         }
     }
 }
@@ -567,7 +529,7 @@ fn null_quantile_of_a_projection_is_chi_square() {
 }
 
 /// A free block that no residual reads leaves the solve bit for bit as it
-/// was without it, and stays where it started, on both backends.
+/// was without it, and stays where it started.
 #[test]
 fn unread_free_block_leaves_the_solve_unchanged() {
     let scene = planar_scene();
@@ -606,30 +568,26 @@ fn unread_free_block_leaves_the_solve_unchanged() {
             index,
         }))
         .collect();
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let plain = solve(&ir, &initial, &options(backend)).unwrap();
-        let solution = solve(&with_unread, &initial_unread, &options(backend)).unwrap();
-        assert_eq!(
-            plain.solve_report.final_cost.to_bits(),
-            solution.solve_report.final_cost.to_bits(),
-            "{backend:?}"
-        );
-        assert_eq!(
-            plain.solve_report.num_iters, solution.solve_report.num_iters,
-            "{backend:?}"
-        );
-        for (name, value) in &plain.params {
-            assert_eq!(value, &solution.params[name], "{backend:?}: {name}");
+    let plain = solve(&ir, &initial, &options()).unwrap();
+    let solution = solve(&with_unread, &initial_unread, &options()).unwrap();
+    assert_eq!(
+        plain.solve_report.final_cost.to_bits(),
+        solution.solve_report.final_cost.to_bits()
+    );
+    assert_eq!(
+        plain.solve_report.num_iters,
+        solution.solve_report.num_iters
+    );
+    for (name, value) in &plain.params {
+        assert_eq!(value, &solution.params[name], "{name}");
+    }
+    assert_eq!(solution.params["unread"], start);
+    assert_eq!(solution.params["unread_pose"], start_pose);
+    match solution.uncertainty {
+        ParamUncertainty::Unavailable(UnavailableReason::RankDeficient { unobservable }) => {
+            assert_eq!(unobservable, unread_coordinates);
         }
-        assert_eq!(solution.params["unread"], start, "{backend:?}");
-        assert_eq!(solution.params["unread_pose"], start_pose, "{backend:?}");
-        match (backend, solution.uncertainty) {
-            (
-                SolverBackend::TinySolver | SolverBackend::Factrs,
-                ParamUncertainty::Unavailable(UnavailableReason::RankDeficient { unobservable }),
-            ) => assert_eq!(unobservable, unread_coordinates, "{backend:?}"),
-            (_, other) => panic!("{backend:?}: {other:?}"),
-        }
+        other => panic!("{other:?}"),
     }
 }
 

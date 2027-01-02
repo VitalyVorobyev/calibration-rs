@@ -48,7 +48,7 @@ pub struct Measured {
     pub params: ModelParams,
     /// Per-feature residuals from the last timed run.
     pub residuals: PerFeatureResiduals,
-    /// Backend report from the last timed run, when exposed.
+    /// Solver report from the last timed run, when exposed.
     pub report: Option<SolveReport>,
 }
 

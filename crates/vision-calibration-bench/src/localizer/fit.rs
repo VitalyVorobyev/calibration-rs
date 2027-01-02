@@ -33,8 +33,8 @@ use crate::manifest::resolve_against;
 use crate::registry::BenchEntry;
 use crate::run::solve_scheimpflug_seeded;
 use crate::run::tier_b::{
-    planar_intrinsics_config, rig_extrinsics_config, rig_handeye_config,
-    rig_handeye_intrinsics_seed, single_cam_handeye_config,
+    planar_intrinsics_config, rig_handeye_config, rig_handeye_intrinsics_seed,
+    single_cam_handeye_config,
 };
 
 /// What an entry's calibration needs besides the views: its seeds.
@@ -53,7 +53,6 @@ impl<'a> FitContext<'a> {
         // would be scored as error.
         let target = match entry.problem {
             ProblemKind::PlanarIntrinsics => planar_intrinsics_config(entry).target,
-            ProblemKind::RigExtrinsics => rig_extrinsics_config(entry).target,
             ProblemKind::RigHandeye => rig_handeye_config(entry).target,
             _ => Default::default(),
         };
@@ -193,14 +192,7 @@ pub fn fit(
                     .as_ref()
                     .and_then(|o| o.target.clone())
                     .unwrap_or_default();
-                solve_scheimpflug_seeded(
-                    dataset,
-                    seed.clone(),
-                    &entry.id,
-                    entry.solver_backend(),
-                    target,
-                )?
-                .export
+                solve_scheimpflug_seeded(dataset, seed.clone(), &entry.id, target)?.export
             } else {
                 let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
                 session.set_config(planar_intrinsics_config(entry))?;
@@ -266,7 +258,6 @@ pub fn fit(
                 num_cameras,
             )?;
             let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
-            session.set_config(rig_extrinsics_config(entry))?;
             session.set_input(dataset)?;
             step_intrinsics_init_all(&mut session, None)?;
             step_intrinsics_optimize_all(&mut session, None)?;

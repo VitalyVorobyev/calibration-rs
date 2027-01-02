@@ -11,10 +11,6 @@
     "load_average": 2.53,
     "repeats": 5,
     "replicates": 40,
-    "backends": [
-      "tiny_solver",
-      "factrs"
-    ],
     "command": "calib-bench suite pages-perf --out .github/pages/performance/data.json --images target/suite-images --overlay opencv_stereo:0:left01.jpg,right01.jpg"
   },
   "accuracy": [
@@ -1941,315 +1937,135 @@
       "problem": "single_cam_handeye",
       "views": 30,
       "features": 14280,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 4.174090375,
-          "min_s": 4.114788375,
-          "max_s": 4.2288095
-        },
-        {
-          "backend": "factrs",
-          "median_s": 29.599101542,
-          "min_s": 29.555578709,
-          "max_s": 29.789247333
-        }
-      ],
-      "backend_max_abs_z": 6.489782518283179e-9
+      "median_s": 4.174090375,
+      "min_s": 4.114788375,
+      "max_s": 4.2288095
     },
     {
       "id": "stereo_left",
       "problem": "planar_intrinsics",
       "views": 20,
       "features": 1540,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.014947791,
-          "min_s": 0.014683917,
-          "max_s": 0.015169833
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.039891375,
-          "min_s": 0.039753958,
-          "max_s": 0.040499
-        }
-      ],
-      "backend_max_abs_z": 8.771948311995433e-7
+      "median_s": 0.014947791,
+      "min_s": 0.014683917,
+      "max_s": 0.015169833
     },
     {
       "id": "stereo_right",
       "problem": "planar_intrinsics",
       "views": 20,
       "features": 1540,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.015016666,
-          "min_s": 0.014780792,
-          "max_s": 0.015187708
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.039682083,
-          "min_s": 0.0395825,
-          "max_s": 0.040015042
-        }
-      ],
-      "backend_max_abs_z": 0.00003668983874442135
+      "median_s": 0.015016666,
+      "min_s": 0.014780792,
+      "max_s": 0.015187708
     },
     {
       "id": "stereo_rig",
       "problem": "rig_extrinsics",
       "views": 20,
       "features": 3080,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.081009125,
-          "min_s": 0.079015125,
-          "max_s": 0.083960125
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.253877666,
-          "min_s": 0.251887417,
-          "max_s": 0.254673417
-        }
-      ],
-      "backend_max_abs_z": 1.1762656743039735e-6
+      "median_s": 0.081009125,
+      "min_s": 0.079015125,
+      "max_s": 0.083960125
     },
     {
       "id": "ds8",
       "problem": "rig_handeye",
       "views": 33,
       "features": 13440,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 3.098044084,
-          "min_s": 3.080452042,
-          "max_s": 3.1154075
-        },
-        {
-          "backend": "factrs",
-          "median_s": 17.12507875,
-          "min_s": 17.099449875,
-          "max_s": 17.162331125
-        }
-      ],
-      "backend_max_abs_z": 2.9850014954710175e-8
+      "median_s": 3.098044084,
+      "min_s": 3.080452042,
+      "max_s": 3.1154075
     },
     {
       "id": "opencv_stereo",
       "problem": "rig_extrinsics",
       "views": 13,
       "features": 1296,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.036366292,
-          "min_s": 0.035964209,
-          "max_s": 0.037176375
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.092488292,
-          "min_s": 0.092134209,
-          "max_s": 0.092721208
-        }
-      ],
-      "backend_max_abs_z": 2.087685755787237e-8
+      "median_s": 0.036366292,
+      "min_s": 0.035964209,
+      "max_s": 0.037176375
     },
     {
       "id": "opencv_fisheye_left",
       "problem": "planar_intrinsics",
       "views": 34,
       "features": 1632,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.257668667,
-          "min_s": 0.256781709,
-          "max_s": 0.275598291
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.276461709,
-          "min_s": 0.275630125,
-          "max_s": 0.276973042
-        }
-      ],
-      "backend_max_abs_z": 3.336500092186392e-9
+      "median_s": 0.257668667,
+      "min_s": 0.256781709,
+      "max_s": 0.275598291
     },
     {
       "id": "opencv_fisheye_right",
       "problem": "planar_intrinsics",
       "views": 34,
       "features": 1632,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.327168208,
-          "min_s": 0.326665042,
-          "max_s": 0.330482667
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.346480334,
-          "min_s": 0.344544583,
-          "max_s": 0.347174375
-        }
-      ],
-      "backend_max_abs_z": 4.4404821559552423e-10
+      "median_s": 0.327168208,
+      "min_s": 0.326665042,
+      "max_s": 0.330482667
     },
     {
       "id": "opencv_fisheye_stereo",
       "problem": "rig_extrinsics",
       "views": 34,
       "features": 3264,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.643370834,
-          "min_s": 0.640813875,
-          "max_s": 0.652597667
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.790203292,
-          "min_s": 0.789243792,
-          "max_s": 0.7934005
-        }
-      ],
-      "backend_max_abs_z": 9.721980617221735e-10
+      "median_s": 0.643370834,
+      "min_s": 0.640813875,
+      "max_s": 0.652597667
     },
     {
       "id": "synth_planar",
       "problem": "planar_intrinsics",
       "views": 20,
       "features": 2340,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.017227958,
-          "min_s": 0.016884542,
-          "max_s": 0.017919125
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.04304675,
-          "min_s": 0.042886375,
-          "max_s": 0.043371125
-        }
-      ],
-      "backend_max_abs_z": 5.077383767746554e-8
+      "median_s": 0.017227958,
+      "min_s": 0.016884542,
+      "max_s": 0.017919125
     },
     {
       "id": "synth_scheimpflug",
       "problem": "planar_intrinsics",
       "views": 20,
       "features": 2340,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.236923083,
-          "min_s": 0.236782209,
-          "max_s": 0.237074416
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.559388083,
-          "min_s": 0.558545875,
-          "max_s": 0.561957417
-        }
-      ],
-      "backend_max_abs_z": 0.00023080773300769412
+      "median_s": 0.236923083,
+      "min_s": 0.236782209,
+      "max_s": 0.237074416
     },
     {
       "id": "synth_handeye",
       "problem": "single_cam_handeye",
       "views": 20,
       "features": 2340,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.288293541,
-          "min_s": 0.28542175,
-          "max_s": 0.290317125
-        },
-        {
-          "backend": "factrs",
-          "median_s": 1.785610166,
-          "min_s": 1.782421958,
-          "max_s": 1.7881032079999999
-        }
-      ],
-      "backend_max_abs_z": 7.967553176729218e-9
+      "median_s": 0.288293541,
+      "min_s": 0.28542175,
+      "max_s": 0.290317125
     },
     {
       "id": "synth_rig",
       "problem": "rig_extrinsics",
       "views": 20,
       "features": 4680,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.0974675,
-          "min_s": 0.09587425,
-          "max_s": 0.097921916
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.295431875,
-          "min_s": 0.294858416,
-          "max_s": 0.296939
-        }
-      ],
-      "backend_max_abs_z": 3.5189036240512137e-9
+      "median_s": 0.0974675,
+      "min_s": 0.09587425,
+      "max_s": 0.097921916
     },
     {
       "id": "synth_laserline",
       "problem": "laserline_device",
       "views": 20,
       "features": 2340,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 0.034195208,
-          "min_s": 0.033740209,
-          "max_s": 0.034654125
-        },
-        {
-          "backend": "factrs",
-          "median_s": 0.123334083,
-          "min_s": 0.123131875,
-          "max_s": 0.123752166
-        }
-      ],
-      "backend_max_abs_z": 2.8381916575569505e-7
+      "median_s": 0.034195208,
+      "min_s": 0.033740209,
+      "max_s": 0.034654125
     },
     {
       "id": "synth_rig_handeye_laserline",
       "problem": "rig_handeye_laserline",
       "views": 20,
       "features": 4680,
-      "backends": [
-        {
-          "backend": "tiny_solver",
-          "median_s": 1.783179666,
-          "min_s": 1.761627042,
-          "max_s": 1.804283375
-        },
-        {
-          "backend": "factrs",
-          "median_s": 10.673215125,
-          "min_s": 10.668512208,
-          "max_s": 10.677869541
-        }
-      ],
-      "backend_max_abs_z": 9.000889864906843e-9
+      "median_s": 1.783179666,
+      "min_s": 1.761627042,
+      "max_s": 1.804283375
     }
   ],
   "overlays": [

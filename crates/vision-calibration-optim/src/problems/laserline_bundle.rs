@@ -8,8 +8,6 @@
 //! no sensor block).
 
 use crate::Error;
-#[cfg(test)]
-use crate::backend::SolverBackend;
 use crate::backend::{self, BackendSolveOptions, SolveReport};
 use crate::factors::camera_blocks::CameraBlocks;
 use crate::factors::laserline::{BendTerm, PatternScatter, sheet_plane_offset, sheet_point};
@@ -328,7 +326,7 @@ pub(crate) fn ir_laser_surface(
 pub struct LaserlineEstimate {
     /// Refined bundle parameters.
     pub params: LaserlineParams,
-    /// Backend solve report.
+    /// The solve's report.
     pub report: SolveReport,
     /// Covariance of the refined parameters: the camera's free parameters
     /// (intrinsics, distortion and, for a tilted sensor, the tilt) and the
@@ -1251,7 +1249,7 @@ fn solve_2x2(a00: f64, a01: f64, b0: f64, a10: f64, a11: f64, b1: f64) -> Option
     Some(((b0 * a11 - a01 * b1) / det, (a00 * b1 - b0 * a10) / det))
 }
 
-/// Extract solution from backend result.
+/// Extract the solution from the solved IR.
 fn extract_solution(
     ir: &ProblemIR,
     solution: crate::backend::BackendSolution,
@@ -1349,7 +1347,7 @@ fn extract_solution(
 /// residual is asked of a projection that bends lines, a bend is asked of a
 /// held plane or of lines that do not determine it
 /// ([`Error::BendUndetermined`]), a shape is asked without a bend or of lines
-/// that do not determine it ([`Error::ShapeUndetermined`]), or IR construction or the solver backend
+/// that do not determine it ([`Error::ShapeUndetermined`]), or IR construction or the solver
 /// fails.
 ///
 /// # Example
@@ -1758,15 +1756,12 @@ mod tests {
         // Remove intrinsics from initial values
         initial_map.remove("cam");
 
-        // Every backend must refuse to compile with a missing parameter.
-        for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-            let backend_opts = BackendSolveOptions {
-                backend,
-                ..BackendSolveOptions::default()
-            };
-            let result = crate::backend::solve(&ir, &initial_map, &backend_opts);
-            assert!(result.is_err(), "{backend:?}");
-        }
+        // A missing parameter is refused.
+        let backend_opts = BackendSolveOptions {
+            ..BackendSolveOptions::default()
+        };
+        let result = crate::backend::solve(&ir, &initial_map, &backend_opts);
+        assert!(result.is_err());
     }
 
     /// The default fix holds the model's defaults: intrinsics free and `k3`
@@ -2231,8 +2226,8 @@ mod tests {
     }
 
     /// The gradient a bend is given with is a choice of coordinates: a solve
-    /// with another one finds another plane and the same sheet, on both
-    /// backends, to under a hundredth of the pixels' own scatter.
+    /// with another one finds another plane and the same sheet, to
+    /// under a hundredth of the pixels' own scatter.
     #[test]
     fn the_gradient_of_a_bend_does_not_move_the_sheet() {
         let (dataset, initial) = lines_about_a_plane();
@@ -2246,22 +2241,9 @@ mod tests {
         let apex = [0.0, -0.031, 0.002];
         let bend = initial_bend(&dataset, &initial, apex, false).unwrap();
         let normal = initial.laser_plane.normal().into_inner();
-        for (backend, residual, tolerance) in [
-            (
-                SolverBackend::TinySolver,
-                LaserlineResidualType::PointToPlane,
-                1e-7,
-            ),
-            (
-                SolverBackend::Factrs,
-                LaserlineResidualType::PointToPlane,
-                1e-7,
-            ),
-            (
-                SolverBackend::TinySolver,
-                LaserlineResidualType::LineDistNormalized,
-                1e-6,
-            ),
+        for (residual, tolerance) in [
+            (LaserlineResidualType::PointToPlane, 1e-7),
+            (LaserlineResidualType::LineDistNormalized, 1e-6),
         ] {
             opts.laser_residual_type = residual;
             let solve = |turn: Vector3<f64>| {
@@ -2274,7 +2256,6 @@ mod tests {
                     .unwrap();
                 let (ir, map) = build_laserline_ir(&dataset, &initial, &opts).unwrap();
                 let options = BackendSolveOptions {
-                    backend,
                     max_iters: 100,
                     sigma_tolerance: 0.0,
                     min_rel_decrease: Some(1e-15),
@@ -2300,7 +2281,7 @@ mod tests {
             }
             assert!(
                 apart < tolerance,
-                "{backend:?} {residual:?}: the sheet moved by {apart} m"
+                "{residual:?}: the sheet moved by {apart} m"
             );
         }
     }

@@ -45,7 +45,7 @@ moving camera with known motion (a hand-eye chain over one target pose).
   default path is the unchanged residual, bit-identical without a cover. The
   camera centre comes from the chain generically (four chain evaluations), so
   every pose chain (single pose, rig, hand-eye, robot deltas) gets the term
-  on both backends without per-chain code.
+  without per-chain code.
 - **Config: a `target` group** (`TargetConfig`) on `RigExtrinsicsConfig`,
   `RigHandeyeConfig` and `PlanarIntrinsicsConfig`, holding
   `cover: Option<TargetCoverSpec>`. `TargetCoverSpec` is the manifest's type
@@ -142,13 +142,6 @@ then biased by the part of the offset the poses do not absorb.
   the planes' covariance with the other held upstream parameters.
 - **Exports** carry `target_cover` (optional, skipped when absent); an
   estimated thickness has its σ under `target.cover_thickness`.
-- **factrs.** factrs 0.3 takes at most six variables per residual. A
-  covered laser residual with a per-view robot correction (hand-eye chain,
-  refined robot poses) needs seven, so that one combination is refused at
-  `set_config` (factrs backend, a cover and `joint_optimize.robot_poses`
-  refined) and by the backend's compiler as a typed error; every other
-  chain runs covered on both backends and they linearize identically
-  (parity test over every camera model).
 
 **Gauges.** The gauges of the rig stages: with free pose translations, the
 plane offset along the normal and a global scale (the laser planes' offsets
@@ -180,8 +173,7 @@ model the paragraph below ends on, not the collimated sheet:
   distance to the line the moved plane draws on the top surface, zero
   exactly on the refracted stripe and off it scaled within `O(t/h)` of a
   pixel distance. Jacobians are the autodiff of the same generic code, the
-  thickness block last as for `CoverTop`; factrs takes the same variable
-  layouts and refuses the same seven-variable combination.
+  thickness block last as for `CoverTop`.
 - *The apex* is data, per laser, in its camera's frame; the residual uses
   its foot on the current plane, so the ray `A → E` is in the plane exactly
   when the residual is zero and the stated apex's distance from the plane
@@ -271,7 +263,7 @@ on a large capture; see the backlog.
 - **Estimating the index, or the index and thickness together**: not
   identifiable from the data; a stated σ would be meaningless.
 - **A new `FactorKind`**: duplicates every match over reprojection factors
-  (noise family, covariance map, backends) for one optional term.
+  (noise family, covariance map) for one optional term.
 - **The cover inside every `TargetSpec` variant**: one field per target
   family and wire type for a property that does not depend on the family.
 - **A cover field on the rig laserline device's config**: a second

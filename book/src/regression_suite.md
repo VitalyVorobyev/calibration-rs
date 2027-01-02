@@ -98,11 +98,10 @@ exits non-zero when any entry fails. `--only <id>` selects entries.
 
 `--sigma <k>` compares only the estimated parameters, each within `k`
 standard deviations of the reference, for results that may legitimately
-differ in their last digits. `--backend factrs` (or `tiny_solver`) runs every
-solver stage on that backend:
+differ in their last digits, such as those of a changed solver:
 
 ```bash
-calib-bench suite check --backend factrs --sigma 1
+calib-bench suite check --sigma 0.02
 ```
 
 Two more subcommands maintain the suite:
@@ -271,9 +270,8 @@ chapter's fisheye table.
 within the entry's tolerance, so a change to the triangulation, the
 calibration's share of a point's covariance or the distance's σ fails the
 entry. With `--sigma k` it compares each row's mean error, in units of the
-row's mean stated σ (which bounds the σ of a mean of correlated lengths);
-`--backend` runs the measuring calibration on that backend. `suite bless`
-writes the measurement with the export.
+row's mean stated σ (which bounds the σ of a mean of correlated lengths).
+`suite bless` writes the measurement with the export.
 
 ## Comparing with other libraries
 
@@ -374,8 +372,8 @@ The project site's [Performance page](https://vitalyvorobyev.github.io/calibrati
 shows the suite measured: each synthetic entry's error against its truth,
 in its unit and in units of the stated σ; a Monte-Carlo check of the stated
 σ, each synthetic scene calibrated again with its pixel noise redrawn; each
-real entry's fit and quality verdict; and the calibration time per entry on
-both solver backends. It also shows the [comparison with OpenCV](#opencv). It
+real entry's fit and quality verdict; and the calibration time per entry.
+It also shows the [comparison with OpenCV](#opencv). It
 reads the public suite only, and one command writes its data:
 
 ```text
@@ -399,8 +397,7 @@ the result must match exactly.
 
 With `--sigma k`, a parameter passes when its change is within `k` of the
 reference's standard deviations. A pose's change is measured as the right
-perturbation `T_ref⁻¹ · T` in the coordinates of its covariance. The two
-solver backends agree within 0.02σ on every entry.
+perturbation `T_ref⁻¹ · T` in the coordinates of its covariance.
 
 ## Adding an entry
 

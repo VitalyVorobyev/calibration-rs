@@ -112,7 +112,7 @@ In the manifest's `[detector.ringgrid]` table
   captures at an unchanged residual. Seed the nominal focal length and
   mount tilt, and let the rig stage refine the intrinsics and the tilt
   ([Scheimpflug and Laser Rigs](scheimpflug_laser_rigs.md)).
-- **The solver settings** (robust loss, iteration count, backend,
+- **The solver settings** (robust loss, iteration count,
   initialization) do not move the result on a clean capture. Leave them at
   their defaults.
 

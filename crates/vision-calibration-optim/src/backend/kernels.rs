@@ -1,14 +1,11 @@
-//! The residual of each built-in IR factor, generic over the scalar type:
-//! the one kernel set both backends evaluate.
+//! The residual of each built-in IR factor, generic over the scalar type.
 //!
 //! Factors over the same parameter blocks and chain share a [`Frame`]: the
-//! camera and the composed pose, evaluated once. The default backend
-//! evaluates a run of factors in one frame; factrs adapts [`Kernel`], one
-//! factor in a frame of its own, at its static-size dual after unpacking its
-//! fused variables into the IR's parameter blocks. A new built-in factor adds
-//! its arms to [`cam_se3_target`], [`Frame::new`] and [`Frame::eval`] here, its
-//! variable layout to the factrs adapter and, if it has work to share, an arm
-//! to `share_frame` in the linearizer.
+//! camera and the composed pose, evaluated once, in which the linearizer
+//! evaluates a run of factors. [`Kernel`] evaluates a single factor. A new
+//! built-in factor adds its arms to [`cam_se3_target`], [`Frame::new`] and
+//! [`Frame::eval`] here and, if it has work to share, an arm to `share_frame`
+//! in the linearizer.
 
 use nalgebra::{DVector, RealField};
 
@@ -17,37 +14,19 @@ use crate::factors::laserline::{LaserFrame, laser_pose};
 use crate::factors::reprojection_model::{
     ReprojFrame, reproj_free_point_residual, reproj_pose, reproj_residual,
 };
-use crate::ir::{CameraModelSpec, FactorKind};
+use crate::ir::FactorKind;
 
 /// A built-in IR factor, ready to evaluate.
 ///
 /// It is never [`FactorKind::Custom`]: a residual defined outside the crate
 /// is evaluated through its own object-safe form, not a generic kernel.
 #[derive(Debug, Clone)]
-pub(super) struct Kernel(FactorKind);
+pub(super) struct Kernel(pub(super) FactorKind);
 
 impl Kernel {
     /// The kernel of `factor`; `None` for a custom residual.
     pub(super) fn new(factor: &FactorKind) -> Option<Self> {
         (!matches!(factor, FactorKind::Custom(_))).then(|| Self(factor.clone()))
-    }
-
-    /// The factor this kernel evaluates.
-    pub(super) fn factor(&self) -> &FactorKind {
-        &self.0
-    }
-
-    /// The camera at the head of the parameter blocks; `None` for a factor
-    /// without one.
-    pub(super) fn camera(&self) -> Option<CameraModelSpec> {
-        match &self.0 {
-            FactorKind::ReprojPoint { model, .. }
-            | FactorKind::ReprojFreePoint { model, .. }
-            | FactorKind::LaserPointToPlane { model, .. }
-            | FactorKind::LaserLineDistance { model, .. } => Some(*model),
-            FactorKind::Se3TangentPrior { .. } => None,
-            FactorKind::Custom(_) => unreachable!("Kernel::new rejects custom residuals"),
-        }
     }
 
     /// The residual vector at `params`, the factor's parameter blocks in
@@ -219,8 +198,8 @@ impl<'a, T: RealField> Frame<'a, T> {
 mod tests {
     use super::*;
     use crate::ir::{
-        DistortionKind, HandeyeMode, LaserChain, LaserSurface, ReprojChain, ReprojSqrtInfo,
-        SensorKind,
+        CameraModelSpec, DistortionKind, HandeyeMode, LaserChain, LaserSurface, ReprojChain,
+        ReprojSqrtInfo, SensorKind,
     };
 
     fn values_for_role(role: &str) -> DVector<f64> {

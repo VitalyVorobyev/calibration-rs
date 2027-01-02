@@ -29,7 +29,7 @@ The workspace is a strict layered DAG ([ADR 0006](docs/adrs/0006-layered-crate-a
 | `vision-calibration-core` | — | math aliases, `linalg` numerics, camera models, RANSAC, synthetic generators, calibration value types (`CalibratedRig`, `LaserPlane`) |
 | `vision-geometry` | core | deterministic two-view solvers |
 | `vision-calibration-linear` | core, geometry | closed-form / linear initialization |
-| `vision-calibration-optim` | core | NLLS IR, factors, robust kernels, solver backends, covariance |
+| `vision-calibration-optim` | core | NLLS IR, factors, robust kernels, the solver, covariance |
 | `vision-mvg` | core, geometry, optim | MVG pipelines: robust pose, triangulation, BA, rectification, dense stereo |
 | `vision-calibration-dataset` | — | `DatasetSpec` manifest, validator, folder sniffer |
 | `vision-calibration-detect` | — | target detectors (`DetectorConfig`), detection cache; plain arrays at its boundary |
@@ -100,8 +100,8 @@ that could behave differently on it.
 * the KUKA detector tests: `data/kuka_1/01.png` (Git LFS, or the pinned
   download in CI), then `cargo test -p vision-calibration-detect --lib --
   --ignored`;
-* the regression suite (`calib-bench suite check` on both backends,
-  `suite compare`) and the suite images' checksums;
+* the regression suite (`calib-bench suite check`, `suite compare`) and the
+  suite images' checksums;
 * the uncertainty gates: `python3 scripts/uncertainty_gates.py` lists the
   release-only `--ignored` tests, builds them once and runs them in
   parallel; a new Monte-Carlo test is `#[ignore]`d and added there with
@@ -220,9 +220,10 @@ format changed. An added optional field (`serde(default)`, skipped when
 absent) keeps the version: regenerate the fixtures for it. A removed,
 renamed or retyped key needs the bump of the matching version (the export's
 `SCHEMA_VERSION`, `ProblemType::schema_version()` for the session, or
-`DATASET_SPEC_VERSION`) first. Regenerate with `GOLDEN_BLESS=1 cargo test -p
-vision-calibration-bench --test golden_shapes` and commit the fixtures with
-the change. Never bless a fixture or a suite baseline only to make a gate
+`DATASET_SPEC_VERSION`) first, unless files with and without the key read in
+both versions: a bump would make every saved session unreadable. Regenerate
+with `GOLDEN_BLESS=1 cargo test -p vision-calibration-bench --test
+golden_shapes` and commit the fixtures with the change. Never bless a fixture or a suite baseline only to make a gate
 pass.
 
 **Studies end.** A study harness is scaffolding: exploratory code lives in
@@ -237,13 +238,11 @@ pinned tests stay; the harness is deleted in the PR that closes it.
 * **`nalgebra`** is the one public dependency, re-exported as
   `vision_calibration::nalgebra`; `serde` derives appear on every config and
   export type; nothing else reaches a facade signature
-  ([ADR 0006](docs/adrs/0006-layered-crate-architecture.md)). optim passes
-  nalgebra and faer types to factrs, so `nalgebra`, `faer` and `faer-ext`
-  follow what it is built against (the root `Cargo.toml` records the
-  versions), a bump waits for it, and it is a major release of ours.
-  `tiny-solver`, the reference of optim's tests, is a dev-dependency and stays
-  one. 1.0 ships on nalgebra 0.34; the move to
-  0.35 is backlog NALGEBRA-035.
+  ([ADR 0006](docs/adrs/0006-layered-crate-architecture.md)). A new minor of
+  it is a major release of ours, and `num-dual`, which optim passes nalgebra
+  types, follows the same version. `tiny-solver`, the reference of optim's
+  tests, is a dev-dependency and stays one; it sets the versions of `nalgebra`
+  and `faer` that the tests can use. The move to 0.35 is backlog NALGEBRA-035.
 * **MSRV** — `rust-version` in the root `Cargo.toml` is the single source;
   the `MSRV` CI job checks every target and feature on it with `--locked`.
   Raise it when a dependency needs a newer toolchain or a stable feature
@@ -326,11 +325,11 @@ All published crates, the PyPI package and the npm package share one version.
   then reaches every workflow. It ships with a math note, a synthetic matrix
   test across every problem type, the Python class and a book chapter.
 * **A residual (factor)** — a `FactorKind` variant in optim, its generic
-  residual, its arm in the shared kernel set (`backend/kernels.rs`), its
-  variable layout in the factrs adapter, and the covariance family map; the
-  book's "Adding a New Optimization Problem" chapter walks through it. A
-  residual a user needs is not a variant: it comes through the public
-  `optim::problem` builder ([ADR 0027](docs/adrs/0027-public-optimization-extension.md),
+  residual, its arm in the kernel set (`backend/kernels.rs`), and the
+  covariance family map; the book's "Adding a New Optimization Problem"
+  chapter walks through it. A residual a user needs is not a variant: it
+  comes through the public `optim::problem` builder
+  ([ADR 0027](docs/adrs/0027-public-optimization-extension.md),
   the book's "Your Own Residual").
 * **An MVG pipeline** — `vision-mvg`, within the scope ceiling of ADR 0006
   (geometry over calibrated rigs, no SfM).

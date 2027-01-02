@@ -30,6 +30,7 @@ pub mod config;
 mod cameras;
 mod diagnostics;
 mod export_version;
+pub(crate) mod former_backend;
 pub(crate) use cameras::split_camera_label;
 pub use cameras::{CalibratedCameras, calibrated_cameras};
 pub use diagnostics::ExportDiagnostics;

@@ -2,7 +2,7 @@
 //!
 //! Everything here is computed from a solved model (the pipeline export) and
 //! the scene's ground truth. Nothing reads solver internals, so the numbers
-//! are comparable across solver versions and backends.
+//! are comparable across solver versions.
 
 use std::collections::BTreeSet;
 

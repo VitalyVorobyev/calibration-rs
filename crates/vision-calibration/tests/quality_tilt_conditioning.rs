@@ -5,7 +5,7 @@
 //! point, and free tangential or thin-prism terms absorb it to first order.
 //! Each cell here builds a synthetic camera (1280×960, 20 board views over
 //! the whole image, 0.2 px noise), calibrates it through the seeded
-//! Scheimpflug route on both solver backends, and reads the
+//! Scheimpflug route, and reads the
 //! `parameter_conditioning` check: a well-determined tilt passes, each of
 //! the three ways to lose it warns with its own cause.
 //!
@@ -29,7 +29,6 @@ use vision_calibration::core::{
     Iso3, PlanarDataset, ProjectionParams, Pt2, ScheimpflugParams, SensorKind, SensorParams,
     Uncertainty, UncertaintyUnavailable, Vec2, View,
 };
-use vision_calibration::optim::SolverBackend;
 use vision_calibration::planar_intrinsics::{
     PlanarIntrinsicsConfig, PlanarIntrinsicsExport, PlanarIntrinsicsProblem, step_init_with_seed,
     step_optimize,
@@ -41,7 +40,6 @@ const IMAGE: [u32; 2] = [1280, 960];
 const VIEWS: usize = 20;
 /// Per-axis noise σ of the corners, pixels.
 const NOISE_PX: f64 = 0.2;
-const BACKENDS: [SolverBackend; 2] = [SolverBackend::TinySolver, SolverBackend::Factrs];
 
 /// Which camera parameters the solve estimates besides the default set
 /// (`fx, fy, cx, cy, k1, k2, tilt_x, tilt_y`).
@@ -193,21 +191,16 @@ fn dataset(cell: &Cell) -> PlanarDataset {
     PlanarDataset::new(views).expect("twenty views")
 }
 
-/// The seeded Scheimpflug route on `backend`: a focal 3 % low, the principal
+/// The seeded Scheimpflug route: a focal 3 % low, the principal
 /// point at the image centre and the tilt 0.5° off, with `free`'s
 /// distortion terms estimated.
-fn calibrate(cell: &Cell, free: Free, backend: SolverBackend) -> PlanarIntrinsicsExport {
-    calibrate_within(cell, free, backend, None)
+fn calibrate(cell: &Cell, free: Free) -> PlanarIntrinsicsExport {
+    calibrate_within(cell, free, None)
 }
 
 /// [`calibrate`] with the solver's iteration budget `max_iters`, or the
 /// default.
-fn calibrate_within(
-    cell: &Cell,
-    free: Free,
-    backend: SolverBackend,
-    max_iters: Option<usize>,
-) -> PlanarIntrinsicsExport {
+fn calibrate_within(cell: &Cell, free: Free, max_iters: Option<usize>) -> PlanarIntrinsicsExport {
     let mut config = PlanarIntrinsicsConfig::default();
     if let Some(max_iters) = max_iters {
         config.solver.max_iters = max_iters;
@@ -221,7 +214,6 @@ fn calibrate_within(
             config.camera.fix.distortion = Some(vec!["k3".into(), "p1".into(), "p2".into()]);
         }
     }
-    config.solver.backend = backend;
     let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
     session.set_input(dataset(cell)).expect("input");
     session.set_config(config).expect("config");
@@ -286,13 +278,13 @@ fn sigma(export: &PlanarIntrinsicsExport, name: &str) -> f64 {
     s[i][i].sqrt()
 }
 
-/// One cell on one backend: the check, and the inflation of `tilt_x`.
-fn run(cell: &Cell, backend: SolverBackend) -> (QualityCheck, f64) {
-    let export = calibrate(cell, cell.free, backend);
+/// One cell: the check, and the inflation of `tilt_x`.
+fn run(cell: &Cell) -> (QualityCheck, f64) {
+    let export = calibrate(cell, cell.free);
     let check = conditioning(&export);
     let tilt = inflation(&export, "tilt_x");
     println!(
-        "{cell:?} {backend:?}: {:?}, worst ×{:.2}, tilt_x ×{tilt:.2}, σ(tilt_x) {:.4}° — {}",
+        "{cell:?} {:?}, worst ×{:.2}, tilt_x ×{tilt:.2}, σ(tilt_x) {:.4}° — {}",
         check.status,
         check.measurement.map_or(f64::NAN, |m| m.value),
         sigma(&export, "tilt_x").to_degrees(),
@@ -303,11 +295,9 @@ fn run(cell: &Cell, backend: SolverBackend) -> (QualityCheck, f64) {
 
 #[test]
 fn a_well_determined_tilt_passes() {
-    for backend in BACKENDS {
-        let (check, tilt) = run(&Cell::BASELINE, backend);
-        assert_eq!(check.status, CheckStatus::Pass, "{}", check.message);
-        assert!((2.0..5.0).contains(&tilt), "tilt_x ×{tilt:.2}");
-    }
+    let (check, tilt) = run(&Cell::BASELINE);
+    assert_eq!(check.status, CheckStatus::Pass, "{}", check.message);
+    assert!((2.0..5.0).contains(&tilt), "tilt_x ×{tilt:.2}");
 }
 
 #[test]
@@ -316,19 +306,17 @@ fn weak_distortion_names_the_principal_point_trade_off() {
         corner_distortion: -0.005,
         ..Cell::BASELINE
     };
-    for backend in BACKENDS {
-        let (check, tilt) = run(&cell, backend);
-        assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
-        assert!(tilt > 7.0, "tilt_x ×{tilt:.2}");
-        assert!(check.subjects.contains(&"tilt_x".to_string()));
-        assert!(
-            check
-                .message
-                .contains("a Scheimpflug tilt is told apart from the principal point only by"),
-            "{}",
-            check.message
-        );
-    }
+    let (check, tilt) = run(&cell);
+    assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
+    assert!(tilt > 7.0, "tilt_x ×{tilt:.2}");
+    assert!(check.subjects.contains(&"tilt_x".to_string()));
+    assert!(
+        check
+            .message
+            .contains("a Scheimpflug tilt is told apart from the principal point only by"),
+        "{}",
+        check.message
+    );
 }
 
 #[test]
@@ -337,19 +325,17 @@ fn free_tangential_terms_name_the_tangential_trade_off() {
         free: Free::Tangential,
         ..Cell::BASELINE
     };
-    for backend in BACKENDS {
-        let (check, tilt) = run(&cell, backend);
-        assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
-        assert!(tilt > 7.0, "tilt_x ×{tilt:.2}");
-        assert!(
-            check.message.contains(
-                "free tangential terms absorb a tilt to first order (holding p1, p2 cuts \
-                 σ(tilt_x)"
-            ),
-            "{}",
-            check.message
-        );
-    }
+    let (check, tilt) = run(&cell);
+    assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
+    assert!(tilt > 7.0, "tilt_x ×{tilt:.2}");
+    assert!(
+        check.message.contains(
+            "free tangential terms absorb a tilt to first order (holding p1, p2 cuts \
+             σ(tilt_x)"
+        ),
+        "{}",
+        check.message
+    );
 }
 
 #[test]
@@ -358,70 +344,65 @@ fn free_thin_prism_terms_name_the_prism_trade_off() {
         free: Free::Prism,
         ..Cell::BASELINE
     };
-    for backend in BACKENDS {
-        let (check, tilt) = run(&cell, backend);
-        assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
-        assert!(tilt > 7.0, "tilt_x ×{tilt:.2}");
-        assert!(
-            check.message.contains(
-                "free thin-prism terms absorb a tilt to first order (holding s1, s2, s3, s4"
-            ),
-            "{}",
-            check.message
-        );
-    }
+    let (check, tilt) = run(&cell);
+    assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
+    assert!(tilt > 7.0, "tilt_x ×{tilt:.2}");
+    assert!(
+        check
+            .message
+            .contains("free thin-prism terms absorb a tilt to first order (holding s1, s2, s3, s4"),
+        "{}",
+        check.message
+    );
 }
 
 /// The gain the check states for holding `p1, p2`, against two solves: the
 /// stated σ(tilt_x) with them free over the one with them held.
 #[test]
 fn the_stated_gain_of_holding_the_tangential_terms_matches_two_solves() {
-    for backend in BACKENDS {
-        let free = calibrate(&Cell::BASELINE, Free::Tangential, backend);
-        let held = calibrate(&Cell::BASELINE, Free::Default, backend);
-        let ratio = sigma(&free, "tilt_x") / sigma(&held, "tilt_x");
+    let free = calibrate(&Cell::BASELINE, Free::Tangential);
+    let held = calibrate(&Cell::BASELINE, Free::Default);
+    let ratio = sigma(&free, "tilt_x") / sigma(&held, "tilt_x");
 
-        // σ(tilt_x) with p1, p2 held, from the free solve's covariance:
-        // S_tt − S_tG S_GG⁻¹ S_Gt.
-        let (labels, s) = covariance(&free);
-        let (t, g) = (
-            index(labels, "tilt_x"),
-            [index(labels, "p1"), index(labels, "p2")],
-        );
-        let s_gg =
-            nalgebra::Matrix2::new(s[g[0]][g[0]], s[g[0]][g[1]], s[g[1]][g[0]], s[g[1]][g[1]]);
-        let s_tg = nalgebra::Vector2::new(s[t][g[0]], s[t][g[1]]);
-        let conditional = s[t][t] - s_tg.dot(&(s_gg.try_inverse().expect("invertible") * s_tg));
-        let gain = (s[t][t] / conditional).sqrt();
+    // σ(tilt_x) with p1, p2 held, from the free solve's covariance:
+    // S_tt − S_tG S_GG⁻¹ S_Gt.
+    let (labels, s) = covariance(&free);
+    let (t, g) = (
+        index(labels, "tilt_x"),
+        [index(labels, "p1"), index(labels, "p2")],
+    );
+    let s_gg = nalgebra::Matrix2::new(s[g[0]][g[0]], s[g[0]][g[1]], s[g[1]][g[0]], s[g[1]][g[1]]);
+    let s_tg = nalgebra::Vector2::new(s[t][g[0]], s[t][g[1]]);
+    let conditional = s[t][t] - s_tg.dot(&(s_gg.try_inverse().expect("invertible") * s_tg));
+    let gain = (s[t][t] / conditional).sqrt();
 
-        // The gain the message states.
-        let check = conditioning(&free);
-        let stated: f64 = check
-            .message
-            .split("cuts σ(tilt_x) ")
-            .nth(1)
-            .and_then(|rest| rest.split('×').next())
-            .and_then(|n| n.parse().ok())
-            .unwrap_or_else(|| panic!("no stated gain in {}", check.message));
-        println!(
-            "{backend:?}: σ(tilt_x) free/held {ratio:.3}, gain from the covariance {gain:.3}, \
-             stated {stated}"
-        );
-        assert!(
-            (stated - gain).abs() <= 0.5_f64.max(0.05 * gain),
-            "stated {stated} vs {gain:.3}"
-        );
-        assert!(
-            (gain / ratio - 1.0).abs() < 0.10,
-            "gain {gain:.3} vs two-solve ratio {ratio:.3}"
-        );
-    }
+    // The gain the message states.
+    let check = conditioning(&free);
+    let stated: f64 = check
+        .message
+        .split("cuts σ(tilt_x) ")
+        .nth(1)
+        .and_then(|rest| rest.split('×').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("no stated gain in {}", check.message));
+    println!(
+        "σ(tilt_x) free/held {ratio:.3}, gain from the covariance {gain:.3}, \
+         stated {stated}"
+    );
+    assert!(
+        (stated - gain).abs() <= 0.5_f64.max(0.05 * gain),
+        "stated {stated} vs {gain:.3}"
+    );
+    assert!(
+        (gain / ratio - 1.0).abs() < 0.10,
+        "gain {gain:.3} vs two-solve ratio {ratio:.3}"
+    );
 }
 
 #[test]
 fn the_check_is_deterministic() {
-    let a = calibrate(&Cell::BASELINE, Free::Default, SolverBackend::TinySolver);
-    let b = calibrate(&Cell::BASELINE, Free::Default, SolverBackend::TinySolver);
+    let a = calibrate(&Cell::BASELINE, Free::Default);
+    let b = calibrate(&Cell::BASELINE, Free::Default);
     let thresholds = QualityThresholds::default();
     assert_eq!(
         assess(&a, &[IMAGE], &thresholds).unwrap(),
@@ -434,7 +415,7 @@ fn the_check_is_deterministic() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Tilts up to (20°, 20°), a 90° field with and without `p1, p2` free, and a
-/// 20° field: the inflation of `tilt_x` per cell and backend, and a pass
+/// 20° field: the inflation of `tilt_x` per cell, and a pass
 /// where the tilt is determined.
 #[test]
 #[ignore = "release-mode sweep; run with --release -- --ignored"]
@@ -486,15 +467,10 @@ fn sweep_reports_the_tilt_inflation() {
         ),
     ];
     for (name, cell, expected) in cells {
-        for backend in BACKENDS {
-            let (check, tilt) = run(&cell, backend);
-            println!(
-                "SWEEP {name} {backend:?}: tilt_x ×{tilt:.2}, {:?}",
-                check.status
-            );
-            if let Some(expected) = expected {
-                assert_eq!(check.status, expected, "{name}: {}", check.message);
-            }
+        let (check, tilt) = run(&cell);
+        println!("SWEEP {name} tilt_x ×{tilt:.2}, {:?}", check.status);
+        if let Some(expected) = expected {
+            assert_eq!(check.status, expected, "{name}: {}", check.message);
         }
     }
 }
@@ -511,61 +487,59 @@ fn a_weak_tilt_stopped_on_its_budget_is_still_diagnosed() {
         corner_distortion: -0.0002,
         ..Cell::BASELINE
     };
-    for backend in BACKENDS {
-        let export = calibrate_within(&cell, cell.free, backend, Some(120));
+    let export = calibrate_within(&cell, cell.free, Some(120));
+    assert!(
+        matches!(
+            &export.uncertainty,
+            Uncertainty::Unavailable {
+                reason: UncertaintyUnavailable::NotConverged
+            }
+        ),
+        "{:?}",
+        export.uncertainty
+    );
+    let report = assess(&export, &[IMAGE], &QualityThresholds::default()).expect("assess");
+    let convergence = report
+        .checks
+        .iter()
+        .find(|c| c.kind == CheckKind::Convergence)
+        .expect("a convergence check");
+    assert_eq!(convergence.status, CheckStatus::Fail);
+    assert!(
+        convergence.message.contains("last iterate"),
+        "{}",
+        convergence.message
+    );
+    let check = conditioning(&export);
+    assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
+    assert!(
+        check.message.starts_with("at the last iterate"),
+        "{}",
+        check.message
+    );
+    for name in ["tilt_x", "cx", "cy"] {
         assert!(
-            matches!(
-                &export.uncertainty,
-                Uncertainty::Unavailable {
-                    reason: UncertaintyUnavailable::NotConverged
-                }
-            ),
-            "{backend:?}: {:?}",
-            export.uncertainty
+            check.subjects.contains(&name.to_string()),
+            "{name}: {:?}",
+            check.subjects
         );
-        let report = assess(&export, &[IMAGE], &QualityThresholds::default()).expect("assess");
-        let convergence = report
-            .checks
-            .iter()
-            .find(|c| c.kind == CheckKind::Convergence)
-            .expect("a convergence check");
-        assert_eq!(convergence.status, CheckStatus::Fail);
-        assert!(
-            convergence.message.contains("last iterate"),
-            "{}",
-            convergence.message
-        );
-        let check = conditioning(&export);
-        assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
-        assert!(
-            check.message.starts_with("at the last iterate"),
-            "{}",
-            check.message
-        );
-        for name in ["tilt_x", "cx", "cy"] {
-            assert!(
-                check.subjects.contains(&name.to_string()),
-                "{backend:?} {name}: {:?}",
-                check.subjects
-            );
-        }
-        // Run on to the end of the valley (a stall after 140-190 iterations):
-        // a stall is not convergence either, and the diagnosis is the same.
-        let stalled = calibrate_within(&cell, cell.free, backend, Some(400));
-        assert!(
-            matches!(
-                &stalled.uncertainty,
-                Uncertainty::Unavailable {
-                    reason: UncertaintyUnavailable::NotConverged
-                }
-            ),
-            "{backend:?}: {:?}",
-            stalled.uncertainty
-        );
-        let check = conditioning(&stalled);
-        assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
-        assert!(check.subjects.contains(&"tilt_x".to_string()));
     }
+    // Run on to the end of the valley (a stall after 140-190 iterations):
+    // a stall is not convergence either, and the diagnosis is the same.
+    let stalled = calibrate_within(&cell, cell.free, Some(400));
+    assert!(
+        matches!(
+            &stalled.uncertainty,
+            Uncertainty::Unavailable {
+                reason: UncertaintyUnavailable::NotConverged
+            }
+        ),
+        "{:?}",
+        stalled.uncertainty
+    );
+    let check = conditioning(&stalled);
+    assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
+    assert!(check.subjects.contains(&"tilt_x".to_string()));
 }
 
 #[test]
@@ -592,24 +566,22 @@ fn zero_distortion_leaves_scheimpflug_tilt_unobservable() {
     // budget (or, given more, stalls with the principal point on its bound),
     // so the result has no covariance and claims no determined tilt; the
     // conditioning at its last iterate names the tilt.
-    for backend in BACKENDS {
-        let export = calibrate(&cell, cell.free, backend);
-        assert!(
-            matches!(
-                &export.uncertainty,
-                Uncertainty::Unavailable {
-                    reason: UncertaintyUnavailable::NotConverged
-                }
-            ),
-            "{backend:?}: {:?}",
-            export.uncertainty
-        );
-        let check = conditioning(&export);
-        assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
-        assert!(
-            check.subjects.contains(&"tilt_x".to_string()),
-            "{backend:?}: {:?}",
-            check.subjects
-        );
-    }
+    let export = calibrate(&cell, cell.free);
+    assert!(
+        matches!(
+            &export.uncertainty,
+            Uncertainty::Unavailable {
+                reason: UncertaintyUnavailable::NotConverged
+            }
+        ),
+        "{:?}",
+        export.uncertainty
+    );
+    let check = conditioning(&export);
+    assert_eq!(check.status, CheckStatus::Warn, "{}", check.message);
+    assert!(
+        check.subjects.contains(&"tilt_x".to_string()),
+        "{:?}",
+        check.subjects
+    );
 }

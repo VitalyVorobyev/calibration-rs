@@ -74,7 +74,7 @@ pub struct RigHandeyeConfig {
     pub rig: RigConfig,                     // reference_camera_idx, refine_intrinsics, refine_sensor, reprojection_loss, pose_averaging
     pub handeye_init: HandeyeInitConfig,    // handeye_mode, method, min_motion_angle_deg
     pub handeye_optimize: HandeyeOptimizeConfig, // reprojection_loss, robot_poses, refine_intrinsics, refine_cam_se3_rig, refine_sensor
-    pub solver: SolverConfig,               // max_iters, verbosity, backend
+    pub solver: SolverConfig,               // max_iters, verbosity
     pub target: TargetConfig,               // cover (a transparent layer over the pattern), blur_shift
 }
 ```

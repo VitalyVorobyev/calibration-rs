@@ -22,7 +22,7 @@ use vision_calibration::core::{
 };
 use vision_calibration::laserline_device::{LaserlineDataset, LaserlineMeta};
 use vision_calibration::laserline_device::{LaserlineDeviceConfig, LaserlineDeviceInput};
-use vision_calibration::optim::{HandeyeMode, RobustLoss, SolverBackend};
+use vision_calibration::optim::{HandeyeMode, RobustLoss};
 use vision_calibration::planar_intrinsics::PlanarIntrinsicsConfig;
 use vision_calibration::rig_extrinsics::{RigExtrinsicsConfig, RigExtrinsicsInput};
 use vision_calibration::rig_handeye::{RigHandeyeConfig, RigHandeyeInput};
@@ -406,26 +406,6 @@ pub enum SceneData {
         /// Solver configuration.
         config: RigHandeyeLaserlineConfig,
     },
-}
-
-impl SceneData {
-    /// Solve every stage of the scene's problem with `backend`.
-    pub fn set_backend(&mut self, backend: SolverBackend) {
-        match self {
-            SceneData::Planar { config, .. } => config.solver.backend = backend,
-            SceneData::Scheimpflug { config, .. } => config.solver.backend = backend,
-            SceneData::SingleCamHandeye { config, .. } => config.solver.backend = backend,
-            SceneData::Laserline { config, .. } => config.solver.backend = backend,
-            SceneData::Rig { config, .. } => config.solver.backend = backend,
-            SceneData::RigHandeye { config, .. } => config.solver.backend = backend,
-            SceneData::RigLaserline { config, .. } => config.solver.backend = backend,
-            SceneData::RigHandeyeLaserline { config, .. } => {
-                config.handeye.solver.backend = backend;
-                config.laserline.solver.backend = backend;
-                config.solver.backend = backend;
-            }
-        }
-    }
 }
 
 /// A generated scene.

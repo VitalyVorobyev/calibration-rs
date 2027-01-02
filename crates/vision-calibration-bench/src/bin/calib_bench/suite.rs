@@ -26,11 +26,6 @@ pub(super) enum SuiteCommand {
         /// within the entry's tolerance.
         #[arg(long)]
         sigma: Option<f64>,
-        /// Solver backend for every stage: `tiny_solver` or `factrs`
-        /// (default: the entry's config). Another backend's results differ
-        /// in their last digits, so pair it with `--sigma`.
-        #[arg(long, value_parser = parse_backend)]
-        backend: Option<SolverBackend>,
     },
     /// Calibrate each entry and store the result as its new reference.
     Bless,
@@ -65,7 +60,7 @@ pub(super) enum SuiteCommand {
     /// Write the data of the project's performance page: each synthetic
     /// entry against its truth, each real entry's fit, quality verdict and
     /// held-out board measurement, a Monte-Carlo check of the stated σ, and
-    /// the calibration time per entry and solver backend. Run it with a
+    /// the calibration time per entry. Run it with a
     /// release build on a quiet machine:
     ///
     /// `calib-bench suite pages-perf --out .github/pages/performance/data.json
@@ -80,20 +75,15 @@ pub(super) enum SuiteCommand {
         #[arg(long)]
         out: PathBuf,
         /// Write only `opencv.json` and leave the measured data as it is.
-        #[arg(long, conflicts_with_all = ["repeats", "replicates", "backends", "images", "overlay", "only"])]
+        #[arg(long, conflicts_with_all = ["repeats", "replicates", "images", "overlay", "only"])]
         opencv_only: bool,
-        /// Timed calibrations per entry and backend; the page shows the
-        /// median.
+        /// Timed calibrations per entry; the page shows the median.
         #[arg(long, default_value_t = 5)]
         repeats: usize,
         /// Monte-Carlo replicates per synthetic entry (0 leaves the
         /// uncertainty section out).
         #[arg(long, default_value_t = 40)]
         replicates: usize,
-        /// Solver backends to time; the first produces every other number.
-        #[arg(long, value_delimiter = ',', value_parser = parse_backend,
-              default_value = "tiny_solver,factrs")]
-        backends: Vec<SolverBackend>,
         /// The `suite fetch` image cache the overlay images are read from.
         #[arg(long)]
         images: Option<PathBuf>,
@@ -130,17 +120,14 @@ pub(super) fn cmd_suite(args: &SuiteArgs) -> Result<()> {
         if entries.len() == 1 { "y" } else { "ies" }
     );
     match &args.command {
-        SuiteCommand::Check { sigma, backend } => {
-            let options = suite::CheckOptions {
-                gate: match sigma {
-                    Some(k) => suite::Gate::Sigma(*k),
-                    None => suite::Gate::Exact,
-                },
-                backend: *backend,
+        SuiteCommand::Check { sigma } => {
+            let gate = match sigma {
+                Some(k) => suite::Gate::Sigma(*k),
+                None => suite::Gate::Exact,
             };
             let mut failed = Vec::new();
             for entry in entries {
-                let report = suite::check_entry(&suite, entry, options);
+                let report = suite::check_entry(&suite, entry, gate);
                 let verdict = if report.passed() { "PASS" } else { "FAIL" };
                 let largest = report
                     .largest_change
@@ -198,7 +185,6 @@ pub(super) fn cmd_suite(args: &SuiteArgs) -> Result<()> {
             opencv_only,
             repeats,
             replicates,
-            backends,
             images,
             overlay,
         } => {
@@ -217,7 +203,6 @@ pub(super) fn cmd_suite(args: &SuiteArgs) -> Result<()> {
             }
             let options = PageOptions {
                 repeats: *repeats,
-                backends: backends.clone(),
                 replicates: *replicates,
                 images: images.clone(),
                 overlays: overlay.clone(),

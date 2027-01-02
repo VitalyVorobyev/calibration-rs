@@ -97,7 +97,7 @@ if let Some(shift) = export.blur_shift {
 On synthetic views of a tilted camera (14 views of a 9 × 7 board turned up
 to ±0.5 rad, blur widths from defocus between 0.6 and about 3 px, 0.1 px of
 noise), an injected $c = (0.12, -0.20)$ is recovered within its stated
-standard deviation (about 0.02 per component) on both solver backends, and
+standard deviation (about 0.02 per component), and
 over 200 noise draws the scatter of the estimate matches the stated
 standard deviation to within 6 %. Left out, the same shift biases the
 principal point by up to 1.2 px and the tilt by 0.05° on noiseless data,

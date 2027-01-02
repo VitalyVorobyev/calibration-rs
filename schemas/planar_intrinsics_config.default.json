@@ -18,7 +18,6 @@
     }
   },
   "solver": {
-    "backend": "tiny_solver",
     "max_iters": 120,
     "verbosity": 0
   }

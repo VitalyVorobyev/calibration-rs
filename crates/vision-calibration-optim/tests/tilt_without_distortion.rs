@@ -15,10 +15,10 @@ use vision_calibration_core::{
     BrownConrady5, CameraFix, CameraParams, DistortionParams, FxFyCxCy, Iso3, ProjectionParams,
     ScheimpflugParams, SensorParams, Uncertainty, UncertaintyUnavailable,
 };
+use vision_calibration_optim::RobustLoss;
 use vision_calibration_optim::problem::{
     PixelNoise, PoseChain, Problem, SolveOptions, TargetPoint, solve,
 };
-use vision_calibration_optim::{RobustLoss, SolverBackend};
 
 fn camera(k1: f64, tilt: (f64, f64)) -> CameraParams {
     CameraParams::new(
@@ -46,12 +46,7 @@ fn camera(k1: f64, tilt: (f64, f64)) -> CameraParams {
 }
 
 /// What the solve from the truth reports about the tilt, with `fix` held.
-fn tilt_uncertainty(
-    truth: &CameraParams,
-    poses: &[Iso3],
-    fix: &CameraFix,
-    backend: SolverBackend,
-) -> Uncertainty {
+fn tilt_uncertainty(truth: &CameraParams, poses: &[Iso3], fix: &CameraFix) -> Uncertainty {
     let model = truth.build().unwrap();
     let board = grid_points(9, 7, 0.03);
     let mut problem = Problem::new();
@@ -77,9 +72,9 @@ fn tilt_uncertainty(
                 .unwrap();
         }
     }
-    let mut options = SolveOptions::default();
-    options.backend = backend;
-    solve(&problem, &options).unwrap().uncertainty
+    solve(&problem, &SolveOptions::default())
+        .unwrap()
+        .uncertainty
 }
 
 #[test]
@@ -102,43 +97,38 @@ fn the_tilt_is_determined_only_through_the_distortion() {
         fix.distortion = Some(vec!["k3".into(), "p1".into(), "p2".into()]);
         fix
     };
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        for &(views, spread, seed) in &designs {
-            let poses =
-                tilted_board_poses(&seeded_tilts(views, spread, seed), (0.12, 0.09), 0.5, 0.03);
-            for &tilt in &tilts {
-                let without = camera(0.0, tilt);
-                let with = camera(-0.15, tilt);
-                let cell = format!("{backend:?} {views} views ±{spread} rad, tilt {tilt:?}");
-                // Distortion held at zero: the tilt is a gauge.
-                match tilt_uncertainty(&without, &poses, &held_distortion(&without), backend) {
-                    Uncertainty::Unavailable {
-                        reason: UncertaintyUnavailable::RankDeficient { unobservable },
-                    } => assert!(
-                        // The null direction: the tilt with the principal
-                        // point and the poses (the tilt's own share of it is
-                        // small in radians beside pixels and metres).
-                        unobservable.iter().any(|l| l == "cx" || l == "cy"),
-                        "{cell}: {unobservable:?}"
-                    ),
-                    other => panic!("{cell}: held at zero, expected rank deficient: {other:?}"),
-                }
-                // Held at a known non-zero value, or free: determined.
-                for (what, fix) in [
-                    ("held non-zero", held_distortion(&with)),
-                    ("free k1, k2", free_radial()),
-                ] {
-                    let Uncertainty::Available(cov) =
-                        tilt_uncertainty(&with, &poses, &fix, backend)
-                    else {
-                        panic!("{cell}, distortion {what}: no covariance");
-                    };
-                    let sigma = cov.std_dev("tilt_x").unwrap().to_degrees();
-                    assert!(
-                        sigma < 1.0,
-                        "{cell}, distortion {what}: σ(tilt_x) {sigma:.3}°"
-                    );
-                }
+    for &(views, spread, seed) in &designs {
+        let poses = tilted_board_poses(&seeded_tilts(views, spread, seed), (0.12, 0.09), 0.5, 0.03);
+        for &tilt in &tilts {
+            let without = camera(0.0, tilt);
+            let with = camera(-0.15, tilt);
+            let cell = format!("{views} views ±{spread} rad, tilt {tilt:?}");
+            // Distortion held at zero: the tilt is a gauge.
+            match tilt_uncertainty(&without, &poses, &held_distortion(&without)) {
+                Uncertainty::Unavailable {
+                    reason: UncertaintyUnavailable::RankDeficient { unobservable },
+                } => assert!(
+                    // The null direction: the tilt with the principal
+                    // point and the poses (the tilt's own share of it is
+                    // small in radians beside pixels and metres).
+                    unobservable.iter().any(|l| l == "cx" || l == "cy"),
+                    "{cell}: {unobservable:?}"
+                ),
+                other => panic!("{cell}: held at zero, expected rank deficient: {other:?}"),
+            }
+            // Held at a known non-zero value, or free: determined.
+            for (what, fix) in [
+                ("held non-zero", held_distortion(&with)),
+                ("free k1, k2", free_radial()),
+            ] {
+                let Uncertainty::Available(cov) = tilt_uncertainty(&with, &poses, &fix) else {
+                    panic!("{cell}, distortion {what}: no covariance");
+                };
+                let sigma = cov.std_dev("tilt_x").unwrap().to_degrees();
+                assert!(
+                    sigma < 1.0,
+                    "{cell}, distortion {what}: σ(tilt_x) {sigma:.3}°"
+                );
             }
         }
     }

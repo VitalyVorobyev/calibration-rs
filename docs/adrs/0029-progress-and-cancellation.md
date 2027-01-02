@@ -67,7 +67,7 @@ what it kept, so a partial multistart is never returned as its result.
 ### Progress is a side channel
 
 The observer cannot change the solve: an uncancelled run with observers is
-bit-identical to one without (tested on both backends and end to end).
+bit-identical to one without (tested in the solver and end to end).
 Reports carry no time; a consumer that throttles (the app, the CLI line)
 reads the clock itself, for display only.
 

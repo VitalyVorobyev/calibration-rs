@@ -417,13 +417,6 @@ jobs:
           cargo run --release --locked -p vision-calibration-bench
           --bin calib-bench -- suite check
 
-      # The other solver backend reaches the same parameters, within the
-      # reference's standard deviations (its last digits differ).
-      - name: Suite check (factrs)
-        run: >-
-          cargo run --release --locked -p vision-calibration-bench
-          --bin calib-bench -- suite check --backend factrs --sigma 1
-
       # The stored results of other libraries still read against the
       # references (the Performance page shows them in full).
       - name: Suite compare

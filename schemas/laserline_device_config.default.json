@@ -27,7 +27,6 @@
     "reprojection_weight": 1.0
   },
   "solver": {
-    "backend": "tiny_solver",
     "max_iters": 50,
     "verbosity": 0
   }

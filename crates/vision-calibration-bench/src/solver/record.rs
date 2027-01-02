@@ -1,10 +1,9 @@
 //! Serializable records of a solver benchmark run.
 //!
-//! New optional fields (the solver `backend`, for example) are added with
-//! `#[serde(default)]`, so reports written by older builds keep loading.
+//! New optional fields are added with `#[serde(default)]`, so reports written by older builds keep loading.
 
 use serde::{Deserialize, Serialize};
-use vision_calibration_optim::{SolveReport, SolverBackend};
+use vision_calibration_optim::SolveReport;
 
 use super::metrics::QualityMetrics;
 use super::scenes::SceneSpec;
@@ -84,7 +83,7 @@ pub struct SolverRunRecord {
     pub scene: SceneSpec,
     /// Timing, present when the scene solved.
     pub timing: Option<SolverTiming>,
-    /// Backend report, when the problem exposes one.
+    /// Solver report, when the problem exposes one.
     pub solve_report: Option<SolveReport>,
     /// Quality metrics, present when the scene solved.
     pub metrics: Option<QualityMetrics>,
@@ -117,9 +116,6 @@ impl SolverRunRecord {
 pub struct SolverBenchReport {
     /// [`SOLVER_SCHEMA_VERSION`].
     pub schema_version: u32,
-    /// Solver backend every scene ran on.
-    #[serde(default)]
-    pub backend: SolverBackend,
     /// Git SHA the binary ran from.
     pub git_sha: String,
     /// Run start, Unix epoch seconds.

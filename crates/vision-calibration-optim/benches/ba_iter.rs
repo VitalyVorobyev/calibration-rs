@@ -1,9 +1,9 @@
 //! Criterion benchmark for one per-camera bundle-adjustment solve.
 //!
-//! Exercises the `tiny-solver` LM loop end-to-end on a representative planar
+//! Exercises the LM loop end-to-end on a representative planar
 //! intrinsics problem (10×7 board, 10 views → ~700 reprojection residuals). This
 //! is the per-camera BA stage of the rig pipeline and the natural place to
-//! measure backend work (autodiff Jacobian vs JᵀJ assembly vs linear solve).
+//! measure the solver's work (autodiff Jacobian vs JᵀJ assembly vs linear solve).
 //! Deterministic synthetic data keeps the numbers comparable across runs.
 
 #![allow(missing_docs)]

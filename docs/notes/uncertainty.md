@@ -2,7 +2,7 @@
 
 Family: the covariance every calibration result carries (ADR 0026).
 Implementation: `vision-calibration-optim::backend` (covariance at the LM
-optimum, shared by both backends); labels and the export type in core;
+optimum); labels and the export type in core;
 wiring per problem in `problems/` and the pipeline exports.
 
 ## Model
@@ -324,8 +324,7 @@ and the σ tolerance.
 | Whitened reprojection | planar and 2-camera rig, per-point covariances 0.1–1 px, anisotropy up to 4:1, 1000 runs (see "Per-point covariance") | σ̂₀ within 5 % of 1; σ within ±10 %; normalized RMS within ±10 %; within-2σ 95.4 ± 2 %; RMSE below the uniform solve | σ̂₀ 0.976, 0.986; σ 0.96–1.04; RMSE 0.31–0.41 of uniform |
 | Bundle adjustment, calibration as prior | stereo rig calibrated per run from 8 views of an 8×6 board that fill the image (tilts ≤ 0.5 rad), 0.3 px Gaussian; 3 captures of 40 points at 0.3 px; `Use::Prior`, 500 runs (`vision-calibration/tests/bundle_adjust_uncertainty.rs`) | refined `fx` scatter/stated within ±10 % (3 standard errors); refined-rig NEES/22 within ±10 % | `fx` 0.95, 0.95 (second seed set 0.94, 0.96); NEES/22 1.004 (0.995); calibration NEES/22 0.993 |
 | Second-order error | stereo rig over tilt, placement and noise; planar camera over tilt and placement; 300 runs each (`vision-calibration/tests/second_order_error.rs`, see "Second-order error") | predicted NEES/k against the measured mean; a weak and a spread calibration through the quality report (always-on) | within 1.2 standard errors (stereo NEES/22 1.01–1.60 predicted, 1.00–1.64 measured); weak warns at 2.8 naming camera 1's yaw and the principal points, spread passes at 1.06 |
-| Backend parity | planar, with and without Huber | tiny-solver vs factrs `Σ` within 1e-6 relative | pass |
-| Backend parity, whitened factor | every camera model × chain, `L` upper triangular with an off-diagonal term (`backend/parity_tests.rs`) | residual, Jacobian and cost equal in both backends | pass |
+| Independent reference, whitened factor | every camera model × chain, `L` upper triangular with an off-diagonal term (`backend/linearizer.rs` tests) | residual, Jacobian and cost equal to the tiny-solver crate's | pass |
 | Rank deficiency | one camera through two free SE(3) blocks (a 6-DOF gauge) | `RankDeficient` naming the gauge blocks | pass |
 | Rank deficiency | joint rig hand-eye laserline, eye-to-hand, robot rotating about z only | `RankDeficient` naming the hand-eye and target translations along z | pass (`rig_se3_base.tz`, `gripper_se3_target.tz`) |
 

@@ -24,12 +24,10 @@ cargo run --release -p vision-calibration-bench --bin calib-bench -- \
     --images target/suite-images --overlay opencv_stereo:0:left01.jpg,right01.jpg
 ```
 
-Options: `--repeats` (timed calibrations per entry and backend, default 5),
+Options: `--repeats` (timed calibrations per entry, default 5),
 `--replicates` (Monte-Carlo redraws per synthetic entry, default 40; 0 drops
-the section), `--backends` (default `tiny_solver,factrs`; the first produces
-every non-timing number), `--only` to restrict the entries. The full run
-takes about 20–30 minutes on a laptop; most of it is the factrs timings of
-the hand-eye entries and the Monte-Carlo redraws of the joint rig entry.
+the section), `--only` to restrict the entries. Most of the run is the
+Monte-Carlo redraws of the joint rig entry.
 
 The same command also writes `opencv.json`.
 
@@ -74,9 +72,7 @@ nothing from the private bench registry. The code is
   truth, fresh noise of the same level), calibrated, and the RMS of error over stated σ pooled per
   parameter group.
 - **Speed** — the wall-clock of `ProblemInput::calibrate` (config merge,
-  full calibration, covariance, export) per entry and backend, median of
-  the repeats, and the largest parameter difference between the backends in
-  units of the first one's σ.
+  full calibration, covariance, export) per entry, median of the repeats.
 
 All but the timings and the machine description (`meta`: CPU, cores, OS,
 rustc, git commit, date, load average) is deterministic. The load average

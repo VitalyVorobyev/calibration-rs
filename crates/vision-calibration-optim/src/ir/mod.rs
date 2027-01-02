@@ -1,4 +1,4 @@
-//! Backend-independent intermediate representation of optimization problems.
+//! Intermediate representation of optimization problems.
 
 mod custom;
 mod types;
@@ -11,4 +11,4 @@ pub(crate) use types::{
 };
 pub use types::{CameraModelSpec, DistortionKind, FixedMask, HandeyeMode, RobustLoss, SensorKind};
 
-pub(crate) use types::{CameraSpecLayout, ParamBlock, ParamId};
+pub(crate) use types::{ParamBlock, ParamId};

@@ -37,9 +37,6 @@ pub(super) struct SolverRunArgs {
     /// Write the Markdown report here (it is always printed to stdout).
     #[arg(long)]
     md: Option<PathBuf>,
-    /// Solver backend for every scene: `tiny_solver` or `factrs`.
-    #[arg(long, default_value = "tiny_solver", value_parser = parse_backend)]
-    backend: SolverBackend,
 }
 
 /// Arguments for `solver compare`.
@@ -55,7 +52,7 @@ pub(super) fn cmd_solver(args: &SolverArgs) -> Result<()> {
     use vision_calibration_bench::solver;
     match &args.command {
         SolverCommand::Run(run) => {
-            let report = solver::run(run.preset, run.repeats.max(1), &run.only, run.backend);
+            let report = solver::run(run.preset, run.repeats.max(1), &run.only);
             let md = solver::render_markdown(&report);
             print!("{md}");
             if let Some(path) = &run.out {

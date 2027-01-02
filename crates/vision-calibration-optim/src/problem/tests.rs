@@ -605,21 +605,6 @@ fn inputs_are_checked_as_they_are_added() {
     );
 }
 
-#[test]
-fn a_user_residual_on_factrs_is_a_typed_error() {
-    let (xs, ys) = line_data();
-    let (problem, _) = line_problem(&xs, &ys, Noise::Estimated("y".into()));
-    let options = SolveOptions {
-        backend: SolverBackend::Factrs,
-        ..SolveOptions::default()
-    };
-    let err = solve(&problem, &options).unwrap_err();
-    assert!(
-        matches!(err, Error::InvalidInput { .. }) && err.to_string().contains("tiny-solver"),
-        "{err}"
-    );
-}
-
 /// Board corners, eight views of them and a camera with radial distortion.
 pub(super) struct Scene {
     pub(super) camera: CameraParams,
@@ -851,13 +836,6 @@ fn a_user_residual_joins_the_reprojection_residuals() {
         1,
         "only the reprojection family is estimated"
     );
-
-    let factrs = SolveOptions {
-        backend: SolverBackend::Factrs,
-        ..SolveOptions::default()
-    };
-    let (problem, _) = build(false);
-    solve(&problem, &factrs).expect("the library's residuals run on factrs");
 }
 
 #[test]

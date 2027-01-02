@@ -147,7 +147,7 @@ Each model follows AGENTS.md §10 (a camera model).
   (`robot_poses::solve_weighted`) on its extrapolated remainder
   (`change·q/(1 − q)`) instead of its last change, checked for its
   dependence on the start. **Done when:** results and solve counts are
-  measured on `kuka_1`, `ds8`, `synth_handeye`, both backends. Evidence:
+  measured on `kuka_1`, `ds8`, `synth_handeye`. Evidence:
   `notes/lm-stopping.md` § Stopping on the distance to the minimum.
 - [ ] CAL-LASER-SCATTER - Where the laser scatters on a covered display
   target (ADR 0036 § Laser stages). The exact `Pattern` model shipped in
@@ -183,7 +183,7 @@ Each model follows AGENTS.md §10 (a camera model).
   only on a single-pose chain: add it to the hand-eye chains, with the bend's
   covariance beside the hand-eye, and the shape (`estimate_shape`, ADR 0043)
   with it. **Done when:** recovery and a no-gain test
-  pass on both backends and a joint Monte-Carlo agrees with σ of the bend, the
+  pass and a joint Monte-Carlo agrees with σ of the bend, the
   plane and a point in the base frame.
 - [ ] CAL-LASER-BEND-BUILDER - `optim::problem` refuses a plane with a bend in
   `add_plane` (ADR 0041), with or without a shape (ADR 0043). **Done when:** a
@@ -262,7 +262,7 @@ Each model follows AGENTS.md §10 (a camera model).
   rigs.
 - [ ] CAL-TARGET-OFFSETS - Opt-in per-point in-plane target offsets in the
   `target` group, from a table or estimated jointly. **Done when:**
-  synthetic offsets are recovered on both backends, σ agrees with
+  synthetic offsets are recovered, σ agrees with
   Monte-Carlo, and the held-out gain shows on private captures.
   Evidence: `notes/display-targets.md` § Open questions.
 - [ ] CAL-TILT-DETERMINE - Estimate a Scheimpflug tilt only when the data
@@ -271,8 +271,8 @@ Each model follows AGENTS.md §10 (a camera model).
   **Done when:** the study tables reproduce through the library, ADR 0031's
   real-data gate passes with `accept` unchanged under `Estimate`, and the
   safeguard passes the archived `scheimpflug_model_study --parts tiltsweep`
-  (tag `archive/studies-2026-12`) and the private ring-grid cameras, both
-  backends. Evidence: `notes/scheimpflug.md` § Determination, F (the
+  (tag `archive/studies-2026-12`) and the private ring-grid cameras.
+  Evidence: `notes/scheimpflug.md` § Determination, F (the
   safeguard: § The systematics safeguard).
 - [ ] CAM-PARAM-PRIOR - Gaussian priors on camera parameters (ADR 0031), the
   tilt first, solved to the posterior. **Done when:** posterior σ within 5 %
@@ -300,11 +300,11 @@ Each model follows AGENTS.md §10 (a camera model).
   the seeded tilt and keep the best, a fixed-tilt mode of
   `estimate_scheimpflug_intrinsics_iterative`. **Done when:** the
   degenerate draws and camera reach the full-seed result, nothing else
-  moving, both backends. Evidence: `notes/scheimpflug.md` § Open questions.
+  moving. Evidence: `notes/scheimpflug.md` § Open questions.
 - [ ] CAL-TILT-BOUNDS - Solve the seeded route's joint stage unbounded, the
   bounds only a runaway fallback; opt-in until measured. **Done when:**
   table B's bad seeds and the real-data `basin` (×0.5, ×2 focal) pass,
-  `accept` unchanged and the `k1` trap avoided, both backends. Evidence:
+  `accept` unchanged and the `k1` trap avoided. Evidence:
   `notes/scheimpflug.md` § The seeded solve and its basin.
 - [ ] CAL-INIT-ALTERNATION-RATE - The iterative Zhang / distortion
   alternation (`estimate_intrinsics_iterative`) converges slowly from a
@@ -354,7 +354,7 @@ Each model follows AGENTS.md §10 (a camera model).
   batch it with the other breaks.
 - [ ] CAL-MULTI-TARGET - Several targets with unknown relative poses,
   estimated jointly. **Done when:** a synthetic two-target scene recovers
-  them and the cameras on both backends.
+  them and the cameras.
 - [ ] QUALITY-TILT-TANGENTIAL-RIG - The quality report's conditioning check
   names free `p1`, `p2` beside a free Scheimpflug tilt only where the result
   carries the covariance of its last iterate; the rig and hand-eye exports do
@@ -372,7 +372,7 @@ Each model follows AGENTS.md §10 (a camera model).
 - [ ] QUALITY-SYSTEMATIC-RESIDUAL - Warn on a significant systematic field
   in a camera's residual map, opt-in until measured. Needs:
   RESID-MAP-SIGNIFICANCE. **Done when:** false-alarm and detection rates are
-  measured on the suite and on synthetic missing-term runs, both backends.
+  measured on the suite and on synthetic missing-term runs.
 - [ ] RESID-MAP-SIGNIFICANCE - Root-cause the residual map's shift over
   refits and decide whether the map states it. **Done when:** the cause is
   pinned by a test and the no-field gates are unchanged. Evidence:
@@ -664,18 +664,17 @@ Windows. The private sets stay local-only.
   when:** they are under `emit-schemas --check` and `mvg.py` uses them.
 - [ ] OPTIM-BUILDER-GAPS - What a study of a new camera or target term
   cannot say through `optim::problem`: `add_reprojection` carries neither the
-  cover nor the blur shift, a user residual cannot reference a camera added
-  with `add_camera`, and custom residuals run on the default backend only.
-  **Done when:** each is possible, additively, or recorded as a limit in the builder's
-  rustdoc. Evidence: `notes/display-targets.md` § Terms studied for tilted
+  cover nor the blur shift, and a user residual cannot reference a camera
+  added with `add_camera`. **Done when:** each is possible, additively, or
+  recorded as a limit in the builder's rustdoc. Evidence: `notes/display-targets.md` § Terms studied for tilted
   rigs.
 - [ ] OPTIM-FIXED-ON-BUILDER - Give the `optim::problem` builder the hand-eye
   chain and laser residuals; build the fixed problems through it. **Done
-  when:** they are, bit-identical on both backends.
+  when:** they are, bit-identical.
 - [ ] MATH-ONE-SO3-LOG - One SO(3) logarithm and one pose-from-homography
   (two of each today, in linear, optim and geometry), the guarded ones, in
   the lowest crate. **Done when:** one of each remains and the change in the
-  hand-eye initializers and planar PnP is measured on both backends.
+  hand-eye initializers and planar PnP is measured.
 - [ ] SPLIT-LARGE-MODULES - Split modules past ~1500 lines: `bench/src/run.rs`,
   `cli/src/lib.rs`, `dataset_runner/mod.rs`, `analysis/quality.rs`,
   `analysis/compare.rs`, `optim/backend/covariance.rs`, `device_seed.rs`.
@@ -818,26 +817,17 @@ Design: ADR 0035.
   is not its scale, ADR 0034). **Done when:** it passes its own Monte-Carlo
   gate on independent captures.
 
-## Solver backends and performance (phase 3)
+## The solver and performance (phase 3)
 
 - [ ] DUAL-OPS-INLINE - Propose `#[inline]` on the operators of num-dual's
   `Derivative` upstream, so that rustc can inline them in any codegen unit.
-  It should speed up factrs, which has no workaround (its solves take 1.2 to
-  2.6 times as long as with one codegen unit), and makes `beside_dual_ops`
-  (ADR 0008) unnecessary, which gathers optim's kernels in one unit (a release
+  It makes `beside_dual_ops` (ADR 0008) unnecessary, which gathers optim's kernels in one unit (a release
   rebuild of the crate takes 105 s instead of 41 s at 5 jobs). **Done when:**
-  a release has it, both of our num-dual versions use it and the workaround
-  is gone, or it is declined.
-- [ ] SE3-TRUE-EXP - The true SE(3) exponential map as the default backend's
-  retraction (`backend/retraction.rs`), so that both backends agree to second
-  order; it moves results and departs from the tests' reference. **Done
-  when:** measured on both backends and adopted or dropped with the numbers.
-  Evidence: `notes/lm-stopping.md` § Open questions: solver backends.
-- [~] O-FACTRS-PARALLEL - Parallel linearization for factrs (rpl-cmu/fact-rs
-  #56, merged, unreleased; a breaking 0.4.0). **Reopen when:** that release
-  ships; then, in one commit, require it with `features = ["rayon"]`, take
-  its Jacobian as a faer-0.23 view (NALGEBRA-035), rerun `calib-bench solver`.
-  Evidence: `notes/lm-stopping.md` § Open questions: solver backends.
+  a release has it, we use it and the workaround is gone, or it is declined.
+- [ ] SE3-TRUE-EXP - The true SE(3) exponential map as the solver's
+  retraction (`backend/retraction.rs`); it moves results and departs from the
+  tests' reference. **Done when:** measured and adopted or dropped with the
+  numbers. Evidence: `notes/lm-stopping.md` § Open questions: the solver.
 - [ ] PERF-ANALYTIC - Cheaper derivatives in the shared frames. Against
   Ceres a solve takes 0.65–1.56× the time (`calib-bench ceres`, 2026-12-27);
   the worst is one camera on a robot, 51 / 19.7 ms against 43 / 12.7 at 1 / 12
@@ -846,7 +836,7 @@ Design: ADR 0035.
   `num-dual`'s, or an analytic `ReprojPoint` Jacobian; a profile of that solve
   at 12 threads. **Done when:** it matches autodiff in tests and is
   re-measured against Ceres, or dropped with the numbers. Evidence:
-  `notes/lm-stopping.md` § Open questions: solver backends.
+  `notes/lm-stopping.md` § Open questions: the solver.
 - [ ] BENCH-COMPARE - The OpenCV harness on stereo rectification;
   `camera-intrinsic-calibration` (Rust) for KB4 and EUCM; PoseLib and
   pycolmap for MVG; the timing against Ceres on the page (it is in the README).
@@ -855,19 +845,17 @@ Design: ADR 0035.
 - [~] P2-BA-DENSITY - A corner budget for the joint rig + hand-eye BA (a
   spatial subsample or per-stage decimation). **Reopen when:** an
   acceptance run of a rig exceeds about 5 min.
-- [~] NALGEBRA-035 - Move to `nalgebra` 0.35 / `faer` 0.24, a major release (AGENTS.md
-  §7), batched with other breaks. No `faer-ext` is on nalgebra 0.35 (0.8.0 is
-  on 0.34); outside the tests only factrs needs it. **Reopen when:** factrs
-  releases on nalgebra 0.35 (rpl-cmu/factrs #60, in review 2026-12-30, also
-  drops faer-ext), or factrs goes (API-2-BREAKS); the tests' reference
-  (tiny-solver) then needs a release on it too, or its frozen outputs in its
-  place. Evidence: `notes/lm-stopping.md` § Open questions: solver
-  backends. The move clears only part of the advisory noise a downstream
-  build sees (issue 543, checked 2026-12-22): `paste` also comes through
-  `gemm` (0.19 still takes it; sarah-quinones/gemm #36 is open) and directly
-  through `factrs`, its main branch included. `rand`
-  0.9 is no longer built (2026-12-30); lock files list it until `calib-targets`
-  drops `image`'s `rayon` feature, which names `ravif`.
+- [~] NALGEBRA-035 - Move to `nalgebra` 0.35, a major release (AGENTS.md §7).
+  The library can: `num-dual` is on it from 0.14 (Rust 1.89). The tests
+  cannot: their reference, tiny-solver 0.19, is on nalgebra 0.34 and
+  `faer-ext`, which has no release on 0.35 (checked 2027-01-02). **Reopen
+  when:** tiny-solver releases on it, or its frozen outputs take its place.
+  Evidence: `notes/lm-stopping.md` § Open questions: the solver. The move
+  clears only part of the advisory noise a downstream build sees (issue 543,
+  checked 2026-12-22): `paste` also comes through `gemm` (0.19 still takes
+  it; sarah-quinones/gemm #36 is open). `rand` 0.9 is no longer built
+  (2026-12-30); lock files list it until `calib-targets` drops `image`'s
+  `rayon` feature, which names `ravif`.
 - [~] UQ-GROUP-SCATTER-SCALING - Scale the covariance by the scatter of each
   parameter group. Measured and not adopted (`docs/notes/uncertainty.md`,
   "View scatter per parameter group"): scaling the ordered Cholesky factor
@@ -877,17 +865,8 @@ Design: ADR 0035.
   it belongs to a 2.0.
   **Reopen when:** independent captures of one hand-eye rig (30 views or
   more each) are at hand to test it.
-- [~] API-2-BREAKS - The breaks a 2.0 would take, listed here as they are
-  found, with what each buys and why it cannot land additively. So far:
-  NALGEBRA-035; `SolverBackend::TinySolver` (`"tiny_solver"` in configs,
-  schemas and exports) renamed to what it is, the library's own engine: a
-  variant and a serde value cannot be renamed additively; `factrs` dropped as
-  a backend, or kept as a reference of the tests like tiny-solver. It is
-  slower on every benchmark scene, runs no residual of a user's, and is what
-  holds nalgebra at 0.34 outside the tests; without it go its
-  adapter (about 1,800 lines), most of the WebAssembly module's size
-  (ADR 0040) and one path to `paste`. Removing the variant and the serde value
-  is the break. First the WebAssembly default moves to our engine, which
-  moves results there within 3e-4σ.
+- [~] API-2-BREAKS - The breaks the next major release would take, listed
+  here as they are found, with what each buys and why it cannot land
+  additively. So far: NALGEBRA-035.
   **Reopen when:** NALGEBRA-035 reopens, or a wanted change
   cannot land additively (AGENTS.md §8).

@@ -28,7 +28,6 @@ from ._generated_types import (
     ProblemKind,
     RobotSigmaParts,
     RobustLoss,
-    SolverBackend,
 )
 
 Vec2 = tuple[float, float]
@@ -83,27 +82,32 @@ class IntrinsicsInitConfig:
 
 @dataclass(slots=True)
 class SolverConfig:
-    """Solver engine settings: iteration cap, verbosity and backend. The
+    """Solver engine settings: iteration cap and verbosity. The
     robust loss of each residual family lives in the stage's own
     ``reprojection_loss`` / ``laser_loss``."""
 
     max_iters: int = 50
     verbosity: int = 0
-    #: Engine that linearizes the problem: ``"tiny_solver"`` (default) or
-    #: ``"factrs"``. Both reach the same minimizer.
-    backend: SolverBackend = "tiny_solver"
 
     def to_payload(self) -> dict[str, Any]:
         return {
             "max_iters": int(self.max_iters),
             "verbosity": int(self.verbosity),
-            "backend": str(self.backend),
         }
 
     @classmethod
     def from_mapping(cls, mapping: Mapping[str, Any]) -> "SolverConfig":
         cfg = cls()
         for key, value in mapping.items():
+            if key == "backend":
+                # 1.x wrote it into every config; there is one solver now.
+                if value not in ("tiny_solver", "factrs"):
+                    raise ValueError(
+                        "`solver.backend` was removed: leave it out, there is one solver "
+                        f"(got {value!r}; only the values of 1.x, 'tiny_solver' and "
+                        "'factrs', are read and ignored)"
+                    )
+                continue
             if not hasattr(cfg, key):
                 raise ValueError(f"unknown SolverConfig field: {key}")
             setattr(cfg, key, value)
@@ -4059,7 +4063,7 @@ class JointOptimizeConfig:
     unset), so the joint stage refines every camera parameter the warm start
     estimated and its covariance covers them. Reprojection and laser residuals carry
     independent robust losses (``reprojection_loss`` / ``laser_loss``). The
-    iteration budget and backend come from the config's top-level ``solver``.
+    iteration budget comes from the config's top-level ``solver``.
     """
 
     laser_residual_type: LaserlineResidualType = "point_to_plane"

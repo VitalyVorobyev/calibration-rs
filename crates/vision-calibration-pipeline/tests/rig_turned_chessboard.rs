@@ -18,11 +18,8 @@ use nalgebra::{Isometry3, Matrix3, Rotation3, Translation3, UnitQuaternion, Vect
 use serde_json::json;
 use vision_calibration_core::RunControl;
 use vision_calibration_dataset::DatasetSpec;
-use vision_calibration_optim::SolverBackend;
 use vision_calibration_pipeline::dataset_runner::{Detection, build_rig_extrinsics_input};
-use vision_calibration_pipeline::rig_extrinsics::{
-    RigExtrinsicsConfig, RigExtrinsicsProblem, run_calibration,
-};
+use vision_calibration_pipeline::rig_extrinsics::{RigExtrinsicsProblem, run_calibration};
 use vision_calibration_pipeline::session::CalibrationSession;
 
 const WIDTH: u32 = 640;
@@ -164,8 +161,8 @@ fn spec(files: &[Vec<String>; 2]) -> DatasetSpec {
     .expect("manifest")
 }
 
-/// Calibrate the rig rendered with camera 1 rolled by `roll`, on both
-/// solver backends, and compare camera 1's pose with the truth.
+/// Calibrate the rig rendered with camera 1 rolled by `roll`
+/// and compare camera 1's pose with the truth.
 fn calibrates_through_every_turn(roll: f64) {
     let truth = cam1_se3_cam0(roll);
     let dir = tempfile::tempdir().unwrap();
@@ -188,31 +185,26 @@ fn calibrates_through_every_turn(roll: f64) {
         assert_eq!(a.points_3d.len(), 48);
         assert_eq!(b.points_3d.len(), 48);
     }
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let mut config = RigExtrinsicsConfig::default();
-        config.solver.backend = backend;
-        let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
-        session.set_config(config).unwrap();
-        session.set_input(run.input.clone()).unwrap();
-        run_calibration(&mut session).unwrap();
-        let export = session.export().unwrap();
-        assert!(
-            export.mean_reproj_error < 0.5,
-            "{backend:?}: mean reprojection error {} px",
-            export.mean_reproj_error
-        );
-        let estimate = export.cam_se3_rig[1];
-        // The rendering limits the corners to about 0.25 px; a camera whose
-        // labels disagree with camera 0's is off by half a turn.
-        let error = truth.inverse() * estimate;
-        let (dt, dr) = (error.translation.vector.norm(), error.rotation.angle());
-        assert!(
-            dt < 3e-3 && dr < 0.5f64.to_radians(),
-            "{backend:?}: camera 1 off by {:.3} mm and {:.4}°",
-            dt * 1e3,
-            dr.to_degrees()
-        );
-    }
+    let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
+    session.set_input(run.input.clone()).unwrap();
+    run_calibration(&mut session).unwrap();
+    let export = session.export().unwrap();
+    assert!(
+        export.mean_reproj_error < 0.5,
+        "mean reprojection error {} px",
+        export.mean_reproj_error
+    );
+    let estimate = export.cam_se3_rig[1];
+    // The rendering limits the corners to about 0.25 px; a camera whose
+    // labels disagree with camera 0's is off by half a turn.
+    let error = truth.inverse() * estimate;
+    let (dt, dr) = (error.translation.vector.norm(), error.rotation.angle());
+    assert!(
+        dt < 3e-3 && dr < 0.5f64.to_radians(),
+        "camera 1 off by {:.3} mm and {:.4}°",
+        dt * 1e3,
+        dr.to_degrees()
+    );
 }
 
 #[test]

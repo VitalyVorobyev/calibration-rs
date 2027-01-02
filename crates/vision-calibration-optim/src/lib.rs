@@ -1,19 +1,16 @@
 //! Non-linear least-squares refinement for camera calibration: the
 //! optimization engine behind the `vision-calibration` sessions.
 //!
-//! Each calibration problem is lowered to a backend-agnostic
-//! intermediate representation (parameter blocks on their manifolds,
-//! autodiff residual factors, robust losses) and solved by one
-//! Levenberg–Marquardt loop over two linearization engines, the crate's own
-//! (the default) and factrs (the default in a WebAssembly build), selected by
-//! [`SolverBackend`].
+//! Each calibration problem is lowered to an intermediate representation
+//! (parameter blocks on their manifolds, autodiff residual factors, robust
+//! losses) and solved by a sparse Levenberg–Marquardt loop.
 //!
 //! # Public surface
 //!
 //! This crate's documented items are the vocabulary and results the
 //! pipeline's sessions hand to callers:
 //!
-//! - the solve vocabulary: [`RobustLoss`], [`SolverBackend`], [`HandeyeMode`],
+//! - the solve vocabulary: [`RobustLoss`], [`HandeyeMode`],
 //!   [`LaserlineResidualType`];
 //! - each problem's estimate and parameters ([`PlanarIntrinsicsEstimate`],
 //!   [`HandeyeEstimate`], [`LaserlineEstimate`], …) with their
@@ -68,13 +65,13 @@ mod uncertainty;
 pub use error::Error;
 
 // The IR (`ProblemIR` and its factor/parameter/manifold vocabulary), the
-// backend dispatch, and the parameter-packing helpers are *implementation*.
+// solver, and the parameter-packing helpers are *implementation*.
 // They are how a problem is lowered to a solver, not something a caller
 // assembles: the factor kernels `expect` invariants that only this crate's
 // builders establish, so a hand-built IR panics inside the solve loop rather
 // than failing to compile. Callers reach for the `optimize_*` entry points
 // below, which is what every consumer in this workspace does.
-pub use crate::backend::{SolveReport, SolveTermination, SolverBackend};
+pub use crate::backend::{SolveReport, SolveTermination};
 pub use crate::ir::{DistortionKind, HandeyeMode, RobustLoss};
 pub use crate::problems::{RobotPoseSigma, RobotRefinement, RobotSigmaParts};
 pub use crate::projection::{ProjectionUncertainty, camera_parameters, projection_uncertainty};

@@ -77,7 +77,7 @@ real freedom (measured).
 - In the IR this is a **subspace manifold**: the block stores `c`, its
   tangent is `z` with `c = c₀ + N z`, `N` an orthonormal basis of
   `null(A)` (from the small `n_c × n_c` eigenproblem of `AᵀA`). Both
-  backends see an ordinary manifold block; covariance comes back in `z`
+  the solver sees an ordinary manifold block; covariance comes back in `z`
   and is mapped to `c` by `N Σ_z Nᵀ`. A stiff penalty does the same in
   the prototype, but the covariance then reads it as known information
   with its stated σ, which leaks into `cx, cy` (three times their scatter

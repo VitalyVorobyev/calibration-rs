@@ -33,7 +33,7 @@ them; layouts, commands and component wiring go to rustdoc or
 
 - [0005 — Composable camera model](0005-composable-camera-model.md)
 - [0009 — Coordinate and pose conventions](0009-coordinate-and-pose-conventions.md)
-- [0008 — Optimization IR and solver backends](0008-optimization-ir-and-backends.md)
+- [0008 — Optimization IR and the solver](0008-optimization-ir-and-backends.md)
 - [0013 — Lens and sensor variants are camera slots](0013-sensor-variants.md)
 - [0011 — Seeded initialization](0011-seeded-initialization.md)
 - [0026 — Parameter uncertainty as a standard result](0026-parameter-uncertainty.md)
@@ -57,4 +57,4 @@ them; layouts, commands and component wiring go to rustdoc or
 - [0033 — Projects and runs belong to the library](0033-projects-and-runs.md)
 - [0038 — Distortion-aware ring detection is a second pass of the run](0038-distortion-aware-ring-detection.md)
 - [0039 — Calibrations are exchanged as OpenCV, ROS and Kalibr files](0039-interchange-formats.md)
-- [0040 — A WebAssembly build runs both backends, factrs by default](0040-webassembly.md)
+- [0040 — WebAssembly runs the native solver](0040-webassembly.md)

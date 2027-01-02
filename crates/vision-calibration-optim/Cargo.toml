@@ -26,9 +26,7 @@ vision-calibration-core = { workspace = true }
 nalgebra = { workspace = true }
 thiserror = { workspace = true }
 num-dual = { workspace = true }
-factrs = { workspace = true }
 faer = { workspace = true, features = ["std", "sparse-linalg"] }
-faer-ext = { workspace = true }
 rayon = { workspace = true }
 serde = { workspace = true }
 schemars = { workspace = true, optional = true }
@@ -42,7 +40,7 @@ faer = { workspace = true, features = ["rayon"] }
 vision-calibration-core = { workspace = true, features = ["synthetic", "test-utils"] }
 serde_json = { workspace = true }
 criterion = { workspace = true }
-# The independent reference of the default backend's tests: only there.
+# The independent reference of the solver's tests: only there.
 tiny-solver = { workspace = true }
 
 [[bench]]

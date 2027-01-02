@@ -80,17 +80,18 @@ lands in 1.x without breaking the API.
 | Calibration problems | Scheimpflug tilt determined only when the data determine it, a focus-tied tilt, non-ideal target geometry, a sturdier tilt seed and basin, multi-target scenes, report sections for hand-eye and laser | Synthetic-GT matrix per feature; real-data gates where an entry names one |
 | Multiple-view geometry | Two-view robustness and uncertainty | Monte-Carlo agreement |
 | Detectors | Corner and centre localization, the PuzzleBoard, ChArUco and ring-grid options | Measured against render truth and real captures |
-| Datasets and the regression suite | More licensed public entries | `calib-bench suite check` on both backends |
+| Datasets and the regression suite | More licensed public entries | `calib-bench suite check` |
 | Bindings and internals | One source per type and per helper | No hand-written copy of a Rust type in Python; results bit-identical or measured |
 | App and projects | Run comparison tests not offered yet, project intake from the CLI, notes on runs | App gates (AGENTS.md §12) and a frontend review with no high-severity finding |
-| Solver backends and performance | Upstreamed solver work, analytic Jacobians, external comparisons, published timings | `calib-bench solver` against committed numbers |
+| Solver and performance | Upstreamed derivative work, analytic Jacobians, external comparisons, published timings | `calib-bench solver` against committed numbers |
 
 ### 2.0
 
 In preparation: the corner detectors `chess-corners` 3.0 and `calib-targets`
-0.20, without the corner settings 1.10 deprecated. A break is taken only in a
-major release, batched (AGENTS.md §8); the other candidates are in the backlog
-(API-2-BREAKS). `nalgebra` 0.35 waits for both solver backends
+0.20, without the corner settings 1.10 deprecated, and one solver, without the
+setting that chose between two. A break is taken only in a major release,
+batched (AGENTS.md §8); the other candidates are in the backlog
+(API-2-BREAKS). `nalgebra` 0.35 waits for the tests' reference solver
 (NALGEBRA-035), and the cost of waiting grows as users' other crates move on.
 
 ## Landscape
@@ -110,7 +111,7 @@ other calibration crate; the OpenCV bindings are the other way to get them.
 | `camera-intrinsic-model` | Apache-2.0 | Camera models, undistortion, stereo rectification | Models only |
 | `apex-solver`, `apex-sensor-models` | Apache-2.0 | Least squares, bundle adjustment, camera models (formerly `apex-camera-models`) | Fast-moving and well downloaded; no calibration workflows seen. The one to watch |
 | `mrcal` | Apache-2.0 | Bindings to the C mrcal | Needs the native library; barely used |
-| `kornia-3d`, `cam-geom`, `sqpnp`, `factrs`, `sophus` | permissive | Geometry, PnP, solvers | Building blocks; `factrs` is one of our backends |
+| `kornia-3d`, `cam-geom`, `sqpnp`, `factrs`, `sophus` | permissive | Geometry, PnP, solvers | Building blocks |
 
 ### Python and C++
 
@@ -130,8 +131,8 @@ and before publishing any claim from them.
 The binding design decisions are the [ADRs](adrs/README.md). Policies that
 are not design:
 
-- The default solver backend changes only on a measured comparison and the
-  maintainer's decision.
+- The solver changes only on a measured comparison and the maintainer's
+  decision.
 - Cross-platform only: the library, its comparison harnesses and its CI
   jobs run on Linux, macOS and Windows. A tool without all three (mrcal,
   Kalibr) is compared through its published results, not run in the suite.

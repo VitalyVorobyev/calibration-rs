@@ -13,8 +13,8 @@ world-to-camera transform. Common names: `base_se3_gripper`,
 `gripper_se3_cam` (the eye-in-hand result), `cam_se3_rig`.
 
 - **Storage:** SE(3) is stored as `[qx, qy, qz, qw, tx, ty, tz]` (Hamilton
-  quaternion, scalar last, then translation), which is also the convention
-  of both solver backends.
+  quaternion, scalar last, then translation), which is also the
+  solver's convention.
 - **Units:** metres and radians inside the library. Wire formats written by
   hand may use other units only when the field name says so (ADR 0011).
 - **Perturbation:** an SE(3) pose is perturbed on the right,

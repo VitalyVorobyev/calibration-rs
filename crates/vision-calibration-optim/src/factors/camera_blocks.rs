@@ -78,20 +78,6 @@ impl<'a, T: RealField> CameraBlocks<'a, T> {
         (camera, rest)
     }
 
-    /// The camera's parameter blocks in IR order, those without parameters
-    /// left out: the inverse of [`Self::split`].
-    #[inline]
-    pub(crate) fn blocks(&self) -> impl Iterator<Item = &'a [T]> {
-        [
-            self.intrinsics,
-            self.projection,
-            self.distortion,
-            self.sensor,
-        ]
-        .into_iter()
-        .filter(|block| !block.is_empty())
-    }
-
     /// The intrinsics block `[fx, fy, cx, cy]`.
     #[inline]
     pub(crate) fn intrinsics(&self) -> &'a [T] {

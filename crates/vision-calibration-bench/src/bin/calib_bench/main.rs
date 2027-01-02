@@ -6,7 +6,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use vision_calibration::common::config::CameraConfig;
 use vision_calibration::core::{CameraFix, CameraModelSpec, DistortionKind, SensorKind};
-use vision_calibration::optim::SolverBackend;
 use vision_calibration_bench::record::BenchRecord;
 use vision_calibration_bench::registry::{
     BenchEntry, BenchHandeyeMode, ChessCornersDetectorSpec, DetectorOverride,
@@ -75,12 +74,6 @@ enum Command {
     /// problems. Needs CMake and an installed Ceres; run a release build on a
     /// quiet machine.
     Ceres(CeresArgs),
-}
-
-/// Parse a solver backend from its serde spelling.
-fn parse_backend(s: &str) -> Result<SolverBackend> {
-    serde_json::from_value(serde_json::Value::String(s.to_owned()))
-        .map_err(|_| anyhow::anyhow!("unknown backend `{s}`; expected `tiny_solver` or `factrs`"))
 }
 
 /// The datasets of `run` and `diagnose`: the regression suite's image

@@ -14,9 +14,7 @@ use vision_calibration_core::{
     RigView, RigViewObs, TargetCover, View, make_pinhole_camera, pinhole_camera_params,
 };
 use vision_calibration_dataset::{LaserScatter, TargetCoverSpec};
-use vision_calibration_optim::{
-    HandeyeMode, RigLaserlineDataset, RigLaserlineView, RobotPoseMeta, SolverBackend,
-};
+use vision_calibration_optim::{HandeyeMode, RigLaserlineDataset, RigLaserlineView, RobotPoseMeta};
 use vision_calibration_pipeline::common::config::{BlurShiftConfig, RobotPoseConfig};
 use vision_calibration_pipeline::laserline_device::{
     LaserlineDataset, LaserlineDeviceConfig, LaserlineDeviceProblem, LaserlineMeta,
@@ -394,18 +392,11 @@ fn on_top(cover: TargetCoverSpec) -> TargetCoverSpec {
     cover.with_laser_scatter(LaserScatter::CoverTop)
 }
 
-fn joint_config(
-    cover: Option<TargetCoverSpec>,
-    backend: SolverBackend,
-) -> RigHandeyeLaserlineConfig {
+fn joint_config(cover: Option<TargetCoverSpec>) -> RigHandeyeLaserlineConfig {
     let mut config = RigHandeyeLaserlineConfig::default();
     config.handeye.target.cover = cover.map(on_top);
     config.handeye.handeye_init.handeye_mode = HandeyeMode::EyeInHand;
-    config.handeye.solver.backend = backend;
-    config.laserline.solver.backend = backend;
-    config.solver.backend = backend;
-    // The robot poses are exact here; refining them with a cover takes the
-    // tiny-solver backend (seven variables per covered laser residual).
+    // The robot poses are exact here.
     config.joint_optimize.robot_poses = RobotPoseConfig::Exact;
     config
 }
@@ -470,72 +461,47 @@ fn camera_z(scene: &Scene, export: &RigHandeyeLaserlineExport) -> f64 {
 }
 
 /// The joint calibration estimates a 1.5 mm cover from scratch within its
-/// stated σ, recovers the planes and cameras on both backends (which
-/// agree), and lists the thickness in the covariance; the same data solved
-/// without the cover term leave the planes biased.
+/// stated σ, recovers the planes and cameras, and lists the thickness in the
+/// covariance; the same data solved without the cover term leave the planes
+/// biased.
 #[test]
 fn joint_laser_calibration_estimates_the_cover() {
     let scene = scene(TRUTH_M);
-    let mut tiny: Option<RigHandeyeLaserlineExport> = None;
-    for backend in [SolverBackend::TinySolver, SolverBackend::Factrs] {
-        let export = run_joint(
-            &scene,
-            joint_config(Some(TargetCoverSpec::estimated(0.0)), backend),
-        );
-        let t = export.target_cover.unwrap().thickness_m();
-        assert_eq!(export.laser_scatter, Some(LaserScatter::CoverTop));
-        let cov = export.uncertainty.covariance().unwrap();
-        let s = cov.std_dev(LABEL).unwrap();
-        let errors = plane_errors(&scene, &export.laser_planes_cam);
-        let sd: Vec<f64> = (0..CAMERAS)
-            .map(|c| centroid_sigma_um(&scene, c, &export))
-            .collect();
-        let cameras = camera_z(&scene, &export);
-        eprintln!(
-            "{backend:?}: t = {:.4} ± {:.4} mm; plane error RMS/mean µm {errors:.1?} \
-             (σ at the stripe {sd:.1?} µm); fx and extrinsic rotations within {cameras:.2} σ",
-            t * 1e3,
-            s * 1e3
-        );
-        assert!((t - TRUTH_M).abs() < 3.0 * s && s < 0.05e-3, "{t} ± {s}");
-        for (c, (_, mean)) in errors.iter().enumerate() {
-            assert!(
-                mean.abs() < 3.0 * sd[c],
-                "camera {c}: {mean} µm, σ_d {} µm",
-                sd[c]
-            );
-        }
-        assert!(cameras < 4.0, "the cameras are {cameras} σ off");
-        match &tiny {
-            None => tiny = Some(export),
-            Some(tiny) => {
-                let t0 = tiny.target_cover.unwrap().thickness_m();
-                assert!((t - t0).abs() < 1e-3 * s, "{t} vs {t0}");
-            }
-        }
-    }
-
-    // The bias, from noise-free data: with the term the planes are exact,
-    // without it they are off by the part of the cover the poses do not
-    // absorb, which depends on the plane's tilt against the board. Scored
-    // against the σ the noisy scene states at each stripe.
-    let covered = tiny.unwrap();
-    let exact = scene_with_noise(TRUTH_M, 17, 2, 0.0);
-    let with = run_joint(
-        &exact,
-        joint_config(
-            Some(TargetCoverSpec::estimated(0.0)),
-            SolverBackend::TinySolver,
-        ),
+    let export = run_joint(&scene, joint_config(Some(TargetCoverSpec::estimated(0.0))));
+    let t = export.target_cover.unwrap().thickness_m();
+    assert_eq!(export.laser_scatter, Some(LaserScatter::CoverTop));
+    let cov = export.uncertainty.covariance().unwrap();
+    let s = cov.std_dev(LABEL).unwrap();
+    let errors = plane_errors(&scene, &export.laser_planes_cam);
+    let sd: Vec<f64> = (0..CAMERAS)
+        .map(|c| centroid_sigma_um(&scene, c, &export))
+        .collect();
+    let cameras = camera_z(&scene, &export);
+    eprintln!(
+        "t = {:.4} ± {:.4} mm; plane error RMS/mean µm {errors:.1?} \
+         (σ at the stripe {sd:.1?} µm); fx and extrinsic rotations within {cameras:.2} σ",
+        t * 1e3,
+        s * 1e3
     );
-    let without = run_joint(&exact, joint_config(None, SolverBackend::TinySolver));
+    assert!((t - TRUTH_M).abs() < 3.0 * s && s < 0.05e-3, "{t} ± {s}");
+    for (c, (_, mean)) in errors.iter().enumerate() {
+        assert!(
+            mean.abs() < 3.0 * sd[c],
+            "camera {c}: {mean} µm, σ_d {} µm",
+            sd[c]
+        );
+    }
+    assert!(cameras < 4.0, "the cameras are {cameras} σ off");
+    let exact = scene_with_noise(TRUTH_M, 17, 2, 0.0);
+    let with = run_joint(&exact, joint_config(Some(TargetCoverSpec::estimated(0.0))));
+    let without = run_joint(&exact, joint_config(None));
     assert!(without.target_cover.is_none());
     let (with, without) = (
         plane_errors(&exact, &with.laser_planes_cam),
         plane_errors(&exact, &without.laser_planes_cam),
     );
     let z: Vec<f64> = (0..CAMERAS)
-        .map(|c| without[c].1 / centroid_sigma_um(&scene, c, &covered))
+        .map(|c| without[c].1 / centroid_sigma_um(&scene, c, &export))
         .collect();
     eprintln!(
         "noise-free: plane error RMS/mean µm {with:.2?} with the term, {without:.1?} without \
@@ -556,7 +522,7 @@ fn joint_laser_calibration_estimates_the_cover() {
 #[test]
 fn the_cover_term_has_no_gain_on_plain_data() {
     let scene = scene(0.0);
-    let plain = run_joint(&scene, joint_config(None, SolverBackend::TinySolver));
+    let plain = run_joint(&scene, joint_config(None));
     eprintln!(
         "plain data, plain fit: plane error RMS/mean µm {:.1?}, σ at the stripe {:.1?} µm",
         plane_errors(&scene, &plain.laser_planes_cam),
@@ -564,13 +530,7 @@ fn the_cover_term_has_no_gain_on_plain_data() {
             .map(|c| centroid_sigma_um(&scene, c, &plain))
             .collect::<Vec<_>>()
     );
-    let with = run_joint(
-        &scene,
-        joint_config(
-            Some(TargetCoverSpec::estimated(0.0)),
-            SolverBackend::TinySolver,
-        ),
-    );
+    let with = run_joint(&scene, joint_config(Some(TargetCoverSpec::estimated(0.0))));
     let t = with.target_cover.unwrap().thickness_m();
     let cov = with.uncertainty.covariance().unwrap();
     let s = cov.std_dev(LABEL).unwrap();
@@ -765,21 +725,14 @@ fn rig_laserline_device_takes_the_cover_from_the_upstream() {
     assert!(plain.get("target_cover").is_none() && plain.get("laser_scatter").is_none());
 }
 
-/// The joint calibration refuses, at `set_config`, a cover with refined
-/// robot poses on the factrs backend (a covered laser residual with a
-/// robot-pose correction has seven variables), and a cover that does not
-/// say where the laser line scatters; tiny-solver takes the first.
+/// The joint calibration takes a cover with refined robot poses, and
+/// refuses, at `set_config`, a cover that does not say where the laser line
+/// scatters.
 #[test]
-fn factrs_refuses_a_cover_with_refined_robot_poses() {
-    let mut config = joint_config(
-        Some(TargetCoverSpec::stated(TRUTH_M)),
-        SolverBackend::Factrs,
-    );
+fn a_cover_needs_the_place_the_line_scatters() {
+    let mut config = joint_config(Some(TargetCoverSpec::stated(TRUTH_M)));
     config.joint_optimize.robot_poses = RobotPoseConfig::default();
     let mut session = CalibrationSession::<RigHandeyeLaserlineProblem>::new();
-    let err = session.set_config(config.clone()).unwrap_err();
-    assert!(err.to_string().contains("tiny-solver"), "{err}");
-    config.solver.backend = SolverBackend::TinySolver;
     session.set_config(config.clone()).unwrap();
 
     // Where the line scatters has no default.
@@ -807,9 +760,8 @@ fn on_pattern(cover: TargetCoverSpec) -> TargetCoverSpec {
 fn pattern_joint_config(
     cover: TargetCoverSpec,
     apexes: Vec<[f64; 3]>,
-    backend: SolverBackend,
 ) -> RigHandeyeLaserlineConfig {
-    let mut config = joint_config(None, backend);
+    let mut config = joint_config(None);
     config.handeye.target.cover = Some(on_pattern(cover));
     config.laserline.laser_apexes_cam = apexes;
     config
@@ -1110,13 +1062,8 @@ fn laserline_device_fits_a_line_on_the_pattern() {
 #[test]
 fn joint_laser_calibration_fits_a_line_on_the_pattern() {
     let exact = scene_with(TRUTH_M, 17, 2, 0.0, Scatter::Pattern);
-    let config = |scene: &Scene| {
-        pattern_joint_config(
-            TargetCoverSpec::estimated(0.0),
-            apexes(scene),
-            SolverBackend::TinySolver,
-        )
-    };
+    let config =
+        |scene: &Scene| pattern_joint_config(TargetCoverSpec::estimated(0.0), apexes(scene));
     let export = run_joint(&exact, config(&exact));
     let t = export.target_cover.unwrap().thickness_m();
     let errors = plane_errors(&exact, &export.laser_planes_cam);
@@ -1163,7 +1110,6 @@ fn joint_laser_calibration_fits_a_line_on_the_pattern() {
         .set_config(pattern_joint_config(
             TargetCoverSpec::estimated(0.0),
             Vec::new(),
-            SolverBackend::TinySolver,
         ))
         .unwrap_err();
     assert!(
@@ -1181,10 +1127,7 @@ fn corner_thickness(scene: &Scene) -> (f64, f64) {
         .iter()
         .map(|v| RigView::new(RigViewObs::new(v.obs.cameras.clone()), v.meta.clone()))
         .collect();
-    let config = joint_config(
-        Some(TargetCoverSpec::estimated(0.0)),
-        SolverBackend::TinySolver,
-    );
+    let config = joint_config(Some(TargetCoverSpec::estimated(0.0)));
     let mut session = CalibrationSession::<RigHandeyeProblem>::new();
     session.set_config(config.handeye).unwrap();
     session
@@ -1212,13 +1155,7 @@ fn a_line_on_the_pattern_fitted_on_the_cover_top() {
     let mut rows = Vec::new();
     for scatter in [Scatter::CoverTop, Scatter::Pattern] {
         let scene = scene_with(TRUTH_M, 17, 2, 0.1, scatter);
-        let joint = run_joint(
-            &scene,
-            joint_config(
-                Some(TargetCoverSpec::estimated(0.0)),
-                SolverBackend::TinySolver,
-            ),
-        );
+        let joint = run_joint(&scene, joint_config(Some(TargetCoverSpec::estimated(0.0))));
         let cov = joint.uncertainty.covariance().unwrap();
         let t = joint.target_cover.unwrap().thickness_m();
         let s = cov.std_dev(LABEL).unwrap();
@@ -1232,31 +1169,20 @@ fn a_line_on_the_pattern_fitted_on_the_cover_top() {
             .iter()
             .map(|s| s.mean_laser_error_m * 1e6)
             .collect();
-        let stated = run_joint(
-            &scene,
-            joint_config(
-                Some(TargetCoverSpec::stated(TRUTH_M)),
-                SolverBackend::TinySolver,
-            ),
-        );
+        let stated = run_joint(&scene, joint_config(Some(TargetCoverSpec::stated(TRUTH_M))));
         let stated_errors = plane_errors(&scene, &stated.laser_planes_cam);
         // The misfit alone: the same scene without noise, the thickness
         // stated.
         let exact = scene_with(TRUTH_M, 17, 2, 0.0, scatter);
-        let misfit: Vec<f64> = run_joint(
-            &exact,
-            joint_config(
-                Some(TargetCoverSpec::stated(TRUTH_M)),
-                SolverBackend::TinySolver,
-            ),
-        )
-        .per_cam_stats
-        .iter()
-        .map(|s| s.mean_laser_error_m * 1e6)
-        .collect();
+        let misfit: Vec<f64> =
+            run_joint(&exact, joint_config(Some(TargetCoverSpec::stated(TRUTH_M))))
+                .per_cam_stats
+                .iter()
+                .map(|s| s.mean_laser_error_m * 1e6)
+                .collect();
         let uncovered = plane_errors(
             &scene,
-            &run_joint(&scene, joint_config(None, SolverBackend::TinySolver)).laser_planes_cam,
+            &run_joint(&scene, joint_config(None)).laser_planes_cam,
         );
         eprintln!(
             "{scatter:?} truth, cover-top fit: joint t = {:.4} ± {:.4} mm, corners alone {:.4} \
@@ -1294,11 +1220,7 @@ fn a_line_on_the_pattern_fitted_on_the_cover_top() {
     let scene = scene_with(TRUTH_M, 17, 2, 0.1, Scatter::Pattern);
     let joint = run_joint(
         &scene,
-        pattern_joint_config(
-            TargetCoverSpec::estimated(0.0),
-            apexes(&scene),
-            SolverBackend::TinySolver,
-        ),
+        pattern_joint_config(TargetCoverSpec::estimated(0.0), apexes(&scene)),
     );
     let errors = plane_errors(&scene, &joint.laser_planes_cam);
     let z: Vec<f64> = (0..CAMERAS)
@@ -1330,15 +1252,8 @@ const TOLERANCE: f64 = 0.15;
 fn trial_z(seed: u64, scatter: Scatter) -> Vec<(&'static str, f64)> {
     let scene = scene_with(TRUTH_M, seed, 2, 0.1, scatter);
     let config = match scatter {
-        Scatter::CoverTop => joint_config(
-            Some(TargetCoverSpec::estimated(0.0)),
-            SolverBackend::TinySolver,
-        ),
-        Scatter::Pattern => pattern_joint_config(
-            TargetCoverSpec::estimated(0.0),
-            apexes(&scene),
-            SolverBackend::TinySolver,
-        ),
+        Scatter::CoverTop => joint_config(Some(TargetCoverSpec::estimated(0.0))),
+        Scatter::Pattern => pattern_joint_config(TargetCoverSpec::estimated(0.0), apexes(&scene)),
     };
     let export = run_joint(&scene, config);
     let cov = export.uncertainty.covariance().unwrap();

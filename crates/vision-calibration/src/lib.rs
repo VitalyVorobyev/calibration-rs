@@ -116,11 +116,9 @@
 //! # WebAssembly
 //!
 //! The crate builds for `wasm32-unknown-unknown` with a JavaScript host (a
-//! browser, Node) and nothing to add, the `fetch` feature aside. Every workflow runs there, on the
-//! [`Factrs`](optim::SolverBackend::Factrs) backend, the default of that
-//! target. A config that names `TinySolver`, a residual of your own and the
-//! [`mvg`] functions that need that backend return an error, and so does
-//! everything that reads files; [`detect`] takes an image in memory.
+//! browser, Node) and nothing to add, the `fetch` feature aside. Every workflow
+//! runs there, on one thread. Everything that reads files returns an error;
+//! [`detect`] takes an image in memory.
 
 #![deny(missing_docs)]
 
@@ -766,11 +764,11 @@ pub mod mvg {
 
 /// Non-linear optimization vocabulary.
 ///
-/// `vision-calibration-optim` is the optimization-backend implementation
+/// `vision-calibration-optim` is the optimization implementation
 /// crate; the typical consumer never touches it directly — they go through
 /// the per-problem `step_*` functions, which wrap it. This module re-exports
 /// only the small value/enum vocabulary a facade consumer legitimately names:
-/// the robust-loss and solver-backend selectors, the laser-plane parameter
+/// the robust-loss selector, the laser-plane parameter
 /// type, the hand-eye mode enum and projection uncertainty.
 pub mod optim {
     /// The error type carried by [`crate::Error::Optim`].
@@ -787,9 +785,6 @@ pub mod optim {
     /// Why a solve stopped: the stopping rule that ended it, its iteration
     /// budget, or nothing to solve.
     pub use vision_calibration_optim::SolveTermination;
-    /// Solver backend selector — the `backend` field of
-    /// [`common::config::SolverConfig`](crate::common::config::SolverConfig).
-    pub use vision_calibration_optim::SolverBackend;
     /// Your own least-squares problem: parameter blocks, residuals you
     /// write (generic over the scalar type, for exact Jacobians) and the
     /// library's reprojection and laser residuals, solved with the

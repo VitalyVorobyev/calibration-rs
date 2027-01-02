@@ -20,8 +20,7 @@ use vision_calibration_dataset::LaserScatter;
 use vision_calibration_optim::{
     HandeyeMode, LaserlineResidualType, RigHandeyeLaserlineDataset, RigHandeyeLaserlineEstimate,
     RigHandeyeLaserlinePerCamStats, RigHandeyeLaserlineView, RigLaserlineDataset, RobotRefinement,
-    RobustLoss, SolverBackend, compute_rig_laserline_feature_residuals,
-    handeye_observer_se3_target,
+    RobustLoss, compute_rig_laserline_feature_residuals, handeye_observer_se3_target,
 };
 
 use crate::rig_family::{add_rig_laser_residuals, rig_target_residuals};
@@ -356,18 +355,6 @@ impl ProblemType for RigHandeyeLaserlineProblem {
             None,
             "laserline.laser_apexes_cam",
         )?;
-        if config.handeye.target.cover.is_some()
-            && config.joint_optimize.robot_poses.prior().is_some()
-            && config.solver.backend == SolverBackend::Factrs
-        {
-            // A covered laser residual with a robot-pose correction has
-            // seven variables, one more than factrs takes.
-            return Err(Error::invalid_input(
-                "handeye.target.cover with joint_optimize.robot_poses refined needs the \
-                 tiny-solver backend (solver.backend): factrs takes at most six variables per \
-                 residual, and a laser line on a cover with a robot-pose correction has seven",
-            ));
-        }
         if config.handeye.target.blur_shift.is_some() {
             // The joint solve's target residuals do not model the shift; a
             // warm start that did would not match it.

@@ -5,8 +5,8 @@
 Point estimates and reprojection statistics cannot say whether `fx` is known
 to 0.1 px or to 10 px, which parameters trade off, or how well a pixel's ray
 is determined: a fit to too few or too similar views reprojects well and
-extrapolates badly. The LM's own linearization is not a usable source,
-because each backend loss-corrects it differently.
+extrapolates badly. The LM's own linearization is not a usable source:
+its loss correction is made for the step, not for the noise.
 
 ## Decision
 
@@ -15,8 +15,8 @@ covariance is the M-estimator sandwich `Σ = H⁻¹ G H⁻¹`.
 - Its moments are pooled per residual family (reprojection px, laser
   point-to-plane m, laser line px), and the priors' square-root information
   counts as known information.
-- It is built once, from a loss-free linearization with the same assembly in
-  both backends.
+- It is built once, from a loss-free linearization apart from
+  the solver's.
 - `Σ` is the covariance of the solve as weighted. It is not the inverse
   information of some optimally weighted solve.
 - With one family, no priors and no loss it reduces to `σ̂² (JᵀJ)⁻¹`.
@@ -222,7 +222,8 @@ calibration would have with candidate views added.**
 
 ## Alternatives rejected
 
-- **The LM's loss-corrected linearization.** It differs between backends.
+- **The LM's loss-corrected linearization.** Its correction serves the step
+  and would enter σ.
 - **IRLS covariance with variance components.** It overstates σ about
   twofold under Huber with outliers.
 - **A per-residual sandwich.** Calibrated on average, but too noisy per run.

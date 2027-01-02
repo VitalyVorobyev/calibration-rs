@@ -27,7 +27,7 @@ where $\exp$ is the SE(3) exponential map (see [Rigid Transformations](rigid_tra
 
 $$\exp(\boldsymbol{\xi}^\wedge) = \begin{bmatrix} \exp([\boldsymbol{\omega}]_\times) & V\mathbf{v} \\ \mathbf{0}^T & 1 \end{bmatrix}$$
 
-The factrs backend applies this map as written. The `tiny_solver` backend, the default, composes $T$ with $(\exp([\boldsymbol{\omega}]_\times), \mathbf{v})$, taking the translation step without $V$; the two retractions agree to first order, so a step of zero is a step of zero in both and they reach the same minimizer. A pose's covariance is expressed in this right-perturbation tangent.
+The solver composes $T$ with $(\exp([\boldsymbol{\omega}]_\times), \mathbf{v})$, taking the translation step without $V$. This agrees with the map above to first order, so both lead to the same minimizer. A pose's covariance is expressed in this right-perturbation tangent.
 
 **Minus operation** ($\ominus$): The inverse — compute the tangent vector between two poses — uses the SE(3) logarithm.
 
@@ -47,7 +47,7 @@ SO(3) is used for rotation-only parameters. The calibration workflows estimate f
 
 **Tangent dimension**: 2 ($\boldsymbol{\delta} \in \mathbb{R}^2$)
 
-The $S^2$ manifold is used for **laser plane normals** — 3D unit vectors with 2 degrees of freedom. Both backends use the same retraction.
+The $S^2$ manifold is used for **laser plane normals** — 3D unit vectors with 2 degrees of freedom.
 
 **Plus operation**: Given current normal $\hat{\mathbf{n}}$ and tangent vector $\boldsymbol{\delta} \in \mathbb{R}^2$:
 
@@ -90,8 +90,8 @@ pub enum Manifold {
 }
 ```
 
-The calibration workflows choose the manifolds of their own blocks, and each backend maps them to its own manifold implementation.
+The calibration workflows choose the manifolds of their own blocks.
 
 ## Fixed Parameters on Manifolds
 
-For Euclidean parameters, individual indices can be fixed (e.g., fix $c_x$ but optimize $f_x$). A manifold block (SE(3), SO(3), $S^2$) is fixed **as a whole or not at all**: no tangent coordinate corresponds to one stored component, so both backends reject a partially fixed manifold block with an `InvalidInput` error.
+For Euclidean parameters, individual indices can be fixed (e.g., fix $c_x$ but optimize $f_x$). A manifold block (SE(3), SO(3), $S^2$) is fixed **as a whole or not at all**: no tangent coordinate corresponds to one stored component, so the solver rejects a partially fixed manifold block with an `InvalidInput` error.

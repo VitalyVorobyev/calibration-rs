@@ -92,7 +92,7 @@ pub struct RigExtrinsicsConfig {
     pub rig: RigConfig, // { reference_camera_idx, refine_intrinsics, refine_sensor, reprojection_loss, pose_averaging }
 
     // Solver engine, shared by every stage.
-    pub solver: SolverConfig, // { max_iters, verbosity, backend }
+    pub solver: SolverConfig, // { max_iters, verbosity }
 
     // The target beyond its points: a transparent cover over the pattern
     // (thickness stated or estimated) and a blur shift. Default: neither.

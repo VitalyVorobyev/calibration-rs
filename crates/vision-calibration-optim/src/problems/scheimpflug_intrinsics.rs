@@ -126,7 +126,7 @@ impl Default for ScheimpflugStagedInitOptions {
 /// Run one staged sub-solve at a chosen iteration budget.
 /// Relative slack when Stage 3 is accepted on the objective: it starts at
 /// Stage 2's solution, so it can only lower the objective up to the
-/// backend's floating-point noise.
+/// solver's floating-point noise.
 const OBJECTIVE_REL_TOL: f64 = 1e-12;
 
 fn solve_stage(

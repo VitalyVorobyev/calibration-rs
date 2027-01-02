@@ -10,7 +10,7 @@ import {
 const BASE = {
   camera: { model: { projection: "pinhole", distortion: "brown_conrady5" }, fix: {} },
   camera_overrides: [] as unknown[],
-  solver: { max_iters: 50, backend: "tiny_solver" },
+  solver: { max_iters: 50, verbosity: 0 },
   loss: { kind: "none" },
 };
 

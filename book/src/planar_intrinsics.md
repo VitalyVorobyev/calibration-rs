@@ -48,7 +48,7 @@ Constructs the optimization problem as IR:
 
 - **Parameter blocks**: `"cam"` (4D, Euclidean), `"dist"` (the distortion model's coefficients, Euclidean; absent for no distortion), `"sensor"` (`tilt_x, tilt_y`, Scheimpflug sensor only), `"pose/0"`...`"pose/M-1"` (7D, SE3)
 - **Residual blocks**: One `ReprojPoint { model, chain: SinglePose, pw, uv, sqrt_info }` per observation (2D residual), where `model` is the configured `CameraModelSpec` (pinhole with Brown-Conrady by default) and `sqrt_info` is the identity, or the whitening of the point's stated covariance (see the [Factor Catalog](factor_catalog.md))
-- **Solver**: the Levenberg–Marquardt loop on the backend `solver.backend` selects (`tiny_solver` by default; see [Solver Backends](solver_backends.md))
+- **Solver**: the Levenberg–Marquardt loop of [The Solver](solver.md)
 
 After optimization, expect <2% intrinsics error and <1 px mean reprojection error.
 
@@ -78,7 +78,7 @@ pub struct PlanarIntrinsicsConfig {
 
     // Solver engine.
     pub solver: SolverConfig,
-    // { max_iters: usize = 120, verbosity: usize = 0, backend: SolverBackend }
+    // { max_iters: usize = 120, verbosity: usize = 0 }
 
     // The target beyond its points. Default: the pattern seen directly.
     pub target: TargetConfig,
