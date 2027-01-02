@@ -480,11 +480,21 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   detector config with the crates' `CARGO_PKG_VERSION` exported by them).
   **Done when:** a caret-resolved patch release of a detection crate changes
   the cache key, tested.
+- [ ] DETECT-REJECTED-SADDLE - Whether a corner whose saddle-point fit is
+  rejected should be dropped instead of kept at its centre of mass
+  (`OnReject::KeepCenterOfMass`). The PuzzleBoard and `upscale_2x` fits on the
+  image as given reject some corners that the fit on the enlarged image
+  accepted, and such a corner can be clearly less accurate; a missing corner
+  costs less than a misplaced one. **Done when:** it is measured on rendered
+  and real boards (corners and boards lost, largest and RMS error), and the
+  choice is kept or changed with the reason (a result change, AGENTS.md §8).
 - [ ] DETECT-CHARUCO-SMALL-LOSS - Upstream in `calib-targets`: on clean
   renders of an 8 × 8 ChArUco board with squares of 18 to 22 px and
   `upscale_2x`, the board is lost ("chessboard not detected") at some
   sub-pixel positions: with the saddle point 3 of 8 at 20 px, none at 19 and
-  21 px, and with the centre of mass up to 3 of 8. 1.10 loses as many.
+  21 px, and with the centre of mass up to 3 of 8. 1.10 loses as many. Blur
+  of 0.7 to 1.5 px widens the range to 12 to 24 px; Radon in 1.10 found every
+  one of 16 positions from 18 px on.
   **Done when:** every position of these renders gives the whole board, or
   the limit is in the option's docs.
 - [ ] DETECT-BLUR-PATTERN-INDEPENDENT - `Feature::blur` is not yet a

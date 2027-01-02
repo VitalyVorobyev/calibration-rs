@@ -3872,10 +3872,9 @@ export interface SaddlePointRefinerSpec {
    * Half-size of the fitted patch in pixels of the image as given, in
    * `1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.
    *
-   * Set 1 on sharp images with small squares: below about 18 px on a
-   * ChArUco board and about 10 px on a PuzzleBoard the default patch
-   * reaches the marker or the pattern next to the corner. On larger
-   * squares 2 is more accurate.
+   * Set 1 on sharp images with small squares, below about 18 px on a
+   * ChArUco board and about 10 px on a PuzzleBoard: it is more accurate
+   * there. On larger squares 2 is.
    */
   radius?: number | null;
 }

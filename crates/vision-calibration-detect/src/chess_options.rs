@@ -219,10 +219,9 @@ pub struct SaddlePointRefiner {
     /// Half-size of the fitted image patch, in pixels (the patch is
     /// `(2·radius + 1)²`); in `1..=16`. `None` keeps 2 (a 5×5 patch).
     ///
-    /// Set 1 on sharp images with small squares: below about 18 px on a
-    /// ChArUco board and about 10 px on a PuzzleBoard the default patch
-    /// reaches the marker or the pattern next to the corner. On larger
-    /// squares 2 is more accurate.
+    /// Set 1 on sharp images with small squares, below about 18 px on a
+    /// ChArUco board and about 10 px on a PuzzleBoard: it is more accurate
+    /// there. On larger squares 2 is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 16)))]
     pub radius: Option<u32>,

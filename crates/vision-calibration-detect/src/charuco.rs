@@ -661,8 +661,8 @@ mod tests {
         }
     }
 
-    /// On sharp squares of about 15 px the default 5 × 5 patch of the saddle
-    /// point reaches the marker next to the corner; a 3 × 3 patch does not.
+    /// On sharp squares of about 15 px the saddle point is more accurate on a
+    /// patch of 3 × 3 pixels than on the default 5 × 5.
     #[test]
     fn a_small_fit_patch_suits_small_squares() {
         let shift = [0.3, 0.6];

@@ -530,14 +530,16 @@ fn unrecorded_and_unreadable_runs_are_listed_and_others_skipped() {
 }
 
 /// A run whose record names a removed setting is listed with the message
-/// that names it, and its calibration can be added again as an import.
+/// that names it, and nothing starts from it. Deleting the setting brings the
+/// whole run back; its calibration can also be added again as an import.
 #[test]
 fn a_run_recorded_with_a_removed_setting_says_so_and_imports_again() {
     let tmp = tempfile::tempdir().unwrap();
-    let project = planar_project(tmp.path());
+    let mut project = planar_project(tmp.path());
     let run = calibrate(&project);
     let path = run.dir.join(RUN_RECORD_FILE);
-    let mut saved: serde_json::Value = serde_json::from_slice(&bytes(&path)).unwrap();
+    let before = bytes(&path);
+    let mut saved: serde_json::Value = serde_json::from_slice(&before).unwrap();
     saved["source"]["inputs"]["dataset"]["detector"] =
         json!({ "chess_corners": { "strategy": "chess" } });
     std::fs::write(&path, saved.to_string()).unwrap();
@@ -552,6 +554,21 @@ fn a_run_recorded_with_a_removed_setting_says_so_and_imports_again() {
     );
     let again = project.import_export(&run.dir, RunNotes::new()).unwrap();
     assert_eq!(record(&again).summary.cameras[0].views, 7);
+
+    project.spec_mut().seed = Some(SeedSource::Run("runs/run-001".into()));
+    let err = project.check().unwrap_err().to_string();
+    assert!(
+        err.contains("`detector.chess_corners.strategy` was removed"),
+        "{err}"
+    );
+
+    let chess = saved["source"]["inputs"]["dataset"]["detector"]["chess_corners"].as_object_mut();
+    chess.unwrap().remove("strategy").unwrap();
+    std::fs::write(&path, saved.to_string()).unwrap();
+    project.check().unwrap();
+    let back = project.run(&run.id).unwrap();
+    assert_eq!(record(&back).timestamp, record(&run).timestamp);
+    assert_eq!(calibrated(&back).images.len(), 7);
 }
 
 /// A run of the app's earlier format keeps its camera names in its

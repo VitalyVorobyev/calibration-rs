@@ -13076,7 +13076,7 @@
           "type": "object"
         },
         {
-          "description": "A run whose record this version cannot read.",
+          "description": "A run whose record, or the manifest that stands in for one in the\nearlier format, this version cannot read.",
           "properties": {
             "kind": {
               "const": "unreadable",
@@ -13151,7 +13151,7 @@
       "description": "The saddle-point refiner's settings: see [`CornerRefinerSpec::SaddlePoint`].",
       "properties": {
         "radius": {
-          "description": "Half-size of the fitted patch in pixels of the image as given, in\n`1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.\n\nSet 1 on sharp images with small squares: below about 18 px on a\nChArUco board and about 10 px on a PuzzleBoard the default patch\nreaches the marker or the pattern next to the corner. On larger\nsquares 2 is more accurate.",
+          "description": "Half-size of the fitted patch in pixels of the image as given, in\n`1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.\n\nSet 1 on sharp images with small squares, below about 18 px on a\nChArUco board and about 10 px on a PuzzleBoard: it is more accurate\nthere. On larger squares 2 is.",
           "format": "uint32",
           "maximum": 16,
           "minimum": 1,

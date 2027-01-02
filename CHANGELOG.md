@@ -20,8 +20,8 @@ What to change, with every removed name: the book's
   key and says what to write instead. The covariances of observations
   (`cov_px`) and the ring grid's `covariance` stay.
 - A project run that was made with one of these keys is listed with that
-  message instead of its summary. Its `export.json` still reads and can be
-  imported again.
+  message instead of its summary. Delete the key from its `run.json` to get it
+  back. Its `export.json` still reads and can be imported again.
 - `RunError::CovarianceUnsupported`, `PointRejection::Unlocated`, and
   `CornerQuality::noise_sigma` and `median_sigma_px` of the detection detail.
 
@@ -38,9 +38,15 @@ What to change, with every removed name: the book's
   of 8 px. There, below about 18 and 10 px, set
   `refiner = { saddle_point = { radius = 1 } }` (0.015 and 0.020 px). Positions
   with `refiner = { center_of_mass = {} }` do not change.
-- Corners closer than 3 px are merged into one (before, 1.5 px) where the
-  search runs at twice the size, so a board with squares of about 12 px or
-  less can be lost.
+  With the saddle point, corners 4 to 5 px from the image border are now found,
+  and a single corner whose fit is rejected, which stays at its centre of mass,
+  can be clearly less accurate than before.
+- Where the search runs at twice the size, corners closer than 3 px are merged
+  into one (before, 1.5 px). ChArUco views with squares up to about 24 px can
+  lose the board; on rendered boards more views gained it than lost it.
+- The replacement of Radon for ChArUco boards finds sharp boards that Radon
+  missed and loses some with squares below about 25 px; the migration chapter
+  of the book has the numbers.
 
 ### Added
 

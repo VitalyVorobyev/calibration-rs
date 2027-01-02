@@ -7,10 +7,10 @@ Version 2.0 removes the corner settings that 1.10 deprecated and takes the corne
 | If you | Then |
 |---|---|
 | set `strategy`, `covariance`, the Radon refiner or the limits of the saddle point for a corner detector | Remove the key as shown in [the next section](#removed-corner-settings). Reading the file fails until you do. |
-| open a project with runs that were made with such a key | Their `export.json` still reads. The run list shows the message instead of the summary; [add the run again](#saved-projects-and-runs) to get it back. |
-| use PuzzleBoards | Nothing. Corners move by a few hundredths of a pixel. With sharp squares of about 10 px or less, set the [fit radius](#corners-searched-at-twice-the-size) to 1. |
-| use ChArUco boards with `upscale_2x` and the saddle point | The same, with sharp squares below about 18 px. |
-| use ChArUco boards with `upscale_2x` and the centre of mass | Nothing. The corners are the same, but a board with squares of about 12 px or less can be lost. |
+| open a project with runs that were made with such a key | Their `export.json` still reads. The run list shows the message instead of the summary, and a project that starts from such a run does not calibrate. [Delete the key from the run's `run.json`](#saved-projects-and-runs) to get it back. |
+| use PuzzleBoards | Nothing. Corners move by a few hundredths of a pixel, single ones by more, and corners 4 to 5 px from the image border are now found. With sharp squares of about 10 px or less, set the [fit radius](#corners-searched-at-twice-the-size) to 1. |
+| use ChArUco boards with `upscale_2x` and the saddle point | The same, with sharp squares below about 18 px. With squares up to about 24 px, some views lose the board and more gain it. |
+| use ChArUco boards with `upscale_2x` and the centre of mass | Nothing. A corner that both versions find has the same position, but with small squares some views gain or lose the board. |
 | use chessboards, or ChArUco boards without `upscale_2x` | Nothing. The corners are the same as in 1.10.1. |
 | use ring grids, or pass observations of your own | Nothing. |
 | name one of the removed types in Rust, or match on the detection detail in Python | See [Rust](#rust) and [Python](#python). |
@@ -25,7 +25,7 @@ These keys are refused in a dataset manifest, a saved project and a detector con
 | Under `[detector.chess_corners]` | Instead |
 |---|---|
 | `strategy = "chess"` | Leave it out. |
-| `strategy = "radon"` | Leave it out, together with its `threshold_value`, which was a fraction of the largest response. For a ChArUco board set `refiner = { saddle_point = {} }`, and `upscale_2x = true` for squares of about 35 px or smaller. |
+| `strategy = "radon"` | Leave it out, together with its `threshold_value`, which was a fraction of the largest response. For a ChArUco board set `refiner = { saddle_point = {} }`, and `upscale_2x = true` for squares of about 35 px or smaller. This is [not equal everywhere](#where-radon-found-more-boards). |
 | `refiner = { radon_locator = … }` | `refiner = { saddle_point = {} }`, and for a ChArUco board `upscale_2x` as above. |
 | `max_offset`, `det_margin`, `min_abs_det` in `saddle_point` | Leave them out. They are constants. |
 | `covariance` | Leave it out. Every corner counts alike, and the calibration estimates the noise from its residuals. |
@@ -49,9 +49,22 @@ upscale_2x = true
 
 The covariances you state for your own observations (`cov_px`) and the ring grid's `covariance` stay.
 
+### Where Radon found more boards
+
+For ChArUco boards the replacement does not find the same boards. Of 16 rendered views each, which differ in where the corners fall within their pixels, `strategy = "radon"` in 1.x → the manifest above in 2.0 found the board in
+
+| Blur σ | 10 px squares | 12 px | 14 px | 16 px | 18 px | 20 px | 22 px | 24 px | 28 px |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.4 px | 0 → 0 | 0 → 16 | 0 → 16 | 0 → 16 | 16 → 16 | 16 → 7 | 16 → 16 | 16 → 16 | 16 → 16 |
+| 0.7 px | 1 → 0 | 0 → 4 | 0 → 16 | 16 → 16 | 16 → 13 | 16 → 10 | 16 → 11 | 16 → 16 | 16 → 16 |
+| 1.0 px | 16 → 0 | 0 → 0 | 0 → 11 | 16 → 13 | 16 → 13 | 16 → 13 | 16 → 6 | 16 → 12 | 16 → 16 |
+| 1.5 px | 0 → 0 | 16 → 0 | 16 → 0 | 16 → 5 | 16 → 4 | 16 → 13 | 16 → 16 | 16 → 14 | 16 → 16 |
+
+So it finds sharp boards with squares of 12 to 16 px that Radon missed, and loses some with squares below about 25 px. Replacing `radon_locator` can lose views in the same range. There, take images with more pixels per square or with better focus. With squares of about 22 px or more, also try without `upscale_2x`: at a blur of 0.7 and 1 px that found every board of 22 and 24 px squares.
+
 ## Corners searched at twice the size
 
-The PuzzleBoard detector, and the ChArUco detector with `upscale_2x`, search the corners on the image at twice its size. In 1.x the saddle point was also fitted on that larger image. Now it is fitted on the image as given, so its patch of 5 × 5 pixels covers twice the distance. On small squares it can reach the marker or the pattern next to the corner, which pulls the fit.
+The PuzzleBoard detector, and the ChArUco detector with `upscale_2x`, search the corners on the image at twice its size. In 1.x the saddle point was also fitted on that larger image, to 81 interpolated pixels. Now it is fitted to 25 pixels of the image as given, over about the same area. On sharp images with small squares that is less accurate, and a patch of 3 × 3 pixels (`radius = 1`) is the better one.
 
 RMS error on sharp rendered boards, in pixels:
 
@@ -73,7 +86,12 @@ refiner = { saddle_point = { radius = 1 } }
 
 and keep the default otherwise. Blur widens the corner itself, so compare both on your own images. No setting brings the fit of 1.x back. The positions with `refiner = { center_of_mass = {} }` did not change.
 
-Corners closer than 3 px are merged into one (1.5 px before), which is why a board with squares of about 12 px or less can be lost. A view of an oblique board can also gain or lose a few corners at its far end.
+The corners that are found change too:
+
+- **Near the border.** With the saddle point, corners 4 to 5 px from the border of the image are now found.
+- **Single corners.** A corner whose saddle fit is rejected stays at its centre of mass. Where the fit on the image as given is rejected and the one on the larger image was not, this corner can be clearly less accurate than before.
+- **Small squares.** Corners closer than 3 px are merged into one (1.5 px before), and a view can lose or gain the whole board. Of 640 rendered ChArUco views, with squares of 10 to 32 px and a blur of 0.4 to 1.5 px, 1.x found the board in 424 and 2.0 in 437: 28 were gained and 15 lost, these with squares of 12 to 24 px. With the centre of mass 31 were gained and 1 lost.
+- **Oblique boards.** A view can gain or lose a few corners at the far end of the board.
 
 ## Errors
 
@@ -83,7 +101,9 @@ Corners closer than 3 px are merged into one (1.5 px before), which is why a boa
 ## Saved projects and runs
 
 - A **project file** or **manifest** with a removed key does not open until the key is deleted.
-- A **run** keeps the manifest it was made with in its `run.json`. When that manifest has a removed key, the run is listed with the message instead of its summary. Its `export.json` is complete and reads as before. Import the run's folder to have it listed again: `Project::import_export` in Rust, `Project.import_export` in Python, or the import in the app.
+- A **run** keeps the manifest it was made with in its `run.json`. When that manifest has a removed key, the run is listed with the message instead of its summary and cannot be compared. Its `export.json` is complete and reads as before. To get the run back, delete the key from its `run.json`, under `source.inputs.dataset.detector.chess_corners`: the date, the label, the views and the comparison all return. For a run of the app's earlier format, without a `run.json`, delete it from `manifest.json`.
+- You can also **import** the run's export: `vcal project import`, `Project::import_export` in Rust, `Project.import_export` in Python, or the import in the app. That adds a new run with today's date, without the label, the view counts and the configuration, and the old one stays listed.
+- A **project that starts from such a run** (`run` under `[seed]`) does not check or calibrate until the run's `run.json` is corrected, or the seed names another run.
 - **Exports, sessions and calibration configurations** do not change.
 - A **detection detail** no longer has `noise_sigma` and `median_sigma_px` in its quality, nor the rejection reason `unlocated`.
 
