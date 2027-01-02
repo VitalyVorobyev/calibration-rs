@@ -17,7 +17,7 @@ Version 2.0 removes the corner settings that 1.10 deprecated, takes the corners 
 | use chessboards, or ChArUco boards without `upscale_2x` | Nothing. The corners are the same as in 1.10.1. |
 | use ring grids, or pass observations of your own | Nothing. |
 | name one of the removed types in Rust, or match on the detection detail in Python | See [Rust](#rust) and [Python](#python). |
-| use the `vcal` command or the JavaScript package | No command, flag or function changed. In JavaScript, results move by less than [0.0001σ](#one-solver). The manifests and configurations you pass follow the first row. |
+| use the `vcal` command or the JavaScript package | No command, flag or function changed. In JavaScript, results move within the solver's tolerance, [at most 0.005σ](#one-solver) in our tests. The manifests and configurations you pass follow the first row. |
 
 Cached detections are computed again once, because the cache belongs to the detector version.
 
@@ -101,7 +101,7 @@ The corners that are found change too:
 Version 1.x could solve with either of two engines, `"tiny_solver"` or `"factrs"`, chosen in `solver.backend`. Both reached the same minimum. Version 2.0 keeps the first one, which was the default of the library, the Python package and the command line, and the setting is gone. Results of these do not change.
 
 - **Files of 1.x open.** Every configuration that 1.x saved names `solver.backend`. Reading a configuration, session, project or run accepts the two old values and ignores them; any other value is an error that names the key. The key is not written again. Version 1.x also reads files without it. A run that was made with `"factrs"` chosen is shown as made with another configuration than its project.
-- **JavaScript, and Rust built for WebAssembly.** There the default was `"factrs"`. On 13 synthetic calibrations, which cover every workflow, no parameter moved by more than 0.00003 of its standard deviation. The module is also smaller: the npm package holds 1.1 MB of WebAssembly (0.43 MB compressed), 6.1 MB (1.6 MB) before, and a planar calibration of 20 views takes about half the time.
+- **JavaScript, and Rust built for WebAssembly.** There the default was `"factrs"`. The results move within the solver's tolerance. On 54 synthetic planar calibrations the largest change of a parameter was 0.005 of its standard deviation, with 15 % outliers and no robust loss. In 43 of them it was below 0.0001. The module is also smaller: the npm package holds 1.1 MB of WebAssembly (0.43 MB compressed), 6.1 MB (1.6 MB) before, and a planar calibration of 20 views takes about half the time.
 - **A problem of your own** (`optim::problem`) that asked for `Factrs` runs now, also with a residual of your own, which was an error before.
 
 In Rust, delete `config.solver.backend = …` and `SolveOptions::backend`. In Python, delete the argument `backend` of `SolverConfig`, and `types.SolverBackend` where you name it; `SolverConfig.from_mapping` accepts a saved one.

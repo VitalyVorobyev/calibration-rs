@@ -51,7 +51,9 @@ it; the facade did not.
 On 13 synthetic scenes (every workflow, a tilted sensor, a fisheye, with and
 without a robust loss; 0.5 px noise), WebAssembly under Node on an arm64 Mac:
 against factrs, the default there in 1.x, no parameter moves by more than
-3e-5σ. CI compares a planar result on wasm with the native reference.
+3e-5σ. On 54 planar scenes with outliers, strong distortion or few views, 11
+move by more than 1e-4σ, the most by 0.005σ (15 % outliers, no robust loss).
+CI compares a planar result on wasm with the native reference.
 
 ## Consequences
 

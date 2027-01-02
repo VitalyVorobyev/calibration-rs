@@ -52,10 +52,10 @@ What to change, with every removed name: the book's
   missed and loses some with squares below about 25 px; the migration chapter
   of the book has the numbers.
 
-- **The JavaScript package solves with the same engine as the library.** On
-  synthetic calibrations of every workflow no parameter moved by more than
-  0.00003σ. The
-  WebAssembly module shrinks from 6.1 to 1.1 MB (1.6 to 0.43 MB compressed).
+- **The JavaScript package solves with the same engine as the library.** Results
+  move within the solver's tolerance, by at most 0.005σ on 54 synthetic planar
+  calibrations, outliers included. The WebAssembly module shrinks from 6.1 to
+  1.1 MB (1.6 to 0.43 MB compressed).
 
 ### Added
 

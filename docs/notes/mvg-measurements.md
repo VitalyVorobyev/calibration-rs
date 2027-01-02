@@ -400,12 +400,10 @@ Per view the z RMS stays at or below 1.2 at every length in five views; one
 lengths' excess. The reference stores these rows per view and in total;
 `suite check` re-measures and fails on any number beyond the entry's
 tolerance (`rel 1e-6`), so a 1e-4 relative change of the distance σ fails it
-(checked by mutation); `--backend factrs --sigma 1` compares each row's mean
-error in units of the row's mean σ (a bound on the σ of a mean of correlated
-lengths) and moves by 1.2e-7 σ at most. The fisheye walk-through of the book
-(14 measured held-out views, z RMS 0.64–0.98) is not gated: its suite
-entries are frozen from OpenCV's published corners, which the walk-through
-does not use (it detects the images).
+(checked by mutation). The fisheye walk-through of the book (14 measured
+held-out views, z RMS 0.64–0.98) is not gated: its suite entries are frozen
+from OpenCV's published corners, which the walk-through does not use (it
+detects the images).
 
 ## Known limits
 
