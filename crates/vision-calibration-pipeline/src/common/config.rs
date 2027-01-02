@@ -324,13 +324,13 @@ pub struct IntrinsicsInitConfig {
     /// at zero, and so do the tangential terms of a camera whose tilt is
     /// estimated; `k1` and `k2` follow `hold_fixed_k1_k2`.
     pub fix_k3: bool,
-    /// Hold `k1` and `k2` in the linear stage wherever the camera does not
-    /// estimate them (held by `camera.fix.distortion`, or absent from its
-    /// distortion model): each at the value of that name in the distortion
-    /// seed when a seed gives one, else at zero. Zhang's method, or for a
-    /// fisheye camera the bearing-based initializer, then estimates the
-    /// intrinsics under the distortion the non-linear solves start from and
-    /// keep.
+    /// Hold in the linear stage each `k1`, `k2` that `camera.fix.distortion`
+    /// holds: at the value of that name in the distortion seed when a seed
+    /// gives one, else at zero. A camera without a distortion model has both
+    /// at zero; one whose model has other terms instead (the division model)
+    /// is not affected. Zhang's method, or for a fisheye camera the
+    /// bearing-based initializer, then estimates the intrinsics under the
+    /// distortion the non-linear solves start from and keep.
     ///
     /// Default `true`, also for a config without the key. With `false`, a
     /// pinhole camera's terms are fitted linearly like free ones, and one
@@ -412,12 +412,15 @@ impl IntrinsicsInitConfig {
     ///   the camera frees it;
     /// - the pair is fitted only when both terms are free, since the linear
     ///   fit has no single-term option;
-    /// - under [`Self::hold_fixed_k1_k2`], `k1` and `k2` are held at zero
-    ///   where the camera does not fit them (the bootstrap replaces the zero
-    ///   with a distortion seed's value of that name).
+    /// - under [`Self::hold_fixed_k1_k2`], a `k1` or `k2` the camera holds is
+    ///   held at zero (the bootstrap replaces the zero with a distortion
+    ///   seed's value of that name). So are both for a camera without
+    ///   distortion, but not for a model with other terms, such as the
+    ///   division model: there the linear `k1`, `k2` absorb distortion that
+    ///   the model's own term takes up in the solves.
     pub(crate) fn distortion_fit_opts(&self, camera: &CameraConfig) -> DistortionFitOptions {
         let free = |n: &str| camera.fits_distortion_term(n);
-        let held_at_zero = |n: &str| (self.hold_fixed_k1_k2 && !free(n)).then_some(0.0);
+        let held_at_zero = |n: &str| self.holds_radial_term(camera, n).then_some(0.0);
         let mut opts = DistortionFitOptions::default();
         opts.fix_k3 = self.fix_k3 || !free("k3");
         opts.fix_tangential = camera.estimates_tilt() || !(free("p1") && free("p2"));
@@ -425,6 +428,22 @@ impl IntrinsicsInitConfig {
         opts.fixed_k2 = held_at_zero("k2");
         opts.iters = DISTORTION_FIT_ITERS;
         opts
+    }
+
+    /// Whether [`Self::hold_fixed_k1_k2`] keeps the linear stage from fitting
+    /// `name`, `k1` or `k2`, for `camera`.
+    fn holds_radial_term(&self, camera: &CameraConfig, name: &str) -> bool {
+        let model = camera.model.distortion;
+        self.hold_fixed_k1_k2
+            && !camera.fits_distortion_term(name)
+            && (model == DistortionKind::None || model.param_names().contains(&name))
+    }
+
+    /// Whether [`Self::hold_fixed_k1_k2`] changes anything for `camera`.
+    pub(crate) fn holds_radial_terms(&self, camera: &CameraConfig) -> bool {
+        ["k1", "k2"]
+            .iter()
+            .any(|name| self.holds_radial_term(camera, name))
     }
 
     /// The per-camera linear-init options for `camera`: Zhang's method with
@@ -1366,11 +1385,13 @@ mod tests {
                 for c in [&free, &held_k1, &held_all] {
                     assert_eq!(fixed(&off, c), (None, None), "{ctx}");
                 }
-                // On: zero where the model lacks the term or holds it.
-                let lacks = |n: &str| (!kind.param_names().contains(&n)).then_some(0.0);
-                assert_eq!(fixed(&on, &free), (lacks("k1"), lacks("k2")), "{ctx}");
-                assert_eq!(fixed(&on, &held_k1), (Some(0.0), lacks("k2")), "{ctx}");
-                assert_eq!(fixed(&on, &held_all), (Some(0.0), Some(0.0)), "{ctx}");
+                // On: zero where the camera holds the term or has no
+                // distortion; the division model has neither term.
+                let plain = (kind == DistortionKind::None).then_some(0.0);
+                let has = |n: &str| kind.param_names().contains(&n).then_some(0.0).or(plain);
+                assert_eq!(fixed(&on, &free), (plain, plain), "{ctx}");
+                assert_eq!(fixed(&on, &held_k1), (has("k1"), plain), "{ctx}");
+                assert_eq!(fixed(&on, &held_all), (has("k1"), has("k2")), "{ctx}");
             }
         }
         // The flag moves nothing else.

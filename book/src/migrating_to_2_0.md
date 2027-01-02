@@ -128,9 +128,9 @@ The corners that are found change too:
 
 A `k1` or `k2` that `camera.fix.distortion` holds now keeps the value of your distortion seed from the first step, and is zero without a seed. In 1.x the first, linear step estimated it even so, and without a seed the calibration kept that estimate. On noise-free synthetic views of a lens with `k1 = -0.2` and `k2 = 0.05`, holding both without a seed kept `k1 = 0.07` and `k2 = -2.06`. Now both are zero.
 
-- **If you hold `k1` or `k2` and know the value**, [give it in a distortion seed](distortion_selection.md#hold-known-radial-terms). The result keeps it exactly.
-- **If you hold it without a value**, the result says that the lens has no such distortion. If it has some, the reprojection error can rise, because the estimate of 1.x took up a part of it. Leave the term free, or give its value.
-- **If you hold neither**, nothing changes, except the start for a model without `k1` and `k2` (no distortion, the division model). The solution is the same.
+- **If you hold `k1` or `k2` and know the value**, [give it in a distortion seed](distortion_selection.md#hold-known-radial-terms), from Rust, Python or a project. The result keeps it exactly.
+- **If you hold it without a value**, the result says that the lens has no such distortion. If it has some, the reprojection error can rise and the intrinsics can get worse, because the estimate of 1.x took up a part of it. On synthetic views of a lens with `k1 = -0.2`, `k2 = 0.05` and `fx = 900`, holding both gave `fx = 877` in 1.x and gives 954 now from a planar board, and 925 and 961 from a hand-eye calibration. Leave the term free, or give its value.
+- **If you hold neither**, nothing changes. A camera without a distortion model starts from a linear step without `k1` and `k2`, and reaches the same solution.
 
 The setting is `intrinsics_init.hold_fixed_k1_k2`, which is now `true` by default. To get the calibration of 1.x back, write
 
@@ -138,7 +138,7 @@ The setting is `intrinsics_init.hold_fixed_k1_k2`, which is now `true` by defaul
 "intrinsics_init": { "iterations": 2, "fix_k3": true, "hold_fixed_k1_k2": false }
 ```
 
-**Saved configurations, sessions and projects.** 1.x wrote the key only when it was `true`. A file without it therefore takes the new default when you run it again, and a file with `true` or `false` keeps its value. Saved results do not change until then. The run list does not mark such a run as made with another configuration.
+**Saved configurations, sessions and projects.** 1.x wrote the key only when it was `true`. A file without it therefore takes the new default when you run it again, and a file with `true` or `false` keeps its value. Saved results do not change until then. The run list and the comparison know which default a run was made with: a run of 1.x that held `k1` or `k2` without the key is shown as made with another configuration than a new one.
 
 ## One solver
 
@@ -161,7 +161,7 @@ In Rust, delete `config.solver.backend = …` and `SolveOptions::backend`. In Py
 - A **run** keeps the manifest it was made with in its `run.json`. When that manifest has a removed key, the run is listed with the message instead of its summary and cannot be compared. Its `export.json` is complete and reads as before. To get the run back, delete the key from its `run.json`, under `source.inputs.dataset.detector.chess_corners`: the date, the label, the views and the comparison all return. For a run of the app's earlier format, without a `run.json`, delete it from `manifest.json`.
 - You can also **import** the run's export: `vcal project import`, `Project::import_export` in Rust, `Project.import_export` in Python, or the import in the app. That adds a new run with today's date, without the label, the view counts and the configuration, and the old one stays listed.
 - A **project that starts from such a run** (`run` under `[seed]`) does not check or calibrate until the run's `run.json` is corrected, or the seed names another run.
-- **Exports, sessions and calibration configurations** of 1.x open. The only difference is [the solver setting](#one-solver), which is ignored.
+- **Exports, sessions and calibration configurations** of 1.x open. [The solver setting](#one-solver) is ignored, and a session or configuration that holds `k1` or `k2` takes [the new default](#held-radial-terms) when it is run again.
 - A **detection detail** no longer has `noise_sigma` and `median_sigma_px` in its quality, nor the rejection reason `unlocated`.
 
 ## Rust

@@ -13,7 +13,7 @@ use vision_calibration_core::{
     Real, RigDataset, RigView, RigViewObs, ScheimpflugParams, SensorKind, SensorParams, View,
 };
 use vision_calibration_optim::RobotPoseMeta;
-use vision_calibration_pipeline::common::config::CameraConfig;
+use vision_calibration_pipeline::common::config::{CameraConfig, CameraOverride};
 use vision_calibration_pipeline::common::{IntrinsicsManualInit, RigIntrinsicsManualInit};
 use vision_calibration_pipeline::session::CalibrationSession;
 use vision_calibration_pipeline::{
@@ -227,6 +227,38 @@ fn the_log_names_the_terms_held_at_zero() {
     assert!(!note(&["k1", "k2", "k3"], Some(seed(lens()))).contains("held at zero"));
 }
 
+/// A rig names a term when any of its cameras holds it at zero, once.
+#[test]
+fn the_log_of_a_rig_names_the_terms_held_at_zero() {
+    use vision_calibration_pipeline::rig_extrinsics::step_intrinsics_init_all_with_seed;
+    let note = |camera0: &[&str], camera1: &[&str], seeded: bool| {
+        let truth = pinhole(lens(), SensorParams::Identity);
+        let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
+        session.set_input(rig_input(&truth)).unwrap();
+        let mut config = session.config().clone();
+        let fix = |held: &[&str]| Some(held.iter().map(|n| n.to_string()).collect());
+        config.camera.fix.distortion = fix(camera0);
+        let mut other = CameraOverride::new(1, config.camera.model);
+        other.fix.distortion = fix(camera1);
+        config.camera_overrides = vec![other];
+        session.set_config(config).unwrap();
+        let mut manual = RigIntrinsicsManualInit::new();
+        manual.per_cam_distortion = seeded.then(|| vec![lens(), lens()]);
+        step_intrinsics_init_all_with_seed(&mut session, manual, None).unwrap();
+        session.log().last().unwrap().notes.clone().unwrap()
+    };
+    let held = note(&["k1", "k3"], &["k1", "k2", "k3"], false);
+    assert!(held.contains("held at zero: k1, k2)"), "{held}");
+    let one = note(&["k3"], &["k2", "k3"], false);
+    assert!(one.contains("held at zero: k2)"), "{one}");
+    for free in [
+        note(&["k3"], &["k3"], false),
+        note(&["k1", "k3"], &["k1", "k2", "k3"], true),
+    ] {
+        assert!(!free.contains("held at zero"), "{free}");
+    }
+}
+
 /// The same for single-camera hand-eye's intrinsics stage.
 #[test]
 fn single_cam_handeye_seeded() {
@@ -264,27 +296,31 @@ fn single_cam_handeye_seeded() {
     assert!(k_error(&refined.camera) < 0.01);
 }
 
-/// The same for each camera of a rig, seeded per camera.
-#[test]
-fn rig_extrinsics_seeded() {
-    use vision_calibration_pipeline::rig_extrinsics::{
-        step_intrinsics_init_all_with_seed, step_intrinsics_optimize_all,
-    };
-    let truth = pinhole(lens(), SensorParams::Identity);
+/// The views of two cameras 2 cm apart, both `truth`.
+fn rig_input(truth: &CameraParams) -> RigDataset<NoMeta> {
     let cam1_se3_cam0 = Isometry3::translation(-0.02, 0.0, 0.0);
     let views = board_poses()
         .iter()
         .map(|cam0_se3_target| {
             RigView::new(
                 RigViewObs::new(vec![
-                    Some(view(&truth, cam0_se3_target)),
-                    Some(view(&truth, &(cam1_se3_cam0 * cam0_se3_target))),
+                    Some(view(truth, cam0_se3_target)),
+                    Some(view(truth, &(cam1_se3_cam0 * cam0_se3_target))),
                 ]),
                 NoMeta,
             )
         })
         .collect();
-    let input = RigDataset::new(views, 2).unwrap();
+    RigDataset::new(views, 2).unwrap()
+}
+
+/// The same for each camera of a rig, seeded per camera.
+#[test]
+fn rig_extrinsics_seeded() {
+    use vision_calibration_pipeline::rig_extrinsics::{
+        step_intrinsics_init_all_with_seed, step_intrinsics_optimize_all,
+    };
+    let input = rig_input(&pinhole(lens(), SensorParams::Identity));
     let run = |hold: bool| {
         let mut session = CalibrationSession::<RigExtrinsicsProblem>::new();
         session.set_input(input.clone()).unwrap();
@@ -381,29 +417,40 @@ fn every_term_held() {
     assert!(refined.distortion.values().iter().all(|v| *v == 0.0));
 }
 
-/// Models without `k1`, `k2` (no distortion, the division model): the flag
-/// holds the absent terms at zero, so Zhang's method on undistorted views
-/// recovers the intrinsics, and the division model's `lambda` still starts
-/// at zero and is fitted by the solve.
+/// A camera without distortion: the flag holds both terms at zero, so Zhang's
+/// method on undistorted views recovers the intrinsics.
 #[test]
-fn models_without_k1_k2() {
-    for kind in [DistortionKind::None, DistortionKind::Division1] {
-        let truth = pinhole(
-            DistortionParams::from_values(kind, &vec![0.0; kind.param_names().len()]).unwrap(),
-            SensorParams::Identity,
-        );
-        let camera = CameraConfig::new(CameraModelSpec::pinhole(kind, SensorKind::Identity));
-        let (init, refined) = planar(&truth, camera, true, None);
-        assert!(k_error(&init) < 1e-6, "{kind:?}: {:?}", init.intrinsics);
-        assert!(
-            init.distortion.values().iter().all(|v| *v == 0.0),
-            "{kind:?}"
-        );
-        assert!(
-            k_error(&refined) < 1e-6,
-            "{kind:?}: {:?}",
-            refined.intrinsics
-        );
+fn a_camera_without_distortion() {
+    let none = DistortionKind::None;
+    let truth = pinhole(DistortionParams::None, SensorParams::Identity);
+    let camera = CameraConfig::new(CameraModelSpec::pinhole(none, SensorKind::Identity));
+    let (init, refined) = planar(&truth, camera, true, None);
+    assert!(k_error(&init) < 1e-6, "{:?}", init.intrinsics);
+    assert!(k_error(&refined) < 1e-6, "{:?}", refined.intrinsics);
+}
+
+/// The division model has other terms than `k1`, `k2`: the flag does not
+/// change its calibration. Zhang's method fits the two all the same, which
+/// gives a distorted view a better start than a fit without distortion, above
+/// all on a tilted sensor.
+#[test]
+fn the_division_model_is_not_affected() {
+    let tilt = ScheimpflugParams {
+        tilt_x: 0.1,
+        tilt_y: 0.02,
+    };
+    for (sensor, kind) in [
+        (SensorParams::Identity, SensorKind::Identity),
+        (
+            SensorParams::Scheimpflug { params: tilt },
+            SensorKind::Scheimpflug,
+        ),
+    ] {
+        let truth = pinhole(DistortionParams::Division { lambda: -0.15 }, sensor);
+        let camera = CameraConfig::new(CameraModelSpec::pinhole(DistortionKind::Division1, kind));
+        let on = planar(&truth, camera.clone(), true, None);
+        let off = planar(&truth, camera, false, None);
+        assert_eq!(format!("{on:?}"), format!("{off:?}"), "{kind:?}");
     }
 }
 

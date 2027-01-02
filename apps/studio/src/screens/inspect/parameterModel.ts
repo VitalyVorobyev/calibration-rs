@@ -102,9 +102,15 @@ function missingReason(sigma: ParameterSigma): string | null {
   return sigma.kind === "estimated" ? null : describeSigmaUnavailable(sigma.reason);
 }
 
-/** Why a parameter has no σ; `null` when it has one. */
+/** Why a parameter has no σ; `null` when it has one. A distortion term held
+ * at zero says so: unless a seed gave the zero, it was given no value. */
 export function sigmaReason(p: CameraParameter): string | null {
-  return missingReason(p.sigma);
+  const heldAtZero =
+    p.group === "distortion" &&
+    p.value === 0 &&
+    p.sigma.kind === "unavailable" &&
+    p.sigma.reason.kind === "fixed";
+  return heldAtZero ? "held at zero, not estimated" : missingReason(p.sigma);
 }
 
 /** A σ as `formatWithSigma` takes it, times `scale`. */

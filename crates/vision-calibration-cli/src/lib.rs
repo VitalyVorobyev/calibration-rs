@@ -1144,7 +1144,12 @@ fn print_cameras(export: &dyn CalibratedCameras, image_sizes: &[[u32; 2]], ids: 
             .zip(camera.distortion.values())
         {
             let s = sigma(label).map(|s| s.map(|s| format!("{s:.6}")));
-            line(label, format!("{value:.6}"), s, "");
+            if value == 0.0 && s == Some(None) {
+                // Unless a seed gave the zero, the term was given no value.
+                say!("  {label} = {value:.6} (held at zero)");
+            } else {
+                line(label, format!("{value:.6}"), s, "");
+            }
         }
         if let Some(sensor) = camera.sensor.kind() {
             for (label, value) in sensor.param_names().iter().zip(camera.sensor.values()) {

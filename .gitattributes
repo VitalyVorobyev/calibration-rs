@@ -29,5 +29,7 @@ apps/studio/demo-data/r/blob/** -text
 # (a raw URL of an LFS file serves its pointer) and the Pages build copies
 # without fetching LFS.
 book/src/img/*.png -filter -diff -merge -text
+# Read by a test in checkouts without LFS.
+crates/vision-calibration-bench/tests/written_by_1_10_1/held_project/images/*.png -filter -diff -merge -text
 # Embedded in the crate, so a checkout without LFS must have them too.
 crates/vision-calibration-detect/src/decoder_probe/* -filter -diff -merge binary

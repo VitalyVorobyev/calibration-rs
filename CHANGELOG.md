@@ -37,7 +37,8 @@ What to change, with every removed name: the book's
   `intrinsics_init.hold_fixed_k1_k2` is `true` by default, also for a saved
   config without the key. Before, a term held in `camera.fix.distortion`
   without a distortion seed stayed at a linear estimate that could be far off.
-  Calibrations that hold neither term do not change. `false` brings the old
+  For a lens that has the distortion the error can grow: give the value, or
+  leave the term free. Calibrations that hold neither term do not change. `false` brings the old
   behaviour back.
 - `RunError::CovarianceUnsupported`, `PointRejection::Unlocated`, and
   `CornerQuality::noise_sigma` and `median_sigma_px` of the detection detail.

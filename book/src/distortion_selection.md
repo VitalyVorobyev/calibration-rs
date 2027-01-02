@@ -117,6 +117,38 @@ step_optimize(&mut session, None)?;             // k1, k2 stay exactly at the se
 # }
 ```
 
+The same in Python:
+
+```python
+import vision_calibration as vc
+
+session = vc.PlanarIntrinsicsSession()
+session.set_input(dataset)
+session.set_config(vc.PlanarIntrinsicsConfig(
+    camera=vc.CameraConfig(fix=vc.CameraFix(distortion=["k1", "k2", "k3"])),
+))
+lens = vc.BrownConradyDistortion(k1=-0.2, k2=0.05, k3=0.0, p1=0.0, p2=0.0, iters=8)
+session.step_init_with_seed(vc.IntrinsicsManualInit(distortion=lens))
+session.step_optimize()
+```
+
+A project or a manifest run takes the value from a [device seed](manual_init.md#starting-from-a-previous-calibration), which gives the whole camera: the intrinsics as a start, and the distortion. Neither file has a key for the distortion alone, and the seed of a datasheet lens has no distortion. Make the seed from an earlier run, or from a calibration file of OpenCV, ROS or Kalibr with the values in it:
+
+```bash
+vcal seed from-files lens.yml --format opencv --camera-ids cam0 -o seed.toml
+vcal run manifest.toml -c hold.toml --seed seed.toml  # hold.toml: camera.fix.distortion = ["k1", "k2", "k3"]
+```
+
+In a project, name the file in `calibration-project.toml`:
+
+```toml
+[seed]
+file = "seed.toml"
+
+[config.camera.fix]
+distortion = ["k1", "k2", "k3"]
+```
+
 A fisheye camera's initializer does the same with its `k1` and `k2`. The seed's `k3` and `k4` reach the camera only after the linear stage.
 
 `intrinsics_init.hold_fixed_k1_k2 = false` turns this off: `k1` and `k2` are then fitted linearly even where the camera holds them, and one held without a seed stays at that fit. The fit is made on few terms and can be far from the lens, so its only use is to repeat a calibration made that way.

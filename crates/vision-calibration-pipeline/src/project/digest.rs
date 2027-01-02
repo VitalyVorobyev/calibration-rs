@@ -185,9 +185,10 @@ pub(crate) fn project_digest(
 }
 
 /// The digest of a configuration, which a run of 1.x with the same one has
-/// too: its solver tables still held `backend`.
+/// too: its solver tables still held `backend`, and it named
+/// `hold_fixed_k1_k2` only when it was `true`.
 fn config_digest(config: &CalibrationConfig) -> String {
-    let mut value = serde_json::to_value(config).expect("a configuration serializes to JSON");
+    let mut value = config.comparable();
     former_backend::insert_default(&mut value);
     digest_of(&value)
 }

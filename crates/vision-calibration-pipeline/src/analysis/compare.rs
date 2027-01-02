@@ -1629,10 +1629,8 @@ fn angle_between(a: &Vector3<f64>, b: &Vector3<f64>) -> f64 {
 
 /// Where two configurations differ, as paths into their JSON.
 fn config_changes(a: &CalibrationConfig, b: &CalibrationConfig) -> Vec<ConfigChange> {
-    let to_json =
-        |c: &CalibrationConfig| serde_json::to_value(c).unwrap_or(serde_json::Value::Null);
     let mut out = Vec::new();
-    json_diff("", Some(&to_json(a)), Some(&to_json(b)), &mut out);
+    json_diff("", Some(&a.comparable()), Some(&b.comparable()), &mut out);
     out
 }
 

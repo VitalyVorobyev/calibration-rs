@@ -50,7 +50,7 @@ describe("one parameter", () => {
       }),
     );
     expect(fixed.text).toBe("0 ·");
-    expect(fixed.reason).toBe("held fixed, not estimated");
+    expect(fixed.reason).toBe("held at zero, not estimated");
     expect(fixed.relative).toBeNull();
     const none = viewOf(
       p({

@@ -2763,13 +2763,13 @@ export interface IntrinsicsInitConfig {
    */
   fix_k3: boolean;
   /**
-   * Hold `k1` and `k2` in the linear stage wherever the camera does not
-   * estimate them (held by `camera.fix.distortion`, or absent from its
-   * distortion model): each at the value of that name in the distortion
-   * seed when a seed gives one, else at zero. Zhang's method, or for a
-   * fisheye camera the bearing-based initializer, then estimates the
-   * intrinsics under the distortion the non-linear solves start from and
-   * keep.
+   * Hold in the linear stage each `k1`, `k2` that `camera.fix.distortion`
+   * holds: at the value of that name in the distortion seed when a seed
+   * gives one, else at zero. A camera without a distortion model has both
+   * at zero; one whose model has other terms instead (the division model)
+   * is not affected. Zhang's method, or for a fisheye camera the
+   * bearing-based initializer, then estimates the intrinsics under the
+   * distortion the non-linear solves start from and keep.
    *
    * Default `true`, also for a config without the key. With `false`, a
    * pinhole camera's terms are fitted linearly like free ones, and one
