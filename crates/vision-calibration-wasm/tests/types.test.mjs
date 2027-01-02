@@ -104,7 +104,7 @@ test("the declarations refuse what the module does", () => {
     ["PlanarIntrinsicsConfig", { solver: defaults.solver }],
   ];
   for (const [type, value] of wrong) {
-    assert.throws(() => calibrate(planar, value), /unknown|missing/);
+    assert.throws(() => calibrate(planar, value), /unknown|missing|removed/);
     assert.match(errorsOf(literal(type, value)), /error TS/);
   }
 });
