@@ -533,9 +533,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets"
-version = "0.19.1"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0f63f5ca927b2a6bdbfa6d378627407707a0a66ecdc6f3c871a206d4eb19b3a"
+checksum = "86a0ca05e125c640c6566bd30d67d51e044090777edd5706480d266429dc72e9"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-charuco",
@@ -551,9 +551,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-aruco"
-version = "0.19.1"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "600e8233d46da7af300af183027e30fe45ef3d1065064e195c7a0dc1af86c7fe"
+checksum = "6443097bb226d599cbd6c4510bb67e4de2587cdbf931766fb753fc8b0adecc34"
 dependencies = [
  "calib-targets-core",
  "log",
@@ -564,9 +564,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-charuco"
-version = "0.19.1"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb10da93ed23de890fd53e6f91c861f25e89366f93a748bf3415c039c8afef1f"
+checksum = "b89072d83f457f3f1a2128309538268a7e08ab6c34523e16c6401661886da7ef"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-chessboard",
@@ -582,9 +582,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-chessboard"
-version = "0.19.1"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a71e2f0ef14647b5c0aef104dcd2c90916440e2185786cde634511e059c1c217"
+checksum = "59918b5d037648bc514abae6bd4d7a5455f957e57a114460c8c153eebb887024"
 dependencies = [
  "calib-targets-core",
  "chess-corners",
@@ -596,9 +596,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-core"
-version = "0.19.1"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "303cc54b8044d048e6bc945d8471b3f14dd3bb44502b8a7cfd3117e8e8339538"
+checksum = "0099b1f67c703cc17bab0f423d58a522e7d30419b07cb6a9a39a8af6684301b6"
 dependencies = [
  "chess-corners",
  "libm",
@@ -611,9 +611,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-marker"
-version = "0.19.1"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6cba13f1abf42e3f230407e3d6716501015c2d8f37941d1019504bcb0808879"
+checksum = "2ac68d383ec991b79b5c43e1af4c3e2a77b185d059ddcbed93705e3ba0f1ada4"
 dependencies = [
  "calib-targets-chessboard",
  "calib-targets-core",
@@ -624,9 +624,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-print"
-version = "0.19.1"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b682a2c111e5545932997da717fef359a1e2945cd65814cfe93b35d66f7af157"
+checksum = "2f053c702e294ad82ed0b3e3ff5eeb05ca3bfe04719960f0a73d8e13e59d457d"
 dependencies = [
  "calib-targets-aruco",
  "calib-targets-charuco",
@@ -641,9 +641,9 @@ dependencies = [
 
 [[package]]
 name = "calib-targets-puzzleboard"
-version = "0.19.1"
+version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b1ce1a8c177659944877faabaa1f48b07a3b25d3627df7b2d3e1c9d4abde910"
+checksum = "98bd0502b976d7677118701dbc623a5fae72a8cd3639c54e71d118809904339d"
 dependencies = [
  "calib-targets-chessboard",
  "calib-targets-core",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "calibration-studio"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "dunce",
  "serde_json",
@@ -5483,7 +5483,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "studio-core"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "calib-targets",
  "dirs 5.0.1",
@@ -5502,7 +5502,7 @@ dependencies = [
 
 [[package]]
 name = "studio-server"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6546,7 +6546,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vision-calibration"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "nalgebra 0.34.2",
  "vision-calibration-core",
@@ -6561,7 +6561,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-core"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "nalgebra 0.34.2",
  "rand 0.10.5",
@@ -6572,7 +6572,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-dataset"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -6586,7 +6586,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-detect"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "calib-targets",
  "chess-corners",
@@ -6601,7 +6601,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-linear"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "log",
  "nalgebra 0.34.2",
@@ -6614,7 +6614,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-optim"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "factrs",
  "faer",
@@ -6630,7 +6630,7 @@ dependencies = [
 
 [[package]]
 name = "vision-calibration-pipeline"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "glob",
  "image",
@@ -6655,7 +6655,7 @@ dependencies = [
 
 [[package]]
 name = "vision-geometry"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "nalgebra 0.34.2",
  "thiserror 2.0.24",
@@ -6664,7 +6664,7 @@ dependencies = [
 
 [[package]]
 name = "vision-mvg"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "nalgebra 0.34.2",
  "num-dual 0.12.1",

@@ -463,7 +463,7 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   again and its accuracy the same or better, or the hold stays with the
   reason.
 - [ ] DETECT-CACHE-BACKEND-PIN - Pre-existing: the detection-cache key
-  carries a hard-coded `"calib-targets 0.19.1 / chess-corners 2.4.0"`
+  carries a hard-coded `"calib-targets 0.19.2 / chess-corners 2.4.0"`
   (`backend::CALIB_TARGETS`), checked against this workspace's lockfile,
   while the published requirements are carets: a downstream build that
   resolves a later patch release reuses cached detections the new release
@@ -471,7 +471,7 @@ Design: ADR 0028; what each σ promises: `notes/mvg-measurements.md`.
   PuzzleBoard and Radon corners (1.6.1 undoes that), and neither updating
   to it nor going back to 2.1.1 changes those releases' cache key, so a
   cache can hold corners of both. 1.6.1 has a new key and computes all
-  again. Either pin the detection crates exactly (`=0.19.1`,
+  again. Either pin the detection crates exactly (`=0.19.2`,
   `=2.4.0`) or key on the resolved versions (a build script reading the
   lockfile, or hashing the lowered detector config with the crates'
   `CARGO_PKG_VERSION` exported by them). **Done when:** a caret-resolved

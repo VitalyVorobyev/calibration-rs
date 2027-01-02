@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.1] - 2027-01-02
+
+A fix for ChArUco boards: until now the detector could give corners wrong ids,
+without any sign of it. If you calibrate with ChArUco boards, update, and detect
+and calibrate again where the squares are smaller than about 30 px in the image.
+Chessboards, PuzzleBoards and ring grids are not affected, and the API is
+unchanged.
+
+### Fixed
+
+- **ChArUco corners no longer get wrong ids from a chance match.** When the
+  detector saw only a small piece of the board, with one to three readable
+  markers, it could place that piece anywhere on the board, and its corners were
+  then matched to the wrong board points. In the tests of `calib-targets` on
+  rendered boards with squares of 8 to 28 px this happened in 0.9 % of the
+  detections, and in 6 % of those with squares below 12 px. Such a piece is now
+  refused unless its markers rule out a chance match.
+  - **Results on ChArUco images can change.** Views with small squares often
+    have more corners, because each bit of a marker is now read over its whole
+    printed area. A few views that show only a small piece of the board are no
+    longer found, and a piece with a single 4×4 marker never is.
+  - **What to repeat.** Cached detections are computed again, because the cache
+    key names the version. Corners that you have saved, and calibrations made
+    from them, stay as they are: repeat those with small squares, and those in
+    which a few views had a much larger error than the rest.
+  - The fix is in `calib-targets` 0.19.2, which is now the least version the
+    library accepts. The wheel, the `vcal` program and the Calibration Studio
+    installers contain it. A Rust build of 1.10.0 can have it too, after
+    `cargo update` (`cargo tree -i calib-targets` shows it).
+
 ## [1.10.0] - 2027-01-01
 
 A result now says which group of parameters scatters across views, and the
