@@ -634,8 +634,8 @@ export type ImagePattern =
  *
  * Measured on rendered boards with exact ground truth, the saddle point
  * places corners closer to the truth than the centre of mass, most of all on
- * a plain chessboard; rendered images do not show which is better on a real
- * camera's.
+ * a plain chessboard, unless its patch reaches a marker; rendered images do
+ * not show which is better on a real camera's.
  */
 export type CornerRefinerSpec =
   | {
@@ -3805,8 +3805,9 @@ export interface ChessCornersDetectorSpec {
   min_corner_strength?: number | null;
   /**
    * How each corner is placed to sub-pixel accuracy. `None` (the default)
-   * is the saddle point with radius 2 for a chessboard or a PuzzleBoard,
-   * and ChESS's own centre of mass for a ChArUco board.
+   * is the saddle point with radius 2, and with `upscale_2x` the centre of
+   * mass, because on small squares the saddle point's patch can reach the
+   * markers.
    *
    * `{ saddle_point = {} }` fits a quadratic surface to the image around
    * each corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with
@@ -3835,9 +3836,10 @@ export interface ChessCornersDetectorSpec {
    * time.
    *
    * Positions stay in pixels of the image as given, and the saddle point
-   * is fitted there (with sharp squares below about 18 px, set its
-   * `radius` to 1); `threshold_value` and `min_corner_strength` act on
-   * the copy's responses.
+   * is fitted there; `threshold_value` and `min_corner_strength` act on
+   * the copy's responses. An absent `refiner` is then the centre of mass;
+   * the saddle point is more accurate where the white gap between a corner
+   * and the nearest marker is wide enough for its `radius`.
    *
    * For the `charuco` target only. An error for a chessboard, and for a
    * PuzzleBoard (whose corner finder always runs on such a copy, so
@@ -3853,9 +3855,12 @@ export interface SaddlePointRefinerSpec {
    * Half-size of the fitted patch in pixels of the image as given, in
    * `1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.
    *
-   * Set 1 on sharp images with small squares, below about 18 px on a
-   * ChArUco board and about 10 px on a PuzzleBoard: it is more accurate
-   * there. On larger squares 2 is.
+   * On a ChArUco board the patch must stay clear of the markers: 2 needs a
+   * white gap of at least about 3 px between a corner and the nearest
+   * marker, `(1 − marker / square) / 2` of a square's side in the image,
+   * taken where a tilted board is shortened the most. In a narrower gap 1
+   * is more accurate on sharp images, but not on noisy or low-contrast
+   * ones. On a PuzzleBoard set 1 for sharp squares below about 10 px.
    */
   radius?: number | null;
 }

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use schemars::JsonSchema;
 
 use crate::chess_options::{
-    ChessCornersConfig, apply_board_override, corner_config, refuse_upscale, with_default_refiner,
+    ChessCornersConfig, apply_board_override, corner_config, refuse_upscale,
 };
 use crate::corner_blur::feature_blurs;
 use crate::detail::{
@@ -122,7 +122,7 @@ pub(crate) fn detect_detailed(
         "a chessboard: its detector finds the corners on the image as given",
     )?;
     apply_board_override(cfg.chess_corners, &mut board_params)?;
-    let corner_config = corner_config(with_default_refiner(cfg.chess_corners))?;
+    let corner_config = corner_config(cfg.chess_corners)?;
 
     // `detect::detect_chessboard`, in its two stages, so the corner cloud the
     // board was labelled from is at hand.
@@ -430,9 +430,9 @@ mod tests {
         }
     }
 
-    /// `center_of_mass` is the corner stage of the earlier default bit for
-    /// bit: every position and label `detect::detect_chessboard` gives with
-    /// the detector's own ChESS configuration and no refiner.
+    /// `center_of_mass` is ChESS's own corner stage bit for bit: every
+    /// position and label `detect::detect_chessboard` gives with the
+    /// detector's own ChESS configuration and no refiner.
     #[test]
     fn center_of_mass_is_chess_without_a_refiner_bit_for_bit() {
         use crate::corner_blur::known_blur::camera_image;
@@ -460,8 +460,7 @@ mod tests {
             });
             let features = detect(&cfg, &img).unwrap();
             assert_eq!(features.len(), 48);
-            let chess = corner_config(None).unwrap();
-            assert!(chess.refiner.is_none(), "no image refiner");
+            let chess = detect::default_chess_config().without_refiner();
             let reference = detect::detect_chessboard(
                 &detect::gray_view(&img),
                 &chess,
@@ -567,7 +566,7 @@ mod tests {
 
         let mut params = ChessboardParams::default();
         apply_board_override(cfg.chess_corners, &mut params).unwrap();
-        let chess = corner_config(with_default_refiner(cfg.chess_corners)).unwrap();
+        let chess = corner_config(cfg.chess_corners).unwrap();
         let reference =
             detect::detect_chessboard(&detect::gray_view(img), &chess, &params).unwrap();
         for (corner, feature) in board.corners.iter().zip(&detail.features) {

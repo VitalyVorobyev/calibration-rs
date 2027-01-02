@@ -524,7 +524,7 @@
               "type": "null"
             }
           ],
-          "description": "How each corner is placed to sub-pixel accuracy. `None` (the default)\nis the saddle point with radius 2 for a chessboard or a PuzzleBoard,\nand ChESS's own centre of mass for a ChArUco board.\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with\nno refiner. See [`CornerRefinerSpec`]."
+          "description": "How each corner is placed to sub-pixel accuracy. `None` (the default)\nis the saddle point with radius 2, and with `upscale_2x` the centre of\nmass, because on small squares the saddle point's patch can reach the\nmarkers.\n\n`{ saddle_point = {} }` fits a quadratic surface to the image around\neach corner; `{ center_of_mass = {} }` is ChESS's centre of mass, with\nno refiner. See [`CornerRefinerSpec`]."
         },
         "threshold_value": {
           "description": "Acceptance threshold on the corner response: an absolute floor on the\nraw ChESS response; a corner is kept when its response exceeds it.\n`None` keeps the detector default (`15.0`). The response is that of\nthe image the corner finder runs on: for a PuzzleBoard, and with\n`upscale_2x`, the image upscaled 2×.\n\nA sibling `threshold_mode` key is rejected by `deny_unknown_fields`:\nthe corner detector has no threshold mode.",
@@ -535,7 +535,7 @@
           ]
         },
         "upscale_2x": {
-          "description": "Find a ChArUco board's corners on a copy of the image upscaled 2×\n(bilinear). Absent or `false` (the default) finds them on the image\nas given.\n\nSet it for boards with small squares (about 35 px and less), where\nthe detector can otherwise lose part of the board or all of it. On\nlarger or softer squares it can lose corners instead, and it costs\ntime.\n\nPositions stay in pixels of the image as given, and the saddle point\nis fitted there (with sharp squares below about 18 px, set its\n`radius` to 1); `threshold_value` and `min_corner_strength` act on\nthe copy's responses.\n\nFor the `charuco` target only. An error for a chessboard, and for a\nPuzzleBoard (whose corner finder always runs on such a copy, so\n`false` is an error there too).",
+          "description": "Find a ChArUco board's corners on a copy of the image upscaled 2×\n(bilinear). Absent or `false` (the default) finds them on the image\nas given.\n\nSet it for boards with small squares (about 35 px and less), where\nthe detector can otherwise lose part of the board or all of it. On\nlarger or softer squares it can lose corners instead, and it costs\ntime.\n\nPositions stay in pixels of the image as given, and the saddle point\nis fitted there; `threshold_value` and `min_corner_strength` act on\nthe copy's responses. An absent `refiner` is then the centre of mass;\nthe saddle point is more accurate where the white gap between a corner\nand the nearest marker is wide enough for its `radius`.\n\nFor the `charuco` target only. An error for a chessboard, and for a\nPuzzleBoard (whose corner finder always runs on such a copy, so\n`false` is an error there too).",
           "type": [
             "boolean",
             "null"
@@ -550,7 +550,7 @@
       "type": "object"
     },
     "CornerRefinerSpec": {
-      "description": "How a corner is placed to sub-pixel accuracy. The manifest's copy of the\ndetector's corner refiner (see [`DetectorSpec`]).\n\nIn JSON: `{\"saddle_point\": {}}` or `{\"center_of_mass\": {}}`, each with its\noptional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A\nbare `refiner = \"saddle_point\"` is refused with an error that names that\nspelling.\n\nMeasured on rendered boards with exact ground truth, the saddle point\nplaces corners closer to the truth than the centre of mass, most of all on\na plain chessboard; rendered images do not show which is better on a real\ncamera's.",
+      "description": "How a corner is placed to sub-pixel accuracy. The manifest's copy of the\ndetector's corner refiner (see [`DetectorSpec`]).\n\nIn JSON: `{\"saddle_point\": {}}` or `{\"center_of_mass\": {}}`, each with its\noptional parameters inside; in TOML, `refiner = { saddle_point = {} }`. A\nbare `refiner = \"saddle_point\"` is refused with an error that names that\nspelling.\n\nMeasured on rendered boards with exact ground truth, the saddle point\nplaces corners closer to the truth than the centre of mass, most of all on\na plain chessboard, unless its patch reaches a marker; rendered images do\nnot show which is better on a real camera's.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -567,7 +567,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "ChESS's own localizer, the centre of mass of its response, with no\nimage refiner: a ChArUco detector's default.",
+          "description": "ChESS's own localizer, the centre of mass of its response, with no\nimage refiner.",
           "properties": {
             "center_of_mass": {
               "$ref": "#/$defs/CenterOfMassRefinerSpec"
@@ -3407,7 +3407,7 @@
       "description": "The saddle-point refiner's settings: see [`CornerRefinerSpec::SaddlePoint`].",
       "properties": {
         "radius": {
-          "description": "Half-size of the fitted patch in pixels of the image as given, in\n`1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.\n\nSet 1 on sharp images with small squares, below about 18 px on a\nChArUco board and about 10 px on a PuzzleBoard: it is more accurate\nthere. On larger squares 2 is.",
+          "description": "Half-size of the fitted patch in pixels of the image as given, in\n`1..=16` (the patch is `(2·radius + 1)²`). `None` keeps 2.\n\nOn a ChArUco board the patch must stay clear of the markers: 2 needs a\nwhite gap of at least about 3 px between a corner and the nearest\nmarker, `(1 − marker / square) / 2` of a square's side in the image,\ntaken where a tilted board is shortened the most. In a narrower gap 1\nis more accurate on sharp images, but not on noisy or low-contrast\nones. On a PuzzleBoard set 1 for sharp squares below about 10 px.",
           "format": "uint32",
           "maximum": 16,
           "minimum": 1,

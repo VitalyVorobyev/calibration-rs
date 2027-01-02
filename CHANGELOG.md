@@ -26,21 +26,31 @@ What to change, with every removed name: the book's
   `SolverBackend` in Rust and Python and `SolveOptions::backend` are gone.
   Results of the library, the Python package and `vcal` do not change. Files
   that name `"tiny_solver"` or `"factrs"` still open, and the key is ignored.
+- **ChArUco corners are placed by the saddle point** when `refiner` is left
+  out, as on chessboards and PuzzleBoards. On rendered boards the RMS corner
+  error falls at every size and blur, for example from 0.135 to 0.068 px (32 px
+  squares, markers of 0.75 of the square, blur 1 px). The old default is
+  `refiner = { center_of_mass = {} }`. With `upscale_2x` the default stays the
+  centre of mass, because on small squares the saddle point's patch can reach
+  the markers.
 - `RunError::CovarianceUnsupported`, `PointRejection::Unlocated`, and
   `CornerQuality::noise_sigma` and `median_sigma_px` of the detection detail.
 
 ### Changed
 
 - **The corner detectors are `chess-corners` 3.0 and `calib-targets` 0.20.**
-  Cached detections are computed again once. The corners of chessboards and of
-  ChArUco boards without `upscale_2x` are the same as in 1.10.1.
+  Cached detections are computed again once. The corners of chessboards are the
+  same as in 1.10.1. So are those of ChArUco boards without `upscale_2x` for
+  the same `refiner`, except that a strongly tilted view can gain or lose a few.
 - **A PuzzleBoard's corners, and a ChArUco board's with `upscale_2x`, are
   fitted on the image as given**, no longer on the image at twice its size.
   Positions move by a few hundredths of a pixel. On sharp images with small
   squares the error grows: on rendered boards from 0.021 to 0.075 px for
-  ChArUco squares of 15 px, and from 0.101 to 0.120 px for PuzzleBoard squares
-  of 8 px. There, below about 18 and 10 px, set
-  `refiner = { saddle_point = { radius = 1 } }` (0.015 and 0.020 px). Positions
+  ChArUco squares of 15 px with markers of 0.75 of the square, and from 0.101 to
+  0.120 px for PuzzleBoard squares of 8 px. There set
+  `refiner = { saddle_point = { radius = 1 } }` (0.015 and 0.020 px): on a
+  PuzzleBoard below about 10 px, on a ChArUco board where the white gap between
+  a corner and the nearest marker is below about 3 px. Positions
   with `refiner = { center_of_mass = {} }` do not change.
   With the saddle point, corners 4 to 5 px from the image border are now found,
   and a single corner whose fit is rejected, which stays at its centre of mass,

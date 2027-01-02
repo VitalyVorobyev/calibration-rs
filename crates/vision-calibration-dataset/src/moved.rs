@@ -30,9 +30,9 @@ pub(crate) const REMOVED_KEYS: [(&str, &str); 6] = [
         "detector.chess_corners.strategy",
         "leave it out, ChESS is the only corner detector. In place of \"radon\", also leave out \
          its `threshold_value`, which was a fraction of the largest response. For a charuco \
-         target set `refiner = { saddle_point = {} }`, and `upscale_2x = true` when its squares \
-         are about 35 px or smaller; with squares below about 25 px this can find fewer boards, \
-         so compare, and take images with more pixels per square or better focus",
+         target set `upscale_2x = true` when its squares are about 35 px or smaller; with squares \
+         below about 25 px this can find fewer boards, so compare, and take images with more \
+         pixels per square or better focus",
     ),
     (
         "detector.chess_corners.covariance",
@@ -41,9 +41,8 @@ pub(crate) const REMOVED_KEYS: [(&str, &str); 6] = [
     ),
     (
         "detector.chess_corners.refiner.radon_locator",
-        "write `refiner = { saddle_point = {} }`. For a charuco target whose squares are about \
-         35 px or smaller, also set `upscale_2x = true`; with squares below about 25 px this can \
-         find fewer boards",
+        "leave it out. For a charuco target whose squares are about 35 px or smaller, also set \
+         `upscale_2x = true`; with squares below about 25 px this can find fewer boards",
     ),
     (
         "detector.chess_corners.refiner.saddle_point.max_offset",

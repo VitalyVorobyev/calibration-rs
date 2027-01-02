@@ -63,9 +63,9 @@ pub struct ChessCornersConfig {
 
     /// How each corner is placed to sub-pixel accuracy. `None` (the default)
     /// is the saddle point at its default radius
-    /// ([`CornerRefiner::SaddlePoint`]) for a chessboard or a PuzzleBoard, and
-    /// ChESS's own localizer, the centre of mass of its response
-    /// ([`CornerRefiner::CenterOfMass`]), for a ChArUco board.
+    /// ([`CornerRefiner::SaddlePoint`]); with [`upscale_2x`](Self::upscale_2x)
+    /// it is the centre of mass ([`CornerRefiner::CenterOfMass`]), because on
+    /// small squares the saddle point's patch can reach the markers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refiner: Option<CornerRefiner>,
 
@@ -84,8 +84,12 @@ pub struct ChessCornersConfig {
     /// point is fitted, and the detector's own re-detection of corners it
     /// rejects runs, on the image as given. Corner positions stay in pixels of
     /// the image as given; the response thresholds act on the copy's
-    /// responses. With the saddle point and sharp squares below about 18 px,
-    /// set its [`radius`](SaddlePointRefiner::radius) to 1.
+    /// responses.
+    ///
+    /// It also changes the default [`refiner`](Self::refiner) to the centre of
+    /// mass. The saddle point is more accurate where the white gap between a
+    /// corner and the nearest marker is wide enough for its
+    /// [`radius`](SaddlePointRefiner::radius).
     ///
     /// ChArUco detector only. An error for a chessboard, and for a
     /// PuzzleBoard, whose corner finder always runs on such a copy.
@@ -98,6 +102,15 @@ impl ChessCornersConfig {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// [`refiner`](Self::refiner), or its default.
+    fn refiner_or_default(&self) -> CornerRefiner {
+        self.refiner.unwrap_or(if self.upscale_2x {
+            CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())
+        } else {
+            CornerRefiner::SaddlePoint(SaddlePointRefiner::new())
+        })
+    }
 }
 
 /// How the corners are placed to sub-pixel accuracy
@@ -108,7 +121,8 @@ impl ChessCornersConfig {
 /// error that names the `{"saddle_point": {}}` spelling.
 ///
 /// Measured on rendered boards with exact ground truth, the saddle point is
-/// more accurate than the centre of mass, most of all on a plain chessboard.
+/// more accurate than the centre of mass, most of all on a plain chessboard,
+/// unless its patch reaches a marker ([`SaddlePointRefiner::radius`]).
 /// Rendered images are not evidence about a real camera's: measure on your
 /// own images before relying on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -129,7 +143,7 @@ pub enum CornerRefiner {
     /// ChArUco board.
     SaddlePoint(SaddlePointRefiner),
     /// ChESS's own localizer, the centre of mass of its response, with no
-    /// image refiner: what a ChArUco detector does by default.
+    /// image refiner.
     CenterOfMass(CenterOfMassRefiner),
 }
 
@@ -219,9 +233,12 @@ pub struct SaddlePointRefiner {
     /// Half-size of the fitted image patch, in pixels (the patch is
     /// `(2·radius + 1)²`); in `1..=16`. `None` keeps 2 (a 5×5 patch).
     ///
-    /// Set 1 on sharp images with small squares, below about 18 px on a
-    /// ChArUco board and about 10 px on a PuzzleBoard: it is more accurate
-    /// there. On larger squares 2 is.
+    /// On a ChArUco board the patch must stay clear of the markers: 2 needs a
+    /// white gap of at least about 3 px between a corner and the nearest
+    /// marker, `(1 − marker / square) / 2` of a square's side in the image,
+    /// taken where a tilted board is shortened the most. In a narrower gap 1
+    /// is more accurate on sharp images, but not on noisy or low-contrast
+    /// ones. On a PuzzleBoard set 1 for sharp squares below about 10 px.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 16)))]
     pub radius: Option<u32>,
@@ -239,20 +256,7 @@ impl SaddlePointRefiner {
     }
 }
 
-/// The override with the saddle point in place of an absent refiner (for the
-/// chessboard and PuzzleBoard detectors).
-pub(crate) fn with_default_refiner(
-    override_cfg: Option<ChessCornersConfig>,
-) -> Option<ChessCornersConfig> {
-    let mut cfg = override_cfg.unwrap_or_default();
-    cfg.refiner = cfg
-        .refiner
-        .or(Some(CornerRefiner::SaddlePoint(SaddlePointRefiner::new())));
-    Some(cfg)
-}
-
-/// Lower the corner-detector half of the override. Without a refiner each
-/// corner is at the centre of mass of its response.
+/// Lower the corner-detector half of the override.
 ///
 /// # Errors
 ///
@@ -262,8 +266,6 @@ pub(crate) fn corner_config(
     override_cfg: Option<ChessCornersConfig>,
 ) -> Result<DetectorConfig, DetectError> {
     let cfg = override_cfg.unwrap_or_default();
-    // The localizer is stated here: a `calib-targets` release that changes its
-    // default must not move a ChArUco board's corners.
     let mut config = default_chess_config().without_refiner();
     if let Some(threshold) = cfg.threshold_value {
         if !(threshold.is_finite() && threshold > 0.0) {
@@ -273,7 +275,7 @@ pub(crate) fn corner_config(
         }
         config = config.with_threshold(threshold);
     }
-    if let Some(CornerRefiner::SaddlePoint(saddle)) = cfg.refiner {
+    if let CornerRefiner::SaddlePoint(saddle) = cfg.refiner_or_default() {
         let radius = saddle.radius.unwrap_or(SaddlePointRefiner::DEFAULT_RADIUS);
         if !SaddlePointRefiner::RADIUS_RANGE.contains(&radius) {
             return Err(DetectError::InvalidConfig(format!(
@@ -401,21 +403,24 @@ mod tests {
         }
     }
 
-    /// Without a refiner the corners are at the centre of mass, and a corner
-    /// that the saddle point rejects stays there: stated on the lowered
-    /// config, so an upstream default cannot change either.
+    /// The saddle point is the default, the centre of mass with `upscale_2x`,
+    /// and a corner that the saddle point rejects stays at the centre of mass:
+    /// stated on the lowered config, so an upstream default cannot change them.
     #[test]
-    fn corners_are_kept_at_the_centre_of_mass() {
-        let default = corner_config(None).unwrap();
-        assert_eq!(default, default_chess_config().without_refiner());
-        let com = CornerRefiner::CenterOfMass(CenterOfMassRefiner::new());
-        assert_eq!(
-            default,
-            lower(ChessCornersConfig {
-                refiner: Some(com),
-                ..ChessCornersConfig::default()
-            })
-        );
+    fn the_refiner_is_lowered_and_checked() {
+        let com = lower(ChessCornersConfig {
+            refiner: Some(CornerRefiner::CenterOfMass(CenterOfMassRefiner::new())),
+            ..ChessCornersConfig::default()
+        });
+        assert_eq!(com, default_chess_config().without_refiner());
+        for default in [None, Some(ChessCornersConfig::default())] {
+            assert_eq!(corner_config(default).unwrap(), lower(saddle(Some(2))));
+        }
+        let upscaled = ChessCornersConfig {
+            upscale_2x: true,
+            ..ChessCornersConfig::default()
+        };
+        assert_eq!(lower(upscaled).refiner, None);
         for (radius, lowered) in [(None, 2), (Some(1), 1), (Some(16), 16)] {
             let Some(ImageRefiner::SaddlePoint(saddle)) = lower(saddle(radius)).refiner else {
                 panic!("a saddle point");
