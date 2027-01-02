@@ -642,6 +642,44 @@ mod tests {
         }
     }
 
+    /// A cut-out of a board with squares of 8 or 9 px shows a few readable
+    /// markers at most. Its corners get their own ids or none: placed on the
+    /// board by a chance match, every corner would have a wrong one.
+    #[test]
+    fn small_fragments_get_no_wrong_ids() {
+        let dictionary = builtins::builtin_dictionary("DICT_4X4_1000").expect("builtin dict");
+        let cfg = CharucoConfig::new(22, 22, 0.0254, 0.01905, "DICT_4X4_1000");
+        // Square and blur (px), then the cut-out's corner and its side.
+        for (cell_px, sigma, [x, y], side) in [
+            (8, 0.9, [34, 17], 72),
+            (8, 1.2, [51, 24], 56),
+            (9, 0.9, [38, 19], 63),
+            (9, 0.9, [19, 11], 81),
+        ] {
+            let document =
+                calib_targets::generate::charuco_document(22, 22, 25.4, 0.75, dictionary);
+            let image = crate::corner_blur::known_blur::camera_image(
+                document,
+                cell_px,
+                24.0 * 25.4,
+                sigma,
+                3.0,
+                7,
+            );
+            let crop = image::imageops::crop_imm(&image, x, y, side, side).to_image();
+            for f in detect(&cfg, &crop).unwrap() {
+                for (k, origin) in [x, y].into_iter().enumerate() {
+                    let edge = f64::from(cell_px) * (1.0 + f.world_xyz[k] / 0.0254);
+                    let error = f.image_xy[k] + f64::from(origin) - (edge - 0.5);
+                    assert!(
+                        error.abs() < 0.5 * f64::from(cell_px),
+                        "{cell_px} px at {x}, {y}: {f:?} is {error} px from its corner"
+                    );
+                }
+            }
+        }
+    }
+
     /// The setting reaches the corner finder only, off leaves the config's
     /// JSON (and so its cache key) as it was, and it is refused where it
     /// has no meaning, before detection.

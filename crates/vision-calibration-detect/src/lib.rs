@@ -307,6 +307,52 @@ struct ReadmeDoctests;
 mod tests {
     use super::*;
 
+    /// A corner setting the detector cannot run with is an error for every
+    /// board that takes one, not an image without the board.
+    #[test]
+    fn an_invalid_corner_setting_is_an_error_for_every_board() {
+        let refiner = CornerRefiner::SaddlePoint(SaddlePointRefiner { radius: Some(0) });
+        let invalid = [
+            ChessCornersConfig {
+                threshold_value: Some(-1.0),
+                ..ChessCornersConfig::new()
+            },
+            ChessCornersConfig {
+                min_corner_strength: Some(f32::NAN),
+                ..ChessCornersConfig::new()
+            },
+            ChessCornersConfig {
+                refiner: Some(refiner),
+                ..ChessCornersConfig::new()
+            },
+        ];
+        let pixels = vec![127; 64 * 64];
+        let image = GrayImageView::new(64, 64, &pixels).unwrap();
+        for corners in invalid.map(Some) {
+            let mut chessboard = ChessboardConfig::new(6, 8, 0.03);
+            chessboard.chess_corners = corners;
+            let mut charuco = CharucoConfig::new(7, 9, 0.03, 0.02, "DICT_4X4_50");
+            charuco.chess_corners = corners;
+            let mut puzzleboard = PuzzleboardConfig::new(7, 9, 0.03);
+            puzzleboard.chess_corners = corners;
+            for config in [
+                DetectorConfig::Chessboard(chessboard),
+                DetectorConfig::Charuco(charuco),
+                DetectorConfig::Puzzleboard(puzzleboard),
+            ] {
+                let plain = config.detect(image).map(|_| ());
+                let detailed = config.detect_detailed(image).map(|_| ());
+                for found in [plain, detailed] {
+                    assert!(
+                        matches!(found, Err(DetectError::InvalidConfig(_))),
+                        "{}: {corners:?}: {found:?}",
+                        config.name()
+                    );
+                }
+            }
+        }
+    }
+
     /// An image too small for a target, down to one without pixels, is an
     /// image without the target.
     #[test]

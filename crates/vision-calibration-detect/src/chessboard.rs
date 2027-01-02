@@ -126,12 +126,8 @@ pub(crate) fn detect_detailed(
 
     // `detect::detect_chessboard`, in its two stages, so the corner cloud the
     // board was labelled from is at hand.
-    let cloud = chessboard::detect_corners(&detect::gray_view(luma), &corner_config);
-    let detector =
-        chessboard::ChessboardDetector::new(board_params).map_err(|err| DetectError::Backend {
-            detector: "chessboard",
-            message: err.to_string(),
-        })?;
+    let cloud = corner_cloud(luma, &corner_config)?;
+    let detector = chessboard::ChessboardDetector::new(board_params).map_err(backend_error)?;
     let target = |corners, cell_size_px, quality| {
         TargetDetail::Chessboard(ChessboardDetail {
             corners,
@@ -207,6 +203,22 @@ pub(crate) fn detect_detailed(
         None,
         |corners| target(corners, cell_size_px, quality),
     ))
+}
+
+/// The corners the board is labelled from. An image without corners gives
+/// none; a search that could not run is an error.
+fn corner_cloud(
+    luma: &image::GrayImage,
+    config: &detect::DetectorConfig,
+) -> Result<Vec<chessboard::ChessCorner>, DetectError> {
+    chessboard::detect_corners(&detect::gray_view(luma), config).map_err(backend_error)
+}
+
+fn backend_error(err: impl std::fmt::Display) -> DetectError {
+    DetectError::Backend {
+        detector: "chessboard",
+        message: err.to_string(),
+    }
 }
 
 /// The two grid-axis directions the corner stage measured at `corner`,
@@ -316,6 +328,16 @@ mod tests {
         detect(&cfg, &image.to_luma8())
     }
     use serde_json::json;
+
+    /// A corner search that could not run is not an image without a board.
+    #[test]
+    fn a_failed_corner_search_is_an_error() {
+        let image = image::GrayImage::new(64, 64);
+        let config = detect::default_chess_config();
+        assert!(corner_cloud(&image, &config).unwrap().is_empty());
+        let err = corner_cloud(&image, &config.with_threshold(-1.0)).unwrap_err();
+        assert!(matches!(err, DetectError::Backend { .. }), "{err}");
+    }
 
     fn grid(w: i32, h: i32) -> impl Iterator<Item = (i32, i32)> {
         (0..h).flat_map(move |v| (0..w).map(move |u| (u, v)))

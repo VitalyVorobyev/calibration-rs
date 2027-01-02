@@ -197,11 +197,12 @@ class DetectTargetTest(unittest.TestCase):
         with self.assertRaises(Exception) as ctx:
             vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": "saddle_point"}})
         self.assertIn("saddle_point = {}", str(ctx.exception))
-        # Out of range is refused before detection.
-        with self.assertRaises(Exception):
-            vc.detect_target(
-                image, _images.TARGET, {"chess_corners": {"refiner": {"saddle_point": {"radius": 17}}}}
-            )
+        # A value the detector cannot run with is an error, not an image
+        # without a board.
+        for corners in ({"refiner": {"saddle_point": {"radius": 17}}}, {"threshold_value": -1.0}):
+            with self.assertRaises(vc.RunError) as ctx:
+                vc.detect_target(image, _images.TARGET, {"chess_corners": corners})
+            self.assertEqual(ctx.exception.kind, "detection")
 
     def test_upscaled_corner_finder(self) -> None:
         blank = np.zeros((64, 64), dtype=np.uint8)
