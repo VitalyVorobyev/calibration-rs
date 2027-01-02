@@ -12,7 +12,7 @@
         "fix": {
           "$ref": "#/$defs/CameraFix",
           "default": {},
-          "description": "Parameters held fixed during the non-linear solve, named per slot\n(`{\"intrinsics\": [\"cx\", \"cy\"], \"distortion\": [\"k3\"], \"sensor\":\n[\"tilt_y\"]}`). A slot left out keeps the model's default: `k3` for\nBrown-Conrady, and everything but the low-order radial terms (`k1`,\n`k2`; the division model's `lambda`) under a Scheimpflug sensor,\nbecause tangential and higher-order terms trade off against the tilt.\nAn unknown name is a configuration error."
+          "description": "Parameters held fixed during the non-linear solve, named per slot\n(`{\"intrinsics\": [\"cx\", \"cy\"], \"distortion\": [\"k3\"], \"sensor\":\n[\"tilt_y\"]}`). A slot left out keeps the model's default: `k3` for\nBrown-Conrady, and everything but the low-order radial terms (`k1`,\n`k2`; the division model's `lambda`) under a Scheimpflug sensor,\nbecause tangential and higher-order terms trade off against the tilt.\nA distortion coefficient held here keeps its value from the\ndistortion seed; without a seed it is zero. An unknown name is a\nconfiguration error."
         },
         "model": {
           "$ref": "#/$defs/CameraModelSpec",
@@ -184,7 +184,7 @@
           "type": "boolean"
         },
         "hold_fixed_k1_k2": {
-          "description": "Hold `k1` and `k2` in the linear stage wherever the camera does not\nestimate them (held by `camera.fix.distortion`, or absent from its\ndistortion model): each at the value of that name in the distortion\nseed when a seed gives one, else at zero. Zhang's method, or for a\nfisheye camera the bearing-based initializer, then estimates the\nintrinsics under the distortion the non-linear solves start from and\nkeep.\n\nDefault `false`: for a pinhole camera those terms are fitted linearly\nlike free ones, and a held one stays at that fit; a fisheye\n(Kannala-Brandt) camera's initializer holds them at zero, seed or\nnot. Turn it on when `k1` or `k2` is held at a known value (a lens\nspec, an earlier calibration), so the intrinsics start consistent\nwith it.\n\nThe planar Scheimpflug warm start from a seeded tilt and focal\nlength chooses its own leading radial start and is not affected.\n`k3` and `k4` of a fisheye seed do not reach the linear stage.",
+          "description": "Hold `k1` and `k2` in the linear stage wherever the camera does not\nestimate them (held by `camera.fix.distortion`, or absent from its\ndistortion model): each at the value of that name in the distortion\nseed when a seed gives one, else at zero. Zhang's method, or for a\nfisheye camera the bearing-based initializer, then estimates the\nintrinsics under the distortion the non-linear solves start from and\nkeep.\n\nDefault `true`, also for a config without the key. With `false`, a\npinhole camera's terms are fitted linearly like free ones, and one\nheld without a seed stays at that fit, which can be far from the\nlens; a fisheye (Kannala-Brandt) camera's initializer holds them at\nzero, seed or not.\n\nThe planar Scheimpflug warm start from a seeded tilt and focal\nlength chooses its own leading radial start and is not affected.\n`k3` and `k4` of a fisheye seed do not reach the linear stage.",
           "type": "boolean"
         },
         "iterations": {

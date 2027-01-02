@@ -1,6 +1,6 @@
 # Moving from 1.x to 2.0
 
-Version 2.0 removes the corner settings that 1.10 deprecated, takes the corners from `chess-corners` 3.0 and `calib-targets` 0.20, places the corners of ChArUco boards with the saddle point (not with `upscale_2x`), and has one solver instead of a choice of two. Most projects need no change.
+Version 2.0 removes the corner settings that 1.10 deprecated, takes the corners from `chess-corners` 3.0 and `calib-targets` 0.20, places the corners of ChArUco boards with the saddle point (not with `upscale_2x`), holds a fixed `k1` or `k2` at the value you give, and has one solver instead of a choice of two. Most projects need no change.
 
 ## Who has to do something
 
@@ -11,6 +11,7 @@ Version 2.0 removes the corner settings that 1.10 deprecated, takes the corners 
 | choose the solver in Rust or Python (`SolverBackend`, `SolverConfig(backend=…)`) | Delete it, see [One solver](#one-solver). |
 | have `solver.backend` in a saved config, session, project or run | Nothing. The files open as before and the key is ignored. |
 | check configurations against the JSON Schemas, or type them with the TypeScript package | Delete `solver.backend`: the schemas and types no longer have it. |
+| hold `k1` or `k2` in `camera.fix.distortion` | Give their values in a distortion seed. Without one they are now zero, see [Held radial terms](#held-radial-terms). |
 | use PuzzleBoards | Nothing. Corners move by a few hundredths of a pixel, single ones by more, and corners 4 to 5 px from the image border are now found. With sharp squares of about 10 px or less, set the [fit radius](#corners-searched-at-twice-the-size) to 1. |
 | use ChArUco boards without `upscale_2x` and leave `refiner` out | Nothing to edit, but the corners move and with them the calibration. They are now placed by the saddle point, see [ChArUco corners](#charuco-corners), which also has the line that brings the old default back. |
 | use ChArUco boards with `upscale_2x` and set the saddle point | The corners move. Where the white gap between a corner and the nearest marker is below about 3 px, [change the setting](#corners-searched-at-twice-the-size). With squares up to about 24 px, some views lose the board and more gain it. |
@@ -122,6 +123,22 @@ The corners that are found change too:
 - **Single corners.** A corner whose saddle fit is rejected stays at its centre of mass. Where the fit on the image as given is rejected and the one on the larger image was not, this corner can be clearly less accurate than before.
 - **Small squares.** Corners closer than 3 px are merged into one (1.5 px before), and a view can lose or gain the whole board. Of 640 rendered ChArUco views, with squares of 10 to 32 px and a blur of 0.4 to 1.5 px, 1.x found the board in 424 and 2.0 in 437: 28 were gained and 15 lost, these with squares of 12 to 24 px. With the centre of mass 31 were gained and 1 lost.
 - **Oblique boards.** A view can gain or lose a few corners at the far end of the board.
+
+## Held radial terms
+
+A `k1` or `k2` that `camera.fix.distortion` holds now keeps the value of your distortion seed from the first step, and is zero without a seed. In 1.x the first, linear step estimated it even so, and without a seed the calibration kept that estimate. On noise-free synthetic views of a lens with `k1 = -0.2` and `k2 = 0.05`, holding both without a seed kept `k1 = 0.07` and `k2 = -2.06`. Now both are zero.
+
+- **If you hold `k1` or `k2` and know the value**, [give it in a distortion seed](distortion_selection.md#hold-known-radial-terms). The result keeps it exactly.
+- **If you hold it without a value**, the result says that the lens has no such distortion. If it has some, the reprojection error can rise, because the estimate of 1.x took up a part of it. Leave the term free, or give its value.
+- **If you hold neither**, nothing changes, except the start for a model without `k1` and `k2` (no distortion, the division model). The solution is the same.
+
+The setting is `intrinsics_init.hold_fixed_k1_k2`, which is now `true` by default. To get the calibration of 1.x back, write
+
+```json
+"intrinsics_init": { "iterations": 2, "fix_k3": true, "hold_fixed_k1_k2": false }
+```
+
+**Saved configurations, sessions and projects.** 1.x wrote the key only when it was `true`. A file without it therefore takes the new default when you run it again, and a file with `true` or `false` keeps its value. Saved results do not change until then. The run list does not mark such a run as made with another configuration.
 
 ## One solver
 

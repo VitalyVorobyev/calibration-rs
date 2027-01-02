@@ -1,8 +1,8 @@
 //! `intrinsics_init.hold_fixed_k1_k2`: a camera that holds `k1`, `k2` gets
 //! its linear intrinsics estimated under the values the non-linear solves
 //! keep — a distortion seed's, else zero — in every workflow that
-//! initializes a pinhole camera. Off (the default), those terms are fitted
-//! linearly and a held one stays at that fit.
+//! initializes a pinhole camera. Turned off, those terms are fitted linearly
+//! and one held without a seed stays at that fit.
 
 #![allow(missing_docs)]
 
@@ -187,7 +187,7 @@ fn planar_intrinsics_seeded() {
 }
 
 /// k1, k2 held without a seed: the flag holds them at exactly zero through
-/// the solve; off, they stay at the linear fit (the 1.0 behaviour).
+/// the solve; off, they stay at the linear fit.
 #[test]
 fn planar_intrinsics_unseeded() {
     let truth = pinhole(lens(), SensorParams::Identity);
@@ -205,6 +205,26 @@ fn planar_intrinsics_unseeded() {
     let fit = radial(&off_init);
     assert!(fit.0 != 0.0 && fit.1 != 0.0, "{fit:?}");
     assert_eq!(radial(&off), fit);
+}
+
+/// The init step's log note names the terms that stay at zero for want of a
+/// value, and only those.
+#[test]
+fn the_log_names_the_terms_held_at_zero() {
+    let note = |held: &[&str], manual: Option<IntrinsicsManualInit>| {
+        let truth = pinhole(lens(), SensorParams::Identity);
+        let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
+        session.set_input(planar_input(&truth)).unwrap();
+        let mut config = session.config().clone();
+        config.camera.fix.distortion = Some(held.iter().map(|n| n.to_string()).collect());
+        session.set_config(config).unwrap();
+        step_init_with_seed(&mut session, manual.unwrap_or_default(), None).unwrap();
+        session.log().last().unwrap().notes.clone().unwrap()
+    };
+    assert!(note(&["k1", "k2", "k3"], None).contains("held at zero: k1, k2"));
+    assert!(note(&["k2", "k3"], None).contains("held at zero: k2"));
+    assert!(!note(&["k3"], None).contains("held at zero"));
+    assert!(!note(&["k1", "k2", "k3"], Some(seed(lens()))).contains("held at zero"));
 }
 
 /// The same for single-camera hand-eye's intrinsics stage.

@@ -346,12 +346,6 @@ Each model follows AGENTS.md §10 (a camera model).
   It moves seeded rig results, so it is opt-in or measured first.
   **Done when:** a seeded rig tilt starts the tilted solve, pinned by a
   test failing before the fix, unseeded rigs unchanged.
-- [~] CAL-HOLD-K1K2-DEFAULT - Make `intrinsics_init.hold_fixed_k1_k2` the
-  default: without it, a `k1`/`k2` the camera holds is fitted linearly and
-  then held at that fit (an unseeded synthetic run kept `k1 = 0.07`,
-  `k2 = −2.06` against a truth of −0.2, 0.05). It moves results, so it is a
-  break (AGENTS.md §8). **Reopen when:** the next major release is planned;
-  batch it with the other breaks.
 - [ ] CAL-MULTI-TARGET - Several targets with unknown relative poses,
   estimated jointly. **Done when:** a synthetic two-target scene recovers
   them and the cameras.

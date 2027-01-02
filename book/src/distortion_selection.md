@@ -41,7 +41,7 @@ A Scheimpflug sensor (`camera.model.sensor = SensorKind::Scheimpflug`) changes t
 - The default distortion fix list keeps only `k1`, `k2` (or `lambda`) free: the tilt can absorb tangential-distortion-like signal, so leaving `p1` and `p2` free overfits.
 - The linear stage holds `p1` and `p2` at zero while the tilt is estimated, even when the fix list frees them: a free tangential term is ill-posed next to the tilt in the linear fit. The non-linear solve, which separates them, then moves them.
 
-In every workflow the linear stage fits `k3`, `p1` and `p2` only where the camera's solves estimate them: one the fix list holds stays at zero from the start, rather than at a linear fit the later solves would keep. `k1` and `k2` are fitted linearly whatever the fix list says, so a held one keeps that fit, unless `intrinsics_init.hold_fixed_k1_k2` is set (see [Hold known radial terms](#hold-known-radial-terms)).
+In every workflow the linear stage fits a distortion term only where the camera's solves estimate it. One the fix list holds stays at the value of your distortion seed, or at zero without one (see [Hold known radial terms](#hold-known-radial-terms)).
 
 The tilt itself is the `sensor` slot of the same fix list (`camera.fix.sensor = Some(vec!["tilt_y".into()])` holds `tilt_y`), since the tilt is a sensor parameter, not a distortion one.
 
@@ -87,7 +87,9 @@ session.update_config(|c| {
 
 ### Hold known radial terms
 
-When `k1` or `k2` is known, from the lens datasheet or an earlier calibration of the same lens, hold it in the fix list, give its value in a distortion seed, and set `intrinsics_init.hold_fixed_k1_k2`. The linear stage then holds each `k1`, `k2` the camera does not estimate at the seed's value of that name (zero without a seed, or for a model without the term), so Zhang's method estimates the intrinsics under the distortion the solves keep. Without the flag (the default) those terms are fitted linearly first: the intrinsics start from that fit, and a held term without a seed stays at the fitted value.
+When `k1` or `k2` is known, from the lens datasheet or an earlier calibration of the same lens, hold it in the fix list and give its value in a distortion seed. The linear stage then holds each `k1`, `k2` the camera does not estimate at the seed's value of that name, so Zhang's method estimates the intrinsics under the distortion the solves keep.
+
+**Without a seed a held term is zero.** Holding `k1` alone does not keep an estimated value: it says that the lens has none. If it does have some, give the value, or leave the term free.
 
 ```rust,no_run
 use vision_calibration::common::IntrinsicsManualInit;
@@ -102,7 +104,6 @@ use vision_calibration::session::CalibrationSession;
 
 let mut config = PlanarIntrinsicsConfig::default();
 config.camera.fix.distortion = Some(vec!["k1".into(), "k2".into(), "k3".into()]);
-config.intrinsics_init.hold_fixed_k1_k2 = true;
 
 let mut session = CalibrationSession::<PlanarIntrinsicsProblem>::new();
 session.set_input(dataset)?;
@@ -116,9 +117,9 @@ step_optimize(&mut session, None)?;             // k1, k2 stay exactly at the se
 # }
 ```
 
-In JSON the flag is `"intrinsics_init": {"iterations": 2, "fix_k3": true, "hold_fixed_k1_k2": true}`; a config without the key leaves it off. It changes nothing where there is no linear stage (seeded intrinsics); the planar Scheimpflug start from a seeded tilt and focal length still chooses its own leading radial start.
+A fisheye camera's initializer does the same with its `k1` and `k2`. The seed's `k3` and `k4` reach the camera only after the linear stage.
 
-A fisheye camera's initializer never fits a term the camera holds: without the flag it holds it at zero, seed or not, and the seed replaces the zero only after the linear stage. With the flag, a held `k1`, `k2` is held at the seed's value from the start, so the focal length, principal point and poses are estimated under the lens's distortion. The seed's `k3` and `k4` still reach the camera only after the linear stage.
+`intrinsics_init.hold_fixed_k1_k2 = false` turns this off: `k1` and `k2` are then fitted linearly even where the camera holds them, and one held without a seed stays at that fit. The fit is made on few terms and can be far from the lens, so its only use is to repeat a calibration made that way.
 
 ### A tilted sensor, seeded
 

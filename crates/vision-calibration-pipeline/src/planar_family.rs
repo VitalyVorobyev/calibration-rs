@@ -317,7 +317,7 @@ pub(crate) fn init_camera_with_seed(
         dataset.num_views(),
     )?;
     let bootstrap = bootstrap_camera(0, model, dataset, &seed, init_opts)?;
-    let mut provenance = Provenance::of_camera_seed(model, &seed);
+    let mut provenance = Provenance::of_camera_seed(model, &seed, &init_opts);
     provenance.note("cam_se3_target", manual.cam_se3_target.is_some());
     Ok(CameraInit {
         camera: bootstrap.camera,
@@ -437,19 +437,38 @@ pub(crate) fn check_camera_model(
 pub(crate) struct Provenance {
     manual: Vec<&'static str>,
     auto: Vec<&'static str>,
+    zero: Vec<&'static str>,
 }
 
 impl Provenance {
     /// The provenance of one camera's seeds: its intrinsics, its distortion
+    /// (with the radial terms `init_opts` holds at zero for want of a seed)
     /// and, for a Scheimpflug camera, its tilt.
-    pub(crate) fn of_camera_seed(model: CameraModelSpec, seed: &CameraSeed) -> Self {
+    pub(crate) fn of_camera_seed(
+        model: CameraModelSpec,
+        seed: &CameraSeed,
+        init_opts: &CameraInitOptions,
+    ) -> Self {
         let mut provenance = Self::default();
         provenance.note("intrinsics", seed.intrinsics.is_some());
         provenance.note("distortion", seed.distortion.is_some());
         if model.sensor == SensorKind::Scheimpflug {
             provenance.note("sensor", seed.sensor.is_some());
         }
+        if seed.distortion.is_none() {
+            provenance.held_at_zero(init_opts.held_radial(model));
+        }
         provenance
+    }
+
+    /// Record distortion terms the camera holds and no seed sets: the
+    /// calibration keeps them at zero.
+    pub(crate) fn held_at_zero(&mut self, terms: Vec<&'static str>) {
+        for term in terms {
+            if !self.zero.contains(&term) {
+                self.zero.push(term);
+            }
+        }
     }
 
     /// Record `field` as seeded or estimated.
@@ -478,15 +497,21 @@ impl Provenance {
         self.manual.is_empty()
     }
 
-    /// The "(manual: …; auto: …)" note of the step's log.
+    /// The "(manual: …; auto: …; held at zero: …)" note of the step's log.
     pub(crate) fn source(&self) -> String {
-        let (manual, auto) = (self.manual.join(", "), self.auto.join(", "));
-        match (self.manual.is_empty(), self.auto.is_empty()) {
-            (false, false) => format!("(manual: {manual}; auto: {auto})"),
-            (false, true) => format!("(manual: {manual})"),
-            (true, false) => format!("(auto: {auto})"),
-            (true, true) => "(empty)".to_string(),
+        let parts: Vec<String> = [
+            ("manual", &self.manual),
+            ("auto", &self.auto),
+            ("held at zero", &self.zero),
+        ]
+        .into_iter()
+        .filter(|(_, fields)| !fields.is_empty())
+        .map(|(label, fields)| format!("{label}: {}", fields.join(", ")))
+        .collect();
+        if parts.is_empty() {
+            return "(empty)".to_string();
         }
+        format!("({})", parts.join("; "))
     }
 }
 
@@ -1237,6 +1262,11 @@ mod tests {
         assert_eq!(source(&["a"], &[]), "(manual: a)");
         assert_eq!(source(&[], &["b", "c"]), "(auto: b, c)");
         assert_eq!(source(&["a"], &["b"]), "(manual: a; auto: b)");
+        let mut p = Provenance::default();
+        p.note("b", false);
+        p.held_at_zero(vec!["k1"]);
+        p.held_at_zero(vec!["k1", "k2"]);
+        assert_eq!(p.source(), "(auto: b; held at zero: k1, k2)");
     }
 
     #[test]

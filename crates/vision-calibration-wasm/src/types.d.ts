@@ -437,7 +437,9 @@ export interface CameraConfig {
    * Brown-Conrady, and everything but the low-order radial terms (`k1`,
    * `k2`; the division model's `lambda`) under a Scheimpflug sensor,
    * because tangential and higher-order terms trade off against the tilt.
-   * An unknown name is a configuration error.
+   * A distortion coefficient held here keeps its value from the
+   * distortion seed; without a seed it is zero. An unknown name is a
+   * configuration error.
    */
   fix?: CameraFix;
   /**
@@ -816,12 +818,11 @@ export interface IntrinsicsInitConfig {
    * intrinsics under the distortion the non-linear solves start from and
    * keep.
    *
-   * Default `false`: for a pinhole camera those terms are fitted linearly
-   * like free ones, and a held one stays at that fit; a fisheye
-   * (Kannala-Brandt) camera's initializer holds them at zero, seed or
-   * not. Turn it on when `k1` or `k2` is held at a known value (a lens
-   * spec, an earlier calibration), so the intrinsics start consistent
-   * with it.
+   * Default `true`, also for a config without the key. With `false`, a
+   * pinhole camera's terms are fitted linearly like free ones, and one
+   * held without a seed stays at that fit, which can be far from the
+   * lens; a fisheye (Kannala-Brandt) camera's initializer holds them at
+   * zero, seed or not.
    *
    * The planar Scheimpflug warm start from a seeded tilt and focal
    * length chooses its own leading radial start and is not affected.

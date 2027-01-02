@@ -100,7 +100,13 @@ where
     let models: Vec<CameraModelSpec> = camera_configs.iter().map(|c| c.model).collect();
     let num_cameras = models.len();
     validate_seeds(&seeds, &models)?;
-    let provenance = seed_provenance(&seeds, &models);
+    let mut provenance = seed_provenance(&seeds, &models);
+    if seeds.per_cam_distortion.is_none() {
+        for camera in camera_configs {
+            let init_opts = init.camera_init_opts(iterations, camera);
+            provenance.held_at_zero(init_opts.held_radial(camera.model));
+        }
+    }
 
     // The cameras are independent, and a linear initialization is
     // single-threaded and reports no progress: they run in parallel, and the
