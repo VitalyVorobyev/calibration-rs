@@ -400,6 +400,25 @@ mod tests {
         image::load_from_memory(&bundle.png_bytes).expect("decode rendered PNG")
     }
 
+    /// A corner search that could not run is not an image without a board.
+    /// The image's buffer is one byte too long, which the search refuses.
+    #[test]
+    fn a_failed_corner_search_is_an_error() {
+        let config = CharucoConfig::new(7, 9, 0.03, 0.02, "DICT_4X4_50");
+        let blank = image::GrayImage::new(64, 64);
+        assert!(detect(&config, &blank).unwrap().is_empty());
+        let odd = image::GrayImage::from_raw(64, 64, vec![0; 64 * 64 + 1]).unwrap();
+        for found in [
+            detect(&config, &odd).map(|_| ()),
+            detect_detailed(&config, &odd).map(|_| ()),
+        ] {
+            assert!(
+                matches!(found, Err(DetectError::Backend { .. })),
+                "{found:?}"
+            );
+        }
+    }
+
     #[test]
     fn detects_synthetic_board() {
         let img = synthetic_board_image();

@@ -189,10 +189,19 @@ class DetectTargetTest(unittest.TestCase):
             ("strategy", {"strategy": "radon"}),
             ("covariance", {"covariance": {}}),
             ("refiner.radon_locator", {"refiner": {"radon_locator": {}}}),
+            ("refiner.radon_locator", {"refiner": {"center_of_mass": {}, "radon_locator": {}}}),
+            ("refiner.radon_locator", {"refiner": {"radon_locator": {}, "center_of_mass": {}}}),
         ):
             with self.assertRaises(Exception) as ctx:
                 vc.detect_target(image, _images.TARGET, {"chess_corners": corners})
             self.assertIn(f"`detector.chess_corners.{key}` was removed", str(ctx.exception))
+        # So is a second refiner, known or not.
+        for second in ("saddle_point", "typo"):
+            for names in (("center_of_mass", second), (second, "center_of_mass")):
+                refiner = {name: {} for name in names}
+                with self.assertRaises(Exception) as ctx:
+                    vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": refiner}})
+                self.assertRegex(str(ctx.exception), "one refiner|`typo`")
         # A bare refiner name is refused with the table spelling.
         with self.assertRaises(Exception) as ctx:
             vc.detect_target(image, _images.TARGET, {"chess_corners": {"refiner": "saddle_point"}})

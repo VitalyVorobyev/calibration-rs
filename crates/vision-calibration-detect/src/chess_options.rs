@@ -157,6 +157,12 @@ impl<'de> Deserialize<'de> for CornerRefiner {
             SaddlePoint(SaddlePointRefiner),
             CenterOfMass(CenterOfMassRefiner),
         }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Name {
+            SaddlePoint,
+            CenterOfMass,
+        }
         struct Visitor;
         impl<'de> serde::de::Visitor<'de> for Visitor {
             type Value = CornerRefiner;
@@ -168,14 +174,21 @@ impl<'de> Deserialize<'de> for CornerRefiner {
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(
                 self,
-                map: A,
+                mut map: A,
             ) -> Result<Self::Value, A::Error> {
-                Ok(
-                    match Tagged::deserialize(serde::de::value::MapAccessDeserializer::new(map))? {
-                        Tagged::SaddlePoint(s) => CornerRefiner::SaddlePoint(s),
-                        Tagged::CenterOfMass(c) => CornerRefiner::CenterOfMass(c),
-                    },
-                )
+                let tagged = serde::de::value::MapAccessDeserializer::new(&mut map);
+                let refiner = match Tagged::deserialize(tagged)? {
+                    Tagged::SaddlePoint(s) => CornerRefiner::SaddlePoint(s),
+                    Tagged::CenterOfMass(c) => CornerRefiner::CenterOfMass(c),
+                };
+                // The enum reads one entry; an unknown second name keeps
+                // serde's error.
+                match map.next_key::<Name>()? {
+                    None => Ok(refiner),
+                    Some(_) => Err(serde::de::Error::custom(
+                        "a corner detector takes one refiner, not two",
+                    )),
+                }
             }
         }
         deserializer.deserialize_any(Visitor)
@@ -450,5 +463,26 @@ mod tests {
         }
         let err = error(r#"{"refiner":"saddle"}"#);
         assert!(err.contains("unknown refiner"), "{err}");
+    }
+
+    /// A second refiner is an error, whether or not its name is known and
+    /// whichever comes first.
+    #[test]
+    fn two_refiners_are_an_error() {
+        let error = |first: &str, second: &str| {
+            let json = format!(r#"{{"refiner":{{"{first}":{{}},"{second}":{{}}}}}}"#);
+            serde_json::from_str::<ChessCornersConfig>(&json)
+                .expect_err(&json)
+                .to_string()
+        };
+        for (a, b, message) in [
+            ("center_of_mass", "saddle_point", "one refiner"),
+            ("center_of_mass", "radon_locator", "`radon_locator`"),
+            ("saddle_point", "typo", "`typo`"),
+        ] {
+            for err in [error(a, b), error(b, a)] {
+                assert!(err.contains(message), "{a}, {b}: {err}");
+            }
+        }
     }
 }

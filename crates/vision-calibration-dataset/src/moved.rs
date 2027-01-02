@@ -366,31 +366,83 @@ min_confidence = 0.17
         }
     }
 
+    /// A manifest with `corners` as its `detector.chess_corners`, refused:
+    /// the messages from JSON and from TOML.
+    fn refused(corners: serde_json::Value) -> [String; 2] {
+        let manifest = serde_json::json!({
+            "version": 1,
+            "topology": "planar_intrinsics",
+            "cameras": [{ "id": "cam0", "images": { "kind": "glob", "pattern": "*.png" } }],
+            "target": { "kind": "chessboard", "rows": 5, "cols": 7, "square_size_m": 0.03 },
+            "detector": { "chess_corners": corners },
+        });
+        let json = manifest.to_string();
+        let toml = toml::to_string(&manifest).unwrap();
+        [
+            serde_json::from_str::<DatasetSpec>(&json)
+                .expect_err(&json)
+                .to_string(),
+            toml::from_str::<DatasetSpec>(&toml)
+                .expect_err(&toml)
+                .to_string(),
+        ]
+    }
+
     /// Every removed key is refused by name with what to write instead, in
-    /// JSON and in TOML, alone and inside a manifest.
+    /// JSON and in TOML. The keys are written out, so that none can leave
+    /// [`REMOVED_KEYS`] unnoticed.
     #[test]
     fn a_removed_key_says_what_to_write_instead() {
-        for (path, instead) in REMOVED_KEYS {
-            let keys: Vec<&str> = path.split('.').collect();
-            let detector = keys[1..]
-                .iter()
-                .rev()
-                .fold(serde_json::json!({}), |v, k| serde_json::json!({ *k: v }));
-            let manifest = serde_json::json!({
-                "version": 1,
-                "topology": "planar_intrinsics",
-                "cameras": [{ "id": "cam0", "images": { "kind": "glob", "pattern": "*.png" } }],
-                "target": { "kind": "chessboard", "rows": 5, "cols": 7, "square_size_m": 0.03 },
-                "detector": detector,
-            });
-            let expected = removed_message(path, instead);
-            let from_json = serde_json::from_str::<DatasetSpec>(&manifest.to_string());
-            let from_toml = toml::from_str::<DatasetSpec>(&toml::to_string(&manifest).unwrap());
-            for err in [
-                from_json.unwrap_err().to_string(),
-                from_toml.unwrap_err().to_string(),
-            ] {
-                assert!(err.contains(&expected), "{path}: {err}");
+        use serde_json::json;
+        let saddle = |key: &str| json!({ "refiner": { "saddle_point": { key: 1.0 } } });
+        let cases = [
+            ("strategy", json!({ "strategy": "radon" })),
+            ("covariance", json!({ "covariance": {} })),
+            (
+                "refiner.radon_locator",
+                json!({ "refiner": { "radon_locator": {} } }),
+            ),
+            ("refiner.saddle_point.max_offset", saddle("max_offset")),
+            ("refiner.saddle_point.det_margin", saddle("det_margin")),
+            ("refiner.saddle_point.min_abs_det", saddle("min_abs_det")),
+        ];
+        assert_eq!(cases.len(), REMOVED_KEYS.len());
+        for (key, corners) in cases {
+            for err in refused(corners) {
+                let named = format!("`detector.chess_corners.{key}` was removed: ");
+                assert!(err.contains(&named), "{key}: {err}");
+            }
+        }
+    }
+
+    /// A second refiner is an error in either order, and a removed one keeps
+    /// its message.
+    #[test]
+    fn two_refiners_are_an_error() {
+        let removed = "`detector.chess_corners.refiner.radon_locator` was removed: ";
+        for (a, b, message) in [
+            ("center_of_mass", "saddle_point", "one refiner"),
+            ("center_of_mass", "radon_locator", removed),
+            ("saddle_point", "typo", "`typo`"),
+        ] {
+            // Texts, not values: a JSON value would sort the two keys.
+            for (first, second) in [(a, b), (b, a)] {
+                let json = format!(r#"{{"refiner":{{"{first}":{{}},"{second}":{{}}}}}}"#);
+                let toml = format!("refiner = {{ {first} = {{}}, {second} = {{}} }}");
+                #[derive(Debug, Deserialize)]
+                struct Detector {
+                    #[serde(rename = "chess_corners", deserialize_with = "chess_corners")]
+                    _corners: Option<ChessCornersDetectorSpec>,
+                }
+                let from_json =
+                    serde_json::from_str::<Detector>(&format!(r#"{{"chess_corners":{json}}}"#));
+                let from_toml = toml::from_str::<Detector>(&format!("[chess_corners]\n{toml}"));
+                for err in [
+                    from_json.expect_err(&json).to_string(),
+                    from_toml.expect_err(&toml).to_string(),
+                ] {
+                    assert!(err.contains(message), "{first}, {second}: {err}");
+                }
             }
         }
     }

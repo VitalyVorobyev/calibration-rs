@@ -1126,6 +1126,12 @@ impl<'de> Deserialize<'de> for CornerRefinerSpec {
             SaddlePoint(SaddlePointRefinerSpec),
             CenterOfMass(CenterOfMassRefinerSpec),
         }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Name {
+            SaddlePoint,
+            CenterOfMass,
+        }
         struct Visitor;
         impl<'de> serde::de::Visitor<'de> for Visitor {
             type Value = CornerRefinerSpec;
@@ -1146,14 +1152,21 @@ impl<'de> Deserialize<'de> for CornerRefinerSpec {
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(
                 self,
-                map: A,
+                mut map: A,
             ) -> Result<Self::Value, A::Error> {
-                Ok(
-                    match Tagged::deserialize(serde::de::value::MapAccessDeserializer::new(map))? {
-                        Tagged::SaddlePoint(s) => CornerRefinerSpec::SaddlePoint(s),
-                        Tagged::CenterOfMass(c) => CornerRefinerSpec::CenterOfMass(c),
-                    },
-                )
+                let tagged = serde::de::value::MapAccessDeserializer::new(&mut map);
+                let refiner = match Tagged::deserialize(tagged)? {
+                    Tagged::SaddlePoint(s) => CornerRefinerSpec::SaddlePoint(s),
+                    Tagged::CenterOfMass(c) => CornerRefinerSpec::CenterOfMass(c),
+                };
+                // The enum reads one entry; an unknown second name keeps
+                // serde's error.
+                match map.next_key::<Name>()? {
+                    None => Ok(refiner),
+                    Some(_) => Err(serde::de::Error::custom(
+                        "a corner detector takes one refiner, not two",
+                    )),
+                }
             }
         }
         deserializer.deserialize_any(Visitor)
