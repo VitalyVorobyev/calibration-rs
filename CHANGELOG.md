@@ -53,6 +53,14 @@ What to change, with every removed name: the book's
 - `ManifestError::RemovedKey`: the manifest sets a removed key, with what to
   write instead.
 
+### Fixed
+
+- A `refiner` table with two entries is an error. Before, the second was
+  ignored, also when its name was unknown.
+- Comparing with a run whose `run.json` cannot be read gives the reason. So
+  does the list for a run of the app's earlier format whose `manifest.json`
+  cannot be read; before, the run lost its camera names without a word.
+
 ## [1.10.1] - 2027-01-02
 
 A fix for ChArUco boards: until now the detector could give corners wrong ids,
